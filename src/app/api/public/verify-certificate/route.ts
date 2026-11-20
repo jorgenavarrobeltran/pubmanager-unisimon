@@ -47,12 +47,14 @@ export async function GET(request: NextRequest) {
   const tpl = getTemplateById(found.certificate_type);
   const prod = gd.product_code ? getMincienciasProduct(gd.product_code) : null;
   const signerType = tpl?.signer || prod?.signer || 'vicerrector';
+  const isObserved = found.generated_data?.workflow_status === 'observado';
   const isOfficiallySigned =
-    ['firmado', 'entregado', 'enviado', 'generado'].includes(found.status) &&
-    found.status !== 'solicitado' &&
-    found.status !== 'observado';
+    ['expedido', 'atendido', 'firmado', 'entregado', 'generado'].includes(found.status) &&
+    !isObserved;
 
-  const hasSignedPdf = Boolean(found.file_url) && ['firmado', 'entregado', 'enviado'].includes(found.status);
+  const hasSignedPdf =
+    Boolean(found.file_url) &&
+    ['expedido', 'atendido', 'firmado', 'entregado'].includes(found.status);
 
   return Response.json({
     valid: true,

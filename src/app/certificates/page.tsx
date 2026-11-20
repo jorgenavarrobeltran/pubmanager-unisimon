@@ -54,12 +54,19 @@ const STATUS_CONFIG: Record<string, { label: string; bg: string; color: string }
   en_firma: { label: '✍️ En Firma Vicerrectoría', bg: '#FCE4EC', color: '#AD1457' },
   observado: { label: '⚠️ Con Observación', bg: '#FEF2F2', color: '#DC2626' },
   generado: { label: '📄 Proyectado (Jefatura)', bg: '#E0F2FE', color: '#0369A1' },
-  firmado: { label: '✅ Firmado — Listo Entrega', bg: '#DCFCE7', color: '#15803D' },
+  expedido: { label: '✅ Firmado y Publicado', bg: '#DCFCE7', color: '#15803D' },
+  firmado: { label: '✅ Firmado y Publicado', bg: '#DCFCE7', color: '#15803D' },
+  atendido: { label: '📬 Entregado al Profesor', bg: '#E8F5E9', color: '#1B5E20' },
   entregado: { label: '📬 Entregado al Profesor', bg: '#E8F5E9', color: '#1B5E20' },
-  atendido: { label: '📬 Atendido', bg: '#E8F5E9', color: '#1B5E20' },
-  expedido: { label: '✅ Expedido', bg: '#E8F5E9', color: '#1B5E20' },
   rechazado: { label: '❌ Rechazado', bg: '#FFEBEE', color: '#C62828' },
 };
+
+function getDisplayStatus(c: Certificate): string {
+  if (c.status === 'solicitado' && c.generated_data?.workflow_status === 'observado') {
+    return 'observado';
+  }
+  return c.status;
+}
 
 export default function CertificatesPage() {
   const { profile, isReadOnly } = useAuth();
@@ -134,10 +141,31 @@ export default function CertificatesPage() {
     return 'interno';
   };
 
-  const handleStatusChange = async (certId: string, newStatus: string) => {
-    const { error } = await supabase.from('certificates').update({ status: newStatus }).eq('id', certId);
+  const handleStatusChange = async (certId: string, requestedStatus: string) => {
+    const target = certificates.find(c => c.id === certId);
+    const currentGd = target?.generated_data || {};
+    // Map UI status strictly to PostgreSQL certificates_status_check allowed set:
+    // ('solicitado', 'generado', 'en_firma', 'atendido', 'expedido', 'rechazado')
+    const dbStatus =
+      requestedStatus === 'firmado'
+        ? 'expedido'
+        : requestedStatus === 'entregado'
+          ? 'atendido'
+          : requestedStatus === 'observado'
+            ? 'solicitado'
+            : requestedStatus;
+    const nextGd = {
+      ...currentGd,
+      workflow_status: requestedStatus === 'observado' ? 'observado' : dbStatus,
+    };
+    const { error } = await supabase
+      .from('certificates')
+      .update({ status: dbStatus, generated_data: nextGd })
+      .eq('id', certId);
     if (!error) {
-      setCertificates(prev => prev.map(c => c.id === certId ? { ...c, status: newStatus } : c));
+      setCertificates(prev =>
+        prev.map(c => (c.id === certId ? { ...c, status: dbStatus, generated_data: nextGd } : c))
+      );
     }
   };
 
@@ -189,12 +217,13 @@ export default function CertificatesPage() {
     if (!observeTarget || !observeNote.trim()) return;
     const nextGd = {
       ...(observeTarget.generated_data || {}),
+      workflow_status: 'observado',
       review_notes: observeNote.trim(),
       observed_at: new Date().toISOString(),
     };
     await supabase
       .from('certificates')
-      .update({ status: 'observado', generated_data: nextGd })
+      .update({ status: 'solicitado', generated_data: nextGd })
       .eq('id', observeTarget.id);
     setObserveTarget(null);
     setObserveNote('');
@@ -256,10 +285,10 @@ export default function CertificatesPage() {
   };
 
   // KPI counters
-  const countSolicitados = certificates.filter(c => c.status === 'solicitado' || c.status === 'observado').length;
+  const countSolicitados = certificates.filter(c => c.status === 'solicitado').length;
   const countEnFirma = certificates.filter(c => c.status === 'en_firma').length;
-  const countFirmadosListos = certificates.filter(c => c.status === 'firmado').length;
-  const countEntregados = certificates.filter(c => ['entregado', 'atendido', 'expedido'].includes(c.status)).length;
+  const countFirmadosListos = certificates.filter(c => c.status === 'expedido' && Boolean(c.file_url)).length;
+  const countEntregados = certificates.filter(c => c.status === 'atendido' || (c.status === 'expedido' && !c.file_url)).length;
 
   // Category metrics counts
   const categoryCounts: Record<string, number> = {};
@@ -305,8 +334,9 @@ export default function CertificatesPage() {
       String(c.requester_name || '').toLowerCase().includes(q);
 
     const orig = resolveOrigin(c);
+    const dispSt = getDisplayStatus(c);
     const matchesOrigin = originFilter === 'all' || orig === originFilter;
-    const matchesStatus = filterStatus === 'all' || c.status === filterStatus;
+    const matchesStatus = filterStatus === 'all' || dispSt === filterStatus || c.status === filterStatus;
     const matchesCat = filterCategory === 'all' || c.document_category === filterCategory;
     return matchesSearch && matchesOrigin && matchesStatus && matchesCat;
   });
@@ -316,7 +346,7 @@ export default function CertificatesPage() {
     if (firmasSubfilter === 'pendientes') {
       return c.status === 'en_firma';
     }
-    return ['firmado', 'entregado'].includes(c.status) && Boolean(c.file_url);
+    return ['expedido', 'atendido', 'firmado', 'entregado'].includes(c.status) && Boolean(c.file_url);
   });
 
   return (
@@ -905,7 +935,8 @@ export default function CertificatesPage() {
                       const orig = resolveOrigin(cert);
                       const prod = gd.product_code ? getMincienciasProduct(gd.product_code) : null;
                       const catInfo = cert.document_category ? CATEGORY_COLORS[cert.document_category] : null;
-                      const st = STATUS_CONFIG[cert.status] || { label: cert.status, bg: '#F1F5F9', color: '#475569' };
+                      const dispStatus = getDisplayStatus(cert);
+                      const st = STATUS_CONFIG[dispStatus] || { label: dispStatus, bg: '#F1F5F9', color: '#475569' };
                       const supports: { label: string; url: string }[] = Array.isArray(gd.support_files) ? gd.support_files : [];
                       const isUploading = uploadingCertId === cert.id;
 
@@ -988,7 +1019,7 @@ export default function CertificatesPage() {
                                 ))}
                               </div>
                             )}
-                            {cert.status === 'observado' && gd.review_notes && (
+                            {dispStatus === 'observado' && gd.review_notes && (
                               <div style={{ marginTop: '6px', padding: '5px 8px', borderRadius: '6px', background: '#FEF2F2', color: '#B91C1C', fontSize: '11px' }}>
                                 <strong>Nota Vicerrectoría:</strong> {gd.review_notes}
                               </div>
@@ -998,7 +1029,7 @@ export default function CertificatesPage() {
                           <td style={{ padding: '12px 10px', verticalAlign: 'top' }}>
                             {canEdit ? (
                               <select
-                                value={cert.status}
+                                value={dispStatus}
                                 onChange={e => handleStatusChange(cert.id, e.target.value)}
                                 style={{
                                   padding: '5px 9px', borderRadius: '999px', border: 'none',
@@ -1009,10 +1040,8 @@ export default function CertificatesPage() {
                                 <option value="en_firma">✍️ En Firma Vicerrectoría</option>
                                 <option value="observado">⚠️ Con Observación</option>
                                 <option value="generado">📄 Proyectado (Jefatura)</option>
-                                <option value="firmado">✅ Firmado — Listo Entrega</option>
-                                <option value="entregado">📬 Entregado al Profesor</option>
-                                <option value="atendido">✅ Atendido</option>
-                                <option value="expedido">✅ Expedido</option>
+                                <option value="expedido">✅ Firmado y Publicado</option>
+                                <option value="atendido">📬 Entregado al Profesor</option>
                                 <option value="rechazado">❌ Rechazado</option>
                               </select>
                             ) : (
@@ -1057,10 +1086,10 @@ export default function CertificatesPage() {
                               )}
 
                               {/* Action 3: Mark Delivered once signed */}
-                              {canProject && cert.status === 'firmado' && (
+                              {canProject && cert.status === 'expedido' && Boolean(cert.file_url) && (
                                 <button
                                   type="button"
-                                  onClick={() => handleStatusChange(cert.id, 'entregado')}
+                                  onClick={() => handleStatusChange(cert.id, 'atendido')}
                                   style={{
                                     padding: '6px 10px', borderRadius: '8px', border: '1px solid #86EFAC',
                                     background: 'white', color: '#15803D', fontSize: '11px', fontWeight: 800, cursor: 'pointer',
@@ -1222,12 +1251,13 @@ export default function CertificatesPage() {
             const target = certificates.find(c => c.id === certId);
             const nextGd = {
               ...(target?.generated_data || {}),
+              workflow_status: 'observado',
               review_notes: note,
               observed_at: new Date().toISOString(),
             };
             await supabase
               .from('certificates')
-              .update({ status: 'observado', generated_data: nextGd })
+              .update({ status: 'solicitado', generated_data: nextGd })
               .eq('id', certId);
             await fetchCertificates();
           }}

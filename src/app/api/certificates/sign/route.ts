@@ -156,6 +156,7 @@ export async function POST(request: NextRequest) {
     ...currentGd,
     ...(verificationCode ? { verification_code: verificationCode } : {}),
     ...(verificationUrl ? { verification_url: verificationUrl } : {}),
+    workflow_status: 'firmado',
     digital_signature_applied: true,
     validated_and_confirmed: true,
     signed_by_user: user.email,
@@ -171,7 +172,7 @@ export async function POST(request: NextRequest) {
     .update({
       file_url: signedPdfUrl,
       storage_path: pdfPath,
-      status: 'firmado',
+      status: 'expedido',
       issue_date: nowIso.slice(0, 10),
       generated_data: updatedGd,
     })
@@ -185,6 +186,6 @@ export async function POST(request: NextRequest) {
     ok: true,
     fileUrl: signedPdfUrl,
     signedDocxUrl,
-    status: 'firmado',
+    status: 'expedido',
   });
 }

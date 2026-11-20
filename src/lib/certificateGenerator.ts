@@ -512,13 +512,10 @@ export async function buildSignedCertificatePdfAndDocx(params: {
     { autoDownload: false, baseOrigin, signatureDataUrl }
   );
 
-  // 2. Load Official USB Header & Footer images for crisp Letter PDF
-  const [headerDataUrl, footerDataUrl] = await Promise.all([
-    fetchPublicAssetAsDataUrl('/downloads/header_image1.jpeg'),
-    fetchPublicAssetAsDataUrl('/downloads/footer_image4.png'),
-  ]);
+  // 2. Load Full-Page Institutional Membrete Background (/downloads/header_image1.jpeg is 1699x2199 full-page US Letter!)
+  const fullLetterheadDataUrl = await fetchPublicAssetAsDataUrl('/downloads/header_image1.jpeg');
 
-  // 3. Build US Letter PDF (215.9mm x 279.4mm) matching official USB Certificate design
+  // 3. Build US Letter PDF (215.9mm x 279.4mm) with full-bleed official Membrete USB background
   const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
   const pageW = 215.9;
   const pageH = 279.4;
@@ -526,21 +523,17 @@ export async function buildSignedCertificatePdfAndDocx(params: {
   const contentW = pageW - marginX * 2;
 
   const drawFrameAndHeaderFooter = () => {
-    // Institutional green outer border frame
-    pdf.setDrawColor(9, 132, 59);
-    pdf.setLineWidth(0.55);
-    pdf.roundedRect(7.5, 7.5, pageW - 15, pageH - 15, 2.5, 2.5, 'S');
-
-    if (headerDataUrl) {
-      pdf.addImage(headerDataUrl, 'JPEG', 12, 11, pageW - 24, 24);
-    }
-    if (footerDataUrl) {
-      pdf.addImage(footerDataUrl, 'PNG', 12, pageH - 23, pageW - 24, 13.5);
+    if (fullLetterheadDataUrl) {
+      pdf.addImage(fullLetterheadDataUrl, 'JPEG', 0, 0, pageW, pageH);
+    } else {
+      pdf.setDrawColor(9, 132, 59);
+      pdf.setLineWidth(0.55);
+      pdf.roundedRect(7.5, 7.5, pageW - 15, pageH - 15, 2.5, 2.5, 'S');
     }
   };
 
   drawFrameAndHeaderFooter();
-  let curY = 42;
+  let curY = 43;
 
   // Title
   if (structure.title) {
@@ -577,13 +570,13 @@ export async function buildSignedCertificatePdfAndDocx(params: {
         startY: curY,
         margin: { left: marginX, right: marginX },
         body: blk.rows,
-        theme: 'grid',
+        theme: 'plain',
         styles: {
           font: 'helvetica',
           fontSize: 8.8,
           cellPadding: 2.2,
           textColor: [20, 28, 38],
-          lineColor: [185, 195, 205],
+          lineColor: [155, 168, 182],
           lineWidth: 0.25,
           valign: 'middle',
         },
@@ -643,8 +636,8 @@ export async function buildSignedCertificatePdfAndDocx(params: {
     sigTextY += 4.1;
   });
 
-  // QR Verification Box right above the footer
-  const qrBoxY = pageH - 42.5;
+  // QR Verification Box right above the built-in footer of header_image1.jpeg
+  const qrBoxY = pageH - 46.5;
   pdf.setDrawColor(203, 213, 225);
   pdf.setLineWidth(0.25);
   pdf.line(marginX, qrBoxY - 1.5, pageW - marginX, qrBoxY - 1.5);

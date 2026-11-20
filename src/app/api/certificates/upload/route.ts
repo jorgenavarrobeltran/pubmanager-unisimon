@@ -87,6 +87,7 @@ export async function POST(request: NextRequest) {
       if (uploadKind === 'signed') {
         const updatedGd = {
           ...currentGd,
+          workflow_status: 'firmado',
           signed_by_user: user.email,
           signed_at: new Date().toISOString(),
           signed_file_name: file.name,
@@ -96,7 +97,7 @@ export async function POST(request: NextRequest) {
           .update({
             file_url: publicUrl,
             storage_path: storagePath,
-            status: 'firmado',
+            status: 'expedido',
             issue_date: new Date().toISOString().slice(0, 10),
             generated_data: updatedGd,
           })

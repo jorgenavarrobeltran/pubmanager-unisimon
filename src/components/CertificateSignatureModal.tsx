@@ -90,8 +90,7 @@ export default function CertificateSignatureModal({
     setObserveText('');
 
     const alreadySigned =
-      cert.status === 'firmado' ||
-      cert.status === 'entregado' ||
+      ['expedido', 'atendido', 'firmado', 'entregado'].includes(cert.status) ||
       Boolean(cert.generated_data?.digital_signature_applied);
 
     setDataValidated(alreadySigned);
@@ -116,7 +115,7 @@ export default function CertificateSignatureModal({
 
   const gd = currentCert.generated_data || {};
   const supports: { label: string; url: string }[] = Array.isArray(gd.support_files) ? gd.support_files : [];
-  const isAlreadySigned = ['firmado', 'entregado', 'expedido'].includes(currentCert.status);
+  const isAlreadySigned = ['expedido', 'atendido', 'firmado', 'entregado'].includes(currentCert.status);
   const hasNextInQueue = currentIndex < queue.length - 1;
 
   const handlePublish = async (advanceToNext: boolean) => {
@@ -636,44 +635,30 @@ export default function CertificateSignatureModal({
               <div style={{ fontWeight: 800, color: '#991B1B' }}>{structure?.error || 'No se pudo previsualizar esta plantilla.'}</div>
             </div>
           ) : (
-            /* Hoja Tamaño Carta (816px x 1056px @ 96dpi) */
+            /* Hoja Tamaño Carta Oficial con Membrete Completo de Fondo (Ratio 8.5 : 11 = 790px x 1022px) */
             <div
               style={{
                 width: '790px',
                 minHeight: '1022px',
-                background: 'white',
+                backgroundColor: 'white',
+                backgroundImage: 'url(/downloads/header_image1.jpeg)',
+                backgroundSize: '100% 100%',
+                backgroundPosition: 'top center',
+                backgroundRepeat: 'no-repeat',
                 borderRadius: '4px',
                 boxShadow: '0 22px 50px rgba(0, 0, 0, 0.45)',
-                padding: '18px',
+                padding: '148px 66px 104px',
                 boxSizing: 'border-box',
                 alignSelf: 'flex-start',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                fontFamily: 'Arial, Helvetica, sans-serif',
+                color: '#111827',
               }}
             >
-              <div
-                style={{
-                  border: '2px solid #09843B',
-                  borderRadius: '8px',
-                  minHeight: '986px',
-                  padding: '22px 44px 20px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                  boxSizing: 'border-box',
-                  fontFamily: 'Arial, Helvetica, sans-serif',
-                  color: '#111827',
-                }}
-              >
-                {/* Top + Body */}
+                {/* Contenido Principal sobre el Membrete */}
                 <div>
-                  {/* Membrete Superior Oficial */}
-                  <div style={{ textAlign: 'center', marginBottom: '18px' }}>
-                    <img
-                      src="/downloads/header_image1.jpeg"
-                      alt="Universidad Simón Bolívar - Alta Calidad"
-                      style={{ width: '100%', maxHeight: '95px', objectFit: 'contain' }}
-                    />
-                  </div>
-
                   {/* Título Oficial del Certificado */}
                   {structure.title && (
                     <h2
@@ -682,7 +667,7 @@ export default function CertificateSignatureModal({
                         fontSize: '14.5px',
                         fontWeight: 800,
                         lineHeight: 1.4,
-                        margin: '10px 0 18px',
+                        margin: '0 0 18px',
                         color: '#0F172A',
                         textTransform: 'uppercase',
                       }}
@@ -691,7 +676,7 @@ export default function CertificateSignatureModal({
                     </h2>
                   )}
 
-                  {/* Bloques de Texto y Tabla Institucional */}
+                  {/* Bloques de Texto y Tabla Institucional (transparente para lucir marca de agua) */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                     {structure.bodyBlocks.map((blk, idx) => {
                       if (blk.type === 'paragraph') {
@@ -720,6 +705,7 @@ export default function CertificateSignatureModal({
                               borderCollapse: 'collapse',
                               margin: '6px 0',
                               fontSize: '11.8px',
+                              background: 'transparent',
                             }}
                           >
                             <tbody>
@@ -736,6 +722,7 @@ export default function CertificateSignatureModal({
                                         width: ci === 0 && row.length === 2 ? '32%' : undefined,
                                         whiteSpace: 'pre-line',
                                         lineHeight: 1.4,
+                                        background: 'transparent',
                                       }}
                                     >
                                       {cell}
@@ -759,10 +746,10 @@ export default function CertificateSignatureModal({
                   )}
                 </div>
 
-                {/* Zona Inferior: Firma del Vicerrector + QR + Pie de Página */}
-                <div style={{ marginTop: '28px' }}>
+                {/* Zona Inferior: Firma del Vicerrector + Sello QR (arriba del pie del membrete) */}
+                <div style={{ marginTop: '24px' }}>
                   {/* Bloque de Firma */}
-                  <div style={{ textAlign: 'center', marginBottom: '22px' }}>
+                  <div style={{ textAlign: 'center', marginBottom: '18px' }}>
                     <div
                       style={{
                         height: '64px',
@@ -818,15 +805,14 @@ export default function CertificateSignatureModal({
                       display: 'flex',
                       alignItems: 'center',
                       gap: '12px',
-                      paddingTop: '10px',
+                      paddingTop: '8px',
                       borderTop: '1px solid #CBD5E1',
-                      marginBottom: '12px',
                     }}
                   >
                     {structure.qrDataUrl && (
-                      <img src={structure.qrDataUrl} alt="QR Verificación" style={{ width: '58px', height: '58px' }} />
+                      <img src={structure.qrDataUrl} alt="QR Verificación" style={{ width: '54px', height: '54px', background: 'white', borderRadius: '4px' }} />
                     )}
-                    <div style={{ fontSize: '10.5px', lineHeight: 1.45, color: '#334155' }}>
+                    <div style={{ fontSize: '10.2px', lineHeight: 1.4, color: '#334155' }}>
                       <div style={{ fontWeight: 800, color: '#09843B' }}>
                         VERIFICACIÓN DE AUTENTICIDAD DIGITAL — UNIVERSIDAD SIMÓN BOLÍVAR
                       </div>
@@ -836,17 +822,7 @@ export default function CertificateSignatureModal({
                       <div>Valide este documento escaneando el código QR o en: {structure.verificationUrl}</div>
                     </div>
                   </div>
-
-                  {/* Pie de Página Oficial */}
-                  <div>
-                    <img
-                      src="/downloads/footer_image4.png"
-                      alt="Pie de página institucional"
-                      style={{ width: '100%', maxHeight: '48px', objectFit: 'contain' }}
-                    />
-                  </div>
                 </div>
-              </div>
             </div>
           )}
         </div>
