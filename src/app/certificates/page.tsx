@@ -5,7 +5,7 @@ import {
   Award, Plus, Search, Download, FileText, Trash2, RefreshCw,
   FileSpreadsheet, CheckCircle2, Upload, ExternalLink, Copy, Check,
   Building2, Globe2, ShieldCheck, PenTool, BookOpen, MessageSquareWarning,
-  Send, Loader2, Inbox, BarChart3,
+  Send, Loader2, Inbox, BarChart3, Eye,
 } from 'lucide-react';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
@@ -14,6 +14,7 @@ import CertificateForm, { type PrefillData } from '@/components/CertificateForm'
 import FormsImportModal from '@/components/FormsImportModal';
 import MincienciasGuideTab from '@/components/MincienciasGuideTab';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import CertificateSignatureModal from '@/components/CertificateSignatureModal';
 import {
   CATEGORY_LABELS,
   CATEGORY_COLORS,
@@ -78,6 +79,7 @@ export default function CertificatesPage() {
   const [deleteTarget, setDeleteTarget] = useState<Certificate | null>(null);
   const [observeTarget, setObserveTarget] = useState<Certificate | null>(null);
   const [observeNote, setObserveNote] = useState('');
+  const [viewerQueue, setViewerQueue] = useState<{ list: Certificate[]; index: number } | null>(null);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -328,7 +330,7 @@ export default function CertificatesPage() {
             </h2>
             <p>
               {isSignatureManager
-                ? 'Revisión de soportes, descarga de certificados proyectados y carga de documentos con firma del Vicerrector'
+                ? 'Visualización en pantalla sin descargas, confirmación de soportes y firma digital del Vicerrector en 1 clic'
                 : 'Gestión integral Interna (Sello Unisimón) y Externa (Editorial Externa) · 8 Productos Minciencias 2024 · Verificación QR'}
             </p>
           </div>
@@ -616,13 +618,27 @@ export default function CertificatesPage() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '18px' }}>
               <div>
                 <h3 style={{ margin: '0 0 4px', fontSize: '17px', fontWeight: 800, color: '#880E4F' }}>
-                  ✍️ Gestión de Firma del Vicerrector — Dr. Luis Eduardo Ortiz Ospino
+                  ✍️ Gestión de Firma Digital del Vicerrector — Dr. Luis Eduardo Ortiz Ospino
                 </h3>
                 <p style={{ margin: 0, fontSize: '13px', color: '#64748B' }}>
-                  1. Revisa los soportes del investigador · 2. Descarga el <code>.docx</code> proyectado con código QR · 3. Coloca la firma y sube el PDF firmado.
+                  1. Abre el certificado en pantalla (sin descargar) · 2. Confirma datos y soportes · 3. Activa la casilla de Firma Digital y pulsa <strong>Publicar y Siguiente →</strong>.
                 </p>
               </div>
-              <div style={{ display: 'flex', gap: '6px' }}>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                {firmasSubfilter === 'pendientes' && filteredFirmas.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setViewerQueue({ list: filteredFirmas, index: 0 })}
+                    style={{
+                      display: 'inline-flex', alignItems: 'center', gap: '7px',
+                      padding: '8px 16px', borderRadius: '9px', border: 'none', fontSize: '12.5px', fontWeight: 800, cursor: 'pointer',
+                      background: 'linear-gradient(135deg, #064E24, #09843B)', color: 'white',
+                      boxShadow: '0 4px 12px rgba(9,132,59,0.28)',
+                    }}
+                  >
+                    <PenTool size={14} /> Iniciar Firma Continua ({filteredFirmas.length}) →
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setFirmasSubfilter('pendientes')}
@@ -643,7 +659,7 @@ export default function CertificatesPage() {
                     color: firmasSubfilter === 'firmados' ? 'white' : '#475569',
                   }}
                 >
-                  Firmados Cargados ({countFirmadosListos + countEntregados})
+                  Firmados y Publicados ({countFirmadosListos + countEntregados})
                 </button>
               </div>
             </div>
@@ -731,37 +747,21 @@ export default function CertificatesPage() {
                       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
                         <button
                           type="button"
-                          onClick={() => handleDownloadProjectedDocx(cert)}
+                          onClick={() => {
+                            const idxInList = filteredFirmas.findIndex(item => item.id === cert.id);
+                            setViewerQueue({ list: filteredFirmas, index: Math.max(0, idxInList) });
+                          }}
                           style={{
-                            display: 'inline-flex', alignItems: 'center', gap: '6px',
-                            padding: '9px 14px', borderRadius: '10px', border: '1.5px solid #334155',
-                            background: 'white', color: '#0F172A', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
+                            display: 'inline-flex', alignItems: 'center', gap: '7px',
+                            padding: '10px 18px', borderRadius: '10px', border: 'none',
+                            background: cert.status === 'en_firma' ? '#09843B' : '#0F172A',
+                            color: 'white', fontSize: '13px', fontWeight: 800, cursor: 'pointer',
+                            boxShadow: '0 4px 12px rgba(9,132,59,0.22)',
                           }}
                         >
-                          <Download size={14} /> 1. Descargar .docx
+                          <Eye size={15} />
+                          {cert.status === 'en_firma' ? 'Ver en App y Firmar Digitalmente' : 'Ver Certificado en Pantalla'}
                         </button>
-
-                        {canEdit && (
-                          <label style={{
-                            display: 'inline-flex', alignItems: 'center', gap: '6px',
-                            padding: '9px 16px', borderRadius: '10px',
-                            background: '#09843B', color: 'white', fontSize: '12.5px', fontWeight: 800,
-                            cursor: isUploading ? 'wait' : 'pointer', boxShadow: '0 4px 12px rgba(9,132,59,0.25)',
-                          }}>
-                            {isUploading ? <Loader2 size={14} /> : <Upload size={14} />}
-                            {cert.file_url ? 'Reemplazar Firmado' : '2. Subir Firmado (PDF)'}
-                            <input
-                              type="file"
-                              accept=".pdf,.docx"
-                              disabled={isUploading}
-                              onChange={e => {
-                                const f = e.target.files?.[0];
-                                if (f) handleUploadSignedDocument(cert, f);
-                              }}
-                              style={{ display: 'none' }}
-                            />
-                          </label>
-                        )}
 
                         {cert.file_url && (
                           <a
@@ -774,7 +774,7 @@ export default function CertificatesPage() {
                               color: '#15803D', fontSize: '12.5px', fontWeight: 800, textDecoration: 'none',
                             }}
                           >
-                            Ver Firmado <ExternalLink size={13} />
+                            PDF Publicado <ExternalLink size={13} />
                           </a>
                         )}
 
@@ -1070,20 +1070,34 @@ export default function CertificatesPage() {
                                 </button>
                               )}
 
-                              {/* Action 4: Download .docx draft / re-generate */}
+                              {/* Action 4: Preview in App + Download .docx draft */}
                               {cert.status !== 'solicitado' && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDownloadProjectedDocx(cert)}
-                                  title="Descargar borrador .docx proyectado con QR"
-                                  style={{
-                                    display: 'inline-flex', alignItems: 'center', gap: '4px',
-                                    padding: '6px 9px', borderRadius: '8px', border: '1px solid #CBD5E1',
-                                    background: 'white', color: '#334155', fontSize: '11px', fontWeight: 700, cursor: 'pointer',
-                                  }}
-                                >
-                                  <FileText size={13} /> .docx
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => setViewerQueue({ list: [cert], index: 0 })}
+                                    title="Ver certificado en pantalla y/o aplicar firma digital"
+                                    style={{
+                                      display: 'inline-flex', alignItems: 'center', gap: '4px',
+                                      padding: '6px 9px', borderRadius: '8px', border: '1px solid #CBD5E1',
+                                      background: '#F8FAFC', color: '#0F172A', fontSize: '11px', fontWeight: 800, cursor: 'pointer',
+                                    }}
+                                  >
+                                    <Eye size={13} /> Ver
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDownloadProjectedDocx(cert)}
+                                    title="Descargar borrador .docx proyectado con QR"
+                                    style={{
+                                      display: 'inline-flex', alignItems: 'center', gap: '4px',
+                                      padding: '6px 9px', borderRadius: '8px', border: '1px solid #CBD5E1',
+                                      background: 'white', color: '#334155', fontSize: '11px', fontWeight: 700, cursor: 'pointer',
+                                    }}
+                                  >
+                                    <FileText size={13} /> .docx
+                                  </button>
+                                </>
                               )}
 
                               {/* Action 5: Upload signed PDF directly (e.g. for Jefe de Publicaciones certificates) */}
@@ -1192,6 +1206,32 @@ export default function CertificatesPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* In-App Live Viewer & Digital Signature Modal (Lizyany / Admin) */}
+      {viewerQueue && (
+        <CertificateSignatureModal
+          queue={viewerQueue.list}
+          initialIndex={viewerQueue.index}
+          canSign={isSignatureManager || profile?.role === 'admin' || profile?.role === 'director'}
+          onClose={() => setViewerQueue(null)}
+          onPublished={async () => {
+            await fetchCertificates();
+          }}
+          onObserved={async (certId, note) => {
+            const target = certificates.find(c => c.id === certId);
+            const nextGd = {
+              ...(target?.generated_data || {}),
+              review_notes: note,
+              observed_at: new Date().toISOString(),
+            };
+            await supabase
+              .from('certificates')
+              .update({ status: 'observado', generated_data: nextGd })
+              .eq('id', certId);
+            await fetchCertificates();
+          }}
+        />
       )}
 
       {/* Delete Confirmation */}
