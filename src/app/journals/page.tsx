@@ -8,14 +8,19 @@ import IndexationTimeline from '@/components/IndexationTimeline';
 import MetricsTimeline from '@/components/MetricsTimeline';
 import { JournalProvider, useJournals } from '@/contexts/JournalContext';
 import { useJournalsBoard } from '@/hooks/journals/useJournalsBoard';
+import { useAuth } from '@/contexts/AuthContext';
 
 function JournalsPageContent() {
+  const { profile } = useAuth();
+  const isAdmin = profile?.role === 'admin';
+  const isEditorJefe = profile?.role === 'editor_jefe';
   const board = useJournalsBoard();
   const [filter, setFilter] = useState<'all' | 'cientifica' | 'academica'>('all');
   const [view, setView] = useState<'cards' | 'timeline' | 'metrics'>('cards');
   const [timelineTab, setTimelineTab] = useState<'publindex' | 'scopus'>('publindex');
 
   const filtered = board.filteredJournals.filter(j => {
+    if (isEditorJefe && profile?.journal_id && j.id !== profile.journal_id) return false;
     if (filter !== 'all' && j.type !== filter) return false;
     return true;
   });
@@ -38,11 +43,17 @@ function JournalsPageContent() {
         <div className="flex items-center justify-between">
           <div>
             <h2>Revistas</h2>
-            <p>{scientificCount} científicas · {academicCount} académicas · {scopusCount} en Scopus</p>
+            <p>
+              {isEditorJefe
+                ? 'Gestión e indicadores de tu revista asignada'
+                : `${scientificCount} científicas · ${academicCount} académicas · ${scopusCount} en Scopus`}
+            </p>
           </div>
-          <button className="btn btn-primary" onClick={board.handleOpenCreate}>
-            <Plus size={18} /> Nueva Revista
-          </button>
+          {isAdmin && (
+            <button className="btn btn-primary" onClick={board.handleOpenCreate}>
+              <Plus size={18} /> Nueva Revista
+            </button>
+          )}
         </div>
       </div>
 
@@ -189,17 +200,19 @@ function JournalsPageContent() {
                 </div>
               </Link>
 
-              {/* Delete button */}
-              <button
-                className="btn btn-ghost btn-icon"
-                style={{ position: 'absolute', top: '12px', right: '12px', opacity: 0.3 }}
-                onClick={(e) => { e.preventDefault(); e.stopPropagation(); board.handleDelete(j.id); }}
-                title="Eliminar revista"
-                onMouseEnter={e => (e.currentTarget.style.opacity = '1')}
-                onMouseLeave={e => (e.currentTarget.style.opacity = '0.3')}
-              >
-                <Trash2 size={16} color="var(--error)" />
-              </button>
+              {/* Delete button — admin only */}
+              {isAdmin && (
+                <button
+                  className="btn btn-ghost btn-icon"
+                  style={{ position: 'absolute', top: '12px', right: '12px', opacity: 0.3 }}
+                  onClick={(e) => { e.preventDefault(); e.stopPropagation(); board.handleDelete(j.id); }}
+                  title="Eliminar revista"
+                  onMouseEnter={e => (e.currentTarget.style.opacity = '1')}
+                  onMouseLeave={e => (e.currentTarget.style.opacity = '0.3')}
+                >
+                  <Trash2 size={16} color="var(--error)" />
+                </button>
+              )}
             </div>
           ))}
         </div>}

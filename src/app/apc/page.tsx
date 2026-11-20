@@ -114,7 +114,8 @@ function normalizeResearcherName(name: string): string {
 }
 
 export default function APCPage() {
-  const { profile, hasAccess } = useAuth();
+  const { profile, hasAccess, isReadOnly } = useAuth();
+  const canEdit = !isReadOnly('apc');
   const supabase = useMemo(() => createClient(), []);
 
   // Data states
@@ -150,6 +151,17 @@ export default function APCPage() {
 
       if (!pErr && pData && pData.length > 0) {
         setPayments(pData);
+      } else {
+        // Merge any APC payments synced from Trazabilidad de Artículos (/articulos)
+        const syncRes = await fetch('/api/articles?sync=apc').catch(() => null);
+        if (syncRes && syncRes.ok) {
+          const syncJson = await syncRes.json();
+          if (Array.isArray(syncJson.payments) && syncJson.payments.length > 0) {
+            const base = initialAPCData.payments as APCPayment[];
+            const syncIds = new Set(syncJson.payments.map((x: any) => x.id));
+            setPayments([...(syncJson.payments as APCPayment[]), ...base.filter((b) => !syncIds.has(b.id))]);
+          }
+        }
       }
 
       const { data: bData, error: bErr } = await supabase
@@ -767,32 +779,34 @@ export default function APCPage() {
 
         {/* Actions Buttons */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <button
-            onClick={() => {
-              setBudgetEditYear(selectedYear === 'all' ? 2026 : parseInt(selectedYear));
-              const current = budgets.find(b => b.year === (selectedYear === 'all' ? 2026 : parseInt(selectedYear)));
-              setBudgetEditAmount(current ? current.allocated_budget : 400000000);
-              setShowBudgetModal(true);
-            }}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '9px 15px',
-              borderRadius: '10px',
-              border: '1px solid var(--gray-200)',
-              background: 'white',
-              color: 'var(--gray-700)',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              transition: 'background 0.15s'
-            }}
-            onMouseEnter={e => (e.currentTarget.style.background = 'var(--gray-50)')}
-            onMouseLeave={e => (e.currentTarget.style.background = 'white')}
-          >
-            <SlidersHorizontal size={15} color="#00838F" /> Ajustar Bolsa
-          </button>
+          {canEdit && (
+            <button
+              onClick={() => {
+                setBudgetEditYear(selectedYear === 'all' ? 2026 : parseInt(selectedYear));
+                const current = budgets.find(b => b.year === (selectedYear === 'all' ? 2026 : parseInt(selectedYear)));
+                setBudgetEditAmount(current ? current.allocated_budget : 400000000);
+                setShowBudgetModal(true);
+              }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '9px 15px',
+                borderRadius: '10px',
+                border: '1px solid var(--gray-200)',
+                background: 'white',
+                color: 'var(--gray-700)',
+                fontSize: '13px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                transition: 'background 0.15s'
+              }}
+              onMouseEnter={e => (e.currentTarget.style.background = 'var(--gray-50)')}
+              onMouseLeave={e => (e.currentTarget.style.background = 'white')}
+            >
+              <SlidersHorizontal size={15} color="#00838F" /> Ajustar Bolsa
+            </button>
+          )}
 
           <button
             onClick={handleExportExcel}
@@ -838,28 +852,30 @@ export default function APCPage() {
             <FileText size={15} /> Word
           </button>
 
-          <button
-            onClick={() => setShowNewModal(true)}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '9px 18px',
-              borderRadius: '10px',
-              border: 'none',
-              background: 'linear-gradient(135deg, #09843B, #0ca84b)',
-              color: 'white',
-              fontSize: '13px',
-              fontWeight: 700,
-              cursor: 'pointer',
-              boxShadow: '0 4px 12px rgba(9, 132, 59, 0.25)',
-              transition: 'opacity 0.15s'
-            }}
-            onMouseEnter={e => (e.currentTarget.style.opacity = '0.9')}
-            onMouseLeave={e => (e.currentTarget.style.opacity = '1')}
-          >
-            <Plus size={16} /> + Registrar Pago APC
-          </button>
+          {canEdit && (
+            <button
+              onClick={() => setShowNewModal(true)}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '9px 18px',
+                borderRadius: '10px',
+                border: 'none',
+                background: 'linear-gradient(135deg, #09843B, #0ca84b)',
+                color: 'white',
+                fontSize: '13px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                boxShadow: '0 4px 12px rgba(9, 132, 59, 0.25)',
+                transition: 'opacity 0.15s'
+              }}
+              onMouseEnter={e => (e.currentTarget.style.opacity = '0.9')}
+              onMouseLeave={e => (e.currentTarget.style.opacity = '1')}
+            >
+              <Plus size={16} /> + Registrar Pago APC
+            </button>
+          )}
         </div>
       </div>
 
@@ -2096,28 +2112,32 @@ export default function APCPage() {
                       </div>
                     </td>
                     <td style={{ padding: '14px 16px', textAlign: 'center' }}>
-                      <button
-                        onClick={() => {
-                          setBudgetEditYear(yr);
-                          setBudgetEditAmount(allocated);
-                          setShowBudgetModal(true);
-                        }}
-                        style={{
-                          background: '#F1F8F5',
-                          border: 'none',
-                          color: '#09843B',
-                          padding: '6px 12px',
-                          borderRadius: '8px',
-                          cursor: 'pointer',
-                          fontWeight: 600,
-                          fontSize: '12px',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '4px'
-                        }}
-                      >
-                        <Edit size={13} /> Modificar
-                      </button>
+                      {canEdit ? (
+                        <button
+                          onClick={() => {
+                            setBudgetEditYear(yr);
+                            setBudgetEditAmount(allocated);
+                            setShowBudgetModal(true);
+                          }}
+                          style={{
+                            background: '#F1F8F5',
+                            border: 'none',
+                            color: '#09843B',
+                            padding: '6px 12px',
+                            borderRadius: '8px',
+                            cursor: 'pointer',
+                            fontWeight: 600,
+                            fontSize: '12px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px'
+                          }}
+                        >
+                          <Edit size={13} /> Modificar
+                        </button>
+                      ) : (
+                        <span style={{ fontSize: '12px', color: 'var(--gray-400)' }}>Solo consulta</span>
+                      )}
                     </td>
                   </tr>
                 );

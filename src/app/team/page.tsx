@@ -28,23 +28,27 @@ interface JournalEditor {
 const ROLE_LABELS: Record<string, string> = {
   vicerrector: 'Vicerrector',
   admin: 'Administrador',
-  director: 'Director Editorial',
-  editor_revista: 'Editor de Revista',
-  editor_libros: 'Editor + Libros',
+  director: 'Directivo / Supervisión',
+  coord_proyectos: 'Coord. de Proyectos',
+  editor_libros: 'Gestora Editorial',
+  editor_revista: 'Coeditor(a) de Revista',
+  editor_jefe: 'Editor(a) en Jefe',
   coord_libros: 'Coord. de Libros',
-  mentor: 'Mentor',
-  asistente: 'Asistente',
+  mentor: 'Mentor(a)',
+  asistente: 'Apoyo Editorial',
 };
 
 const ROLE_COLORS: Record<string, { bg: string, color: string }> = {
   vicerrector: { bg: '#FFF8E1', color: '#F57F17' },
   admin: { bg: '#FFEBEE', color: '#D32F2F' },
   director: { bg: '#F3E5F5', color: '#7B1FA2' },
-  editor_revista: { bg: '#E3F2FD', color: '#1565C0' },
+  coord_proyectos: { bg: '#E0F7FA', color: '#00838F' },
   editor_libros: { bg: '#E0F2F1', color: '#00695C' },
+  editor_revista: { bg: '#E3F2FD', color: '#1565C0' },
+  editor_jefe: { bg: '#E8F5E9', color: '#2E7D32' },
   coord_libros: { bg: '#FFF3E0', color: '#E65100' },
   mentor: { bg: '#E1F5FE', color: '#0277BD' },
-  asistente: { bg: '#F5F5F5', color: '#616161' },
+  asistente: { bg: '#ECEFF1', color: '#546E7A' },
 };
 
 function MemberCard({ member }: { member: TeamMember }) {
@@ -275,6 +279,7 @@ export default function TeamPage() {
       const allJournals = [...new Set([...byEmail, ...byName, ...byCoEditor])];
       return {
         ...p,
+        role: p.email?.toLowerCase()?.trim() === 'fernando.penaranda@unisimon.edu.co' ? 'coord_proyectos' : p.role,
         task_count: taskCounts[p.id] || 0,
         journals: allJournals,
       };
@@ -336,10 +341,15 @@ export default function TeamPage() {
   };
 
   const isEquipo = (m: TeamMember) => {
+    if (m.role === 'editor_jefe') return false;
+    const editorEmails = new Set(editors.map(e => e.editor_email?.toLowerCase()?.trim()).filter(Boolean));
+    if (editorEmails.has(m.email?.toLowerCase()?.trim()) && !m.email?.toLowerCase()?.includes('yessica') && !m.email?.toLowerCase()?.includes('alejandro') && !m.email?.toLowerCase()?.includes('heidy') && !m.email?.toLowerCase()?.includes('jair') && !m.email?.toLowerCase()?.includes('wendy')) {
+      return false;
+    }
     return !isVicerrector(m) && !isDirectora(m) && !isJefatura(m);
   };
 
-  // Hardcoded leaders that don't have DB accounts but should be displayed
+  // Fallback entries displayed even if DB account has not been provisioned yet
   const hardcodedLeaders: TeamMember[] = [
     {
       id: 'static-luis',
@@ -356,6 +366,15 @@ export default function TeamPage() {
       email: 'nataly.galan@unisimon.edu.co',
       avatar_url: null,
       role: 'director',
+      active: true,
+      task_count: 0
+    },
+    {
+      id: 'static-fernando',
+      full_name: 'Fernando Alberto Peñaranda',
+      email: 'fernando.penaranda@unisimon.edu.co',
+      avatar_url: null,
+      role: 'coord_proyectos',
       active: true,
       task_count: 0
     }
@@ -375,13 +394,15 @@ export default function TeamPage() {
 
   const getFilteredDb = (filterFn: (m: TeamMember) => boolean) => filteredMembers.filter(filterFn);
 
-  // Helper to combine static + db avoiding duplicates
+  // Helper to combine static + db avoiding duplicates (preferring DB record if present)
   const combineSection = (staticMembers: TeamMember[], dbMembers: TeamMember[]) => {
-    const combined = [...staticMembers];
-    dbMembers.forEach(dbm => {
-      if (!combined.find(hm => hm.full_name.toLowerCase().includes(dbm.full_name.toLowerCase()))) {
-        combined.push(dbm);
-      }
+    const combined: TeamMember[] = [...dbMembers];
+    staticMembers.forEach(sm => {
+      const exists = combined.some(dbm =>
+        dbm.email?.toLowerCase()?.trim() === sm.email?.toLowerCase()?.trim() ||
+        sm.full_name.toLowerCase().includes((dbm.full_name || '').toLowerCase())
+      );
+      if (!exists) combined.push(sm);
     });
     return combined;
   };
@@ -389,7 +410,7 @@ export default function TeamPage() {
   const vicerrectorMembers = combineSection(filteredHardcoded.filter(isVicerrector), getFilteredDb(isVicerrector));
   const directoraMembers = combineSection(filteredHardcoded.filter(isDirectora), getFilteredDb(isDirectora));
   const jefaturaMembers = getFilteredDb(isJefatura);
-  const equipoMembers = getFilteredDb(isEquipo);
+  const equipoMembers = combineSection(filteredHardcoded.filter(isEquipo), getFilteredDb(isEquipo));
 
   return (
     <>

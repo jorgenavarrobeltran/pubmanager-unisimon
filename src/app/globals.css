@@ -759,7 +759,8 @@ body {
   animation: fadeIn 200ms ease;
 }
 
-.modal-content {
+.modal-content,
+.modal {
   background: white;
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-xl);

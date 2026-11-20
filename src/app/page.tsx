@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
 import { BookOpen, Library, GraduationCap, DollarSign, Award, TrendingUp, ArrowUpRight, ArrowDownRight, Calendar, ExternalLink } from 'lucide-react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
@@ -24,6 +25,11 @@ interface DashboardData {
 }
 
 export default function DashboardPage() {
+  const { profile, hasAccess } = useAuth();
+  const canSeeFinances = hasAccess('finances');
+  const canSeeJournals = hasAccess('journals');
+  const canSeePlanner = hasAccess('planner');
+  const canSeeAlerts = profile?.role === 'admin' || profile?.role === 'editor_libros' || profile?.role === 'editor_revista';
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -35,23 +41,33 @@ export default function DashboardPage() {
         { data: journals },
         { data: books },
         { data: certificates },
-        { data: targets },
-        { data: incomes },
-        { data: expenses },
+        targetsRes,
+        incomesRes,
+        expensesRes,
         { data: latestIdx },
       ] = await Promise.all([
         supabase.from('journals').select('id, name, type, issn_print, issn_online, area, h_index, status'),
         supabase.from('books').select('id', { count: 'exact', head: true }),
         supabase.from('certificates').select('id', { count: 'exact', head: true }),
-        supabase.from('revenue_targets').select('*').eq('year', new Date().getFullYear()).single(),
-        supabase.from('external_services').select('amount').in('status', ['facturado', 'pagado']),
-        supabase.from('expenses').select('amount'),
+        canSeeFinances
+          ? supabase.from('revenue_targets').select('*').eq('year', new Date().getFullYear()).single()
+          : Promise.resolve({ data: null }),
+        canSeeFinances
+          ? supabase.from('external_services').select('amount').in('status', ['facturado', 'pagado'])
+          : Promise.resolve({ data: null }),
+        canSeeFinances
+          ? supabase.from('expenses').select('amount')
+          : Promise.resolve({ data: null }),
         supabase.from('journal_indexations')
           .select('journal_id, indexer, category, year, subject_category, journals!inner(name)')
           .in('indexer', ['scopus', 'publindex'])
           .order('year', { ascending: false })
           .limit(50),
       ]);
+
+      const targets = targetsRes.data;
+      const incomes = incomesRes.data;
+      const expenses = expensesRes.data;
 
       const scientificJournals = journals?.filter((j: any) => j.type === 'cientifica') || [];
       const academicJournals = journals?.filter((j: any) => j.type === 'academica') || [];
@@ -160,6 +176,32 @@ export default function DashboardPage() {
       </div>
 
       <div className="page-content">
+        {profile?.role === 'gestor_firmas' && (
+          <div style={{
+            background: 'linear-gradient(135deg, #FCE4EC, #FFF8E1)',
+            borderRadius: 'var(--radius-lg)',
+            padding: '20px 24px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '16px',
+            marginBottom: '24px',
+            border: '1px solid #F48FB1',
+          }}>
+            <span style={{ fontSize: '30px' }}>✍️</span>
+            <div>
+              <p style={{ fontWeight: 700, color: '#880E4F', fontSize: '15px' }}>
+                Bandeja de Revisión y Firma — Vicerrectoría de Investigación, Extensión e Innovación
+              </p>
+              <p style={{ fontSize: '13px', color: '#6A1B4D' }}>
+                Revisa los certificados proyectados por el Departamento de Publicaciones, consulta sus soportes adjuntos y carga los documentos con la firma del Vicerrector.
+              </p>
+            </div>
+            <Link href="/certificates" className="btn btn-primary btn-sm" style={{ marginLeft: 'auto', flexShrink: 0 }}>
+              Ir a Bandeja de Firmas
+            </Link>
+          </div>
+        )}
+
         {/* Alert: Publindex results */}
         <div style={{
           background: 'linear-gradient(135deg, #E3F2FD, #E8F5E9)',
@@ -180,9 +222,11 @@ export default function DashboardPage() {
               Se han publicado los resultados finales de la Convocatoria 977 de Publindex. La categorización de las revistas se mantiene ratificada sin cambios frente a los preliminares.
             </p>
           </div>
-          <Link href="/journals" className="btn btn-primary btn-sm" style={{ marginLeft: 'auto', flexShrink: 0 }}>
-            Ver Revistas
-          </Link>
+          {canSeeJournals && (
+            <Link href="/journals" className="btn btn-primary btn-sm" style={{ marginLeft: 'auto', flexShrink: 0 }}>
+              Ver Revistas
+            </Link>
+          )}
         </div>
 
         {/* KPI Cards */}
@@ -232,59 +276,63 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Revenue Progress */}
-        <div className="card mb-6">
-          <div className="card-header">
-            <h3>💰 Meta de Ingresos 2026</h3>
-            <span className="badge badge-info">{formatCOP(data.revenueTarget)}</span>
-          </div>
-          <div className="card-body">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <span style={{ fontSize: '13px', color: 'var(--gray-500)' }}>Recaudado</span>
-                <div style={{ fontSize: '24px', fontWeight: 800, color: 'var(--primary)' }}>
-                  {formatCOP(data.totalIncome)}
-                </div>
-              </div>
-              <div style={{ textAlign: 'right' }}>
-                <span style={{ fontSize: '13px', color: 'var(--gray-500)' }}>Gastos</span>
-                <div style={{ fontSize: '20px', fontWeight: 700, color: 'var(--error)' }}>
-                  {formatCOP(data.totalExpenses)}
-                </div>
-              </div>
+        {/* Revenue Progress — admin only */}
+        {canSeeFinances && (
+          <div className="card mb-6">
+            <div className="card-header">
+              <h3>💰 Meta de Ingresos 2026</h3>
+              <span className="badge badge-info">{formatCOP(data.revenueTarget)}</span>
             </div>
-            <div style={{
-              height: '12px',
-              background: 'var(--gray-200)',
-              borderRadius: '6px',
-              overflow: 'hidden',
-              position: 'relative',
-            }}>
+            <div className="card-body">
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <span style={{ fontSize: '13px', color: 'var(--gray-500)' }}>Recaudado</span>
+                  <div style={{ fontSize: '24px', fontWeight: 800, color: 'var(--primary)' }}>
+                    {formatCOP(data.totalIncome)}
+                  </div>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <span style={{ fontSize: '13px', color: 'var(--gray-500)' }}>Gastos</span>
+                  <div style={{ fontSize: '20px', fontWeight: 700, color: 'var(--error)' }}>
+                    {formatCOP(data.totalExpenses)}
+                  </div>
+                </div>
+              </div>
               <div style={{
-                height: '100%',
-                width: `${Math.min(revenuePercent, 100)}%`,
-                background: revenuePercent >= 100
-                  ? 'linear-gradient(90deg, var(--primary), var(--primary-light))'
-                  : revenuePercent >= 50
-                    ? 'linear-gradient(90deg, var(--accent), var(--accent-light))'
-                    : 'linear-gradient(90deg, var(--error), #EF5350)',
+                height: '12px',
+                background: 'var(--gray-200)',
                 borderRadius: '6px',
-                transition: 'width 1s ease-out',
-              }} />
+                overflow: 'hidden',
+                position: 'relative',
+              }}>
+                <div style={{
+                  height: '100%',
+                  width: `${Math.min(revenuePercent, 100)}%`,
+                  background: revenuePercent >= 100
+                    ? 'linear-gradient(90deg, var(--primary), var(--primary-light))'
+                    : revenuePercent >= 50
+                      ? 'linear-gradient(90deg, var(--accent), var(--accent-light))'
+                      : 'linear-gradient(90deg, var(--error), #EF5350)',
+                  borderRadius: '6px',
+                  transition: 'width 1s ease-out',
+                }} />
+              </div>
+              <p style={{ fontSize: '12px', color: 'var(--gray-400)', marginTop: '8px', textAlign: 'right' }}>
+                {revenuePercent}% de la meta
+              </p>
             </div>
-            <p style={{ fontSize: '12px', color: 'var(--gray-400)', marginTop: '8px', textAlign: 'right' }}>
-              {revenuePercent}% de la meta
-            </p>
           </div>
-        </div>
+        )}
 
         {/* Journals Grid */}
         <div className="card">
           <div className="card-header">
             <h3>📚 Estado de Revistas</h3>
-            <Link href="/journals" className="btn btn-ghost btn-sm">
-              Ver todas <ArrowUpRight size={14} />
-            </Link>
+            {canSeeJournals && (
+              <Link href="/journals" className="btn btn-ghost btn-sm">
+                Ver todas <ArrowUpRight size={14} />
+              </Link>
+            )}
           </div>
           <div className="card-body" style={{ padding: 0 }}>
             <table className="data-table">
@@ -299,16 +347,22 @@ export default function DashboardPage() {
                 </tr>
               </thead>
               <tbody>
-                {data.journals.map(j => {
+                {data.journals
+                  .filter(j => !(profile?.role === 'editor_jefe' && profile.journal_id && j.id !== profile.journal_id))
+                  .map(j => {
                   const scopusData = bestQuartiles.get(j.name);
                   const publindex = latestPublindex.get(j.name);
 
                   return (
                     <tr key={j.id}>
                       <td>
-                        <Link href={`/journals/${j.id}`} style={{ color: 'var(--gray-900)', fontWeight: 600, textDecoration: 'none' }}>
-                          {j.name}
-                        </Link>
+                        {canSeeJournals ? (
+                          <Link href={`/journals/${j.id}`} style={{ color: 'var(--gray-900)', fontWeight: 600, textDecoration: 'none' }}>
+                            {j.name}
+                          </Link>
+                        ) : (
+                          <span style={{ color: 'var(--gray-900)', fontWeight: 600 }}>{j.name}</span>
+                        )}
                       </td>
                       <td>
                         <span className={`badge ${j.type === 'cientifica' ? 'badge-info' : 'badge-neutral'}`}>
@@ -361,10 +415,12 @@ export default function DashboardPage() {
         </div>
 
         {/* Bottom Section */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(350px, 1fr))', gap: '24px', marginTop: '24px' }}>
-          <DashboardTasks />
-          <AlertsPanel />
-        </div>
+        {(canSeePlanner || canSeeAlerts) && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(350px, 1fr))', gap: '24px', marginTop: '24px' }}>
+            {canSeePlanner && <DashboardTasks />}
+            {canSeeAlerts && <AlertsPanel />}
+          </div>
+        )}
       </div>
     </>
   );

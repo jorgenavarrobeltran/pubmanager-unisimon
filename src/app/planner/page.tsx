@@ -99,8 +99,18 @@ export default function PlannerPage() {
 
   useEffect(() => { loadData(); }, [loadData]);
 
-  // ─── Filtered Tasks ───
+  // ─── Filtered Tasks (scoped by role) ───
   const filteredTasks = tasks.filter(t => {
+    if (profile && profile.role !== 'admin' && profile.role !== 'editor_libros') {
+      const isMine = t.assigned_to === profile.id || t.created_by === profile.id;
+      const isMyJournal = Boolean(profile.journal_id && t.journal_id === profile.journal_id);
+      if (profile.role === 'editor_jefe' || profile.role === 'editor_revista') {
+        if (!isMine && !isMyJournal) return false;
+      } else {
+        // coord_proyectos, asistente, etc. see their own tasks
+        if (!isMine) return false;
+      }
+    }
     if (filterUser && t.assigned_to !== filterUser) return false;
     if (filterPriority && t.priority !== filterPriority) return false;
     if (filterCategory && t.category !== filterCategory) return false;

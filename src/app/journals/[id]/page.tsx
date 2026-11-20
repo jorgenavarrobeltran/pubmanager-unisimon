@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
 import Link from 'next/link';
 import { ArrowLeft, ExternalLink, Plus, Pencil, Trash2, TrendingUp, BarChart3, FileText } from 'lucide-react';
 import JournalForm from '@/components/JournalForm';
@@ -60,6 +61,8 @@ export default function JournalDetailPage() {
   const params = useParams();
   const router = useRouter();
   const journalId = params.id as string;
+  const { canEditJournal } = useAuth();
+  const canEdit = canEditJournal(journalId);
   const [journal, setJournal] = useState<JournalDetail | null>(null);
   const [indexations, setIndexations] = useState<Indexation[]>([]);
   const [links, setLinks] = useState<JournalLink[]>([]);
@@ -181,9 +184,11 @@ export default function JournalDetailPage() {
             </p>
           </div>
           <div className="flex gap-2">
-            <button className="btn btn-secondary btn-sm" onClick={() => setShowEditJournal(true)}>
-              <Pencil size={14} /> Editar
-            </button>
+            {canEdit && (
+              <button className="btn btn-secondary btn-sm" onClick={() => setShowEditJournal(true)}>
+                <Pencil size={14} /> Editar
+              </button>
+            )}
             {journal.ojs_url && (
               <a href={journal.ojs_url} target="_blank" rel="noopener" className="btn btn-secondary btn-sm">
                 <ExternalLink size={14} /> OJS
@@ -308,9 +313,11 @@ export default function JournalDetailPage() {
                 Publindex ({publindexData.length})
               </button>
             </div>
-            <button className="btn btn-primary btn-sm" onClick={() => setShowAddIndexation(true)}>
-              <Plus size={14} /> Agregar Indexación
-            </button>
+            {canEdit && (
+              <button className="btn btn-primary btn-sm" onClick={() => setShowAddIndexation(true)}>
+                <Plus size={14} /> Agregar Indexación
+              </button>
+            )}
           </div>
           <div className="card-body">
             {activeTab === 'scopus' && (
@@ -320,9 +327,11 @@ export default function JournalDetailPage() {
                     <div className="empty-icon">🔎</div>
                     <h3>Sin datos de Scopus</h3>
                     <p>Agrega el historial de cuartiles Scopus para esta revista</p>
-                    <button className="btn btn-primary btn-sm" onClick={() => setShowAddIndexation(true)}>
-                      <Plus size={14} /> Agregar
-                    </button>
+                    {canEdit && (
+                      <button className="btn btn-primary btn-sm" onClick={() => setShowAddIndexation(true)}>
+                        <Plus size={14} /> Agregar
+                      </button>
+                    )}
                   </div>
                 ) : (
                   Array.from(scopusGroups.entries()).map(([subject, items]) => (
@@ -357,22 +366,24 @@ export default function JournalDetailPage() {
                             <span style={{ fontSize: '12px', color: 'var(--gray-500)' }}>
                               {item.year}
                             </span>
-                            <button
-                              onClick={(e) => { e.stopPropagation(); setDeleteIndexation(item); }}
-                              style={{
-                                position: 'absolute', top: '-6px', right: '-6px',
-                                width: '20px', height: '20px', borderRadius: '50%',
-                                background: 'var(--error)', color: 'white',
-                                border: 'none', cursor: 'pointer',
-                                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                fontSize: '11px', fontWeight: 700,
-                                opacity: 0, transition: 'opacity 0.15s',
-                              }}
-                              onMouseEnter={e => (e.currentTarget.style.opacity = '1')}
-                              onMouseLeave={e => (e.currentTarget.style.opacity = '0')}
-                            >
-                              ✕
-                            </button>
+                            {canEdit && (
+                              <button
+                                onClick={(e) => { e.stopPropagation(); setDeleteIndexation(item); }}
+                                style={{
+                                  position: 'absolute', top: '-6px', right: '-6px',
+                                  width: '20px', height: '20px', borderRadius: '50%',
+                                  background: 'var(--error)', color: 'white',
+                                  border: 'none', cursor: 'pointer',
+                                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                  fontSize: '11px', fontWeight: 700,
+                                  opacity: 0, transition: 'opacity 0.15s',
+                                }}
+                                onMouseEnter={e => (e.currentTarget.style.opacity = '1')}
+                                onMouseLeave={e => (e.currentTarget.style.opacity = '0')}
+                              >
+                                ✕
+                              </button>
+                            )}
                           </div>
                         ))}
                       </div>
@@ -389,9 +400,11 @@ export default function JournalDetailPage() {
                     <div className="empty-icon">📋</div>
                     <h3>Sin datos de Publindex</h3>
                     <p>Agrega el historial de categorización Publindex</p>
-                    <button className="btn btn-primary btn-sm" onClick={() => setShowAddIndexation(true)}>
-                      <Plus size={14} /> Agregar
-                    </button>
+                    {canEdit && (
+                      <button className="btn btn-primary btn-sm" onClick={() => setShowAddIndexation(true)}>
+                        <Plus size={14} /> Agregar
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
@@ -411,22 +424,24 @@ export default function JournalDetailPage() {
                           <span style={{ color: 'white', fontWeight: 700, fontSize: '13px' }}>{item.category}</span>
                         </div>
                         <span style={{ fontSize: '10px', color: 'var(--gray-500)' }}>{item.year}</span>
-                        <button
-                          onClick={(e) => { e.stopPropagation(); setDeleteIndexation(item); }}
-                          style={{
-                            position: 'absolute', top: '-8px', right: '-8px',
-                            width: '18px', height: '18px', borderRadius: '50%',
-                            background: 'var(--error)', color: 'white',
-                            border: 'none', cursor: 'pointer',
-                            fontSize: '10px', fontWeight: 700,
-                            opacity: 0, transition: 'opacity 0.15s',
-                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                          }}
-                          onMouseEnter={e => (e.currentTarget.style.opacity = '1')}
-                          onMouseLeave={e => (e.currentTarget.style.opacity = '0')}
-                        >
-                          ✕
-                        </button>
+                        {canEdit && (
+                          <button
+                            onClick={(e) => { e.stopPropagation(); setDeleteIndexation(item); }}
+                            style={{
+                              position: 'absolute', top: '-8px', right: '-8px',
+                              width: '18px', height: '18px', borderRadius: '50%',
+                              background: 'var(--error)', color: 'white',
+                              border: 'none', cursor: 'pointer',
+                              fontSize: '10px', fontWeight: 700,
+                              opacity: 0, transition: 'opacity 0.15s',
+                              display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            }}
+                            onMouseEnter={e => (e.currentTarget.style.opacity = '1')}
+                            onMouseLeave={e => (e.currentTarget.style.opacity = '0')}
+                          >
+                            ✕
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -459,9 +474,11 @@ export default function JournalDetailPage() {
                         </span>
                       </td>
                       <td>
-                        <button className="btn btn-ghost btn-icon" onClick={() => setDeleteIndexation(item)}>
-                          <Trash2 size={14} color="var(--error)" />
-                        </button>
+                        {canEdit && (
+                          <button className="btn btn-ghost btn-icon" onClick={() => setDeleteIndexation(item)}>
+                            <Trash2 size={14} color="var(--error)" />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -475,9 +492,11 @@ export default function JournalDetailPage() {
         <div className="card mb-6">
           <div className="card-header">
             <h3>📈 Evolución de Métricas</h3>
-            <button className="btn btn-primary btn-sm" onClick={() => setShowAddMetric(true)}>
-              <Plus size={14} /> Agregar Métricas
-            </button>
+            {canEdit && (
+              <button className="btn btn-primary btn-sm" onClick={() => setShowAddMetric(true)}>
+                <Plus size={14} /> Agregar Métricas
+              </button>
+            )}
           </div>
           <div className="card-body">
             {metrics.length === 0 ? (
@@ -485,9 +504,11 @@ export default function JournalDetailPage() {
                 <div className="empty-icon">📈</div>
                 <h3>Sin métricas</h3>
                 <p>Agrega SJR, CiteScore o Impact Factor por año</p>
-                <button className="btn btn-primary btn-sm" onClick={() => setShowAddMetric(true)}>
-                  <Plus size={14} /> Agregar
-                </button>
+                {canEdit && (
+                  <button className="btn btn-primary btn-sm" onClick={() => setShowAddMetric(true)}>
+                    <Plus size={14} /> Agregar
+                  </button>
+                )}
               </div>
             ) : (
               <>
@@ -508,21 +529,23 @@ export default function JournalDetailPage() {
                           transition: 'height 0.5s ease',
                         }} />
                         <span style={{ fontSize: '11px', color: 'var(--gray-500)' }}>{m.year}</span>
-                        <button
-                          onClick={() => setDeleteMetric(m)}
-                          style={{
-                            position: 'absolute', top: '-12px', right: '0',
-                            width: '18px', height: '18px', borderRadius: '50%',
-                            background: 'var(--error)', color: 'white',
-                            border: 'none', cursor: 'pointer', fontSize: '10px',
-                            opacity: 0, transition: 'opacity 0.15s',
-                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                          }}
-                          onMouseEnter={e => (e.currentTarget.style.opacity = '1')}
-                          onMouseLeave={e => (e.currentTarget.style.opacity = '0')}
-                        >
-                          ✕
-                        </button>
+                        {canEdit && (
+                          <button
+                            onClick={() => setDeleteMetric(m)}
+                            style={{
+                              position: 'absolute', top: '-12px', right: '0',
+                              width: '18px', height: '18px', borderRadius: '50%',
+                              background: 'var(--error)', color: 'white',
+                              border: 'none', cursor: 'pointer', fontSize: '10px',
+                              opacity: 0, transition: 'opacity 0.15s',
+                              display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            }}
+                            onMouseEnter={e => (e.currentTarget.style.opacity = '1')}
+                            onMouseLeave={e => (e.currentTarget.style.opacity = '0')}
+                          >
+                            ✕
+                          </button>
+                        )}
                       </div>
                     );
                   })}
@@ -554,9 +577,11 @@ export default function JournalDetailPage() {
         <div className="card">
           <div className="card-header">
             <h3>🔗 Enlaces Externos</h3>
-            <button className="btn btn-primary btn-sm" onClick={() => setShowAddLink(true)}>
-              <Plus size={14} /> Agregar Enlace
-            </button>
+            {canEdit && (
+              <button className="btn btn-primary btn-sm" onClick={() => setShowAddLink(true)}>
+                <Plus size={14} /> Agregar Enlace
+              </button>
+            )}
           </div>
           <div className="card-body">
             {links.length === 0 && !journal.ojs_url ? (
@@ -564,9 +589,11 @@ export default function JournalDetailPage() {
                 <div className="empty-icon">🔗</div>
                 <h3>Sin enlaces</h3>
                 <p>Agrega enlaces a SCImago, Scopus, Google Scholar, etc.</p>
-                <button className="btn btn-primary btn-sm" onClick={() => setShowAddLink(true)}>
-                  <Plus size={14} /> Agregar
-                </button>
+                {canEdit && (
+                  <button className="btn btn-primary btn-sm" onClick={() => setShowAddLink(true)}>
+                    <Plus size={14} /> Agregar
+                  </button>
+                )}
               </div>
             ) : (
               <div className="flex gap-3" style={{ flexWrap: 'wrap' }}>
@@ -585,9 +612,11 @@ export default function JournalDetailPage() {
                     <a href={l.url} target="_blank" rel="noopener" className="btn btn-secondary btn-sm">
                       <ExternalLink size={14} /> {l.label || indexerLabel(l.link_type)}
                     </a>
-                    <button className="btn btn-ghost btn-icon" style={{ width: '28px', height: '28px' }} onClick={() => setDeleteLink(l)}>
-                      <Trash2 size={12} color="var(--error)" />
-                    </button>
+                    {canEdit && (
+                      <button className="btn btn-ghost btn-icon" style={{ width: '28px', height: '28px' }} onClick={() => setDeleteLink(l)}>
+                        <Trash2 size={12} color="var(--error)" />
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>

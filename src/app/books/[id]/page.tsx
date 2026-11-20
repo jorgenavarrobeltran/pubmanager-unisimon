@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
 import Link from 'next/link';
 import { ArrowLeft, Plus, Pencil, Trash2, UserPlus, ChevronRight, GripVertical, ExternalLink } from 'lucide-react';
 import { BOOK_STAGES, BOOK_STATUSES, BOOK_TYPES, EDITION_TYPES } from '@/lib/constants';
@@ -37,6 +38,8 @@ interface Author {
 export default function BookDetailPage() {
   const params = useParams();
   const bookId = params.id as string;
+  const { isReadOnly } = useAuth();
+  const canEdit = !isReadOnly('books');
   const [book, setBook] = useState<BookDetail | null>(null);
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [authors, setAuthors] = useState<Author[]>([]);
@@ -173,6 +176,7 @@ export default function BookDetailPage() {
   };
 
   const advanceStage = async (newStage: string) => {
+    if (!canEdit) return;
     const supabase = createClient();
     await supabase.from('books').update({ current_stage: newStage }).eq('id', bookId);
     loadData();
@@ -229,9 +233,11 @@ export default function BookDetailPage() {
               </a>
             )}
           </div>
-          <button className="btn btn-secondary btn-sm" onClick={() => setShowEditBook(true)}>
-            <Pencil size={14} /> Editar
-          </button>
+          {canEdit && (
+            <button className="btn btn-secondary btn-sm" onClick={() => setShowEditBook(true)}>
+              <Pencil size={14} /> Editar
+            </button>
+          )}
         </div>
       </div>
 
@@ -319,9 +325,11 @@ export default function BookDetailPage() {
         <div className="card mb-6">
           <div className="card-header">
             <h3>👥 Autores del Libro</h3>
-            <button className="btn btn-primary btn-sm" onClick={() => setAuthorTarget({ type: 'book', id: bookId })}>
-              <UserPlus size={14} /> Agregar Autor
-            </button>
+            {canEdit && (
+              <button className="btn btn-primary btn-sm" onClick={() => setAuthorTarget({ type: 'book', id: bookId })}>
+                <UserPlus size={14} /> Agregar Autor
+              </button>
+            )}
           </div>
           <div className="card-body" style={{ padding: authors.length === 0 ? undefined : 0 }}>
             {authors.length === 0 ? (
@@ -329,9 +337,11 @@ export default function BookDetailPage() {
                 <div className="empty-icon">👤</div>
                 <h3>Sin autores asignados</h3>
                 <p>Busca personas por nombre o cédula, o crea un nuevo registro.</p>
-                <button className="btn btn-primary btn-sm" onClick={() => setAuthorTarget({ type: 'book', id: bookId })}>
-                  <UserPlus size={14} /> Agregar
-                </button>
+                {canEdit && (
+                  <button className="btn btn-primary btn-sm" onClick={() => setAuthorTarget({ type: 'book', id: bookId })}>
+                    <UserPlus size={14} /> Agregar
+                  </button>
+                )}
               </div>
             ) : (
               <table className="data-table">
@@ -344,9 +354,11 @@ export default function BookDetailPage() {
                       <td><span className="badge badge-neutral">{a.role || 'autor'}</span></td>
                       <td style={{ fontSize: '13px', color: 'var(--gray-500)' }}>{a.institution || '—'}</td>
                       <td>
-                        <button className="btn btn-ghost btn-icon" onClick={() => setDeleteAuthor(a)}>
-                          <Trash2 size={14} color="var(--error)" />
-                        </button>
+                        {canEdit && (
+                          <button className="btn btn-ghost btn-icon" onClick={() => setDeleteAuthor(a)}>
+                            <Trash2 size={14} color="var(--error)" />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -360,9 +372,11 @@ export default function BookDetailPage() {
         <div className="card mb-6">
           <div className="card-header">
             <h3>📑 Capítulos</h3>
-            <button className="btn btn-primary btn-sm" onClick={() => setShowAddChapter(true)}>
-              <Plus size={14} /> Agregar Capítulo
-            </button>
+            {canEdit && (
+              <button className="btn btn-primary btn-sm" onClick={() => setShowAddChapter(true)}>
+                <Plus size={14} /> Agregar Capítulo
+              </button>
+            )}
           </div>
           <div className="card-body" style={{ padding: chapters.length === 0 ? undefined : 0 }}>
             {chapters.length === 0 ? (
@@ -370,19 +384,21 @@ export default function BookDetailPage() {
                 <div className="empty-icon">📄</div>
                 <h3>Sin capítulos</h3>
                 <p>Agrega capítulos para libros compilatorios o de memorias.</p>
-                <button className="btn btn-primary btn-sm" onClick={() => setShowAddChapter(true)}>
-                  <Plus size={14} /> Agregar Capítulo
-                </button>
+                {canEdit && (
+                  <button className="btn btn-primary btn-sm" onClick={() => setShowAddChapter(true)}>
+                    <Plus size={14} /> Agregar Capítulo
+                  </button>
+                )}
               </div>
             ) : (
               <div>
                 {chapters.map((ch, idx) => (
                   <div
                     key={ch.id}
-                    draggable
-                    onDragStart={() => handleDragStart(idx)}
-                    onDragOver={(e) => handleDragOver(e, idx)}
-                    onDrop={() => handleDrop(idx)}
+                    draggable={canEdit}
+                    onDragStart={() => canEdit && handleDragStart(idx)}
+                    onDragOver={(e) => canEdit && handleDragOver(e, idx)}
+                    onDrop={() => canEdit && handleDrop(idx)}
                     onDragEnd={handleDragEnd}
                     style={{
                       opacity: dragIdx === idx ? 0.4 : 1,
@@ -404,16 +420,18 @@ export default function BookDetailPage() {
                       }}
                     >
                       {/* Drag handle */}
-                      <div
-                        style={{
-                          cursor: 'grab', color: 'var(--gray-300)', display: 'flex',
-                          alignItems: 'center', padding: '4px 0',
-                        }}
-                        title="Arrastra para reordenar"
-                        onMouseDown={e => e.stopPropagation()}
-                      >
-                        <GripVertical size={16} />
-                      </div>
+                      {canEdit && (
+                        <div
+                          style={{
+                            cursor: 'grab', color: 'var(--gray-300)', display: 'flex',
+                            alignItems: 'center', padding: '4px 0',
+                          }}
+                          title="Arrastra para reordenar"
+                          onMouseDown={e => e.stopPropagation()}
+                        >
+                          <GripVertical size={16} />
+                        </div>
+                      )}
                       <ChevronRight size={16} style={{
                         color: 'var(--gray-400)',
                         transform: expandedChapter === ch.id ? 'rotate(90deg)' : 'none',
@@ -427,12 +445,16 @@ export default function BookDetailPage() {
                       {ch.start_page && ch.end_page && (
                         <span style={{ fontSize: '11px', color: 'var(--gray-400)' }}>pp. {ch.start_page}-{ch.end_page}</span>
                       )}
-                      <button className="btn btn-ghost btn-icon" onClick={(e) => { e.stopPropagation(); setEditChapter(ch); }} title="Editar capítulo">
-                        <Pencil size={14} color="var(--gray-500)" />
-                      </button>
-                      <button className="btn btn-ghost btn-icon" onClick={(e) => { e.stopPropagation(); setDeleteChapter(ch); }} title="Eliminar capítulo">
-                        <Trash2 size={14} color="var(--error)" />
-                      </button>
+                      {canEdit && (
+                        <>
+                          <button className="btn btn-ghost btn-icon" onClick={(e) => { e.stopPropagation(); setEditChapter(ch); }} title="Editar capítulo">
+                            <Pencil size={14} color="var(--gray-500)" />
+                          </button>
+                          <button className="btn btn-ghost btn-icon" onClick={(e) => { e.stopPropagation(); setDeleteChapter(ch); }} title="Eliminar capítulo">
+                            <Trash2 size={14} color="var(--error)" />
+                          </button>
+                        </>
+                      )}
                     </div>
 
                     {/* Expanded chapter authors */}
@@ -440,9 +462,11 @@ export default function BookDetailPage() {
                       <div style={{ padding: '12px 16px 12px 52px', background: 'var(--gray-50)', borderBottom: '1px solid var(--gray-100)' }}>
                         <div className="flex items-center justify-between mb-4">
                           <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--gray-500)' }}>Autores del capítulo</span>
-                          <button className="btn btn-ghost btn-sm" onClick={() => setAuthorTarget({ type: 'chapter', id: ch.id })}>
-                            <UserPlus size={12} /> Agregar
-                          </button>
+                          {canEdit && (
+                            <button className="btn btn-ghost btn-sm" onClick={() => setAuthorTarget({ type: 'chapter', id: ch.id })}>
+                              <UserPlus size={12} /> Agregar
+                            </button>
+                          )}
                         </div>
                         {(!chapterAuthors[ch.id] || chapterAuthors[ch.id].length === 0) ? (
                           <p style={{ fontSize: '12px', color: 'var(--gray-400)' }}>Sin autores asignados a este capítulo</p>
@@ -455,17 +479,19 @@ export default function BookDetailPage() {
                                   {a.cedula && <span style={{ fontSize: '11px', color: 'var(--gray-400)', fontFamily: 'monospace' }}>CC: {a.cedula}</span>}
                                   <span className="badge badge-neutral" style={{ fontSize: '10px' }}>{a.role || 'autor'}</span>
                                 </div>
-                                <button
-                                  className="btn btn-ghost btn-icon"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setDeleteChapterAuthor({ author: a, chapterId: ch.id });
-                                  }}
-                                  title="Desasignar autor del capítulo"
-                                  style={{ padding: '2px', height: '24px', width: '24px' }}
-                                >
-                                  <Trash2 size={13} color="var(--error)" />
-                                </button>
+                                {canEdit && (
+                                  <button
+                                    className="btn btn-ghost btn-icon"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setDeleteChapterAuthor({ author: a, chapterId: ch.id });
+                                    }}
+                                    title="Desasignar autor del capítulo"
+                                    style={{ padding: '2px', height: '24px', width: '24px' }}
+                                  >
+                                    <Trash2 size={13} color="var(--error)" />
+                                  </button>
+                                )}
                               </div>
                             ))}
                           </div>

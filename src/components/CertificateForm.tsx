@@ -1,31 +1,42 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { X, FileText, Download, ChevronRight, ChevronLeft, Check, Loader2, BookOpen, Search, Newspaper, CheckSquare, Square, User, Mail, ClipboardList } from 'lucide-react';
 import {
-  TEMPLATE_CONFIGS,
-  CATEGORY_LABELS,
-  CATEGORY_COLORS,
-  getTemplatesByCategory,
+  X, FileText, Download, ChevronRight, ChevronLeft, Check, Loader2,
+  BookOpen, Search, Newspaper, CheckSquare, Square, Building2, Globe2,
+  ShieldCheck, Upload, ExternalLink, AlertTriangle, Sparkles, Send,
+} from 'lucide-react';
+import {
+  OFFICIAL_MINCIENCIAS_PRODUCTS,
+  getMincienciasProduct,
+  resolveProductBundleTemplates,
   getTemplateById,
+  monthOptions,
   type CertificateCategory,
-  type TemplateConfig,
+  type CreditSource,
+  type MincienciasProductCode,
+  type OriginType,
+  type PublicationType,
 } from '@/lib/certificateTemplateMap';
-import { generateCertificate, getCertificatePreview } from '@/lib/certificateGenerator';
+import { generateCertificate } from '@/lib/certificateGenerator';
 import { createClient } from '@/lib/supabase/client';
 
-interface PrefillData {
+export interface PrefillData {
   solicitudId: string;
-  consecutive_number?: number;
+  consecutive_number?: number | string;
   recipientName: string;
+  recipientCedula?: string;
+  recipientDocumentType?: string;
   titleReference: string;
   description: string;
   certificateType: string;
   publicationType: string;
+  editorialType?: string;
   documentCategory?: CertificateCategory;
   requesterName: string;
   requesterEmail: string;
   requestChannel: string;
+  generatedData?: Record<string, any>;
 }
 
 interface CertificateFormProps {
@@ -45,6 +56,7 @@ interface BookOption {
   authors: string[];
   editors: string[];
   chapters: { id: string; title: string; authors: string[]; start_page?: number | null; end_page?: number | null }[];
+  _chapterCount?: number;
 }
 
 interface JournalOption {
@@ -56,1040 +68,1260 @@ interface JournalOption {
   ojs_url: string | null;
 }
 
-type Step = 'category' | 'template' | 'book_select' | 'fields' | 'preview';
+type WizardStep = 1 | 2 | 3 | 4;
 
 const MONTH_NAMES = [
   'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
-  'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'
+  'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
 ];
 
+function inferProductFromLegacy(certType?: string, docCat?: string): MincienciasProductCode {
+  const t = (certType || '').toLowerCase();
+  if (t.includes('erl') || docCat === 'erl') return 'ERL';
+  if (t.includes('no-especializada') || docCat === 'no_especializada') return 'NO_ESP';
+  if (t.includes('divulgacion') || t.includes('lib_div') || t.includes('cap_div')) return 'LIB_DIV';
+  if (t.includes('formacion') || docCat === 'formacion') return 'LIB_FOR';
+  if (t.includes('manual') || docCat === 'manual_guia') return 'MAN_GUI';
+  if (t.includes('boletin') || docCat === 'boletin') return 'BOL';
+  if (t.includes('cap')) return 'CAP_LIB';
+  return 'LIB';
+}
+
 export default function CertificateForm({ onClose, onGenerated, prefillData }: CertificateFormProps) {
-  const [step, setStep] = useState<Step>('category');
-  const [selectedCategory, setSelectedCategory] = useState<CertificateCategory | null>(null);
-  const [selectedTemplate, setSelectedTemplate] = useState<TemplateConfig | null>(null);
-  const [formData, setFormData] = useState<Record<string, string>>({});
-  const [generating, setGenerating] = useState(false);
-  const [error, setError] = useState('');
+  const supabase = createClient();
+  const gd = prefillData?.generatedData || {};
 
-  // Requester tracking (internal, not in certificate)
-  const [requesterName, setRequesterName] = useState(prefillData?.requesterName || '');
-  const [requesterEmail, setRequesterEmail] = useState(prefillData?.requesterEmail || '');
-  const [requestChannel, setRequestChannel] = useState<'correo' | 'formulario' | ''>(prefillData?.requestChannel as any || '');
+  const initialOrigin: OriginType =
+    gd.origin_type ||
+    (prefillData?.editorialType === 'editorial_extranjera' || (prefillData?.certificateType || '').includes('extranjera') || (prefillData?.certificateType || '').includes('externa')
+      ? 'externo'
+      : 'interno');
 
-  // If prefillData has a category, start at category step with it pre-selected
-  useEffect(() => {
-    if (prefillData?.documentCategory) {
-      setSelectedCategory(prefillData.documentCategory);
-    }
-  }, [prefillData]);
+  const initialProduct: MincienciasProductCode =
+    gd.product_code || inferProductFromLegacy(prefillData?.certificateType, prefillData?.documentCategory);
 
-  // Source selection: book vs journal
-  const [sourceType, setSourceType] = useState<'book' | 'journal'>('book');
+  const [step, setStep] = useState<WizardStep>(prefillData ? 2 : 1);
+  const [originType, setOriginType] = useState<OriginType>(initialOrigin);
+  const [productCode, setProductCode] = useState<MincienciasProductCode>(initialProduct);
+  const [subtype, setSubtype] = useState<PublicationType>(
+    (gd.subtype as PublicationType) ||
+    (initialProduct === 'CAP_LIB' ? 'capitulo' : 'libro')
+  );
+  const [creditSource, setCreditSource] = useState<CreditSource>(
+    (gd.credit_source as CreditSource) ||
+    (gd.proyecto_nombre ? 'proyecto' : initialOrigin === 'externo' ? 'editorial_extranjera' : 'usb')
+  );
+  const [includePeerReviewCert, setIncludePeerReviewCert] = useState(false);
+  const [specialDeclarationTemplate, setSpecialDeclarationTemplate] = useState<string | null>(null);
 
-  // Book pre-loading
+  // Verification checklist state
+  const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>({});
+  const [supportFiles, setSupportFiles] = useState<{ label: string; url: string; path?: string }[]>(
+    Array.isArray(gd.support_files) ? gd.support_files : []
+  );
+  const [uploadingSupport, setUploadingSupport] = useState(false);
+  const [externalSupportUrlInput, setExternalSupportUrlInput] = useState('');
+
+  // Internal DB catalog pre-loading
   const [books, setBooks] = useState<BookOption[]>([]);
-  const [loadingBooks, setLoadingBooks] = useState(false);
-  const [bookSearch, setBookSearch] = useState('');
+  const [journals, setJournals] = useState<JournalOption[]>([]);
+  const [loadingCatalog, setLoadingCatalog] = useState(false);
+  const [catalogSearch, setCatalogSearch] = useState('');
   const [selectedBook, setSelectedBook] = useState<BookOption | null>(null);
   const [selectedChapterId, setSelectedChapterId] = useState<string | null>(null);
   const [selectedMultiChapterIds, setSelectedMultiChapterIds] = useState<string[]>([]);
 
-  // Journal pre-loading
-  const [journals, setJournals] = useState<JournalOption[]>([]);
-  const [selectedJournal, setSelectedJournal] = useState<JournalOption | null>(null);
+  // Form fields
+  const today = new Date();
+  const [formData, setFormData] = useState<Record<string, any>>({
+    dia_expedicion: String(today.getDate()),
+    mes_expedicion: MONTH_NAMES[today.getMonth()],
+    anio_expedicion: String(today.getFullYear()),
+    mes_publicacion: 'septiembre',
+    anio_publicacion: String(today.getFullYear()),
+    anio_financiacion: String(today.getFullYear()),
+    editorial: initialOrigin === 'interno' ? 'Ediciones Universidad Simón Bolívar' : '',
+    ciudad: initialOrigin === 'interno' ? 'Barranquilla, Colombia' : '',
+    entidad_financiadora: initialOrigin === 'interno' ? 'Universidad Simón Bolívar' : '',
+    tipo_documento: prefillData?.recipientDocumentType || 'C.C.',
+    numero_documento: prefillData?.recipientCedula || '',
+    cedula: prefillData?.recipientCedula || '',
+    nombre_investigador: prefillData?.recipientName || '',
+    nombre_autor: prefillData?.recipientName || '',
+    autores: prefillData?.recipientName || '',
+    libro_titulo: prefillData?.titleReference || '',
+    titulo_publicacion: prefillData?.titleReference || '',
+    titulo_obra: prefillData?.titleReference || '',
+    titulo_boletin: prefillData?.titleReference || '',
+    rol_editorial: 'Editor General',
+    tipo_codigo: 'ISSN',
+    tipo_producto: 'Cartilla divulgativa',
+    ruta_circulacion: 'regional',
+    periodicidad: 'semestral',
+    ...gd,
+  });
 
-  const categories = Object.keys(CATEGORY_LABELS) as CertificateCategory[];
-  const supabase = createClient();
+  // Requester tracking & workflow target
+  const [requesterName, setRequesterName] = useState(prefillData?.requesterName || gd.nombre_investigador || '');
+  const [requesterEmail, setRequesterEmail] = useState(prefillData?.requesterEmail || gd.correo || '');
+  const [requestChannel, setRequestChannel] = useState<string>(prefillData?.requestChannel || 'portal_web');
+  const [workflowTarget, setWorkflowTarget] = useState<'en_firma' | 'generado'>('en_firma');
 
-  // Load books & journals when entering the book selection step
+  const [generating, setGenerating] = useState(false);
+  const [error, setError] = useState('');
+
+  const productDef = getMincienciasProduct(productCode)!;
+  const activeChecklist = originType === 'interno' ? productDef.internalChecklist : productDef.externalChecklist;
+  const allRequiredChecked = activeChecklist.filter(i => i.required).every(i => Boolean(checkedItems[i.id]));
+
+  // Sync default workflowTarget with product signer authority
   useEffect(() => {
-    if (step === 'book_select') {
-      loadDataSources();
+    setWorkflowTarget(productDef.signer === 'vicerrector' ? 'en_firma' : 'generado');
+  }, [productDef.signer]);
+
+  // Sync subtype when productCode changes
+  useEffect(() => {
+    if (productCode === 'CAP_LIB' && subtype === 'libro') {
+      setSubtype('capitulo');
+    } else if (productCode !== 'CAP_LIB' && productCode !== 'LIB_DIV') {
+      setSubtype('libro');
     }
-  }, [step, selectedCategory]);
+    if (originType === 'interno') {
+      setFormData((prev: Record<string, any>) => ({
+        ...prev,
+        editorial: prev.editorial || 'Ediciones Universidad Simón Bolívar',
+        ciudad: prev.ciudad || 'Barranquilla, Colombia',
+      }));
+      if (creditSource === 'editorial_extranjera') setCreditSource('usb');
+    } else {
+      if (creditSource === 'usb' && !formData.proyecto_nombre) setCreditSource('editorial_extranjera');
+    }
+  }, [productCode, originType]);
 
-  const loadDataSources = async () => {
-    setLoadingBooks(true);
+  // Load books/journals when in Step 2 (Interno)
+  useEffect(() => {
+    if (step === 2 && originType === 'interno') {
+      loadCatalog();
+    }
+  }, [step, originType, productCode]);
+
+  const loadCatalog = async () => {
+    setLoadingCatalog(true);
     try {
-      // 1. Fetch books
-      const { data: booksData } = await supabase
-        .from('books')
-        .select('id, title, isbn_digital, isbn_print, editorial, year_published, book_type')
-        .order('title');
-
-      if (booksData) {
-        const { data: chaptersCount } = await supabase
-          .from('book_chapters')
-          .select('book_id');
-
-        const chCountMap = new Map<string, number>();
-        (chaptersCount || []).forEach((c: any) => {
-          chCountMap.set(c.book_id, (chCountMap.get(c.book_id) || 0) + 1);
-        });
-
-        const bookOptions: BookOption[] = booksData.map((book: any) => ({
-          ...book,
+      const [{ data: bData }, { data: chData }, { data: jData }] = await Promise.all([
+        supabase.from('books').select('id, title, isbn_digital, isbn_print, editorial, year_published, book_type').order('title'),
+        supabase.from('book_chapters').select('book_id'),
+        supabase.from('journals').select('id, name, issn_online, issn_print, editor_name, ojs_url').order('name'),
+      ]);
+      const chMap = new Map<string, number>();
+      (chData || []).forEach((c: any) => chMap.set(c.book_id, (chMap.get(c.book_id) || 0) + 1));
+      setBooks(
+        (bData || []).map((b: any) => ({
+          ...b,
           authors: [],
           editors: [],
           chapters: [],
-          _chapterCount: chCountMap.get(book.id) || 0,
-        }));
-        setBooks(bookOptions as any);
-      }
-
-      // 2. Fetch journals if category is ERL or boletín
-      if (selectedCategory === 'erl' || selectedCategory === 'boletin') {
-        const { data: journalsData } = await supabase
-          .from('journals')
-          .select('id, name, issn_online, issn_print, editor_name, ojs_url')
-          .order('name');
-        if (journalsData) {
-          setJournals(journalsData);
-        }
-      }
-    } catch (err) {
-      console.error('Error loading data sources:', err);
+          _chapterCount: chMap.get(b.id) || 0,
+        }))
+      );
+      setJournals(jData || []);
+    } catch (e) {
+      console.error(e);
     }
-    setLoadingBooks(false);
+    setLoadingCatalog(false);
   };
 
-  // Load full details for a specific book
-  const loadBookDetails = async (bookId: string): Promise<BookOption | null> => {
+  const handleSelectInternalBook = async (book: BookOption) => {
+    setLoadingCatalog(true);
     try {
-      const { data: authorsData } = await supabase
-        .from('book_authors')
-        .select('person_id, role, people(full_name)')
-        .eq('book_id', bookId)
-        .order('author_order');
+      const [{ data: authorsData }, { data: chaptersData }] = await Promise.all([
+        supabase.from('book_authors').select('role, people(full_name)').eq('book_id', book.id).order('author_order'),
+        supabase.from('book_chapters').select('id, title, chapter_number, start_page, end_page').eq('book_id', book.id).order('chapter_number'),
+      ]);
 
-      const isEditorOrCompiler = (role: string) => {
-        const r = (role || '').toLowerCase();
-        return r.includes('editor') || r.includes('compilad');
-      };
-
-      const bookAuthors = (authorsData || [])
-        .filter((a: any) => !isEditorOrCompiler(a.role))
-        .map((a: any) => (a as any).people?.full_name || 'Desconocido');
-
-      const bookEditors = (authorsData || [])
-        .filter((a: any) => isEditorOrCompiler(a.role))
-        .map((a: any) => (a as any).people?.full_name || 'Desconocido');
-
-      const { data: chaptersData } = await supabase
-        .from('book_chapters')
-        .select('id, title, chapter_number, start_page, end_page')
-        .eq('book_id', bookId)
-        .order('chapter_number');
-
-      const chapterIds = (chaptersData || []).map((c: any) => c.id);
-      let chapterAuthorsData: any[] = [];
-      if (chapterIds.length > 0) {
-        const { data } = await supabase
-          .from('chapter_authors')
-          .select('chapter_id, people(full_name)')
-          .in('chapter_id', chapterIds)
-          .order('author_order');
-        chapterAuthorsData = data || [];
+      const chIds = (chaptersData || []).map((c: any) => c.id);
+      let chAuthors: any[] = [];
+      if (chIds.length > 0) {
+        const { data } = await supabase.from('chapter_authors').select('chapter_id, people(full_name)').in('chapter_id', chIds).order('author_order');
+        chAuthors = data || [];
       }
 
-      const bookChapters = (chaptersData || []).map((ch: any) => ({
+      const isEd = (r: string) => /editor|compilad/i.test(r || '');
+      const bAuthors = (authorsData || []).filter((a: any) => !isEd(a.role)).map((a: any) => a.people?.full_name).filter(Boolean);
+      const bEditors = (authorsData || []).filter((a: any) => isEd(a.role)).map((a: any) => a.people?.full_name).filter(Boolean);
+      const bChapters = (chaptersData || []).map((ch: any) => ({
         id: ch.id,
         title: ch.title || 'Sin título',
         start_page: ch.start_page,
         end_page: ch.end_page,
-        authors: chapterAuthorsData
-          .filter((ca: any) => ca.chapter_id === ch.id)
-          .map((ca: any) => (ca as any).people?.full_name || 'Desconocido'),
+        authors: chAuthors.filter((ca: any) => ca.chapter_id === ch.id).map((ca: any) => ca.people?.full_name).filter(Boolean),
       }));
 
-      const originalBook = books.find(b => b.id === bookId);
-      if (!originalBook) return null;
-
-      return {
-        ...originalBook,
-        authors: bookAuthors.length > 0 ? bookAuthors : (authorsData || []).map((a: any) => (a as any).people?.full_name || 'Desconocido'),
-        editors: bookEditors,
-        chapters: bookChapters,
+      const enriched: BookOption = {
+        ...book,
+        authors: bAuthors.length > 0 ? bAuthors : bEditors,
+        editors: bEditors,
+        chapters: bChapters,
       };
-    } catch (err) {
-      console.error('Error loading book details:', err);
-      return null;
-    }
-  };
+      setSelectedBook(enriched);
+      setSelectedMultiChapterIds(bChapters.map((c: { id: string }) => c.id));
 
-  const handleCategorySelect = (cat: CertificateCategory) => {
-    setSelectedCategory(cat);
-    const templates = getTemplatesByCategory(cat);
-    if (templates.length === 1) {
-      setSelectedTemplate(templates[0]);
-      setStep('book_select');
-    } else {
-      setStep('template');
-    }
-  };
-
-  const handleTemplateSelect = (tpl: TemplateConfig) => {
-    setSelectedTemplate(tpl);
-    setStep('book_select');
-  };
-
-  const handleBookSelect = async (book: BookOption) => {
-    setLoadingBooks(true);
-    const detailed = await loadBookDetails(book.id);
-    setLoadingBooks(false);
-    
-    if (!detailed) {
-      setSelectedBook(book);
-      return;
-    }
-
-    setSelectedBook(detailed);
-    setSelectedMultiChapterIds(detailed.chapters.map(c => c.id));
-
-    const today = new Date();
-    const currentDay = today.getDate().toString();
-    const currentMonth = MONTH_NAMES[today.getMonth()];
-    const currentYear = today.getFullYear().toString();
-
-    // Pre-fill form data from the book
-    const prefilled: Record<string, string> = {
-      ...formData,
-      libro_titulo: detailed.title || '',
-      titulo_obra: detailed.title || '',
-      titulo_publicacion: detailed.title || '',
-      autores: detailed.authors.join(', '),
-      editores: detailed.editors.length > 0 ? detailed.editors.join(', ') : '',
-      compiladores: detailed.editors.length > 0 ? detailed.editors.join(', ') : '',
-      isbn_impreso: detailed.isbn_print || '',
-      isbn_digital: detailed.isbn_digital || '',
-      isbn_deposito: detailed.isbn_digital || detailed.isbn_print || '',
-      codigo_issn_isbn: detailed.isbn_digital || detailed.isbn_print || '',
-      tipo_codigo: 'ISBN',
-      editorial: detailed.editorial || 'Ediciones Universidad Simón Bolívar',
-      anio_publicacion: detailed.year_published?.toString() || currentYear,
-      dia_expedicion: currentDay,
-      mes_expedicion: currentMonth,
-      anio_expedicion: currentYear,
-      ciudad: 'Barranquilla, Colombia',
-    };
-    setFormData(prefilled);
-  };
-
-  const handleJournalSelect = (journal: JournalOption) => {
-    setSelectedJournal(journal);
-    setSelectedBook(null);
-
-    const today = new Date();
-    const currentDay = today.getDate().toString();
-    const currentMonth = MONTH_NAMES[today.getMonth()];
-    const currentYear = today.getFullYear().toString();
-
-    const prefilled: Record<string, string> = {
-      ...formData,
-      titulo_publicacion: journal.name || '',
-      titulo_boletin: journal.name || '',
-      codigo_issn_isbn: journal.issn_online || journal.issn_print || '',
-      identificador_serie: journal.issn_online || journal.issn_print || 'ISSN Institucional',
-      tipo_codigo: 'ISSN',
-      nombre_investigador: journal.editor_name || '',
-      autores: journal.editor_name || '',
-      rol_editorial: 'Editor General',
-      enlace_publicacion: journal.ojs_url || '',
-      url_bonga: journal.ojs_url || '',
-      editorial: 'Ediciones Universidad Simón Bolívar',
-      dia_expedicion: currentDay,
-      mes_expedicion: currentMonth,
-      anio_expedicion: currentYear,
-      anio_publicacion: currentYear,
-    };
-    setFormData(prefilled);
-  };
-
-  const handleChapterSelect = (chapterId: string) => {
-    setSelectedChapterId(chapterId);
-    const chapter = selectedBook?.chapters.find(c => c.id === chapterId);
-    if (chapter) {
-      const pageStr = chapter.start_page && chapter.end_page ? `${chapter.start_page}-${chapter.end_page}` : (chapter.start_page ? `${chapter.start_page}` : '');
-      setFormData(prev => ({
+      const yr = enriched.year_published ? String(enriched.year_published) : formData.anio_publicacion;
+      setFormData((prev: Record<string, any>) => ({
         ...prev,
-        capitulo_titulo: chapter.title,
-        nombre_autor: chapter.authors.length > 0 ? chapter.authors[0] : prev.nombre_autor || '',
-        autores: chapter.authors.length > 0 ? chapter.authors.join(', ') : prev.autores || '',
-        paginas: pageStr,
-        pagina_inicial: chapter.start_page?.toString() || '',
-        pagina_final: chapter.end_page?.toString() || '',
+        libro_titulo: enriched.title,
+        titulo_obra: enriched.title,
+        titulo_publicacion: enriched.title,
+        autores: enriched.authors.join(', ') || prev.autores,
+        editores: enriched.editors.join(', '),
+        isbn_digital: enriched.isbn_digital || prev.isbn_digital || '',
+        isbn_impreso: enriched.isbn_print || prev.isbn_impreso || '',
+        isbn_deposito: enriched.isbn_digital || enriched.isbn_print || prev.isbn_deposito || '',
+        editorial: enriched.editorial || 'Ediciones Universidad Simón Bolívar',
+        ciudad: 'Barranquilla, Colombia',
+        anio_publicacion: yr,
+        anio_financiacion: yr,
       }));
+
+      // Auto-check internal items since loaded directly from Unisimón DB
+      const autoChecks: Record<string, boolean> = {};
+      productDef.internalChecklist.forEach(i => { autoChecks[i.id] = true; });
+      setCheckedItems(autoChecks);
+    } finally {
+      setLoadingCatalog(false);
     }
   };
 
-  const toggleMultiChapter = (id: string) => {
-    setSelectedMultiChapterIds(prev => 
-      prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
-    );
-  };
-
-  const toggleAllMultiChapters = () => {
-    if (!selectedBook) return;
-    if (selectedMultiChapterIds.length === selectedBook.chapters.length) {
-      setSelectedMultiChapterIds([]);
-    } else {
-      setSelectedMultiChapterIds(selectedBook.chapters.map(c => c.id));
-    }
-  };
-
-  const handleContinueToFields = () => {
-    // If dates are not set, set default to today
-    const today = new Date();
-    setFormData(prev => ({
+  const handleSelectChapter = (ch: BookOption['chapters'][0]) => {
+    setSelectedChapterId(ch.id);
+    const pags = ch.start_page && ch.end_page ? `${ch.start_page}-${ch.end_page}` : '';
+    setFormData((prev: Record<string, any>) => ({
       ...prev,
-      dia_expedicion: prev.dia_expedicion || today.getDate().toString(),
-      mes_expedicion: prev.mes_expedicion || MONTH_NAMES[today.getMonth()],
-      anio_expedicion: prev.anio_expedicion || today.getFullYear().toString(),
+      capitulo_titulo: ch.title,
+      autores: ch.authors.join(', ') || prev.autores,
+      paginas: pags || prev.paginas || '',
     }));
-    setStep('fields');
   };
 
-  const handleFieldChange = (key: string, value: string) => {
-    setFormData(prev => ({ ...prev, [key]: value }));
+  const handleSelectInternalJournal = (j: JournalOption) => {
+    setFormData((prev: Record<string, any>) => ({
+      ...prev,
+      titulo_publicacion: j.name,
+      titulo_boletin: j.name,
+      tipo_codigo: 'ISSN',
+      codigo_issn_isbn: j.issn_online || j.issn_print || '',
+      identificador_serie: j.issn_online || j.issn_print || '',
+      nombre_investigador: prev.nombre_investigador || j.editor_name || '',
+      enlace_publicacion: j.ojs_url || prev.enlace_publicacion || '',
+      url_bonga: j.ojs_url || prev.url_bonga || '',
+    }));
+    const autoChecks: Record<string, boolean> = {};
+    productDef.internalChecklist.forEach(i => { autoChecks[i.id] = true; });
+    setCheckedItems(autoChecks);
   };
 
-  const handleBack = () => {
-    if (step === 'preview') setStep('fields');
-    else if (step === 'fields') setStep('book_select');
-    else if (step === 'book_select') {
-      const templates = selectedCategory ? getTemplatesByCategory(selectedCategory) : [];
-      setStep(templates.length === 1 ? 'category' : 'template');
+  const handleUploadSupportPdf = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingSupport(true);
+    setError('');
+    try {
+      const fd = new FormData();
+      fd.append('kind', 'support');
+      fd.append('label', originType === 'externo' ? `Certificado Editorial Externa (${file.name})` : file.name);
+      if (prefillData?.solicitudId) fd.append('certificate_id', prefillData.solicitudId);
+      fd.append('file', file);
+
+      const res = await fetch('/api/certificates/upload', { method: 'POST', body: fd });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Error subiendo soporte');
+      setSupportFiles(prev => [...prev, { label: `Certificado Editorial (${file.name})`, url: json.url, path: json.storagePath }]);
+      setCheckedItems(prev => ({ ...prev, ext_cert_editorial: true }));
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setUploadingSupport(false);
     }
-    else if (step === 'template') setStep('category');
   };
 
-  const handleGenerate = async () => {
-    if (!selectedTemplate) return;
+  const updateField = (key: string, val: any) => {
+    setFormData((prev: Record<string, any>) => ({ ...prev, [key]: val }));
+  };
+
+  const bundleItems = specialDeclarationTemplate
+    ? [{ templateId: specialDeclarationTemplate, roleLabel: 'Declaración Juramentada de Autor' }]
+    : resolveProductBundleTemplates({
+        originType,
+        productCode,
+        subtype,
+        creditSource,
+        includePeerReviewCert,
+      });
+
+  // Page limit check for NO_ESP
+  const maxNoEspPages =
+    formData.tipo_producto === 'Cartilla divulgativa' ? 25
+    : formData.tipo_producto === 'Manual no especializado' ? 20
+    : 8;
+  const enteredPages = parseInt(String(formData.paginas_totales || '').replace(/\D/g, ''), 10);
+  const exceedsNoEspLimit = productCode === 'NO_ESP' && !isNaN(enteredPages) && enteredPages > maxNoEspPages;
+
+  const handleProjectAndGenerate = async () => {
     setGenerating(true);
     setError('');
 
     try {
-      let dataForTemplate: Record<string, any> = { ...formData };
-
-      // For multi-chapter templates, build chapters array
-      if (selectedTemplate.id.includes('varios-capitulos') && selectedBook) {
-        const chaptersToInclude = selectedBook.chapters.filter(ch => 
-          selectedMultiChapterIds.length === 0 || selectedMultiChapterIds.includes(ch.id)
-        );
-        dataForTemplate.capitulos = chaptersToInclude.map((ch, idx) => {
-          const pags = ch.start_page && ch.end_page ? `pp. ${ch.start_page}-${ch.end_page}` : (ch.start_page ? `p. ${ch.start_page}` : '');
-          const autoresPags = ch.authors.join(', ') + (pags ? ` (${pags})` : '');
-          return {
-            cap_numero: (idx + 1).toString(),
-            cap_titulo: ch.title,
-            cap_autores: ch.authors.join(', '),
-            cap_autores_pags: autoresPags,
-            paginas: ch.start_page && ch.end_page ? `${ch.start_page}-${ch.end_page}` : (ch.start_page ? `${ch.start_page}` : ''),
-            paginas_str: pags ? ` (${pags})` : '',
-          };
-        });
-        dataForTemplate.editores = formData.editores || '';
-      }
-
-      // Smart formatting for external publisher certificates
-      if (!dataForTemplate.medio_divulgacion && dataForTemplate.enlace_repositorio) {
-        dataForTemplate.medio_divulgacion = dataForTemplate.enlace_repositorio;
-      }
-      if (!dataForTemplate.enlace_repositorio && dataForTemplate.medio_divulgacion) {
-        dataForTemplate.enlace_repositorio = dataForTemplate.medio_divulgacion;
-      }
-      // If city and month are missing, ensure clean publication date string
-      const ciudadPrefix = formData.ciudad ? `${formData.ciudad}, ` : '';
-      const mesPrefix = formData.mes_publicacion ? `${formData.mes_publicacion} de ` : '';
-      if (formData.anio_publicacion) {
-        dataForTemplate.fecha_lugar_publicacion = `${ciudadPrefix}${mesPrefix}${formData.anio_publicacion}`;
-      }
-
-      // Record certificate in database first to get the unique consecutive number
-      const recipient = formData.nombre_autor || formData.nombre_investigador || formData.autores || 'Sin destinatario';
-      const titleRef = formData.libro_titulo || formData.capitulo_titulo || formData.titulo_obra || formData.titulo_publicacion || formData.titulo_boletin || null;
-
-      const certRecord = {
-        certificate_type: selectedTemplate.id,
-        recipient_name: recipient,
-        recipient_cedula: formData.cedula || formData.numero_documento || null,
-        title_reference: titleRef,
-        description: selectedTemplate.label,
-        document_category: selectedTemplate.category,
-        publication_type: formData.capitulo_titulo ? 'capitulo' : 'libro',
-        editorial_type: (selectedTemplate.category === 'certificado_editorial' || selectedTemplate.id.includes('extranjera') || selectedTemplate.id.includes('externa')) ? 'editorial_externa' : 
-                        selectedTemplate.id.includes('divulgacion') ? 'divulgacion' : 'sello_propio',
-        template_file: selectedTemplate.templateFile,
-        generated_data: dataForTemplate,
-        requester_name: requesterName || null,
-        requester_email: requesterEmail || null,
-        request_channel: requestChannel || null,
-        status: 'generado',
+      // Prepare multi-chapters array if needed
+      const baseData: Record<string, any> = {
+        ...formData,
+        origin_type: originType,
+        product_code: productCode,
+        subtype,
+        credit_source: creditSource,
+        support_files: supportFiles,
+        checklist_verified: checkedItems,
       };
 
-      let assignedConsecutive: number | undefined = prefillData?.consecutive_number;
-      let dbError;
+      if (subtype === 'varios_capitulos' && selectedBook && selectedBook.chapters.length > 0) {
+        const chosen = selectedBook.chapters.filter(c => selectedMultiChapterIds.includes(c.id));
+        baseData.capitulos = chosen.map((ch, idx) => {
+          const pags = ch.start_page && ch.end_page ? `${ch.start_page}-${ch.end_page}` : 'S/P';
+          return {
+            cap_numero: String(idx + 1),
+            cap_titulo: ch.title,
+            cap_autores: ch.authors.join(', '),
+            paginas: pags,
+            cap_autores_pags: `${ch.authors.join(', ')} (Págs. ${pags})`,
+          };
+        });
+      }
 
-      if (prefillData?.solicitudId) {
-        // Update existing solicitud instead of creating a new record
-        const { data: updated, error } = await supabase.from('certificates')
-          .update(certRecord)
-          .eq('id', prefillData.solicitudId)
-          .select('id, consecutive_number');
-        if (updated && updated.length > 0 && updated[0].consecutive_number) {
-          assignedConsecutive = updated[0].consecutive_number;
+      const batchGroupId = bundleItems.length > 1 ? (baseData.batch_group_id || `PKG-${Date.now()}`) : undefined;
+      const recipient =
+        baseData.nombre_investigador ||
+        baseData.nombre_autor ||
+        (baseData.autores || '').split(',')[0]?.trim() ||
+        requesterName ||
+        'Investigador Unisimón';
+      const titleRef =
+        baseData.capitulo_titulo ||
+        baseData.libro_titulo ||
+        baseData.titulo_publicacion ||
+        baseData.titulo_obra ||
+        baseData.titulo_boletin ||
+        null;
+
+      for (let i = 0; i < bundleItems.length; i++) {
+        const item = bundleItems[i];
+        const tpl = getTemplateById(item.templateId);
+        // Determine status per certificate: if template is signed by Jefe, can be 'generado' or follow workflowTarget
+        const itemStatus =
+          tpl?.signer === 'jefe' && workflowTarget === 'en_firma' && bundleItems.length > 1
+            ? 'generado'
+            : workflowTarget;
+
+        const itemPayloadData: Record<string, any> = {
+          ...baseData,
+          batch_group_id: batchGroupId,
+          bundle_index: i + 1,
+          bundle_total: bundleItems.length,
+          bundle_role_label: item.roleLabel,
+        };
+        // Each certificate in a bundle MUST get its own unique QR verification code unless re-generating single
+        if (i > 0) {
+          delete itemPayloadData.verification_code;
         }
-        dbError = error;
-      } else {
-        const { data: inserted, error } = await supabase.from('certificates')
-          .insert(certRecord)
-          .select('id, consecutive_number');
-        if (inserted && inserted.length > 0 && inserted[0].consecutive_number) {
-          assignedConsecutive = inserted[0].consecutive_number;
+
+        let certId: string | undefined;
+        let assignedConsecutive: string | number | undefined;
+
+        if (i === 0 && prefillData?.solicitudId) {
+          // Update existing professor request row into Certificate #1
+          certId = prefillData.solicitudId;
+          assignedConsecutive = prefillData.consecutive_number;
+          await supabase.from('certificates').update({
+            certificate_type: item.templateId,
+            recipient_name: recipient,
+            recipient_cedula: baseData.numero_documento || baseData.cedula || null,
+            title_reference: titleRef,
+            description: `${item.roleLabel} · ${originType === 'externo' ? 'Editorial Externa' : 'Sello Unisimón'}`,
+            document_category: tpl?.category || 'aval',
+            publication_type: subtype,
+            editorial_type: originType === 'externo' ? 'editorial_extranjera' : 'sello_propio',
+            template_file: tpl?.templateFile || null,
+            generated_data: itemPayloadData,
+            requester_name: requesterName || null,
+            requester_email: requesterEmail || null,
+            request_channel: requestChannel || 'portal_web',
+            status: itemStatus,
+          }).eq('id', certId);
+        } else {
+          // Insert new certificate row
+          const { data: inserted, error: insErr } = await supabase.from('certificates').insert({
+            certificate_type: item.templateId,
+            recipient_name: recipient,
+            recipient_cedula: baseData.numero_documento || baseData.cedula || null,
+            recipient_document_type: baseData.tipo_documento || 'C.C.',
+            title_reference: titleRef,
+            description: `${item.roleLabel} · ${originType === 'externo' ? 'Editorial Externa' : 'Sello Unisimón'}`,
+            document_category: tpl?.category || 'aval',
+            publication_type: subtype,
+            editorial_type: originType === 'externo' ? 'editorial_extranjera' : 'sello_propio',
+            template_file: tpl?.templateFile || null,
+            generated_data: itemPayloadData,
+            requester_name: requesterName || null,
+            requester_email: requesterEmail || null,
+            request_channel: requestChannel || 'portal_web',
+            status: itemStatus,
+          }).select('id, consecutive_number').single();
+
+          if (insErr) throw insErr;
+          certId = inserted?.id;
+          assignedConsecutive = inserted?.consecutive_number;
         }
-        dbError = error;
+
+        // Generate .docx with embedded QR code + auto-download locally
+        const genRes = await generateCertificate(item.templateId, itemPayloadData, assignedConsecutive, {
+          autoDownload: true,
+        });
+
+        if (!genRes.success) {
+          throw new Error(genRes.error || `Error al generar ${item.roleLabel}`);
+        }
+
+        // Save verification_code in DB AND upload projected .docx to Supabase Storage so Lizyany can download it!
+        if (certId) {
+          const finalGd = {
+            ...itemPayloadData,
+            verification_code: genRes.verificationCode,
+            verification_url: genRes.verificationUrl,
+          };
+          await supabase.from('certificates').update({ generated_data: finalGd }).eq('id', certId);
+
+          if (genRes.blob) {
+            const upForm = new FormData();
+            upForm.append('certificate_id', certId);
+            upForm.append('kind', 'projected');
+            upForm.append('file', new File([genRes.blob], genRes.fileName, {
+              type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            }));
+            await fetch('/api/certificates/upload', { method: 'POST', body: upForm }).catch(() => {});
+          }
+        }
       }
 
-      if (dbError) {
-        console.warn('Error saving certificate record to DB:', dbError);
-      }
-
-      const result = await generateCertificate(selectedTemplate.id, dataForTemplate, assignedConsecutive);
-      if (!result.success) {
-        setError(result.error || 'Error al generar el documento');
-        setGenerating(false);
-        return;
-      }
-
-      setGenerating(false);
       onGenerated();
-    } catch (err) {
-      console.error(err);
-      setError('Error inesperado al generar el certificado');
+    } catch (err: any) {
+      console.error('Error projecting certificates:', err);
+      setError(err.message || 'Ocurrió un error al proyectar el certificado.');
+    } finally {
       setGenerating(false);
     }
   };
 
-  const isFieldsValid = () => {
-    if (!selectedTemplate) return false;
-    return selectedTemplate.fields
-      .filter(f => f.required)
-      .every(f => formData[f.key]?.trim());
+  const inputStyle: React.CSSProperties = {
+    width: '100%', padding: '9px 12px', borderRadius: '9px',
+    border: '1.5px solid #CBD5E1', fontSize: '13px', color: '#0F172A', outline: 'none',
   };
 
-  const isMultiChapter = selectedTemplate?.id.includes('varios-capitulos') || false;
-  const needsSingleChapter = selectedTemplate?.fields.some(f => f.key === 'capitulo_titulo') || false;
+  const labelStyle: React.CSSProperties = {
+    display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '4px',
+  };
 
   const filteredBooks = books.filter(b =>
-    !bookSearch || b.title.toLowerCase().includes(bookSearch.toLowerCase()) ||
-    b.authors.some(a => a.toLowerCase().includes(bookSearch.toLowerCase()))
-  );
-
-  const filteredJournals = journals.filter(j =>
-    !bookSearch || j.name.toLowerCase().includes(bookSearch.toLowerCase()) ||
-    (j.editor_name && j.editor_name.toLowerCase().includes(bookSearch.toLowerCase()))
-  );
+    !catalogSearch.trim() ||
+    b.title.toLowerCase().includes(catalogSearch.toLowerCase()) ||
+    (b.isbn_digital || '').includes(catalogSearch) ||
+    (b.isbn_print || '').includes(catalogSearch)
+  ).slice(0, 30);
 
   return (
     <div style={{
-      position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-      background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      zIndex: 1000, padding: '20px',
+      position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.55)', backdropFilter: 'blur(4px)',
+      display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '16px',
     }}>
       <div style={{
-        background: 'white', borderRadius: '16px', width: '100%', maxWidth: '780px',
+        background: 'white', borderRadius: '18px', width: '100%', maxWidth: '880px',
         maxHeight: '92vh', display: 'flex', flexDirection: 'column',
-        boxShadow: '0 20px 60px rgba(0,0,0,0.2)',
+        boxShadow: '0 24px 64px rgba(0,0,0,0.25)', overflow: 'hidden',
       }}>
         {/* Header */}
         <div style={{
-          padding: '20px 24px', borderBottom: '1px solid #eee',
-          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+          padding: '18px 24px', borderBottom: '1px solid #E2E8F0',
+          display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#F8FAFC',
         }}>
           <div>
-            <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: '#1a1a1a' }}>
-              Nuevo Certificado Institucional
-            </h3>
-            <div style={{ fontSize: '12px', color: '#666', marginTop: '4px' }}>
-              Bajo Membrete Oficial Unisimón • Modelo Minciencias 2024
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 800, color: '#0F172A' }}>
+                {prefillData ? 'Auditar y Proyectar Solicitud Docente' : 'Proyectar Certificado / Aval Oficial (Minciencias 2024)'}
+              </h3>
+              <span style={{
+                padding: '2px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: 700,
+                background: originType === 'interno' ? '#DCFCE7' : '#FFEDD5',
+                color: originType === 'interno' ? '#166534' : '#C2410C',
+              }}>
+                {originType === 'interno' ? '🏛️ Interno (Unisimón)' : '🌐 Externo (Ed. Externa)'}
+              </span>
+            </div>
+            <div style={{ fontSize: '12px', color: '#64748B', marginTop: '3px' }}>
+              Paso {step} de 4 · {step === 1 ? 'Origen y Producto' : step === 2 ? 'Verificación de Requisitos' : step === 3 ? 'Datos del Certificado' : 'Confirmación, QR y Firma'}
             </div>
           </div>
-          <button onClick={onClose} style={{ border: 'none', background: '#f5f5f5', borderRadius: '8px', padding: '8px', cursor: 'pointer' }}>
-            <X size={18} color="#666" />
+          <button onClick={onClose} style={{ border: 'none', background: '#E2E8F0', borderRadius: '8px', padding: '7px', cursor: 'pointer' }}>
+            <X size={18} color="#334155" />
           </button>
         </div>
 
-        {/* Step indicator */}
-        <div style={{ display: 'flex', padding: '12px 24px', background: '#fafafa', borderBottom: '1px solid #eee', gap: '8px', fontSize: '12px' }}>
+        {/* Step Progress Bar */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '4px', padding: '0 24px', background: '#F8FAFC', paddingBottom: '10px' }}>
           {[
-            { key: 'category', label: '1. Tipología / Producto' },
-            { key: 'template', label: '2. Formato' },
-            { key: 'book_select', label: '3. Datos BD' },
-            { key: 'fields', label: '4. Campos' },
-            { key: 'preview', label: '5. Descargar' },
-          ].map((s, i) => {
-            const stepOrder = ['category', 'template', 'book_select', 'fields', 'preview'];
-            const currentIdx = stepOrder.indexOf(step);
-            const isCompleted = currentIdx > i;
-            const isCurrent = step === s.key;
-            return (
-              <div key={s.key} style={{
-                display: 'flex', alignItems: 'center', gap: '4px',
-                color: isCurrent ? 'var(--primary)' : isCompleted ? '#2E7D32' : '#aaa',
-                fontWeight: isCurrent ? 700 : 500,
-              }}>
-                {isCompleted && <Check size={14} />}
-                {s.label}
-                {i < 4 && <span style={{ color: '#ddd', marginLeft: '6px' }}>›</span>}
-              </div>
-            );
-          })}
+            { n: 1, t: '1. Origen y Producto' },
+            { n: 2, t: '2. Auditoría Requisitos' },
+            { n: 3, t: '3. Datos Unificados' },
+            { n: 4, t: '4. Proyectar + QR' },
+          ].map(s => (
+            <div
+              key={s.n}
+              onClick={() => { if (s.n < step) setStep(s.n as WizardStep); }}
+              style={{
+                padding: '6px 10px', borderRadius: '8px', fontSize: '11.5px', fontWeight: 700, textAlign: 'center',
+                cursor: s.n < step ? 'pointer' : 'default',
+                background: step === s.n ? '#09843B' : step > s.n ? '#DCFCE7' : '#E2E8F0',
+                color: step === s.n ? 'white' : step > s.n ? '#166534' : '#64748B',
+              }}
+            >
+              {s.t}
+            </div>
+          ))}
         </div>
 
-        {/* Content body */}
-        <div style={{ padding: '24px', overflowY: 'auto', flex: 1 }}>
-
-          {/* Step 1: Category Selection */}
-          {step === 'category' && (
-            <div>
-              <p style={{ fontSize: '13px', color: '#666', marginBottom: '16px' }}>
-                Selecciona la tipología de producto académico o certificación que deseas emitir:
-              </p>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                {categories.map(cat => {
-                  const info = CATEGORY_COLORS[cat];
-                  const count = getTemplatesByCategory(cat).length;
-                  return (
-                    <button
-                      key={cat}
-                      onClick={() => handleCategorySelect(cat)}
-                      style={{
-                        padding: '16px', borderRadius: '12px',
-                        border: '1px solid #e0e0e0', background: 'white',
-                        textAlign: 'left', cursor: 'pointer',
-                        transition: 'all 0.15s ease',
-                        display: 'flex', flexDirection: 'column', gap: '6px',
-                      }}
-                      onMouseOver={e => { (e.currentTarget as HTMLElement).style.borderColor = info.color; (e.currentTarget as HTMLElement).style.boxShadow = '0 4px 12px rgba(0,0,0,0.06)'; }}
-                      onMouseOut={e => { (e.currentTarget as HTMLElement).style.borderColor = '#e0e0e0'; (e.currentTarget as HTMLElement).style.boxShadow = 'none'; }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span style={{ fontSize: '20px' }}>{info.icon}</span>
-                        <span style={{ fontSize: '11px', color: '#888', background: info.bg, padding: '2px 8px', borderRadius: '12px', fontWeight: 600 }}>
-                          {count} formato{count > 1 ? 's' : ''}
-                        </span>
-                      </div>
-                      <div style={{ fontWeight: 700, fontSize: '14px', color: '#222' }}>
-                        {CATEGORY_LABELS[cat]}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Step 2: Template Selection */}
-          {step === 'template' && selectedCategory && (
-            <div>
-              <p style={{ fontSize: '13px', color: '#666', marginBottom: '16px' }}>
-                Selecciona la variación específica del certificado:
-              </p>
-              <div style={{ display: 'grid', gap: '10px' }}>
-                {getTemplatesByCategory(selectedCategory).map(tpl => (
-                  <button
-                    key={tpl.id}
-                    onClick={() => handleTemplateSelect(tpl)}
+        {/* Body */}
+        <div style={{ padding: '22px 24px', overflowY: 'auto', flex: 1 }}>
+          {/* ============================================================== */}
+          {/* STEP 1: ROOT ORIGIN (INTERNO VS EXTERNO) + 8 OFFICIAL PRODUCTS */}
+          {/* ============================================================== */}
+          {step === 1 && (
+            <div style={{ display: 'grid', gap: '20px' }}>
+              <div>
+                <label style={{ ...labelStyle, fontSize: '13px', marginBottom: '8px' }}>
+                  1. Selecciona el origen editorial de la publicación:
+                </label>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '12px' }}>
+                  <div
+                    onClick={() => { setOriginType('interno'); setSpecialDeclarationTemplate(null); }}
                     style={{
-                      display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                      padding: '14px 18px', borderRadius: '12px',
-                      border: '1px solid #eee', background: 'white',
-                      textAlign: 'left', cursor: 'pointer', transition: 'all 0.15s',
+                      padding: '16px', borderRadius: '14px', cursor: 'pointer',
+                      border: originType === 'interno' ? '2.5px solid #09843B' : '1.5px solid #E2E8F0',
+                      background: originType === 'interno' ? '#F0FDF4' : 'white',
                     }}
-                    onMouseOver={e => { (e.currentTarget as HTMLElement).style.borderColor = 'var(--primary)'; }}
-                    onMouseOut={e => { (e.currentTarget as HTMLElement).style.borderColor = '#eee'; }}
                   >
-                    <div>
-                      <div style={{ fontWeight: 600, fontSize: '13px', color: '#333' }}>{tpl.label}</div>
-                      <div style={{ fontSize: '11px', color: '#888', marginTop: '2px' }}>{tpl.description}</div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 800, fontSize: '14.5px', color: '#0F172A', marginBottom: '4px' }}>
+                      <Building2 size={20} color="#09843B" /> Publicación Interna (Sello Unisimón)
                     </div>
-                    <ChevronRight size={16} color="#ccc" />
-                  </button>
-                ))}
+                    <p style={{ margin: 0, fontSize: '12px', color: '#475569', lineHeight: 1.45 }}>
+                      Ediciones Universidad Simón Bolívar fue testigo directo del proceso editorial y evaluación por pares. Pre-carga desde base de datos sin exigir certificado externo.
+                    </p>
+                  </div>
+
+                  <div
+                    onClick={() => { setOriginType('externo'); setSpecialDeclarationTemplate(null); }}
+                    style={{
+                      padding: '16px', borderRadius: '14px', cursor: 'pointer',
+                      border: originType === 'externo' ? '2.5px solid #EA580C' : '1.5px solid #E2E8F0',
+                      background: originType === 'externo' ? '#FFF7ED' : 'white',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 800, fontSize: '14.5px', color: '#0F172A', marginBottom: '4px' }}>
+                      <Globe2 size={20} color="#EA580C" /> Publicación Externa (Editorial Externa)
+                    </div>
+                    <p style={{ margin: 0, fontSize: '12px', color: '#475569', lineHeight: 1.45 }}>
+                      Publicación con editorial externa. Activa auditoría obligatoria del <strong>Certificado de la Editorial Editora</strong> + filiación institucional Unisimón.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label style={{ ...labelStyle, fontSize: '13px', marginBottom: '8px' }}>
+                  2. Selecciona el Producto Oficial a certificar (habilitados los 8 en {originType === 'interno' ? 'Interno' : 'Externo'}):
+                </label>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: '10px' }}>
+                  {OFFICIAL_MINCIENCIAS_PRODUCTS.map(prod => {
+                    const isSelected = !specialDeclarationTemplate && productCode === prod.code;
+                    return (
+                      <div
+                        key={prod.code}
+                        onClick={() => { setProductCode(prod.code); setSpecialDeclarationTemplate(null); }}
+                        style={{
+                          padding: '12px 14px', borderRadius: '12px', cursor: 'pointer',
+                          border: isSelected ? '2px solid #09843B' : '1.5px solid #E2E8F0',
+                          background: isSelected ? '#F0FDF4' : 'white',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                          <span style={{ fontSize: '19px' }}>{prod.icon}</span>
+                          <span style={{
+                            padding: '2px 7px', borderRadius: '999px', fontSize: '10px', fontWeight: 800,
+                            background: prod.certificatesCount === 2 ? '#EDE9FE' : '#E2E8F0',
+                            color: prod.certificatesCount === 2 ? '#6D28D9' : '#334155',
+                          }}>
+                            {prod.certificatesCount === 2 ? '2 Certificados' : '1 Certificado'}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#0F172A', lineHeight: 1.3 }}>
+                          {prod.number}. {prod.shortTitle}
+                        </div>
+                        <div style={{ fontSize: '10.5px', color: '#64748B', marginTop: '4px' }}>
+                          Firma: {prod.signer === 'vicerrector' ? 'Vicerrector' : 'Jefe Publicaciones'}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Optional Declaration helper */}
+              <div style={{ paddingTop: '8px', borderTop: '1px dashed #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                <span style={{ fontSize: '12px', color: '#64748B' }}>¿Necesitas generar formato auxiliar de Declaración Juramentada de Autor?</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSpecialDeclarationTemplate(originType === 'externo' ? 'declaracion-autor-externa' : 'declaracion-autor');
+                    setStep(3);
+                  }}
+                  style={{
+                    padding: '6px 12px', borderRadius: '8px', border: '1px solid #CBD5E1',
+                    background: '#F8FAFC', fontSize: '11.5px', fontWeight: 700, color: '#475569', cursor: 'pointer',
+                  }}
+                >
+                  ✍️ Abrir Declaración de Autor
+                </button>
               </div>
             </div>
           )}
 
-          {/* Step 3: Book / Journal Selection */}
-          {step === 'book_select' && (
-            <div style={{ display: 'grid', gap: '14px' }}>
+          {/* ============================================================== */}
+          {/* STEP 2: REQUIREMENTS CHECKLIST + SUPPORT FILES + DB PRELOAD    */}
+          {/* ============================================================== */}
+          {step === 2 && (
+            <div style={{ display: 'grid', gap: '18px' }}>
+              {/* Allow quick switch of Origin/Product if opened via prefillData */}
               <div style={{
-                padding: '12px 16px', borderRadius: '10px',
-                background: '#E3F2FD', border: '1px solid #90CAF920',
+                display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px',
+                padding: '10px 14px', borderRadius: '10px', background: '#F8FAFC', border: '1px solid #E2E8F0',
               }}>
-                <div style={{ fontSize: '13px', fontWeight: 600, color: '#1565C0', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <BookOpen size={16} /> Pre-cargar datos desde la base de datos
+                <div style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A' }}>
+                  {productDef.icon} {productDef.number}. {productDef.title} ({productDef.certificatesCount === 2 ? 'Paquete de 2 Certificados' : '1 Certificado'})
                 </div>
-                <div style={{ fontSize: '11px', color: '#666', marginTop: '4px' }}>
-                  Selecciona la publicación registrada para auto-llenar los títulos, autores, ISBN/ISSN y fechas en la plantilla oficial.
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setStep(1)}
+                  style={{ border: 'none', background: 'transparent', color: '#09843B', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  Cambiar origen o tipología →
+                </button>
               </div>
 
-              {/* Source Toggle if ERL or Boletin */}
-              {(selectedCategory === 'erl' || selectedCategory === 'boletin') && (
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <button
-                    onClick={() => setSourceType('book')}
-                    style={{
-                      flex: 1, padding: '8px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 600,
-                      border: sourceType === 'book' ? '2px solid var(--primary)' : '1px solid #ddd',
-                      background: sourceType === 'book' ? '#E8F5E9' : 'white', cursor: 'pointer',
-                      display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px'
-                    }}
-                  >
-                    <BookOpen size={14} /> Buscar en Catálogo de Libros
-                  </button>
-                  <button
-                    onClick={() => setSourceType('journal')}
-                    style={{
-                      flex: 1, padding: '8px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 600,
-                      border: sourceType === 'journal' ? '2px solid var(--primary)' : '1px solid #ddd',
-                      background: sourceType === 'journal' ? '#E8F5E9' : 'white', cursor: 'pointer',
-                      display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px'
-                    }}
-                  >
-                    <Newspaper size={14} /> Buscar en Revistas Institucionales (OJS)
-                  </button>
+              {/* Professor's attached support files (from Portal or Forms) */}
+              {supportFiles.length > 0 && (
+                <div style={{ padding: '14px 16px', borderRadius: '12px', background: '#EFF6FF', border: '1px solid #BFDBFE' }}>
+                  <div style={{ fontSize: '12px', fontWeight: 800, color: '#1E40AF', marginBottom: '8px' }}>
+                    📎 Soportes adjuntos en el expediente ({supportFiles.length}) — Haz clic para revisar:
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    {supportFiles.map((sf, idx) => (
+                      <a
+                        key={idx}
+                        href={sf.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{
+                          display: 'inline-flex', alignItems: 'center', gap: '6px',
+                          padding: '6px 12px', borderRadius: '8px', background: 'white',
+                          border: '1px solid #93C5FD', color: '#1D4ED8', fontSize: '12px',
+                          fontWeight: 700, textDecoration: 'none',
+                        }}
+                      >
+                        <FileText size={13} /> {sf.label} <ExternalLink size={11} />
+                      </a>
+                    ))}
+                  </div>
                 </div>
               )}
 
-              {loadingBooks ? (
-                <div style={{ padding: '30px', textAlign: 'center', color: '#888' }}>
-                  <Loader2 size={24} style={{ animation: 'spin 1s linear infinite', margin: '0 auto 8px' }} />
-                  <p style={{ fontSize: '13px' }}>Cargando catálogo...</p>
-                </div>
-              ) : (
-                <>
-                  {/* Search */}
-                  <div style={{ position: 'relative' }}>
-                    <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#999' }} />
-                    <input
-                      type="text" placeholder={sourceType === 'journal' ? 'Buscar revista por nombre o editor...' : 'Buscar libro por título o autor...'}
-                      value={bookSearch} onChange={e => setBookSearch(e.target.value)}
-                      style={{
-                        width: '100%', padding: '10px 12px 10px 36px', borderRadius: '10px',
-                        border: '1px solid #ddd', fontSize: '13px', outline: 'none', boxSizing: 'border-box',
+              {/* INTERNAL MODE: Search Unisimón Catalog */}
+              {originType === 'interno' && (
+                <div style={{ padding: '16px', borderRadius: '14px', background: '#F0FDF4', border: '1px solid #BBF7D0' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
+                    <div style={{ fontSize: '13px', fontWeight: 800, color: '#14532D' }}>
+                      🏛️ Catálogo Interno Sello Unisimón (Testigo Directo — Pre-carga automática)
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const all: Record<string, boolean> = {};
+                        activeChecklist.forEach(i => { all[i.id] = true; });
+                        setCheckedItems(all);
                       }}
-                    />
+                      style={{
+                        padding: '5px 10px', borderRadius: '8px', border: '1px solid #86EFAC',
+                        background: 'white', color: '#15803D', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer',
+                      }}
+                    >
+                      ✓ Marcar verificación interna completa
+                    </button>
                   </div>
 
-                  {/* Journals List */}
-                  {sourceType === 'journal' ? (
-                    <div style={{ maxHeight: '280px', overflow: 'auto', display: 'grid', gap: '8px' }}>
-                      {filteredJournals.map(j => (
-                        <button key={j.id} onClick={() => handleJournalSelect(j)} style={{
-                          display: 'flex', alignItems: 'flex-start', gap: '12px',
-                          padding: '12px 16px', borderRadius: '12px', textAlign: 'left',
-                          border: selectedJournal?.id === j.id ? '2px solid var(--primary)' : '1px solid #eee',
-                          background: selectedJournal?.id === j.id ? '#E8F5E910' : 'white',
-                          cursor: 'pointer',
-                        }}>
-                          <Newspaper size={20} color="#1565C0" style={{ marginTop: '2px', flexShrink: 0 }} />
-                          <div style={{ flex: 1 }}>
-                            <div style={{ fontWeight: 600, fontSize: '13px', color: '#333' }}>{j.name}</div>
-                            {j.editor_name && (
-                              <div style={{ fontSize: '11px', color: '#777', marginTop: '2px' }}>👤 Editor: {j.editor_name}</div>
-                            )}
-                            <div style={{ fontSize: '10px', color: '#999', marginTop: '2px' }}>
-                              ISSN: {j.issn_online || j.issn_print || 'N/A'}
-                            </div>
+                  {productCode === 'ERL' || productCode === 'BOL' ? (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '8px', maxHeight: '160px', overflowY: 'auto' }}>
+                      {journals.map(j => (
+                        <button
+                          key={j.id}
+                          type="button"
+                          onClick={() => handleSelectInternalJournal(j)}
+                          style={{
+                            textAlign: 'left', padding: '9px 12px', borderRadius: '9px', cursor: 'pointer',
+                            border: formData.titulo_publicacion === j.name ? '2px solid #09843B' : '1px solid #CBD5E1',
+                            background: 'white',
+                          }}
+                        >
+                          <div style={{ fontSize: '12px', fontWeight: 700, color: '#0F172A' }}>
+                            <Newspaper size={13} style={{ verticalAlign: 'middle', marginRight: '4px' }} /> {j.name}
                           </div>
-                          {selectedJournal?.id === j.id && <Check size={16} color="var(--primary)" />}
+                          <div style={{ fontSize: '10.5px', color: '#64748B' }}>ISSN: {j.issn_online || j.issn_print || '—'}</div>
                         </button>
                       ))}
                     </div>
                   ) : (
-                    /* Books List */
-                    <div style={{ maxHeight: '280px', overflow: 'auto', display: 'grid', gap: '8px' }}>
-                      {filteredBooks.map(book => (
-                        <button key={book.id} onClick={() => handleBookSelect(book)} style={{
-                          display: 'flex', alignItems: 'flex-start', gap: '12px',
-                          padding: '12px 16px', borderRadius: '12px', textAlign: 'left',
-                          border: selectedBook?.id === book.id ? '2px solid var(--primary)' : '1px solid #eee',
-                          background: selectedBook?.id === book.id ? '#E8F5E910' : 'white',
-                          cursor: 'pointer', transition: 'all 0.15s',
-                        }}>
-                          <div style={{
-                            width: '32px', height: '32px', borderRadius: '8px', flexShrink: 0,
-                            background: selectedBook?.id === book.id ? '#E8F5E9' : '#f5f5f5',
-                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                          }}>
-                            {selectedBook?.id === book.id ? <Check size={16} color="var(--primary)" /> : <BookOpen size={16} color="#999" />}
-                          </div>
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ fontWeight: 600, fontSize: '13px', color: '#333', lineHeight: '1.3' }}>
-                              {book.title}
-                            </div>
-                            {book.authors.length > 0 && (
-                              <div style={{ fontSize: '11px', color: '#888', marginTop: '3px' }}>
-                                👤 {book.authors.join(', ')}
-                              </div>
-                            )}
-                            <div style={{ display: 'flex', gap: '10px', marginTop: '4px', flexWrap: 'wrap' }}>
-                              {book.isbn_print && <span style={{ fontSize: '10px', color: '#999' }}>ISBN: {book.isbn_print}</span>}
-                              {book.year_published && <span style={{ fontSize: '10px', color: '#999' }}>📅 {book.year_published}</span>}
-                              {((book as any)._chapterCount > 0 || book.chapters.length > 0) && (
-                                <span style={{ fontSize: '10px', color: '#1565C0' }}>📑 {book.chapters.length || (book as any)._chapterCount} capítulos</span>
-                              )}
-                            </div>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* Multi-chapter selector (for compilatorios) */}
-                  {selectedBook && isMultiChapter && selectedBook.chapters.length > 0 && (
-                    <div style={{ marginTop: '8px', padding: '12px', background: '#F9FBE7', borderRadius: '10px', border: '1px solid #E6EE9C' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                        <span style={{ fontSize: '12px', fontWeight: 700, color: '#33691E' }}>
-                          Capítulos a certificar ({selectedMultiChapterIds.length} de {selectedBook.chapters.length} seleccionados):
-                        </span>
-                        <button
-                          onClick={toggleAllMultiChapters}
-                          style={{ border: 'none', background: 'none', color: '#1565C0', fontSize: '11px', fontWeight: 600, cursor: 'pointer' }}
-                        >
-                          {selectedMultiChapterIds.length === selectedBook.chapters.length ? 'Deseleccionar todos' : 'Seleccionar todos'}
-                        </button>
+                    <>
+                      <div style={{ position: 'relative', marginBottom: '10px' }}>
+                        <Search size={15} color="#64748B" style={{ position: 'absolute', left: '11px', top: '50%', transform: 'translateY(-50%)' }} />
+                        <input
+                          value={catalogSearch}
+                          onChange={e => setCatalogSearch(e.target.value)}
+                          placeholder="Buscar libro en BD Ediciones Unisimón por título o ISBN..."
+                          style={{ ...inputStyle, paddingLeft: '34px' }}
+                        />
                       </div>
-                      <div style={{ display: 'grid', gap: '6px', maxHeight: '160px', overflow: 'auto' }}>
-                        {selectedBook.chapters.map(ch => {
-                          const isChecked = selectedMultiChapterIds.includes(ch.id);
-                          return (
-                            <div
-                              key={ch.id}
-                              onClick={() => toggleMultiChapter(ch.id)}
+                      {loadingCatalog ? (
+                        <div style={{ fontSize: '12px', color: '#15803D', padding: '8px' }}>Cargando catálogo editorial...</div>
+                      ) : (
+                        <div style={{ maxHeight: '160px', overflowY: 'auto', display: 'grid', gap: '6px' }}>
+                          {filteredBooks.map(b => (
+                            <button
+                              key={b.id}
+                              type="button"
+                              onClick={() => handleSelectInternalBook(b)}
                               style={{
-                                display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 10px',
-                                background: isChecked ? 'white' : '#f5f5f5', borderRadius: '8px', cursor: 'pointer',
-                                border: isChecked ? '1px solid #C0CA33' : '1px solid #eee', fontSize: '12px',
+                                textAlign: 'left', padding: '8px 12px', borderRadius: '8px', cursor: 'pointer',
+                                border: selectedBook?.id === b.id ? '2px solid #09843B' : '1px solid #E2E8F0',
+                                background: 'white', display: 'flex', justifyContent: 'space-between', alignItems: 'center',
                               }}
                             >
-                              {isChecked ? <CheckSquare size={16} color="#33691E" /> : <Square size={16} color="#999" />}
-                              <div style={{ flex: 1 }}>
-                                <span style={{ fontWeight: isChecked ? 600 : 400, color: '#333' }}>{ch.title}</span>
-                                {ch.authors.length > 0 && <span style={{ color: '#777', marginLeft: '6px', fontSize: '11px' }}>({ch.authors.join(', ')})</span>}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Single chapter selector */}
-                  {selectedBook && needsSingleChapter && selectedBook.chapters.length > 0 && (
-                    <div style={{ marginTop: '8px' }}>
-                      <label style={{ fontSize: '12px', fontWeight: 600, color: '#555', marginBottom: '8px', display: 'block' }}>
-                        Selecciona el capítulo específico a certificar:
-                      </label>
-                      <div style={{ display: 'grid', gap: '6px', maxHeight: '160px', overflow: 'auto' }}>
-                        {selectedBook.chapters.map(ch => (
-                          <button key={ch.id} onClick={() => handleChapterSelect(ch.id)} style={{
-                            display: 'flex', alignItems: 'center', gap: '10px',
-                            padding: '10px 14px', borderRadius: '10px', textAlign: 'left',
-                            border: selectedChapterId === ch.id ? '2px solid #1565C0' : '1px solid #eee',
-                            background: selectedChapterId === ch.id ? '#E3F2FD' : 'white',
-                            cursor: 'pointer', fontSize: '12px',
-                          }}>
-                            <span style={{ color: selectedChapterId === ch.id ? '#1565C0' : '#999', fontWeight: 600 }}>📑</span>
-                            <div style={{ flex: 1 }}>
-                              <div style={{ fontWeight: 500, color: '#333' }}>{ch.title}</div>
-                              {ch.authors.length > 0 && (
-                                <div style={{ fontSize: '10px', color: '#888', marginTop: '2px' }}>
-                                  {ch.authors.join(', ')}
+                              <div>
+                                <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#0F172A' }}>{b.title}</div>
+                                <div style={{ fontSize: '11px', color: '#64748B' }}>
+                                  ISBN: {b.isbn_digital || b.isbn_print || '—'} · Año: {b.year_published || '—'}
                                 </div>
+                              </div>
+                              {(b._chapterCount || 0) > 0 && (
+                                <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#09843B', background: '#DCFCE7', padding: '2px 8px', borderRadius: '999px' }}>
+                                  {b._chapterCount} cap.
+                                </span>
                               )}
-                            </div>
-                            {selectedChapterId === ch.id && <Check size={14} color="#1565C0" />}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {selectedBook && selectedBook.chapters.length > 0 && (productCode === 'CAP_LIB' || productCode === 'LIB_DIV') && (
+                        <div style={{ marginTop: '12px', paddingTop: '10px', borderTop: '1px solid #BBF7D0' }}>
+                          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '8px' }}>
+                            <span style={{ fontSize: '12px', fontWeight: 700, color: '#14532D' }}>Modalidad capítulos:</span>
+                            <button
+                              type="button"
+                              onClick={() => setSubtype('capitulo')}
+                              style={{
+                                padding: '4px 10px', borderRadius: '6px', fontSize: '11px', fontWeight: 700, cursor: 'pointer',
+                                border: '1px solid #09843B', background: subtype === 'capitulo' ? '#09843B' : 'white', color: subtype === 'capitulo' ? 'white' : '#09843B',
+                              }}
+                            >
+                              Capítulo individual
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSubtype('varios_capitulos')}
+                              style={{
+                                padding: '4px 10px', borderRadius: '6px', fontSize: '11px', fontWeight: 700, cursor: 'pointer',
+                                border: '1px solid #09843B', background: subtype === 'varios_capitulos' ? '#09843B' : 'white', color: subtype === 'varios_capitulos' ? 'white' : '#09843B',
+                              }}
+                            >
+                              Varios capítulos ({selectedMultiChapterIds.length})
+                            </button>
+                          </div>
+
+                          <div style={{ maxHeight: '130px', overflowY: 'auto', display: 'grid', gap: '4px' }}>
+                            {selectedBook.chapters.map(ch => {
+                              const isChecked = subtype === 'varios_capitulos'
+                                ? selectedMultiChapterIds.includes(ch.id)
+                                : selectedChapterId === ch.id;
+                              return (
+                                <div
+                                  key={ch.id}
+                                  onClick={() => {
+                                    if (subtype === 'varios_capitulos') {
+                                      setSelectedMultiChapterIds(prev =>
+                                        prev.includes(ch.id) ? prev.filter(x => x !== ch.id) : [...prev, ch.id]
+                                      );
+                                    } else {
+                                      handleSelectChapter(ch);
+                                    }
+                                  }}
+                                  style={{
+                                    padding: '7px 10px', borderRadius: '7px', background: isChecked ? '#DCFCE7' : 'white',
+                                    border: '1px solid #BBF7D0', cursor: 'pointer', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '8px',
+                                  }}
+                                >
+                                  {isChecked ? <CheckSquare size={14} color="#09843B" /> : <Square size={14} color="#64748B" />}
+                                  <div>
+                                    <div style={{ fontWeight: 700, color: '#0F172A' }}>{ch.title}</div>
+                                    <div style={{ fontSize: '10.5px', color: '#475569' }}>{ch.authors.join(', ')}</div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </>
                   )}
-                </>
+                </div>
               )}
+
+              {/* EXTERNAL MODE: Upload or Link External Publisher Certificate */}
+              {originType === 'externo' && (
+                <div style={{ padding: '16px', borderRadius: '14px', background: '#FFF7ED', border: '1.5px solid #FDBA74' }}>
+                  <div style={{ fontSize: '13px', fontWeight: 800, color: '#9A3412', marginBottom: '6px' }}>
+                    🌐 Soporte Obligatorio — Certificado de la Editorial Externa Editora
+                  </div>
+                  <p style={{ margin: '0 0 12px', fontSize: '12px', color: '#7C2D12' }}>
+                    Como la publicación fue editada fuera de Unisimón, verifica que el profesor haya aportado el certificado oficial de la editorial editora (o adjúntalo / enlázalo al expediente aquí):
+                  </p>
+                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <label style={{
+                      display: 'inline-flex', alignItems: 'center', gap: '6px',
+                      padding: '8px 14px', borderRadius: '9px', background: '#EA580C',
+                      color: 'white', fontSize: '12px', fontWeight: 700, cursor: 'pointer',
+                    }}>
+                      {uploadingSupport ? <Loader2 size={14} /> : <Upload size={14} />}
+                      Adjuntar PDF Certificado Editorial Externa
+                      <input type="file" accept=".pdf,.doc,.docx" onChange={handleUploadSupportPdf} style={{ display: 'none' }} />
+                    </label>
+                    <div style={{ display: 'flex', gap: '6px', flex: 1, minWidth: '240px' }}>
+                      <input
+                        value={externalSupportUrlInput}
+                        onChange={e => setExternalSupportUrlInput(e.target.value)}
+                        placeholder="O pegar URL en Bonga / Repositorio..."
+                        style={inputStyle}
+                      />
+                      {externalSupportUrlInput.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSupportFiles(prev => [...prev, { label: 'Enlace Soporte Editorial Externa', url: externalSupportUrlInput.trim() }]);
+                            setCheckedItems(prev => ({ ...prev, ext_cert_editorial: true }));
+                            setExternalSupportUrlInput('');
+                          }}
+                          style={{
+                            padding: '8px 12px', borderRadius: '9px', border: 'none',
+                            background: '#0F172A', color: 'white', fontSize: '12px', fontWeight: 700, cursor: 'pointer',
+                          }}
+                        >
+                          Añadir
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* CHECKLIST (BLOCKING) */}
+              <div>
+                <div style={{ fontSize: '13px', fontWeight: 800, color: '#0F172A', marginBottom: '8px' }}>
+                  Lista de Verificación Oficial ({originType === 'externo' ? 'Auditoría Externa Bloqueante' : 'Verificación Interna'}):
+                </div>
+                <div style={{ display: 'grid', gap: '8px' }}>
+                  {activeChecklist.map(item => {
+                    const checked = Boolean(checkedItems[item.id]);
+                    return (
+                      <label
+                        key={item.id}
+                        onClick={() => setCheckedItems(prev => ({ ...prev, [item.id]: !checked }))}
+                        style={{
+                          display: 'flex', alignItems: 'flex-start', gap: '10px', padding: '12px 14px',
+                          borderRadius: '11px', cursor: 'pointer',
+                          border: checked ? '1.5px solid #22C55E' : '1.5px solid #CBD5E1',
+                          background: checked ? '#F0FDF4' : 'white',
+                        }}
+                      >
+                        <div style={{ marginTop: '2px' }}>
+                          {checked ? <CheckSquare size={18} color="#16A34A" /> : <Square size={18} color="#94A3B8" />}
+                        </div>
+                        <div style={{ flex: 1 }}>
+                          <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#0F172A' }}>{item.label}</div>
+                          {item.hint && <div style={{ fontSize: '11px', color: '#EA580C', fontWeight: 700 }}>{item.hint}</div>}
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           )}
 
-          {/* Step 4: Form Fields */}
-          {step === 'fields' && selectedTemplate && (
-            <div style={{ display: 'grid', gap: '16px' }}>
-              <div style={{
-                padding: '12px 16px', borderRadius: '10px',
-                background: CATEGORY_COLORS[selectedTemplate.category].bg,
-                border: `1px solid ${CATEGORY_COLORS[selectedTemplate.category].color}20`,
-              }}>
-                <div style={{ fontSize: '13px', fontWeight: 600, color: CATEGORY_COLORS[selectedTemplate.category].color }}>
-                  {selectedTemplate.label}
-                </div>
-                <div style={{ fontSize: '11px', color: '#666', marginTop: '2px' }}>{selectedTemplate.description}</div>
-                {selectedBook && (
-                  <div style={{ fontSize: '11px', color: '#2E7D32', marginTop: '4px', fontWeight: 500 }}>
-                    📚 Datos pre-cargados de: {selectedBook.title}
-                  </div>
-                )}
-                {selectedJournal && (
-                  <div style={{ fontSize: '11px', color: '#1565C0', marginTop: '4px', fontWeight: 500 }}>
-                    📰 Revista seleccionada: {selectedJournal.name}
-                  </div>
-                )}
-              </div>
-
-              <div style={{ display: 'grid', gap: '14px' }}>
-                {selectedTemplate.fields.map(field => (
-                  <div key={field.key}>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#444', marginBottom: '4px' }}>
-                      {field.label} {field.required && <span style={{ color: '#E53935' }}>*</span>}
-                    </label>
-
-                    {field.type === 'textarea' ? (
-                      <textarea
-                        rows={2}
-                        value={formData[field.key] || ''}
-                        onChange={e => handleFieldChange(field.key, e.target.value)}
-                        placeholder={field.placeholder}
-                        style={{
-                          width: '100%', padding: '10px 12px', borderRadius: '8px',
-                          border: '1px solid #ddd', fontSize: '13px', outline: 'none',
-                          boxSizing: 'border-box', resize: 'vertical',
-                        }}
-                      />
-                    ) : field.type === 'select' && field.options ? (
+          {/* ============================================================== */}
+          {/* STEP 3: UNIFIED FORM FIELDS (HANDLES SINGLE OR DUAL BUNDLE!)   */}
+          {/* ============================================================== */}
+          {step === 3 && (
+            <div style={{ display: 'grid', gap: '18px' }}>
+              {/* Dual-certificate configuration bar for LIB and CAP_LIB */}
+              {!specialDeclarationTemplate && (productCode === 'LIB' || productCode === 'CAP_LIB') && (
+                <div style={{
+                  padding: '14px 16px', borderRadius: '12px', background: '#F5F3FF', border: '1.5px solid #DDD6FE',
+                  display: 'grid', gap: '10px',
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                    <span style={{ fontSize: '13px', fontWeight: 800, color: '#5B21B6', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <Sparkles size={15} /> Configuración del Paquete Doble de Investigación (Aval + Créditos)
+                    </span>
+                    {productCode === 'CAP_LIB' && (
                       <select
-                        value={formData[field.key] || ''}
-                        onChange={e => handleFieldChange(field.key, e.target.value)}
-                        style={{
-                          width: '100%', padding: '10px 12px', borderRadius: '8px',
-                          border: '1px solid #ddd', fontSize: '13px', outline: 'none',
-                          boxSizing: 'border-box', background: 'white',
-                        }}
+                        value={subtype}
+                        onChange={e => setSubtype(e.target.value as PublicationType)}
+                        style={{ ...inputStyle, width: 'auto', padding: '5px 10px', fontSize: '12px', fontWeight: 700 }}
                       >
-                        <option value="">Seleccione una opción</option>
-                        {field.options.map(opt => (
-                          <option key={opt.value} value={opt.value}>{opt.label}</option>
-                        ))}
+                        <option value="capitulo">Capítulo Individual</option>
+                        <option value="varios_capitulos">Varios Capítulos (Tabla)</option>
                       </select>
-                    ) : (
-                      <input
-                        type="text"
-                        value={formData[field.key] || ''}
-                        onChange={e => handleFieldChange(field.key, e.target.value)}
-                        placeholder={field.placeholder}
-                        style={{
-                          width: '100%', padding: '10px 12px', borderRadius: '8px',
-                          border: '1px solid #ddd', fontSize: '13px', outline: 'none',
-                          boxSizing: 'border-box',
-                        }}
-                      />
                     )}
                   </div>
-                ))}
-              </div>
 
-              {/* Requester Tracking (optional, internal) */}
-              <div style={{
-                marginTop: '8px', padding: '14px 16px', borderRadius: '10px',
-                background: '#FAFAFA', border: '1px solid #eee',
-              }}>
-                <div style={{ fontSize: '12px', fontWeight: 700, color: '#666', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <User size={14} color="#888" /> Control de solicitud <span style={{ fontSize: '10px', fontWeight: 400, color: '#aaa' }}>(opcional, uso interno)</span>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#555', marginBottom: '3px' }}>
-                      Profesor solicitante
-                    </label>
-                    <input
-                      type="text"
-                      value={requesterName}
-                      onChange={e => setRequesterName(e.target.value)}
-                      placeholder="Nombre del profesor"
-                      style={{
-                        width: '100%', padding: '8px 10px', borderRadius: '8px',
-                        border: '1px solid #ddd', fontSize: '12px', outline: 'none',
-                        boxSizing: 'border-box',
-                      }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#555', marginBottom: '3px' }}>
-                      Correo del solicitante
-                    </label>
-                    <input
-                      type="email"
-                      value={requesterEmail}
-                      onChange={e => setRequesterEmail(e.target.value)}
-                      placeholder="correo@unisimon.edu.co"
-                      style={{
-                        width: '100%', padding: '8px 10px', borderRadius: '8px',
-                        border: '1px solid #ddd', fontSize: '12px', outline: 'none',
-                        boxSizing: 'border-box',
-                      }}
-                    />
-                  </div>
-                </div>
-                <div style={{ marginTop: '8px' }}>
-                  <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#555', marginBottom: '3px' }}>
-                    Medio de solicitud
-                  </label>
-                  <div style={{ display: 'flex', gap: '8px' }}>
-                    {(['correo', 'formulario'] as const).map(ch => (
-                      <button
-                        key={ch}
-                        type="button"
-                        onClick={() => setRequestChannel(requestChannel === ch ? '' : ch)}
-                        style={{
-                          display: 'flex', alignItems: 'center', gap: '5px',
-                          padding: '6px 14px', borderRadius: '8px', fontSize: '12px', fontWeight: 600,
-                          border: requestChannel === ch ? '2px solid var(--primary)' : '1px solid #ddd',
-                          background: requestChannel === ch ? '#E8F5E9' : 'white',
-                          color: requestChannel === ch ? '#2E7D32' : '#666',
-                          cursor: 'pointer', transition: 'all 0.15s',
-                        }}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px', alignItems: 'center' }}>
+                    <div>
+                      <label style={labelStyle}>Modalidad del 2.º Certificado (Créditos y Financiación):</label>
+                      <select
+                        value={creditSource}
+                        onChange={e => setCreditSource(e.target.value as CreditSource)}
+                        style={inputStyle}
                       >
-                        {ch === 'correo' ? <Mail size={13} /> : <ClipboardList size={13} />}
-                        {ch === 'correo' ? 'Correo' : 'Formulario'}
-                      </button>
-                    ))}
+                        <option value="usb">Financiado institucionalmente por Unisimón</option>
+                        <option value="proyecto">Derivado de Proyecto Formal / Otra Entidad Financiadora</option>
+                        {originType === 'externo' && (
+                          <option value="editorial_extranjera">Patrocinado / Financiado por la Editorial Externa</option>
+                        )}
+                      </select>
+                    </div>
+
+                    {originType === 'interno' && (
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: 700, color: '#4C1D95', cursor: 'pointer', marginTop: '16px' }}>
+                        <input
+                          type="checkbox"
+                          checked={includePeerReviewCert}
+                          onChange={e => setIncludePeerReviewCert(e.target.checked)}
+                          style={{ width: '16px', height: '16px', accentColor: '#6D28D9' }}
+                        />
+                        Incluir también Certificado de Evaluación por Pares (3.er doc.)
+                      </label>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Union of all fields needed by the resolved bundle templates (deduplicated by field.key!) */}
+              {(() => {
+                const seen = new Set<string>();
+                const mergedFields = bundleItems.flatMap(b => getTemplateById(b.templateId)?.fields || []).filter(f => {
+                  if (seen.has(f.key)) return false;
+                  seen.add(f.key);
+                  return true;
+                });
+
+                return (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '14px' }}>
+                    {mergedFields.map(field => {
+                      const isFullWidth = field.type === 'textarea' || /titulo|autores|asignaturas|enlace|url_bonga|proyecto_nombre/i.test(field.key);
+                      return (
+                        <div key={field.key} style={{ gridColumn: isFullWidth ? '1 / -1' : undefined }}>
+                          <label style={labelStyle}>
+                            {field.label} {field.required ? '*' : ''}
+                          </label>
+                          {field.type === 'textarea' ? (
+                            <textarea
+                              rows={2}
+                              value={formData[field.key] || ''}
+                              onChange={e => updateField(field.key, e.target.value)}
+                              placeholder={field.placeholder}
+                              style={inputStyle}
+                            />
+                          ) : field.type === 'select' ? (
+                            <select
+                              value={formData[field.key] || ''}
+                              onChange={e => updateField(field.key, e.target.value)}
+                              style={inputStyle}
+                            >
+                              <option value="">Seleccione...</option>
+                              {(field.options || []).map(o => (
+                                <option key={o.value} value={o.value}>{o.label}</option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              type="text"
+                              value={formData[field.key] || ''}
+                              onChange={e => updateField(field.key, e.target.value)}
+                              placeholder={field.placeholder}
+                              style={inputStyle}
+                            />
+                          )}
+                          {field.key === 'paginas_totales' && exceedsNoEspLimit && (
+                            <div style={{ fontSize: '11px', color: '#DC2626', fontWeight: 700, marginTop: '4px' }}>
+                              Alerta Minciencias: {formData.tipo_producto} admite máximo {maxNoEspPages} páginas.
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+
+              {/* Internal Requester Tracking */}
+              <div style={{ padding: '14px 16px', borderRadius: '12px', background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+                <div style={{ fontSize: '12px', fontWeight: 800, color: '#475569', marginBottom: '8px' }}>
+                  Datos de Trazabilidad del Solicitante (control interno):
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '10px' }}>
+                  <div>
+                    <label style={labelStyle}>Nombre solicitante</label>
+                    <input value={requesterName} onChange={e => setRequesterName(e.target.value)} style={inputStyle} />
+                  </div>
+                  <div>
+                    <label style={labelStyle}>Correo institucional</label>
+                    <input value={requesterEmail} onChange={e => setRequesterEmail(e.target.value)} style={inputStyle} />
                   </div>
                 </div>
               </div>
             </div>
           )}
 
-          {/* Step 5: Preview & Download */}
-          {step === 'preview' && selectedTemplate && (
-            <div style={{ display: 'grid', gap: '16px' }}>
+          {/* ============================================================== */}
+          {/* STEP 4: SUMMARY, QR EMBEDDING & VICERRECTORÍA SIGNATURE TARGET */}
+          {/* ============================================================== */}
+          {step === 4 && (
+            <div style={{ display: 'grid', gap: '18px' }}>
               <div style={{
-                padding: '16px', borderRadius: '12px',
-                background: CATEGORY_COLORS[selectedTemplate.category].bg,
-                border: `1px solid ${CATEGORY_COLORS[selectedTemplate.category].color}30`,
+                padding: '16px 20px', borderRadius: '14px',
+                background: 'linear-gradient(135deg, #F0FDF4, #DCFCE7)', border: '1.5px solid #86EFAC',
+                display: 'flex', alignItems: 'center', gap: '14px',
               }}>
-                <div style={{ fontSize: '15px', fontWeight: 700, color: CATEGORY_COLORS[selectedTemplate.category].color, marginBottom: '4px' }}>
-                  {CATEGORY_COLORS[selectedTemplate.category].icon} {selectedTemplate.label}
-                </div>
-                <div style={{ fontSize: '12px', color: '#666' }}>
-                  Plantilla Oficial: {selectedTemplate.templateFile}
-                </div>
-              </div>
-
-              <div style={{
-                border: '1px solid #eee', borderRadius: '12px', overflow: 'hidden',
-              }}>
-                <div style={{
-                  padding: '10px 16px', background: '#f8f9fa',
-                  fontSize: '12px', fontWeight: 600, color: '#555',
-                  borderBottom: '1px solid #eee',
-                }}>
-                  Datos del certificado a expedir
-                </div>
-                {getCertificatePreview(selectedTemplate.id, formData).map((item, i) => (
-                  <div key={i} style={{
-                    padding: '10px 16px', display: 'flex',
-                    borderBottom: '1px solid #f0f0f0',
-                    fontSize: '13px',
-                  }}>
-                    <span style={{ color: '#888', width: '160px', flexShrink: 0 }}>{item.label}</span>
-                    <span style={{ color: '#333', fontWeight: 500 }}>{item.value}</span>
+                <ShieldCheck size={34} color="#09843B" />
+                <div>
+                  <div style={{ fontSize: '14px', fontWeight: 800, color: '#14532D' }}>
+                    Código QR de Autenticidad Institucional Activado
                   </div>
-                ))}
+                  <div style={{ fontSize: '12.5px', color: '#166534' }}>
+                    Cada documento <code>.docx</code> generado llevará incrustado automáticamente su propio <strong>Código QR verificable</strong> (<code>/verificar/USB-...</code>) y quedará respaldado en la nube institucional.
+                  </div>
+                </div>
               </div>
 
-              {error && (
-                <div style={{
-                  padding: '12px 16px', borderRadius: '10px',
-                  background: '#FFEBEE', border: '1px solid #FFCDD2',
-                  fontSize: '13px', color: '#C62828',
-                }}>
-                  {error}
+              {/* Bundle list */}
+              <div>
+                <div style={{ fontSize: '13px', fontWeight: 800, color: '#0F172A', marginBottom: '8px' }}>
+                  Documentos Word (`.docx`) que se proyectarán y descargarán ahora ({bundleItems.length}):
                 </div>
-              )}
+                <div style={{ display: 'grid', gap: '8px' }}>
+                  {bundleItems.map((b, idx) => {
+                    const tpl = getTemplateById(b.templateId);
+                    return (
+                      <div key={b.templateId} style={{
+                        padding: '12px 16px', borderRadius: '12px', border: '1px solid #E2E8F0',
+                        background: '#F8FAFC', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px',
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                          <span style={{
+                            width: '26px', height: '26px', borderRadius: '8px', background: '#09843B',
+                            color: 'white', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '12px',
+                          }}>
+                            {idx + 1}
+                          </span>
+                          <div>
+                            <div style={{ fontSize: '13px', fontWeight: 800, color: '#0F172A' }}>{b.roleLabel}</div>
+                            <div style={{ fontSize: '11.5px', color: '#64748B' }}>
+                              Plantilla: {tpl?.templateFile} · Firma: {tpl?.signer === 'jefe' ? 'Jefe de Publicaciones' : 'Vicerrector (Dr. Luis Ortiz)'}
+                            </div>
+                          </div>
+                        </div>
+                        <FileText size={18} color="#09843B" />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Workflow Destination Selector */}
+              <div>
+                <div style={{ fontSize: '13px', fontWeight: 800, color: '#0F172A', marginBottom: '8px' }}>
+                  Ruta de Firma del Expediente en PubManager:
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(270px, 1fr))', gap: '12px' }}>
+                  <div
+                    onClick={() => setWorkflowTarget('en_firma')}
+                    style={{
+                      padding: '14px 16px', borderRadius: '12px', cursor: 'pointer',
+                      border: workflowTarget === 'en_firma' ? '2px solid #AD1457' : '1.5px solid #E2E8F0',
+                      background: workflowTarget === 'en_firma' ? '#FCE4EC' : 'white',
+                    }}
+                  >
+                    <div style={{ fontWeight: 800, fontSize: '13.5px', color: '#880E4F', marginBottom: '4px' }}>
+                      ✍️ Enviar a Bandeja de Firma Vicerrectoría (Lizyany Coronado)
+                    </div>
+                    <div style={{ fontSize: '12px', color: '#6A1B4D' }}>
+                      Guarda el <code>.docx</code> proyectado en la bandeja de <strong>Lizyany Coronado</strong> para revisión, firma del Vicerrector y carga del PDF firmado.
+                    </div>
+                  </div>
+
+                  <div
+                    onClick={() => setWorkflowTarget('generado')}
+                    style={{
+                      padding: '14px 16px', borderRadius: '12px', cursor: 'pointer',
+                      border: workflowTarget === 'generado' ? '2px solid #09843B' : '1.5px solid #E2E8F0',
+                      background: workflowTarget === 'generado' ? '#F0FDF4' : 'white',
+                    }}
+                  >
+                    <div style={{ fontWeight: 800, fontSize: '13.5px', color: '#14532D', marginBottom: '4px' }}>
+                      ✅ Firma Directa Jefatura de Publicaciones
+                    </div>
+                    <div style={{ fontSize: '12px', color: '#166534' }}>
+                      Deja el certificado proyectado para firma directa del Jefe de Publicaciones y posterior carga del PDF firmado en la Bandeja General.
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {error && (
+            <div style={{
+              marginTop: '14px', padding: '12px 16px', borderRadius: '10px',
+              background: '#FEF2F2', border: '1px solid #FECACA', color: '#B91C1C',
+              fontSize: '12.5px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px',
+            }}>
+              <AlertTriangle size={16} /> {error}
             </div>
           )}
         </div>
 
         {/* Footer Navigation */}
         <div style={{
-          padding: '16px 24px', borderTop: '1px solid #eee',
+          padding: '16px 24px', borderTop: '1px solid #E2E8F0', background: '#F8FAFC',
           display: 'flex', justifyContent: 'space-between', alignItems: 'center',
         }}>
           <div>
-            {step !== 'category' && (
-              <button onClick={handleBack} style={{
-                display: 'flex', alignItems: 'center', gap: '6px',
-                padding: '10px 16px', borderRadius: '10px',
-                border: '1px solid #ddd', background: 'white',
-                fontSize: '13px', fontWeight: 600, cursor: 'pointer', color: '#555',
-              }}>
-                <ChevronLeft size={16} /> Atrás
+            {step > 1 && (
+              <button
+                type="button"
+                onClick={() => setStep((step - 1) as WizardStep)}
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: '6px',
+                  padding: '9px 16px', borderRadius: '10px', border: '1px solid #CBD5E1',
+                  background: 'white', fontSize: '13px', fontWeight: 700, color: '#334155', cursor: 'pointer',
+                }}
+              >
+                <ChevronLeft size={16} /> Anterior
               </button>
             )}
           </div>
+
           <div style={{ display: 'flex', gap: '10px' }}>
-            <button onClick={onClose} style={{
-              padding: '10px 18px', borderRadius: '10px',
-              border: '1px solid #ddd', background: 'white',
-              fontSize: '13px', fontWeight: 600, cursor: 'pointer', color: '#555',
-            }}>
+            <button
+              type="button"
+              onClick={onClose}
+              style={{
+                padding: '9px 16px', borderRadius: '10px', border: '1px solid #CBD5E1',
+                background: 'white', fontSize: '13px', fontWeight: 600, color: '#64748B', cursor: 'pointer',
+              }}
+            >
               Cancelar
             </button>
-            {step === 'book_select' && (
+
+            {step === 1 && (
               <button
-                onClick={handleContinueToFields}
+                type="button"
+                onClick={() => setStep(2)}
                 style={{
-                  display: 'flex', alignItems: 'center', gap: '6px',
-                  padding: '10px 20px', borderRadius: '10px',
-                  border: 'none', background: 'var(--primary)',
-                  color: 'white', fontSize: '13px', fontWeight: 700, cursor: 'pointer',
+                  display: 'inline-flex', alignItems: 'center', gap: '6px',
+                  padding: '9px 20px', borderRadius: '10px', border: 'none',
+                  background: '#09843B', color: 'white', fontSize: '13px', fontWeight: 700, cursor: 'pointer',
                 }}
               >
-                {selectedBook || selectedJournal ? 'Continuar con datos' : 'Continuar sin pre-cargar'} <ChevronRight size={16} />
+                Verificar Requisitos <ChevronRight size={16} />
               </button>
             )}
-            {step === 'fields' && (
+
+            {step === 2 && (
               <button
-                onClick={() => setStep('preview')}
-                disabled={!isFieldsValid()}
+                type="button"
+                disabled={!allRequiredChecked}
+                onClick={() => setStep(3)}
+                title={!allRequiredChecked ? 'Completa todos los ítems obligatorios del checklist antes de continuar' : ''}
                 style={{
-                  display: 'flex', alignItems: 'center', gap: '6px',
-                  padding: '10px 20px', borderRadius: '10px',
-                  border: 'none', background: isFieldsValid() ? 'var(--primary)' : '#ccc',
+                  display: 'inline-flex', alignItems: 'center', gap: '6px',
+                  padding: '9px 20px', borderRadius: '10px', border: 'none',
+                  background: allRequiredChecked ? '#09843B' : '#94A3B8',
                   color: 'white', fontSize: '13px', fontWeight: 700,
-                  cursor: isFieldsValid() ? 'pointer' : 'not-allowed',
+                  cursor: allRequiredChecked ? 'pointer' : 'not-allowed',
                 }}
               >
-                Revisar <ChevronRight size={16} />
+                Continuar a Datos ({bundleItems.length} Cert.) <ChevronRight size={16} />
               </button>
             )}
-            {step === 'preview' && (
+
+            {step === 3 && (
               <button
-                onClick={handleGenerate}
+                type="button"
+                disabled={exceedsNoEspLimit}
+                onClick={() => setStep(4)}
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: '6px',
+                  padding: '9px 20px', borderRadius: '10px', border: 'none',
+                  background: exceedsNoEspLimit ? '#94A3B8' : '#09843B',
+                  color: 'white', fontSize: '13px', fontWeight: 700, cursor: exceedsNoEspLimit ? 'not-allowed' : 'pointer',
+                }}
+              >
+                Revisar y Proyectar <ChevronRight size={16} />
+              </button>
+            )}
+
+            {step === 4 && (
+              <button
+                type="button"
                 disabled={generating}
+                onClick={handleProjectAndGenerate}
                 style={{
-                  display: 'flex', alignItems: 'center', gap: '8px',
-                  padding: '10px 24px', borderRadius: '10px',
-                  border: 'none', background: generating ? '#aaa' : 'var(--primary)',
-                  color: 'white', fontSize: '13px', fontWeight: 700,
-                  cursor: generating ? 'wait' : 'pointer',
-                  boxShadow: generating ? 'none' : '0 4px 12px rgba(9,132,59,0.3)',
+                  display: 'inline-flex', alignItems: 'center', gap: '8px',
+                  padding: '10px 24px', borderRadius: '10px', border: 'none',
+                  background: workflowTarget === 'en_firma' ? '#AD1457' : '#09843B',
+                  color: 'white', fontSize: '13.5px', fontWeight: 800, cursor: generating ? 'wait' : 'pointer',
+                  boxShadow: '0 6px 18px rgba(0,0,0,0.18)',
                 }}
               >
                 {generating ? (
-                  <><Loader2 size={16} style={{ animation: 'spin 1s linear infinite' }} /> Generando...</>
+                  <><Loader2 size={16} /> Proyectando...</>
+                ) : workflowTarget === 'en_firma' ? (
+                  <><Send size={15} /> Descargar {bundleItems.length > 1 ? `${bundleItems.length} .docx` : '.docx'} y Enviar a Lizyany</>
                 ) : (
-                  <><Download size={16} /> Generar y Descargar (.docx)</>
+                  <><Download size={15} /> Proyectar y Descargar {bundleItems.length > 1 ? `(${bundleItems.length} .docx)` : '.docx'}</>
                 )}
               </button>
             )}

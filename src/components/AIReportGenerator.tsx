@@ -4,9 +4,10 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import {
   Sparkles, X, Calendar, Send, Download, Copy, Check,
   BookOpen, Library, DollarSign, BarChart3, MessageSquare,
-  Loader2, FileText, GraduationCap, Award, Users, Receipt, Languages,
+  Loader2, FileText, GraduationCap, Award, Users, Receipt, Languages, Presentation,
 } from 'lucide-react';
 import { exportReportToWord } from '@/lib/reportWordGenerator';
+import { useAuth } from '@/contexts/AuthContext';
 
 /* ─── Types ─── */
 interface ReportType {
@@ -18,11 +19,13 @@ interface ReportType {
 }
 
 const REPORT_TYPES: ReportType[] = [
+  { key: 'articulos', label: 'Trazabilidad de Artículos y Metas', icon: <FileText size={20} />, description: 'Similitud ≤20%, test revistas depredadoras, cotizaciones ENAGO, APC, coautoría estudiantil y consolidado Metri-K', color: '#0F766E' },
   { key: 'apc', label: 'Informe de Pagos APC', icon: <Receipt size={20} />, description: 'Bolsa presupuestal anual, artículos APC financiados, cuartiles e investigadores líderes', color: '#09843B' },
   { key: 'translations', label: 'Informe de Traducciones', icon: <Languages size={20} />, description: 'Depósito prepagado ENAGO: saldo, cierre anual, servicios, investigadores y cuartiles (USD)', color: '#3730A3' },
   { key: 'books', label: 'Informe de Libros', icon: <Library size={20} />, description: 'Producción de libros, capítulos, autores, tipos y tendencias', color: '#1B5E20' },
   { key: 'journals', label: 'Informe de Revistas', icon: <BookOpen size={20} />, description: 'Estado de indexación, cuartiles Scopus, categorías Publindex', color: '#1565C0' },
   { key: 'mentoring', label: 'Informe de Mentorías', icon: <GraduationCap size={20} />, description: 'Sesiones de acompañamiento por mentor, facultad y grupo', color: '#00695C' },
+  { key: 'jornadas', label: 'Informe de Jornadas Académicas', icon: <Presentation size={20} />, description: 'Ediciones anuales, embudo de asistencia, certificación (≥80%), evaluación de ponencias y radar temático', color: '#5B21B6' },
   { key: 'finances', label: 'Informe Financiero', icon: <DollarSign size={20} />, description: 'Balance de gastos por categoría y período', color: '#E65100' },
   { key: 'certificates', label: 'Informe de Certificados', icon: <Award size={20} />, description: 'Certificados emitidos por tipo, destinatario y período', color: '#4E342E' },
   { key: 'team', label: 'Equipo Editorial', icon: <Users size={20} />, description: 'Composición de roles, editores de revistas y personal activo', color: '#00838F' },
@@ -213,6 +216,7 @@ interface AIReportGeneratorProps {
 }
 
 export default function AIReportGenerator({ isOpen, onClose, initialType = 'books', initialPeriodYears = 1 }: AIReportGeneratorProps) {
+  const { allowedReportTypes } = useAuth();
   const currentYear = new Date().getFullYear();
   const [selectedTypes, setSelectedTypes] = useState<Set<string>>(new Set([initialType]));
   const [periodYears, setPeriodYears] = useState(initialPeriodYears);
@@ -442,7 +446,7 @@ export default function AIReportGenerator({ isOpen, onClose, initialType = 'book
             </label>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '8px' }}>
               <div style={{ fontSize: '10px', color: 'var(--gray-400)', marginBottom: '2px' }}>Puedes seleccionar varios módulos a la vez</div>
-              {REPORT_TYPES.map(type => {
+              {REPORT_TYPES.filter(type => allowedReportTypes.includes(type.key)).map(type => {
                 const isSelected = selectedTypes.has(type.key);
                 const isMulti = type.key !== 'executive' && type.key !== 'custom';
                 return (

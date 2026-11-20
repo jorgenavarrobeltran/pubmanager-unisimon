@@ -117,7 +117,10 @@ async function exportDatabase() {
     'Grupo de Investigación',
     'Número de Capítulos',
     'Número de Autores',
-    'Notas'
+    'Notas',
+    'Solicitante',
+    'Correo Solicitante',
+    'Fecha de Solicitud'
   ];
 
   const editionTypeLabels = {
@@ -182,7 +185,10 @@ async function exportDatabase() {
       b.research_group_code || '',
       b.num_chapters || 0,
       b.num_authors || authors.length || 0,
-      b.notes || ''
+      b.notes || '',
+      b.requester_name || '',
+      b.requester_email || '',
+      b.received_date || ''
     ];
   });
 
@@ -194,7 +200,7 @@ async function exportDatabase() {
     { wch: 20 }, { wch: 40 }, { wch: 30 }, { wch: 25 },
     { wch: 15 }, { wch: 10 }, { wch: 12 }, { wch: 12 },
     { wch: 30 }, { wch: 25 }, { wch: 30 }, { wch: 12 },
-    { wch: 12 }, { wch: 35 }
+    { wch: 12 }, { wch: 35 }, { wch: 30 }, { wch: 30 }, { wch: 16 }
   ];
   XLSX.utils.book_append_sheet(wb, wsBooks, 'Libros');
 

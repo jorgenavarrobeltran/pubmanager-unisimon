@@ -3,36 +3,71 @@
 import { useEffect, useState, useCallback } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
-import { Plus, Pencil, Trash2, Shield, X, UserCheck, UserX, ArrowLeft, Camera } from 'lucide-react';
+import {
+  Plus, Pencil, Shield, X, UserCheck, UserX, ArrowLeft, Camera,
+  Sparkles, Copy, Check, KeyRound, AlertTriangle,
+} from 'lucide-react';
 import Link from 'next/link';
 
 const ROLE_OPTIONS = [
-  { value: 'admin', label: '🛡️ Administrador', desc: 'Acceso total al sistema' },
-  { value: 'director', label: '👑 Director Editorial', desc: 'Todo excepto configuración' },
-  { value: 'editor_revista', label: '📰 Editor de Revista', desc: 'Solo su revista asignada' },
-  { value: 'editor_libros', label: '📰📚 Editor + Libros', desc: 'Su revista + módulo de libros' },
-  { value: 'coord_libros', label: '📚 Coordinador de Libros', desc: 'Solo módulo de libros' },
-  { value: 'asistente', label: '👁️ Asistente', desc: 'Solo lectura en todo' },
+  { value: 'admin', label: '🛡️ Administrador', desc: 'Control total de los 14 módulos, finanzas y usuarios' },
+  { value: 'director', label: '🏛️ Vista Ejecutiva (Directivos)', desc: 'Solo lectura en Dashboard limpio, APC, Traducciones, Mentorías, Informes, Equipo y Políticas' },
+  { value: 'coord_proyectos', label: '📊 Coordinador de Proyectos', desc: 'Edición total en Pagos APC y Traducciones ENAGO; sin acceso a Revistas ni Libros' },
+  { value: 'gestor_firmas', label: '✍️ Gestión de Firmas (Vicerrectoría)', desc: 'Revisión de soportes, descarga de certificados proyectados y carga de documentos firmados por Vicerrectoría' },
+  { value: 'editor_libros', label: '📚 Gestora Editorial', desc: 'Edición en Libros, Certificados, su revista asignada, Mentorías y Planificador' },
+  { value: 'editor_revista', label: '📰 Coeditor(a) de Revista', desc: 'Edita únicamente su revista asignada, Mentorías y Planificador; lectura en Libros y Certificados' },
+  { value: 'editor_jefe', label: '🎓 Editor(a) en Jefe de Revista', desc: 'Vista enfocada exclusivamente en su propia revista asignada, Planificador y Políticas' },
+  { value: 'asistente', label: '🛠️ Apoyo Editorial', desc: 'Edición en Planificador, Mentorías y Escuela; consulta en Revistas y Libros' },
+  { value: 'investigador', label: '🔬 Investigador(a) Docente', desc: 'Acceso personal a Mis Artículos (Similitud, Traducción, APC, Test de Revistas y Reporte de Publicaciones)' },
 ];
 
 const ROLE_COLORS: Record<string, { bg: string; color: string }> = {
   admin: { bg: '#FFEBEE', color: '#E53935' },
   director: { bg: '#F3E5F5', color: '#7B1FA2' },
-  editor_revista: { bg: '#E3F2FD', color: '#1565C0' },
+  coord_proyectos: { bg: '#E0F7FA', color: '#00838F' },
+  gestor_firmas: { bg: '#FCE4EC', color: '#AD1457' },
   editor_libros: { bg: '#E0F2F1', color: '#00897B' },
+  editor_revista: { bg: '#E3F2FD', color: '#1565C0' },
+  editor_jefe: { bg: '#E8F5E9', color: '#2E7D32' },
   coord_libros: { bg: '#FFF3E0', color: '#F57C00' },
-  asistente: { bg: '#ECEFF1', color: '#78909C' },
+  mentor: { bg: '#E1F5FE', color: '#0277BD' },
+  asistente: { bg: '#ECEFF1', color: '#546E7A' },
+  investigador: { bg: '#ECFDF5', color: '#09843B' },
 };
+
+const SCOPED_JOURNAL_ROLES = ['editor_revista', 'editor_libros', 'editor_jefe'];
+
+const OFFICIAL_ROSTER_PREVIEW = [
+  { email: 'luis.ortizo@unisimon.edu.co', full_name: 'Dr. Luis Eduardo Ortiz Ospino', role: 'director', journal_name: null },
+  { email: 'nataly.galan@unisimon.edu.co', full_name: 'Dra. Nataly Julieth Galán Freyle', role: 'director', journal_name: null },
+  { email: 'lizyany.coronado@unisimon.edu.co', full_name: 'Lizyany Coronado Martínez', role: 'gestor_firmas', journal_name: null },
+  { email: 'fernando.penaranda@unisimon.edu.co', full_name: 'Fernando Alberto Peñaranda', role: 'coord_proyectos', journal_name: null },
+  { email: 'yessica.munoz@unisimon.edu.co', full_name: 'Yessica del Carmen Muñoz Reyes', role: 'editor_libros', journal_name: 'Desarrollo Gerencial' },
+  { email: 'alejandro.corrales@unisimon.edu.co', full_name: 'Alejandro Corrales Barrera', role: 'editor_revista', journal_name: 'Investigación e Innovación en Ingenierías' },
+  { email: 'heidy.borja@unisimon.edu.co', full_name: 'Heidy Milena Borja Vargas', role: 'editor_revista', journal_name: 'Psicogente' },
+  { email: 'jair.padillag@unisimon.edu.co', full_name: 'Jair Antonio Padilla García', role: 'editor_revista', journal_name: 'Educación y Humanismo' },
+  { email: 'wendy.almendrales@unisimon.edu.co', full_name: 'Wendy Johana Almendrales Escobar', role: 'editor_revista', journal_name: 'Justicia' },
+  { email: 'danilo.valenzuela@unisimon.edu.co', full_name: 'Danilo Valenzuela Luna', role: 'editor_revista', journal_name: null },
+  { email: 'investigacioncucuta@unisimon.edu.co', full_name: 'Coordinación Investigación Sede Cúcuta', role: 'editor_revista', journal_name: null },
+  { email: 'sharon.benitez@unisimon.edu.co', full_name: 'Sharon Andrea Benítez Ayala', role: 'asistente', journal_name: null },
+  { email: 'juan.pinerez@unisimon.edu.co', full_name: 'Juan Fernando Piñerez Pérez', role: 'asistente', journal_name: null },
+  { email: 'ronald.prieto@unisimon.edu.co', full_name: 'Ronald Prieto Pulido', role: 'editor_jefe', journal_name: 'Desarrollo Gerencial' },
+  { email: 'yurley.hernandez@unisimon.edu.co', full_name: 'Yurley Karime Hernández Peña', role: 'editor_jefe', journal_name: 'Educación y Humanismo' },
+  { email: 'paola.sanchezs@unisimon.edu.co', full_name: 'Paola Sánchez Sánchez', role: 'editor_jefe', journal_name: 'Investigación e Innovación en Ingenierías' },
+  { email: 'sandra.diaz@unisimon.edu.co', full_name: 'Sandra Viviana Díaz Rincón', role: 'editor_jefe', journal_name: 'Justicia' },
+  { email: 'wilmar.pineda@unisimon.edu.co', full_name: 'Wilmar Pineda', role: 'editor_jefe', journal_name: 'Psicogente' },
+];
 
 export default function UsersPage() {
   const { profile } = useAuth();
   const [users, setUsers] = useState<any[]>([]);
   const [journals, setJournals] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hasServiceKey, setHasServiceKey] = useState<boolean | null>(null);
+
+  // Create / Edit modal
   const [showModal, setShowModal] = useState(false);
   const [editUser, setEditUser] = useState<any>(null);
-
-  // Form states
   const [email, setEmail] = useState('');
   const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
@@ -43,19 +78,59 @@ export default function UsersPage() {
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreview, setAvatarPreview] = useState('');
 
+  // Batch Provisioning modal
+  const [showProvisionModal, setShowProvisionModal] = useState(false);
+  const [defaultPassword, setDefaultPassword] = useState('Unisimon2026*');
+  const [resetExistingPasswords, setResetExistingPasswords] = useState(true);
+  const [provisioning, setProvisioning] = useState(false);
+  const [provisionResults, setProvisionResults] = useState<any[] | null>(null);
+  const [provisionError, setProvisionError] = useState('');
+  const [copiedCredentials, setCopiedCredentials] = useState(false);
+
   const loadData = useCallback(async () => {
     const supabase = createClient();
-    const [uRes, jRes] = await Promise.all([
-      supabase.from('user_profiles').select('*').order('created_at', { ascending: false }),
+    const [uRes, jRes, cfgRes] = await Promise.all([
+      supabase.from('user_profiles').select('*').order('full_name', { ascending: true }),
       supabase.from('journals').select('id, name').order('name'),
+      fetch('/api/admin/users').then(r => r.ok ? r.json() : null).catch(() => null),
     ]);
-    setUsers(uRes.data || []);
+    const overrides: Record<string, string> = cfgRes?.roleOverrides || {};
+    const mergedUsers = (uRes.data || []).map((u: any) => {
+      const mail = u.email?.toLowerCase()?.trim();
+      return {
+        ...u,
+        role: overrides[u.id] || (mail === 'fernando.penaranda@unisimon.edu.co' ? 'coord_proyectos' : mail === 'lizyany.coronado@unisimon.edu.co' ? 'gestor_firmas' : u.role),
+      };
+    });
+    setUsers(mergedUsers);
     setJournals(jRes.data || []);
+    if (cfgRes && typeof cfgRes.hasServiceRoleKey === 'boolean') {
+      setHasServiceKey(cfgRes.hasServiceRoleKey);
+    }
     setLoading(false);
   }, []);
 
   useEffect(() => { loadData(); }, [loadData]);
 
+  const openCreateFromPending = (pending: { email: string; full_name: string; role: string; journal_name: string | null }) => {
+    setEditUser(null);
+    setEmail(pending.email);
+    setFullName(pending.full_name);
+    setPassword('Unisimon2026*');
+    setRole(pending.role);
+    const matchedJournal = pending.journal_name
+      ? journals.find(j => j.name?.toLowerCase()?.trim() === pending.journal_name?.toLowerCase()?.trim())
+      : null;
+    setJournalId(matchedJournal ? matchedJournal.id : '');
+    setFormError('');
+    setAvatarFile(null);
+    setAvatarPreview('');
+    setShowModal(true);
+  };
+
+  // Merge DB users + pending official roster members not yet in DB
+  const existingEmails = new Set(users.map(u => (u.email || '').toLowerCase().trim()));
+  const pendingRoster = OFFICIAL_ROSTER_PREVIEW.filter(m => !existingEmails.has(m.email.toLowerCase().trim()));
   const openCreate = () => {
     setEditUser(null);
     setEmail(''); setFullName(''); setPassword(''); setRole('asistente'); setJournalId('');
@@ -76,82 +151,149 @@ export default function UsersPage() {
     setShowModal(true);
   };
 
+  const uploadAvatar = async (userId: string): Promise<string | null> => {
+    if (!avatarFile) return null;
+    const supabase = createClient();
+    const ext = avatarFile.name.split('.').pop();
+    const path = `${userId}.${ext}`;
+    const { error } = await supabase.storage.from('avatars').upload(path, avatarFile, { upsert: true });
+    if (error) { console.error('Avatar upload error:', error); return null; }
+    const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(path);
+    return urlData.publicUrl;
+  };
+
   const handleSave = async () => {
     setFormError('');
     if (!editUser && (!email.trim() || !password)) {
       setFormError('Email y contraseña son obligatorios');
       return;
     }
-    setSaving(true);
-    const supabase = createClient();
-
-    // Upload avatar if a new file was selected
-    const uploadAvatar = async (userId: string): Promise<string | null> => {
-      if (!avatarFile) return null;
-      const ext = avatarFile.name.split('.').pop();
-      const path = `${userId}.${ext}`;
-      const { error } = await supabase.storage.from('avatars').upload(path, avatarFile, { upsert: true });
-      if (error) { console.error('Avatar upload error:', error); return null; }
-      const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(path);
-      return urlData.publicUrl;
-    };
-
-    if (editUser) {
-      // Update profile
-      const avatarUrl = await uploadAvatar(editUser.id);
-      const updateData: any = {
-        full_name: fullName.trim() || null,
-        role,
-        journal_id: (role === 'editor_revista' || role === 'editor_libros') ? (journalId || null) : null,
-      };
-      if (avatarUrl) updateData.avatar_url = avatarUrl;
-      await supabase.from('user_profiles').update(updateData).eq('id', editUser.id);
-    } else {
-      // Create new user via Supabase Auth
-      const { data, error } = await supabase.auth.signUp({
-        email: email.trim(),
-        password,
-        options: {
-          data: {
-            full_name: fullName.trim(),
-            role,
-          },
-        },
-      });
-
-      if (error) {
-        setSaving(false);
-        setFormError(error.message);
-        return;
-      }
-
-      // Update profile with correct role and journal_id (trigger creates with default)
-      if (data.user) {
-        // Small delay for trigger
-        await new Promise(r => setTimeout(r, 500));
-        const avatarUrl = await uploadAvatar(data.user.id);
-        const updateData: any = {
-          role,
-          journal_id: (role === 'editor_revista' || role === 'editor_libros') ? (journalId || null) : null,
-          full_name: fullName.trim() || null,
-        };
-        if (avatarUrl) updateData.avatar_url = avatarUrl;
-        await supabase.from('user_profiles').update(updateData).eq('id', data.user.id);
-      }
+    if (SCOPED_JOURNAL_ROLES.includes(role) && !journalId) {
+      setFormError('Selecciona la revista asignada para este perfil');
+      return;
     }
 
-    setSaving(false);
-    setShowModal(false);
-    loadData();
+    setSaving(true);
+    try {
+      if (editUser) {
+        const avatarUrl = await uploadAvatar(editUser.id);
+        const res = await fetch('/api/admin/users', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: editUser.id,
+            full_name: fullName.trim() || null,
+            role,
+            journal_id: SCOPED_JOURNAL_ROLES.includes(role) ? (journalId || null) : null,
+            avatar_url: avatarUrl,
+            password: password.trim() || undefined,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setSaving(false);
+          setFormError(data.error || 'Error al actualizar el usuario');
+          return;
+        }
+      } else {
+        const res = await fetch('/api/admin/users', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: email.trim(),
+            password,
+            full_name: fullName.trim() || null,
+            role,
+            journal_id: SCOPED_JOURNAL_ROLES.includes(role) ? (journalId || null) : null,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setSaving(false);
+          setFormError(data.error || 'Error al crear el usuario');
+          return;
+        }
+        if (avatarFile && data.id) {
+          const avatarUrl = await uploadAvatar(data.id);
+          if (avatarUrl) {
+            await fetch('/api/admin/users', {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id: data.id, avatar_url: avatarUrl }),
+            });
+          }
+        }
+      }
+
+      setSaving(false);
+      setShowModal(false);
+      loadData();
+    } catch (err: any) {
+      setSaving(false);
+      setFormError(err.message || 'Error de conexión');
+    }
   };
 
   const toggleActive = async (u: any) => {
-    const supabase = createClient();
-    await supabase.from('user_profiles').update({ active: !u.active }).eq('id', u.id);
+    if (u.id === profile?.id) return;
+    await fetch('/api/admin/users', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: u.id, active: !u.active }),
+    });
     loadData();
   };
 
-  // Access check: only admin
+  const handleProvisionTeam = async () => {
+    setProvisionError('');
+    setProvisionResults(null);
+    if (!defaultPassword.trim() || defaultPassword.trim().length < 6) {
+      setProvisionError('Ingresa una contraseña inicial de mínimo 6 caracteres.');
+      return;
+    }
+    setProvisioning(true);
+    try {
+      const res = await fetch('/api/admin/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'provision_team',
+          defaultPassword: defaultPassword.trim(),
+          resetExistingPasswords,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setProvisionError(data.error || 'Error al sincronizar el equipo');
+      } else {
+        setProvisionResults(data.results || []);
+        loadData();
+      }
+    } catch (err: any) {
+      setProvisionError(err.message || 'Error de red');
+    } finally {
+      setProvisioning(false);
+    }
+  };
+
+  const copyCredentialsList = async () => {
+    if (!provisionResults) return;
+    const lines = [
+      'ACCESOS PUBMANAGER — UNIVERSIDAD SIMÓN BOLÍVAR',
+      '====================================================',
+      ...provisionResults
+        .filter(r => r.success)
+        .map(r => {
+          const roleLabel = ROLE_OPTIONS.find(o => o.value === r.role)?.label?.replace(/^[^\s]+\s/, '') || r.role;
+          const pwdInfo = r.passwordApplied ? defaultPassword.trim() : '(conserva su clave actual)';
+          return `• ${r.full_name} (${roleLabel}${r.journal_name ? ` - ${r.journal_name}` : ''})\n  Usuario: ${r.email}\n  Clave: ${pwdInfo}`;
+        }),
+    ];
+    await navigator.clipboard.writeText(lines.join('\n\n'));
+    setCopiedCredentials(true);
+    setTimeout(() => setCopiedCredentials(false), 2500);
+  };
+
   if (profile && profile.role !== 'admin') {
     return (
       <>
@@ -168,35 +310,71 @@ export default function UsersPage() {
     );
   }
 
-  if (loading) return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}><p style={{ color: 'var(--gray-500)' }}>Cargando usuarios...</p></div>;
+  if (loading) {
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
+        <p style={{ color: 'var(--gray-500)' }}>Cargando usuarios...</p>
+      </div>
+    );
+  }
 
   return (
     <>
       <div className="page-header">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between" style={{ flexWrap: 'wrap', gap: '12px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <Link href="/settings" className="btn btn-ghost btn-icon"><ArrowLeft size={18} /></Link>
             <div>
-              <h2>Gestión de Usuarios</h2>
-              <p>{users.length} usuarios registrados</p>
+              <h2>Gestión de Usuarios y Perfiles</h2>
+              <p>
+                {users.length} cuentas activas en base de datos
+                {pendingRoster.length > 0 ? ` · ${pendingRoster.length} pendientes por activar clave` : ' · Equipo completo (16)'}
+              </p>
             </div>
           </div>
-          <button className="btn btn-primary" onClick={openCreate}>
-            <Plus size={18} /> Nuevo Usuario
-          </button>
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+            <button
+              className="btn btn-secondary"
+              onClick={() => {
+                setProvisionError('');
+                setProvisionResults(null);
+                setShowProvisionModal(true);
+              }}
+              style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+            >
+              <Sparkles size={16} color="var(--primary)" /> Configurar Equipo Oficial (16)
+            </button>
+            <button className="btn btn-primary" onClick={openCreate}>
+              <Plus size={18} /> Nuevo Usuario
+            </button>
+          </div>
         </div>
       </div>
 
       <div className="page-content">
+        {hasServiceKey === false && (
+          <div style={{
+            display: 'flex', alignItems: 'flex-start', gap: '12px',
+            padding: '14px 18px', borderRadius: '12px', marginBottom: '20px',
+            background: '#FFF8E1', border: '1px solid #FFE082', color: '#6D4C41', fontSize: '13px',
+          }}>
+            <AlertTriangle size={18} color="#F57C00" style={{ flexShrink: 0, marginTop: '2px' }} />
+            <div>
+              <strong style={{ color: '#E65100' }}>Modo sin llave administrativa (<code>SUPABASE_SERVICE_ROLE_KEY</code>):</strong>{' '}
+              Puedes crear usuarios nuevos y actualizar todos los roles, pero para cambiar o sobrescribir contraseñas de usuarios ya existentes desde aquí, agrega <code>SUPABASE_SERVICE_ROLE_KEY</code> en <code>.env.local</code> y reinicia el servidor.
+            </div>
+          </div>
+        )}
+
         <div className="card">
-          <div className="card-body" style={{ padding: 0 }}>
+          <div className="card-body" style={{ padding: 0, overflowX: 'auto' }}>
             <table className="data-table">
               <thead>
                 <tr>
                   <th>Usuario</th>
                   <th>Email</th>
-                  <th>Rol</th>
-                  <th>Revista</th>
+                  <th>Perfil / Rol</th>
+                  <th>Revista Asignada</th>
                   <th>Estado</th>
                   <th>Creado</th>
                   <th></th>
@@ -228,15 +406,18 @@ export default function UsersPage() {
                     <td style={{ fontSize: '13px', color: 'var(--gray-500)' }}>{u.email}</td>
                     <td>
                       <span style={{
-                        fontSize: '11px', fontWeight: 600, padding: '3px 10px', borderRadius: '12px',
+                        fontSize: '11px', fontWeight: 600, padding: '4px 10px', borderRadius: '12px',
                         background: ROLE_COLORS[u.role]?.bg || '#ECEFF1',
                         color: ROLE_COLORS[u.role]?.color || '#78909C',
+                        whiteSpace: 'nowrap',
                       }}>
                         {ROLE_OPTIONS.find(r => r.value === u.role)?.label?.replace(/^[^\s]+\s/, '') || u.role}
                       </span>
                     </td>
-                    <td style={{ fontSize: '12px', color: 'var(--gray-400)' }}>
-                      {(u.role === 'editor_revista' || u.role === 'editor_libros') ? (journals.find(j => j.id === u.journal_id)?.name || '—') : '—'}
+                    <td style={{ fontSize: '12px', color: 'var(--gray-500)' }}>
+                      {SCOPED_JOURNAL_ROLES.includes(u.role)
+                        ? (journals.find(j => j.id === u.journal_id)?.name || '—')
+                        : '—'}
                     </td>
                     <td>
                       <span className={`badge ${u.active ? 'badge-success' : 'badge-neutral'}`}>
@@ -248,15 +429,69 @@ export default function UsersPage() {
                     </td>
                     <td>
                       <div className="flex gap-1">
-                        <button className="btn btn-ghost btn-icon" title="Editar" onClick={() => openEdit(u)}><Pencil size={14} /></button>
-                        <button
-                          className="btn btn-ghost btn-icon"
-                          title={u.active ? 'Desactivar' : 'Activar'}
-                          onClick={() => toggleActive(u)}
-                        >
-                          {u.active ? <UserX size={14} color="#F57C00" /> : <UserCheck size={14} color="#43A047" />}
+                        <button className="btn btn-ghost btn-icon" title="Editar perfil o clave" onClick={() => openEdit(u)}>
+                          <Pencil size={14} />
                         </button>
+                        {u.id !== profile?.id && (
+                          <button
+                            className="btn btn-ghost btn-icon"
+                            title={u.active ? 'Desactivar acceso' : 'Activar acceso'}
+                            onClick={() => toggleActive(u)}
+                          >
+                            {u.active ? <UserX size={14} color="#F57C00" /> : <UserCheck size={14} color="#43A047" />}
+                          </button>
+                        )}
                       </div>
+                    </td>
+                  </tr>
+                ))}
+
+                {/* Pending official team members not yet created in Supabase Auth */}
+                {pendingRoster.map(m => (
+                  <tr key={m.email} style={{ background: '#FAFAFA' }}>
+                    <td>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <div style={{
+                          width: '36px', height: '36px', borderRadius: '50%',
+                          background: `${ROLE_COLORS[m.role]?.color || '#78909C'}18`,
+                          border: '1px dashed var(--gray-300)',
+                          display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          fontSize: '12px', fontWeight: 700,
+                          color: ROLE_COLORS[m.role]?.color || '#78909C',
+                        }}>
+                          {m.full_name.substring(0, 2).toUpperCase()}
+                        </div>
+                        <span style={{ fontWeight: 600, color: 'var(--gray-700)' }}>{m.full_name}</span>
+                      </div>
+                    </td>
+                    <td style={{ fontSize: '13px', color: 'var(--gray-500)' }}>{m.email}</td>
+                    <td>
+                      <span style={{
+                        fontSize: '11px', fontWeight: 600, padding: '4px 10px', borderRadius: '12px',
+                        background: ROLE_COLORS[m.role]?.bg || '#ECEFF1',
+                        color: ROLE_COLORS[m.role]?.color || '#78909C',
+                        whiteSpace: 'nowrap',
+                      }}>
+                        {ROLE_OPTIONS.find(r => r.value === m.role)?.label?.replace(/^[^\s]+\s/, '') || m.role}
+                      </span>
+                    </td>
+                    <td style={{ fontSize: '12px', color: 'var(--gray-500)' }}>
+                      {m.journal_name || '—'}
+                    </td>
+                    <td>
+                      <span className="badge badge-warning">
+                        Pendiente activar
+                      </span>
+                    </td>
+                    <td style={{ fontSize: '12px', color: 'var(--gray-400)' }}>—</td>
+                    <td>
+                      <button
+                        className="btn btn-primary btn-sm"
+                        onClick={() => openCreateFromPending(m)}
+                        style={{ whiteSpace: 'nowrap', fontSize: '12px', padding: '5px 10px' }}
+                      >
+                        <KeyRound size={12} /> Activar clave
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -269,19 +504,20 @@ export default function UsersPage() {
       {/* Create / Edit Modal */}
       {showModal && (
         <div className="modal-overlay" onClick={() => setShowModal(false)}>
-          <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: '500px' }}>
+          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: '540px' }}>
             <div className="modal-header">
-              <h3>{editUser ? 'Editar Usuario' : 'Nuevo Usuario'}</h3>
+              <h3>{editUser ? 'Editar Usuario y Permisos' : 'Nuevo Usuario'}</h3>
               <button className="btn btn-ghost btn-icon" onClick={() => setShowModal(false)}><X size={18} /></button>
             </div>
-            <div className="modal-body">
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               {formError && (
-                <div style={{ padding: '8px 12px', background: '#FFEBEE', borderRadius: 'var(--radius-md)', marginBottom: '16px', fontSize: '13px', color: '#E53935', fontWeight: 500 }}>
+                <div style={{ padding: '10px 12px', background: '#FFEBEE', borderRadius: 'var(--radius-md)', fontSize: '13px', color: '#E53935', fontWeight: 500 }}>
                   {formError}
                 </div>
               )}
+
               {/* Avatar Upload */}
-              <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '16px' }}>
+              <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '4px' }}>
                 <label style={{ position: 'relative', cursor: 'pointer' }}>
                   <input type="file" accept="image/jpeg,image/png,image/webp" style={{ display: 'none' }}
                     onChange={e => {
@@ -294,75 +530,90 @@ export default function UsersPage() {
                   />
                   {avatarPreview ? (
                     <img src={avatarPreview} alt="Avatar" style={{
-                      width: '80px', height: '80px', borderRadius: '50%', objectFit: 'cover',
+                      width: '76px', height: '76px', borderRadius: '50%', objectFit: 'cover',
                       border: '3px solid var(--gray-100)',
                     }} />
                   ) : (
                     <div style={{
-                      width: '80px', height: '80px', borderRadius: '50%',
+                      width: '76px', height: '76px', borderRadius: '50%',
                       background: 'var(--gray-50)', border: '2px dashed var(--gray-200)',
                       display: 'flex', alignItems: 'center', justifyContent: 'center',
                       flexDirection: 'column', gap: '4px',
                     }}>
-                      <Camera size={20} color="var(--gray-400)" />
+                      <Camera size={18} color="var(--gray-400)" />
                       <span style={{ fontSize: '10px', color: 'var(--gray-400)' }}>Foto</span>
                     </div>
                   )}
-                  <div style={{
-                    position: 'absolute', bottom: 0, right: 0,
-                    width: '24px', height: '24px', borderRadius: '50%',
-                    background: 'var(--primary)', display: 'flex',
-                    alignItems: 'center', justifyContent: 'center',
-                    border: '2px solid white',
-                  }}>
-                    <Camera size={12} color="white" />
-                  </div>
                 </label>
               </div>
-              {!editUser && (
-                <>
-                  <div className="form-group">
-                    <label>Email *</label>
-                    <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="usuario@email.com" />
-                  </div>
-                  <div className="form-group">
-                    <label>Contraseña *</label>
-                    <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Mínimo 6 caracteres" />
-                  </div>
-                </>
-              )}
+
               <div className="form-group">
-                <label>Nombre Completo</label>
-                <input type="text" value={fullName} onChange={e => setFullName(e.target.value)} placeholder="Nombre y apellido" />
+                <label className="form-label">Correo institucional *</label>
+                <input
+                  type="email"
+                  className="form-input"
+                  value={email}
+                  disabled={Boolean(editUser)}
+                  onChange={e => setEmail(e.target.value)}
+                  placeholder="usuario@unisimon.edu.co"
+                  style={editUser ? { background: 'var(--gray-50)', color: 'var(--gray-500)' } : {}}
+                />
               </div>
+
               <div className="form-group">
-                <label>Rol *</label>
+                <label className="form-label">Nombre Completo</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={fullName}
+                  onChange={e => setFullName(e.target.value)}
+                  placeholder="Nombre y apellidos"
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <KeyRound size={13} />
+                  {editUser ? 'Asignar Nueva Contraseña (opcional)' : 'Contraseña Inicial *'}
+                </label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  placeholder={editUser ? 'Dejar vacío para conservar su clave actual' : 'Mínimo 6 caracteres (ej. Unisimon2026*)'}
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Perfil de Acceso *</label>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   {ROLE_OPTIONS.map(r => (
                     <label
                       key={r.value}
                       style={{
-                        display: 'flex', alignItems: 'center', gap: '10px',
+                        display: 'flex', alignItems: 'flex-start', gap: '10px',
                         padding: '10px 12px', borderRadius: 'var(--radius-md)', cursor: 'pointer',
-                        border: `2px solid ${role === r.value ? (ROLE_COLORS[r.value]?.color || 'var(--primary)') : 'var(--gray-100)'}`,
+                        border: `2px solid ${role === r.value ? (ROLE_COLORS[r.value]?.color || 'var(--primary)') : 'var(--gray-200)'}`,
                         background: role === r.value ? `${ROLE_COLORS[r.value]?.bg || '#F5F5F5'}` : 'white',
                         transition: 'all 0.15s',
                       }}
                     >
                       <input type="radio" name="role" value={r.value} checked={role === r.value} onChange={e => setRole(e.target.value)} style={{ display: 'none' }} />
-                      <Shield size={16} color={ROLE_COLORS[r.value]?.color || '#78909C'} />
+                      <Shield size={16} color={ROLE_COLORS[r.value]?.color || '#78909C'} style={{ marginTop: '2px', flexShrink: 0 }} />
                       <div>
-                        <div style={{ fontSize: '13px', fontWeight: 600 }}>{r.label}</div>
-                        <div style={{ fontSize: '11px', color: 'var(--gray-400)' }}>{r.desc}</div>
+                        <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--gray-900)' }}>{r.label}</div>
+                        <div style={{ fontSize: '11px', color: 'var(--gray-500)', lineHeight: 1.4 }}>{r.desc}</div>
                       </div>
                     </label>
                   ))}
                 </div>
               </div>
-              {(role === 'editor_revista' || role === 'editor_libros') && (
+
+              {SCOPED_JOURNAL_ROLES.includes(role) && (
                 <div className="form-group">
-                  <label>Revista Asignada *</label>
-                  <select value={journalId} onChange={e => setJournalId(e.target.value)}>
+                  <label className="form-label">Revista Asignada *</label>
+                  <select className="form-select" value={journalId} onChange={e => setJournalId(e.target.value)}>
                     <option value="">Seleccionar revista...</option>
                     {journals.map(j => <option key={j.id} value={j.id}>{j.name}</option>)}
                   </select>
@@ -372,7 +623,116 @@ export default function UsersPage() {
             <div className="modal-footer">
               <button className="btn btn-secondary" onClick={() => setShowModal(false)}>Cancelar</button>
               <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
-                {saving ? 'Guardando...' : editUser ? 'Actualizar' : 'Crear Usuario'}
+                {saving ? 'Guardando...' : editUser ? 'Guardar Cambios' : 'Crear Usuario'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Batch Official Team Provisioning Modal */}
+      {showProvisionModal && (
+        <div className="modal-overlay" onClick={() => !provisioning && setShowProvisionModal(false)}>
+          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: '680px' }}>
+            <div className="modal-header">
+              <h3>⚡ Configurar Equipo Oficial (16 Perfiles)</h3>
+              <button className="btn btn-ghost btn-icon" onClick={() => !provisioning && setShowProvisionModal(false)}><X size={18} /></button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <p style={{ fontSize: '13px', color: 'var(--gray-600)', margin: 0, lineHeight: 1.55 }}>
+                Esta herramienta crea automáticamente las cuentas faltantes (<strong>Dr. Luis Ortiz</strong>, <strong>Dra. Nataly Galán</strong>, <strong>Fernando Peñaranda</strong> y los <strong>5 Editores en Jefe</strong>) y sincroniza los roles y revistas de todo el equipo según la matriz aprobada, sin modificar tu cuenta de Administrador.
+              </p>
+
+              {provisionError && (
+                <div style={{ padding: '10px 12px', background: '#FFEBEE', borderRadius: 'var(--radius-md)', fontSize: '13px', color: '#E53935', fontWeight: 500 }}>
+                  {provisionError}
+                </div>
+              )}
+
+              <div className="form-group">
+                <label className="form-label">Contraseña inicial para entregar al equipo *</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={defaultPassword}
+                  onChange={e => setDefaultPassword(e.target.value)}
+                  placeholder="Ej. Unisimon2026*"
+                />
+                <span style={{ fontSize: '12px', color: 'var(--gray-500)' }}>
+                  Cada usuario podrá cambiarla luego desde el menú inferior izquierdo (<em>Cambiar contraseña</em>).
+                </span>
+              </div>
+
+              <label style={{
+                display: 'flex', alignItems: 'flex-start', gap: '10px', fontSize: '13px',
+                color: 'var(--gray-700)', cursor: 'pointer', padding: '10px 12px',
+                background: 'var(--gray-50)', borderRadius: 'var(--radius-md)', border: '1px solid var(--gray-200)',
+              }}>
+                <input
+                  type="checkbox"
+                  checked={resetExistingPasswords}
+                  onChange={e => setResetExistingPasswords(e.target.checked)}
+                  style={{ marginTop: '3px' }}
+                />
+                <span>
+                  Aplicar también esta contraseña a los 7 integrantes que ya tenían cuenta creada{' '}
+                  <em style={{ color: 'var(--gray-500)', fontSize: '12px' }}>(requiere <code>SUPABASE_SERVICE_ROLE_KEY</code>)</em>
+                </span>
+              </label>
+
+              {provisionResults && (
+                <div style={{ marginTop: '4px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
+                    <strong style={{ fontSize: '13px', color: 'var(--gray-800)' }}>
+                      Resultado ({provisionResults.filter(r => r.success).length}/{provisionResults.length} listos)
+                    </strong>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={copyCredentialsList}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                    >
+                      {copiedCredentials ? <><Check size={14} color="#2E7D32" /> ¡Copiado!</> : <><Copy size={14} /> Copiar accesos</>}
+                    </button>
+                  </div>
+
+                  <div style={{ border: '1px solid var(--gray-200)', borderRadius: '10px', overflow: 'hidden', maxHeight: '280px', overflowY: 'auto' }}>
+                    <table className="data-table" style={{ fontSize: '12px' }}>
+                      <thead>
+                        <tr>
+                          <th>Nombre</th>
+                          <th>Usuario</th>
+                          <th>Estado</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {provisionResults.map((r, idx) => (
+                          <tr key={idx}>
+                            <td style={{ fontWeight: 600 }}>{r.full_name || r.email}</td>
+                            <td style={{ fontFamily: 'monospace', fontSize: '11px' }}>{r.email}</td>
+                            <td>
+                              {r.success ? (
+                                <span style={{ color: '#2E7D32', fontWeight: 600 }}>
+                                  {r.createdNew ? '✅ Cuenta creada + clave asignada' : r.passwordApplied ? '✅ Perfil + clave actualizados' : `✅ Perfil actualizado${r.note ? ` (${r.note})` : ''}`}
+                                </span>
+                              ) : (
+                                <span style={{ color: '#E53935', fontWeight: 500 }}>❌ {r.error}</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="modal-footer">
+              <button className="btn btn-secondary" onClick={() => setShowProvisionModal(false)} disabled={provisioning}>
+                Cerrar
+              </button>
+              <button className="btn btn-primary" onClick={handleProvisionTeam} disabled={provisioning}>
+                {provisioning ? 'Sincronizando cuentas...' : 'Sincronizar los 15 Usuarios'}
               </button>
             </div>
           </div>

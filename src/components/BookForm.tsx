@@ -3,7 +3,9 @@
 import { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import Modal from '@/components/Modal';
-import { BOOK_TYPES, EDITION_TYPES, BOOK_STAGES, BOOK_STATUSES } from '@/lib/constants';
+import { BOOK_TYPES, EDITION_TYPES, BOOK_STAGES, BOOK_STATUSES, PRODUCT_TYPOLOGIES, findTypology } from '@/lib/constants';
+
+const TYPOLOGY_GROUPS = ['Nuevo Conocimiento', 'Divulgación Pública de la Ciencia', 'Formación'] as const;
 
 interface Faculty { id: string; name: string; }
 
@@ -12,6 +14,11 @@ interface BookFormData {
   subtitle: string;
   book_type: string;
   edition_type: string;
+  tipo_minciencias: string;
+  subtipo_minciencias: string;
+  requester_name: string;
+  requester_email: string;
+  received_date: string;
   faculty_id: string;
   isbn_digital: string;
   isbn_print: string;
@@ -39,6 +46,7 @@ interface Props {
 
 const emptyForm: BookFormData = {
   title: '', subtitle: '', book_type: 'libro_completo', edition_type: 'propio',
+  tipo_minciencias: '', subtipo_minciencias: '', requester_name: '', requester_email: '', received_date: '',
   faculty_id: '', isbn_digital: '', isbn_print: '', doi: '', issn: '', repository_url: '',
   editorial: 'Ediciones Universidad Simón Bolívar', current_stage: 'propuesta',
   status: 'en_proceso', year_published: null, page_count: null, print_run: null,
@@ -65,6 +73,9 @@ export default function BookForm({ isOpen, onClose, onSaved, book }: Props) {
       setForm({
         title: book.title || '', subtitle: book.subtitle || '',
         book_type: book.book_type || 'libro_completo', edition_type: book.edition_type || 'propio',
+        tipo_minciencias: book.tipo_minciencias || '', subtipo_minciencias: book.subtipo_minciencias || '',
+        requester_name: book.requester_name || '', requester_email: book.requester_email || '',
+        received_date: book.received_date ? String(book.received_date).slice(0, 10) : '',
         faculty_id: book.faculty_id || '', isbn_digital: book.isbn_digital || '',
         isbn_print: book.isbn_print || '', doi: book.doi || '', issn: book.issn || '',
         repository_url: book.repository_url || '',
@@ -86,13 +97,36 @@ export default function BookForm({ isOpen, onClose, onSaved, book }: Props) {
     setForm(prev => ({ ...prev, [name]: numFields.includes(name) ? (value ? parseInt(value) : null) : value }));
   };
 
+  const typology = findTypology(form.tipo_minciencias, form.subtipo_minciencias, form.book_type);
+  const typologyValue = typology ? typology.key : (form.subtipo_minciencias ? '__actual__' : '');
+
+  const handleTypology = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const t = PRODUCT_TYPOLOGIES.find(x => x.key === e.target.value);
+    if (!t) {
+      if (e.target.value === '') setForm(prev => ({ ...prev, tipo_minciencias: '', subtipo_minciencias: '' }));
+      return;
+    }
+    setForm(prev => ({ ...prev, tipo_minciencias: t.tipo, subtipo_minciencias: t.subtipo, book_type: t.bookType }));
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.title.trim()) { setError('El título es obligatorio'); return; }
+    if (form.requester_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.requester_email.trim())) {
+      setError('El correo del solicitante no es válido'); return;
+    }
     setSaving(true); setError('');
 
     const supabase = createClient();
-    const payload = { ...form, faculty_id: form.faculty_id || null };
+    const payload = {
+      ...form,
+      faculty_id: form.faculty_id || null,
+      tipo_minciencias: form.tipo_minciencias || null,
+      subtipo_minciencias: form.subtipo_minciencias || null,
+      requester_name: form.requester_name.trim() || null,
+      requester_email: form.requester_email.trim().toLowerCase() || null,
+      received_date: form.received_date || null,
+    };
 
     const result = book
       ? await supabase.from('books').update(payload).eq('id', book.id)
@@ -122,6 +156,48 @@ export default function BookForm({ isOpen, onClose, onSaved, book }: Props) {
         <div className="form-group" style={{ gridColumn: '1 / -1' }}>
           <label className="form-label">Subtítulo</label>
           <input className="form-input" name="subtitle" value={form.subtitle} onChange={handleChange} placeholder="Subtítulo (opcional)" />
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">👤 Solicitante</label>
+          <input className="form-input" name="requester_name" value={form.requester_name} onChange={handleChange} placeholder="Nombre de quien hizo la solicitud" />
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">✉️ Correo del solicitante</label>
+          <input className="form-input" name="requester_email" type="email" value={form.requester_email} onChange={handleChange} placeholder="correo@unisimon.edu.co" />
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">📅 Fecha de solicitud</label>
+          <input className="form-input" name="received_date" type="date" value={form.received_date} onChange={handleChange} />
+        </div>
+        <div />
+
+        <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+          <label className="form-label">Tipología del producto (Minciencias)</label>
+          <select className="form-select" value={typologyValue} onChange={handleTypology}>
+            <option value="">— Seleccione la tipología —</option>
+            {TYPOLOGY_GROUPS.map(g => (
+              <optgroup key={g} label={g}>
+                {PRODUCT_TYPOLOGIES.filter(t => t.group === g).map(t => (
+                  <option key={t.key} value={t.key}>{t.label} ({t.code}){t.maxPages ? ` · máx. ${t.maxPages} pág.` : ''}</option>
+                ))}
+              </optgroup>
+            ))}
+            {typologyValue === '__actual__' && (
+              <option value="__actual__">Valor actual: {form.tipo_minciencias || '—'} / {form.subtipo_minciencias}</option>
+            )}
+          </select>
+          {typology && (
+            <div style={{ marginTop: '8px', padding: '10px 12px', background: typology.group === 'Nuevo Conocimiento' ? '#E8F5E9' : '#E3F2FD', borderRadius: 'var(--radius-md)', fontSize: '12px', lineHeight: 1.5 }}>
+              <div style={{ fontWeight: 600, marginBottom: '2px' }}>{typology.group} · {typology.code} · {typology.ref}</div>
+              <div><strong>Requisitos:</strong> {typology.requisitos}</div>
+              {!!typology.maxPages && !!form.page_count && form.page_count > typology.maxPages && (
+                <div style={{ color: '#C62828', marginTop: '4px' }}>⚠️ Supera el máximo de {typology.maxPages} páginas para esta tipología.</div>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="form-group">

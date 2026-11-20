@@ -203,6 +203,66 @@ export default function LoginPage() {
               ) : 'Ingresar'}
             </button>
           </form>
+
+          {/* Accesos rápidos para Investigadores Docentes */}
+          <div style={{ marginTop: '22px', paddingTop: '18px', borderTop: '1px solid rgba(255,255,255,0.12)' }}>
+            <div style={{ fontSize: '11px', fontWeight: 700, color: 'rgba(255,255,255,0.55)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '10px', textAlign: 'center' }}>
+              Portales para Investigadores y Docentes
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <a
+                href="/portal-investigador"
+                style={{
+                  display: 'block',
+                  padding: '10px 14px',
+                  borderRadius: '10px',
+                  background: 'rgba(9,132,59,0.25)',
+                  border: '1px solid rgba(16,185,129,0.45)',
+                  color: '#A7F3D0',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  textDecoration: 'none',
+                  textAlign: 'center',
+                }}
+              >
+                🔬 Portal de Artículos (Similitud, Traducción, APC y Reporte Metas)
+              </a>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <a
+                  href="/verificar-revista"
+                  style={{
+                    padding: '9px 10px',
+                    borderRadius: '10px',
+                    background: 'rgba(255,255,255,0.08)',
+                    border: '1px solid rgba(255,255,255,0.14)',
+                    color: 'rgba(255,255,255,0.85)',
+                    fontSize: '11.5px',
+                    fontWeight: 600,
+                    textDecoration: 'none',
+                    textAlign: 'center',
+                  }}
+                >
+                  🛡️ Test Revistas
+                </a>
+                <a
+                  href="/solicitar-certificado"
+                  style={{
+                    padding: '9px 10px',
+                    borderRadius: '10px',
+                    background: 'rgba(255,255,255,0.08)',
+                    border: '1px solid rgba(255,255,255,0.14)',
+                    color: 'rgba(255,255,255,0.85)',
+                    fontSize: '11.5px',
+                    fontWeight: 600,
+                    textDecoration: 'none',
+                    textAlign: 'center',
+                  }}
+                >
+                  📜 Certificados
+                </a>
+              </div>
+            </div>
+          </div>
         </div>
 
         <p style={{

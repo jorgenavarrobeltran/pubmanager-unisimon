@@ -550,6 +550,18 @@ export async function POST(req: NextRequest) {
   const { messages, attachments, confirmAction } = body;
 
   const supabase = await createServerSupabaseClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) {
+    return Response.json({ error: 'No autenticado' }, { status: 401 });
+  }
+  const { data: callerProfile } = await supabase
+    .from('user_profiles')
+    .select('role, active')
+    .eq('id', user.id)
+    .single();
+  if (!callerProfile || callerProfile.active === false || callerProfile.role !== 'admin') {
+    return Response.json({ error: 'Acceso exclusivo para el Administrador' }, { status: 403 });
+  }
 
   // ── Handle action confirmation ──
   if (confirmAction) {

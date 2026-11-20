@@ -37,6 +37,7 @@ const SERVICES = Object.keys(SERVICE_COLORS);
 const STATUSES = ['Completado', 'En proceso', 'Cancelado'];
 const QUARTILE_COLORS: Record<string, string> = { Q1: '#10B981', Q2: '#3B82F6', Q3: '#F59E0B', Q4: '#8B5CF6', 'S/C': '#94A3B8' };
 const QUARTILES = ['Q1', 'Q2', 'Q3', 'Q4'];
+const YEAR_COLORS = ['#CBD5E1', '#93C5FD', '#60A5FA', '#818CF8', '#6366F1', '#4338CA', '#0E7490', '#0891B2'];
 const PAGE_SIZE = 15;
 const LOW_BALANCE_USD = 10000;
 
@@ -109,6 +110,7 @@ export default function TraduccionesPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [ledgerScope, setLedgerScope] = useState<'paquete' | 'todo'>('paquete');
   const [ledgerPage, setLedgerPage] = useState(1);
+  const [monthlyView, setMonthlyView] = useState<'estacional' | 'linea'>('estacional');
 
   const [selectedOrder, setSelectedOrder] = useState<TranslationOrder | null>(null);
   const [showOrderModal, setShowOrderModal] = useState(false);
@@ -126,6 +128,17 @@ export default function TraduccionesPage() {
       if (!oErr && oData && oData.length > 0) {
         setOrders(oData.map((o: any) => ({ ...o, fee_usd: Number(o.fee_usd) || 0 })) as TranslationOrder[]);
         setSource('supabase');
+      } else {
+        // Merge any ENAGO UNISIL orders synced from Trazabilidad de Artículos (/articulos)
+        const syncRes = await fetch('/api/articles?sync=traducciones').catch(() => null);
+        if (syncRes && syncRes.ok) {
+          const syncJson = await syncRes.json();
+          if (Array.isArray(syncJson.orders) && syncJson.orders.length > 0) {
+            const base = initialData.orders as TranslationOrder[];
+            const syncIds = new Set(syncJson.orders.map((x: any) => x.id));
+            setOrders([...(syncJson.orders as TranslationOrder[]), ...base.filter((b) => !syncIds.has(b.id))]);
+          }
+        }
       }
       const { data: dData, error: dErr } = await supabase.from('translation_deposits').select('*').order('deposit_date', { ascending: true });
       if (!dErr && dData && dData.length > 0) {
@@ -367,6 +380,73 @@ export default function TraduccionesPage() {
     });
     return Object.values(map).sort((a, b) => a.year.localeCompare(b.year)).map(r => ({ ...r, usd: Math.round(r.usd), palabrasK: Math.round(r.palabrasK) }));
   }, [orders]);
+
+  /* ----- Solicitudes por mes (estacionalidad y línea de tiempo) ----- */
+  const monthlyTrend = useMemo(() => {
+    const MONTHS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const act = orders.filter(o => o.status !== 'Cancelado' && o.confirmed_on);
+    if (act.length === 0) return null;
+    const allYears = Array.from(new Set(act.map(o => (o.confirmed_on as string).slice(0, 4)))).sort();
+    const years = selectedYear === 'all' ? allYears : allYears.filter(y => y === selectedYear);
+    const first = act.reduce((m, o) => ((o.confirmed_on as string) < m ? (o.confirmed_on as string) : m), '9999').slice(0, 7);
+    const today = new Date();
+    const nowYM = `${today.getFullYear()}-${pad(today.getMonth() + 1)}`;
+    const byYM: Record<string, { n: number; usd: number }> = {};
+    act.forEach(o => {
+      const k = (o.confirmed_on as string).slice(0, 7);
+      byYM[k] ??= { n: 0, usd: 0 };
+      byYM[k].n++; byYM[k].usd += o.fee_usd || 0;
+    });
+
+    // Estacionalidad: cada mes del calendario, apilado por año + promedio por año transcurrido
+    const seasonal = MONTHS.map((mes, i) => {
+      const row: Record<string, number | string> = { mes };
+      let total = 0, usdT = 0, elapsed = 0;
+      years.forEach(y => {
+        const ym = `${y}-${pad(i + 1)}`;
+        const v = byYM[ym];
+        row[y] = v?.n || 0;
+        total += v?.n || 0; usdT += v?.usd || 0;
+        if (ym >= first && ym <= nowYM) elapsed++;
+      });
+      row.total = total;
+      row.usd = Math.round(usdT);
+      row.promedio = elapsed ? Number((total / elapsed).toFixed(1)) : 0;
+      row.elapsed = elapsed;
+      return row;
+    });
+
+    // Línea de tiempo: cada mes calendario real con media móvil de 3 meses
+    const timeline: { mes: string; encargos: number; usd: number; media3: number }[] = [];
+    const startYM = selectedYear === 'all' ? first : `${selectedYear}-01`;
+    const endYM = selectedYear === 'all' || parseInt(selectedYear, 10) === today.getFullYear() ? nowYM : `${selectedYear}-12`;
+    let [cy, cm] = startYM.split('-').map(Number);
+    while (`${cy}-${pad(cm)}` <= endYM) {
+      const k = `${cy}-${pad(cm)}`;
+      timeline.push({ mes: `${MONTHS[cm - 1]} ${String(cy).slice(2)}`, encargos: byYM[k]?.n || 0, usd: Math.round(byYM[k]?.usd || 0), media3: 0 });
+      cm++; if (cm > 12) { cm = 1; cy++; }
+    }
+    timeline.forEach((r, i) => {
+      const win = timeline.slice(Math.max(0, i - 2), i + 1);
+      r.media3 = Number((win.reduce((a, x) => a + x.encargos, 0) / win.length).toFixed(1));
+    });
+
+    const ranked = [...seasonal].sort((a, b) => (b.total as number) - (a.total as number));
+    const totalN = seasonal.reduce((a, r) => a + (r.total as number), 0);
+    const QNAMES = ['Ene–Mar', 'Abr–Jun', 'Jul–Sep', 'Oct–Dic'];
+    const quarters = QNAMES.map((name, q) => ({ name, n: seasonal.slice(q * 3, q * 3 + 3).reduce((a, r) => a + (r.total as number), 0) }));
+    const topQ = [...quarters].sort((a, b) => b.n - a.n)[0];
+    const activeMonths = timeline.filter(r => r.encargos > 0).length;
+    return {
+      years, seasonal, timeline, totalN,
+      peak: ranked[0], low: [...ranked].reverse().find(r => (r.elapsed as number) > 0) || null,
+      top3: ranked.slice(0, 3).filter(r => (r.total as number) > 0),
+      topQ, topQPct: totalN ? Math.round((topQ.n / totalN) * 100) : 0,
+      avgPerMonth: timeline.length ? totalN / timeline.length : 0,
+      activeMonths,
+    };
+  }, [orders, selectedYear]);
 
   const serviceData = useMemo(() => {
     const map: Record<string, { name: string; value: number; usd: number; words: number; pricedWords: number; pricedUsd: number }> = {};
@@ -622,6 +702,83 @@ export default function TraduccionesPage() {
             <KpiCard color={lowBalance ? '#DC2626' : '#0D9488'} icon={<Wallet size={20} />} label="Saldo disponible" value={usd(balance.available)}
               sub={<div className="tr-progress"><div style={{ width: `${Math.min(100, balance.pctUsed)}%` }} /><span>{balance.pctUsed}% utilizado</span></div>} />
           </div>
+
+          {monthlyTrend && (
+            <section className="tr-card" style={{ marginBottom: 16 }}>
+              <div className="tr-ledger-head">
+                <div>
+                  <h3><CalendarClock size={17} /> Solicitudes de traducción por mes{selectedYear !== 'all' ? ` · ${selectedYear}` : ''}</h3>
+                  <p className="tr-muted">
+                    {monthlyView === 'estacional'
+                      ? (selectedYear === 'all'
+                        ? 'Número de encargos confirmados en cada mes del calendario, apilado por año. La línea muestra el promedio de encargos por mes.'
+                        : 'Número de encargos confirmados en cada mes del año y valor descontado (USD).')
+                      : 'Encargos confirmados mes a mes con media móvil de 3 meses para ver la tendencia.'}
+                  </p>
+                </div>
+                <div className="tr-seg" role="tablist">
+                  <button id="monthly-view-seasonal" className={monthlyView === 'estacional' ? 'active' : ''} onClick={() => setMonthlyView('estacional')}>Por mes del año</button>
+                  <button id="monthly-view-timeline" className={monthlyView === 'linea' ? 'active' : ''} onClick={() => setMonthlyView('linea')}>Línea de tiempo</button>
+                </div>
+              </div>
+
+              <div className="tr-month-insights">
+                {monthlyTrend.peak && (monthlyTrend.peak.total as number) > 0 && (
+                  <div className="hi"><span>Mes con más solicitudes</span><strong>{monthlyTrend.peak.mes}</strong><small>{monthlyTrend.peak.total as number} encargos{selectedYear === 'all' ? ` · prom. ${monthlyTrend.peak.promedio}/año` : ''}</small></div>
+                )}
+                {monthlyTrend.low && (
+                  <div className="lo"><span>Mes con menos solicitudes</span><strong>{monthlyTrend.low.mes}</strong><small>{monthlyTrend.low.total as number} encargos</small></div>
+                )}
+                <div><span>Trimestre más activo</span><strong>{monthlyTrend.topQ.name}</strong><small>{monthlyTrend.topQPct}% de las solicitudes</small></div>
+                <div><span>Promedio mensual</span><strong>{monthlyTrend.avgPerMonth.toFixed(1)}</strong><small>encargos / mes</small></div>
+                {monthlyTrend.top3.length > 0 && (
+                  <div><span>Top 3 meses</span><strong className="sm">{monthlyTrend.top3.map(r => r.mes).join(' · ')}</strong><small>{monthlyTrend.top3.map(r => r.total).join(' · ')} encargos</small></div>
+                )}
+              </div>
+
+              <ResponsiveContainer width="100%" height={320}>
+                {monthlyView === 'estacional' ? (
+                  selectedYear === 'all' ? (
+                    <ComposedChart data={monthlyTrend.seasonal} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#EEF2F7" vertical={false} />
+                      <XAxis dataKey="mes" tick={{ fontSize: 12 }} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                      <Tooltip formatter={(v: any, n: any) => [`${v} encargos`, n]} />
+                      <Legend wrapperStyle={{ fontSize: 12 }} />
+                      {monthlyTrend.years.map((y, i) => (
+                        <Bar key={y} dataKey={y} name={y} stackId="m" fill={YEAR_COLORS[i % YEAR_COLORS.length]}
+                          radius={i === monthlyTrend.years.length - 1 ? [5, 5, 0, 0] : [0, 0, 0, 0]} />
+                      ))}
+                      <Line type="monotone" dataKey="promedio" name="Promedio por año" stroke="#0F172A" strokeWidth={2} strokeDasharray="5 4" dot={{ r: 3 }} />
+                    </ComposedChart>
+                  ) : (
+                    <ComposedChart data={monthlyTrend.seasonal} margin={{ top: 10, right: 0, left: -10, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#EEF2F7" vertical={false} />
+                      <XAxis dataKey="mes" tick={{ fontSize: 12 }} />
+                      <YAxis yAxisId="n" allowDecimals={false} tick={{ fontSize: 11 }} />
+                      <YAxis yAxisId="u" orientation="right" tick={{ fontSize: 11 }} tickFormatter={v => `$${Math.round(v / 1000)}k`} />
+                      <Tooltip formatter={(v: any, n: any) => [n === 'Valor USD' ? usd(Number(v)) : `${v} encargos`, n]} />
+                      <Legend wrapperStyle={{ fontSize: 12 }} />
+                      <Bar yAxisId="n" dataKey="total" name="Encargos" radius={[6, 6, 0, 0]}>
+                        {monthlyTrend.seasonal.map((r, i) => <Cell key={i} fill={r.mes === monthlyTrend.peak?.mes ? '#4F46E5' : '#A5B4FC'} />)}
+                      </Bar>
+                      <Line yAxisId="u" type="monotone" dataKey="usd" name="Valor USD" stroke="#0891B2" strokeWidth={2.5} dot={{ r: 3 }} />
+                    </ComposedChart>
+                  )
+                ) : (
+                  <ComposedChart data={monthlyTrend.timeline} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#EEF2F7" vertical={false} />
+                    <XAxis dataKey="mes" tick={{ fontSize: 11 }} minTickGap={18} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                    <Tooltip formatter={(v: any, n: any) => [`${v} encargos`, n]} />
+                    <Legend wrapperStyle={{ fontSize: 12 }} />
+                    <Bar dataKey="encargos" name="Encargos del mes" fill="#A5B4FC" radius={[4, 4, 0, 0]} />
+                    <Line type="monotone" dataKey="media3" name="Media móvil 3 meses" stroke="#4F46E5" strokeWidth={2.5} dot={false} />
+                  </ComposedChart>
+                )}
+              </ResponsiveContainer>
+            </section>
+          )}
 
           <div className="tr-grid-2">
             <section className="tr-card">
@@ -1334,6 +1491,14 @@ const STYLES = `
 .tr-pkg-foot{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:14px;font-size:12.5px;color:var(--gray-600,#475569)}
 .tr-pkg-foot span{display:inline-flex;align-items:center;gap:6px}
 .tr-ledger-head{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-start}
+.tr-month-insights{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:4px 0 14px}
+.tr-month-insights div{padding:10px 13px;border-radius:12px;background:#F8FAFC;border:1px solid #E2E8F0;display:flex;flex-direction:column;gap:2px;min-width:0}
+.tr-month-insights span{font-size:11px;font-weight:600;color:var(--gray-500,#64748B);text-transform:uppercase;letter-spacing:.3px}
+.tr-month-insights strong{font-size:20px;font-weight:800;color:#1E1B4B}
+.tr-month-insights strong.sm{font-size:15px}
+.tr-month-insights small{font-size:11.5px;color:var(--gray-500,#64748B)}
+.tr-month-insights .hi{background:#EEF2FF;border-color:#C7D2FE}.tr-month-insights .hi strong{color:#4338CA}
+.tr-month-insights .lo{background:#FFF7ED;border-color:#FED7AA}.tr-month-insights .lo strong{color:#C2410C}
 .tr-seg{display:flex;gap:4px;padding:4px;border-radius:10px;background:#F1F5F9}
 .tr-seg button{border:none;background:transparent;padding:7px 12px;border-radius:8px;font-size:12.5px;font-weight:600;color:#475569;cursor:pointer}
 .tr-seg button.active{background:#fff;color:#3730A3;box-shadow:0 1px 4px rgba(0,0,0,.08)}

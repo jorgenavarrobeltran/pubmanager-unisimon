@@ -3,10 +3,17 @@
 import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Sparkles, FileText, Download, Calendar, Receipt } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
 
 const AIReportGenerator = dynamic(() => import('@/components/AIReportGenerator'), { ssr: false });
 
 const REPORTS = [
+  {
+    icon: '🔬', title: 'Informe de Trazabilidad de Artículos y Metas (Metri-K)', aiType: 'articulos',
+    desc: 'Ciclo integral de artículos científicos: revisión de similitud iThenticate (≤20%), evaluación anti-depredadoras, cotizaciones ENAGO, pagos APC, producción indexada y cumplimiento por facultad.',
+    gradient: 'linear-gradient(135deg, #064E24, #0F766E)',
+    leader: 'Departamento de Publicaciones · Metri-K',
+  },
   {
     icon: '🧾', title: 'Informe de Pagos APC', aiType: 'apc',
     desc: 'Monitoreo de la bolsa de presupuesto anual, financiamiento de cargos de procesamiento de artículos, métricas de alto impacto (Q1/Q2), costos promedio y ranking de autores beneficiarios.',
@@ -33,6 +40,12 @@ const REPORTS = [
     icon: '🎓', title: 'Informe de Mentorías', aiType: 'mentoring',
     desc: 'Acompañamiento a investigadores: sesiones por mentor, facultad, adopción de plataforma y vínculos grupales.',
     gradient: 'linear-gradient(135deg, #00695C, #26A69A)',
+  },
+  {
+    icon: '🎤', title: 'Informe de Jornadas Académicas', aiType: 'jornadas',
+    desc: 'Balance integral de las Jornadas de Fortalecimiento de la Investigación y Divulgación Científica: asistencia por sesión, tasa de certificación (≥80%), cobertura por facultades/sedes/grupos, evaluación de ponentes y radar temático para futuras ediciones.',
+    gradient: 'linear-gradient(135deg, #2E1065, #5B21B6 55%, #09843B)',
+    leader: 'PhD. Nataly Galán · MSc. Jorge Navarro · Esp. Heidy Borja',
   },
   {
     icon: '💰', title: 'Informe Financiero', aiType: 'finances',
@@ -67,6 +80,9 @@ const REPORTS = [
 ];
 
 export default function ReportsPage() {
+  const { allowedReportTypes } = useAuth();
+  const visibleReports = REPORTS.filter(r => allowedReportTypes.includes(r.aiType));
+  const canGenerateExecutive = allowedReportTypes.includes('executive');
   const [aiOpen, setAiOpen] = useState(false);
   const [selectedType, setSelectedType] = useState('apc');
   const [selectedPeriod, setSelectedPeriod] = useState<number>(1); // Default: 1 (año en curso)
@@ -128,39 +144,41 @@ export default function ReportsPage() {
             </p>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', zIndex: 1, minWidth: '260px' }}>
-            <button
-              onClick={() => openAI('executive', 1)}
-              style={{
-                padding: '11px 20px', borderRadius: '10px',
-                background: 'white', color: '#1B5E20',
-                border: 'none', fontSize: '13px', fontWeight: 700,
-                cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
-                boxShadow: '0 4px 14px rgba(0,0,0,0.15)', transition: 'all 0.2s',
-              }}
-              onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-1px)'; }}
-              onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)'; }}
-            >
-              <Sparkles size={16} color="#1B5E20" />
-              Informe Ejecutivo: Año en Curso (2026)
-            </button>
+          {canGenerateExecutive && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', zIndex: 1, minWidth: '260px' }}>
+              <button
+                onClick={() => openAI('executive', 1)}
+                style={{
+                  padding: '11px 20px', borderRadius: '10px',
+                  background: 'white', color: '#1B5E20',
+                  border: 'none', fontSize: '13px', fontWeight: 700,
+                  cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
+                  boxShadow: '0 4px 14px rgba(0,0,0,0.15)', transition: 'all 0.2s',
+                }}
+                onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-1px)'; }}
+                onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)'; }}
+              >
+                <Sparkles size={16} color="#1B5E20" />
+                Informe Ejecutivo: Año en Curso (2026)
+              </button>
 
-            <button
-              onClick={() => openAI('executive', 0)}
-              style={{
-                padding: '9px 16px', borderRadius: '10px',
-                background: 'rgba(255,255,255,0.15)', border: '1px solid rgba(255,255,255,0.3)',
-                color: '#fff', fontSize: '12px', fontWeight: 600,
-                cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
-                backdropFilter: 'blur(10px)', transition: 'all 0.2s',
-              }}
-              onMouseEnter={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.25)'; }}
-              onMouseLeave={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.15)'; }}
-            >
-              <Calendar size={13} />
-              Informe Ejecutivo Histórico Completo
-            </button>
-          </div>
+              <button
+                onClick={() => openAI('executive', 0)}
+                style={{
+                  padding: '9px 16px', borderRadius: '10px',
+                  background: 'rgba(255,255,255,0.15)', border: '1px solid rgba(255,255,0.3)',
+                  color: '#fff', fontSize: '12px', fontWeight: 600,
+                  cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
+                  backdropFilter: 'blur(10px)', transition: 'all 0.2s',
+                }}
+                onMouseEnter={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.25)'; }}
+                onMouseLeave={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.15)'; }}
+              >
+                <Calendar size={13} />
+                Informe Ejecutivo Histórico Completo
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Report cards grid */}
@@ -169,7 +187,7 @@ export default function ReportsPage() {
           gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
           gap: '18px',
         }}>
-          {REPORTS.map((report, i) => (
+          {visibleReports.map((report, i) => (
             <div
               key={i}
               style={{
@@ -192,7 +210,7 @@ export default function ReportsPage() {
                         <h3 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--gray-800)', margin: 0 }}>
                           {report.title}
                         </h3>
-                        {report.aiType === 'translations' && (
+                        {(report.aiType === 'translations' || report.aiType === 'jornadas') && (
                           <span style={{ fontSize: '9px', fontWeight: 800, background: '#DCFCE7', color: '#166534', padding: '2px 6px', borderRadius: '10px' }}>
                             NUEVO
                           </span>

@@ -1,9 +1,12 @@
 import { GoogleGenAI } from '@google/genai';
 import { NextRequest } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import initialAPCData from '@/lib/apc-initial-data.json';
 import scopusBenchmark from '@/lib/scopus-benchmark.json';
 import initialTranslationsData from '@/lib/translations-initial-data.json';
+import initialJornadasStore from '@/lib/jornadas-initial-data.json';
+import { loadArticlesStore } from '@/lib/articlesCloudStore';
 
 /* ─── Helpers to paginate past 1000-row PostgREST limit ─── */
 async function fetchAll(supabase: any, table: string, select: string) {
@@ -767,6 +770,158 @@ async function getTranslationsData(supabase: any, yearFrom: number, yearTo: numb
   };
 }
 
+async function getJornadasData(yearFrom: number, yearTo: number) {
+  let editions: any[] = (initialJornadasStore as any).editions || [];
+
+  // Try loading latest cloud-persisted store from Supabase Storage bucket 'jornadas_files'
+  try {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (url && key) {
+      const admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+      const { data: blob } = await admin.storage.from('jornadas_files').download('state/jornadas_store.json');
+      if (blob) {
+        const parsed = JSON.parse(await blob.text());
+        if (parsed && Array.isArray(parsed.editions) && parsed.editions.length > 0) {
+          editions = parsed.editions;
+        }
+      }
+    }
+  } catch {
+    // Fallback to seed JSON
+  }
+
+  const inRange = editions.filter((e: any) => !yearFrom || (e.year >= yearFrom && e.year <= yearTo));
+  const targetEditions = inRange.length > 0 ? inRange : editions;
+
+  const detalleEdiciones = targetEditions.map((ed: any) => {
+    const parts: any[] = ed.participants || [];
+    const total = parts.length;
+    const certificables = parts.filter(p => p.cumpleCertificacion).length;
+    const sc = ed.summaryCounts || {};
+
+    // Faculty table
+    const facMap = new Map<string, { facultad: string; participantes: number; certificados: number }>();
+    const sedeMap = new Map<string, { sede: string; participantes: number; certificados: number }>();
+    const rolMap = new Map<string, { rol: string; participantes: number; certificados: number }>();
+    const grpMap = new Map<string, { grupo: string; participantes: number; certificados: number }>();
+
+    for (const p of parts) {
+      const fac = p.facultad || 'Sin especificar';
+      const fRow = facMap.get(fac) || { facultad: fac, participantes: 0, certificados: 0 };
+      fRow.participantes++;
+      if (p.cumpleCertificacion) fRow.certificados++;
+      facMap.set(fac, fRow);
+
+      const sede = p.sede || 'Barranquilla';
+      const sRow = sedeMap.get(sede) || { sede, participantes: 0, certificados: 0 };
+      sRow.participantes++;
+      if (p.cumpleCertificacion) sRow.certificados++;
+      sedeMap.set(sede, sRow);
+
+      const rol = p.rol || 'Profesor';
+      const rRow = rolMap.get(rol) || { rol, participantes: 0, certificados: 0 };
+      rRow.participantes++;
+      if (p.cumpleCertificacion) rRow.certificados++;
+      rolMap.set(rol, rRow);
+
+      if (p.grupo && p.grupo !== 'Sin grupo adscrito') {
+        const gRow = grpMap.get(p.grupo) || { grupo: p.grupo, participantes: 0, certificados: 0 };
+        gRow.participantes++;
+        if (p.cumpleCertificacion) gRow.certificados++;
+        grpMap.set(p.grupo, gRow);
+      }
+    }
+
+    return {
+      edicion: ed.editionLabel,
+      año: ed.year,
+      titulo_oficial: ed.title,
+      eje_tematico: ed.subtitle,
+      fechas: ed.datesLabel,
+      horario: ed.scheduleLabel,
+      modalidad: ed.modality,
+      intensidad_horas: ed.totalHours,
+      minimo_horas_certificacion: ed.minHoursRequired,
+      coordinadores: ed.coordinators,
+      organizan: ed.organizers,
+      embudo_participacion: {
+        preinscritos: sc.preinscritos ?? total,
+        asistentes_efectivos_en_sala: sc.asistentesEfectivos ?? total,
+        asistencia_dia_1: sc.asistenciaDia1 ?? parts.filter(p => p.asistenciaDia1).length,
+        asistencia_dia_2: sc.asistenciaDia2 ?? parts.filter(p => p.asistenciaDia2).length,
+        retencion_dia1_a_dia2_pct: sc.asistenciaDia1 ? `${Math.round(((sc.asistenciaDia2 || 0) / sc.asistenciaDia1) * 100)}%` : '—',
+        participantes_unicos_consolidados: total,
+        evaluaciones_presentadas: sc.evaluados ?? parts.filter(p => p.evaluacionCompletada).length,
+        promedio_evaluacion: `${sc.promedioEvaluacion || 0} / ${sc.escalaEvaluacion || 20}`,
+        certificables_aprobados: certificables,
+        tasa_certificacion_pct: total > 0 ? `${((certificables / total) * 100).toFixed(1)}%` : '0%',
+      },
+      desglose_por_facultad: Array.from(facMap.values())
+        .sort((a, b) => b.participantes - a.participantes)
+        .map(f => ({
+          ...f,
+          tasa_certificacion: f.participantes > 0 ? `${Math.round((f.certificados / f.participantes) * 100)}%` : '0%',
+        })),
+      desglose_por_sede: Array.from(sedeMap.values()).map(s => ({
+        ...s,
+        participacion_pct: total > 0 ? `${((s.participantes / total) * 100).toFixed(1)}%` : '0%',
+        tasa_certificacion: s.participantes > 0 ? `${Math.round((s.certificados / s.participantes) * 100)}%` : '0%',
+      })),
+      desglose_por_rol: Array.from(rolMap.values()),
+      grupos_investigacion_alcanzados: grpMap.size,
+      top_10_grupos_investigacion: Array.from(grpMap.values())
+        .sort((a, b) => b.participantes - a.participantes)
+        .slice(0, 10),
+      ponencias_y_facilitadores: (ed.sessions || [])
+        .filter((s: any) => s.type === 'ponencia')
+        .map((s: any) => ({
+          numero: s.sessionNumber,
+          dia: s.day,
+          horario: s.time,
+          conferencia: s.title,
+          ponente: s.speaker,
+          perfil: s.speakerRole,
+          satisfaccion_positiva_pct: s.satisfactionPct ? `${s.satisfactionPct}%` : '—',
+        })),
+      encuesta_satisfaccion: {
+        respuestas_recibidas: sc.encuestasRespondidas || 0,
+        satisfaccion_general_positiva_pct: sc.satisfaccionGeneralPct ? `${sc.satisfaccionGeneralPct}%` : '—',
+        indicadores_evaluados: (ed.surveyMetrics || []).map((m: any) => ({
+          dimension: m.category,
+          indicador: m.label,
+          muy_satisfecho: m.muySatisfecho,
+          satisfecho: m.satisfecho,
+          neutral: m.neutral,
+          satisfaccion_positiva_pct: `${m.positivePct}%`,
+        })),
+      },
+      insumos_para_proxima_edicion: {
+        radar_ejes_tematicos_solicitados: ed.topicClusters || [],
+        muestra_temas_propuestos_por_docentes: (ed.futureTopics || []).slice(0, 18),
+        muestra_sugerencias_de_mejora: (ed.suggestions || []).slice(0, 12),
+      },
+    };
+  });
+
+  return {
+    total_ediciones_registradas: editions.length,
+    evolucion_historica_ediciones: [...editions]
+      .sort((a, b) => a.editionNumber - b.editionNumber)
+      .map(ed => ({
+        edicion: ed.editionLabel,
+        año: ed.year,
+        titulo: ed.title,
+        preinscritos: ed.summaryCounts?.preinscritos || 0,
+        participantes_consolidados: (ed.participants || []).length,
+        certificados: (ed.participants || []).filter((p: any) => p.cumpleCertificacion).length,
+        promedio_evaluacion: `${ed.summaryCounts?.promedioEvaluacion || 0}/${ed.summaryCounts?.escalaEvaluacion || 20}`,
+        satisfaccion_general: ed.summaryCounts?.satisfaccionGeneralPct ? `${ed.summaryCounts.satisfaccionGeneralPct}%` : '—',
+      })),
+    detalle_ediciones_analizadas: detalleEdiciones,
+  };
+}
+
 async function getAllData(supabase: any, yearFrom: number, yearTo: number) {
   const [books, journals, finances, mentoring, certificates, team] = await Promise.all([
     getBooksData(supabase, yearFrom, yearTo),
@@ -811,6 +966,7 @@ Tu rol es generar informes inteligentes de alto impacto basados en datos reales 
    - **Gestión Financiera**: Ejecución del presupuesto, distribución de costos de producción y servicios externos.
    - **Pagos APC y Fondo de Publicación Científica**: Liderado por Fernando Alberto Peñaranda (Coordinador de Proyectos). Monitoreo de la bolsa de presupuesto anual asignada vs ejecutada, financiamiento de cargos de procesamiento de artículos científicos, costo promedio por artículo ($7.07M COP en histórico), rango de inversión por ticket, calidad indexada por cuartil (Q1, Q2, Q3, Q4), tasa de alto impacto (83% Q1/Q2), índice de autoría de correspondencia Unisimón (62%), ranking de los 10 investigadores con mayor solicitud de servicios (Dr. Valmore Bermúdez, Dr. Eduardo Navarro Jiménez, Dr. Roosvel Soto Díaz, etc.), grupos de investigación beneficiados, y **análisis del porcentaje de publicaciones subsidiadas frente a la producción total indexada en Scopus (AF-ID 60106970 / 60112687)**, donde el 26.7% global de todos los artículos y reviews de Unisimón (373 de 1.395 en 2020-2026) fueron posibles gracias al subsidio APC, alcanzando picos del 37.9% en 2022 y 33.3% en 2025.
    - **Traducciones Científicas (ENAGO)**: Liderado por Fernando Alberto Peñaranda (Coordinador de Proyectos). La Universidad compra a ENAGO **paquetes PREPAGADOS en USD** (el último: 27 de enero de 2025 por USD 74.317,68) y cada servicio (Traducción + Edición, Corrección de estilo, Edición sustantiva) se DESCUENTA del saldo. El informe debe: (a) presentar el ESTADO DEL DEPÓSITO a la fecha (paquete vigente, saldo arrastrado, consumido, saldo disponible, consumo mensual promedio y proyección de agotamiento); (b) el CIERRE ANUAL del depósito para cada año del período (saldo al 1 de enero, recargas, consumo y saldo al cierre), señalando explícitamente los años que cerraron en NEGATIVO (sobreconsumo cubierto por la recarga siguiente); (c) volumen de encargos, palabras, costo por palabra, ticket promedio y tiempo de entrega; (d) mezcla de servicios; (e) investigadores, facultades, revistas destino y cuartiles (respetando la nota de cobertura: esos datos solo existen desde 2024 y los porcentajes se calculan sobre los encargos con dato). Todas las cifras son en **USD** (NO convertir a COP ni mezclar con la bolsa APC, que es en COP). Recomienda cuándo gestionar la próxima recarga según la proyección.
+   - **Jornadas Académicas y de Capacitación Docente**: Evento institucional anual liderado por la Vicerrectoría de Investigación, Extensión e Innovación, el Departamento de Publicaciones y Pedagogía (coordinado por PhD. Nataly Galán, MSc. Jorge Navarro y Esp. Heidy Borja). Analiza la evolución por edición (actualmente en su 3.ª Edición), embudo de participación (preinscritos, asistentes en sala Día 1 y Día 2, retención, evaluaciones calificadas y promedio sobre 20, certificables que cumplieron ≥80% / mínimo 6 de 9 horas), alcance institucional por Facultades, Sedes (Barranquilla y Cúcuta), Roles (Profesores vs Administrativos) y Grupos de Investigación, valoración individual de cada conferencia y ponente en la encuesta de satisfacción, e insumos estratégicos del radar de temas solicitados por los docentes para diseñar la siguiente edición.
 3. **Detectar fortalezas y alertas**: Señalar logros sobresalientes y áreas que requieren intervención o seguimiento.
 4. **Dar recomendaciones accionables**: Sugerir mejoras concretas, viables y basadas en los datos reales suministrados.
 5. **Contextualizar institucionalmente**: Considerar la visibilidad de la Universidad Simón Bolívar ante Minciencias, Scopus, Publindex y la comunidad científica.
@@ -842,6 +998,59 @@ Reglas de formato:
 ${lengthInstructions[reportLength] || lengthInstructions.executive}`;
 }
 
+async function getArticulosData(yearFrom: number, yearTo: number) {
+  const store = await loadArticlesStore();
+  const list = store.articles.filter((a) => a.year >= yearFrom && a.year <= yearTo);
+  const byFaculty: Record<string, any> = {};
+  for (const a of list) {
+    const key = `${a.campus} - ${a.faculty}`;
+    byFaculty[key] ??= {
+      total: 0,
+      similitud_solicitada: 0,
+      similitud_aprobada: 0,
+      traduccion_solicitada: 0,
+      apc_solicitado: 0,
+      publicados_o_indexados: 0,
+      con_estudiantes: 0,
+      organicos_costo_cero: 0,
+      inversion_traduccion_usd: 0,
+      inversion_apc_cop: 0,
+    };
+    const f = byFaculty[key];
+    f.total++;
+    if (a.similarityService?.active) f.similitud_solicitada++;
+    if (a.similarityService?.status === 'APROBADO') f.similitud_aprobada++;
+    if (a.translationService?.active) f.traduccion_solicitada++;
+    if (a.apcService?.active) f.apc_solicitado++;
+    if (['ACEPTADO', 'PUBLICADO', 'INDEXADO'].includes(a.publicationReport?.articleStage || '')) {
+      f.publicados_o_indexados++;
+    }
+    if (a.hasStudentCoauthors) f.con_estudiantes++;
+    if ((a.translationCostUSD || 0) === 0 && (a.apcCostCOP || 0) === 0) f.organicos_costo_cero++;
+    f.inversion_traduccion_usd += Number(a.translationCostUSD || 0);
+    f.inversion_apc_cop += Number(a.apcCostCOP || 0);
+  }
+  return {
+    total_expedientes: list.length,
+    resumen_por_facultad_sede: byFaculty,
+    expedientes_detalle: list.slice(0, 60).map((a) => ({
+      codigo: a.articleCode,
+      autor: a.authorName,
+      facultad: a.faculty,
+      sede: a.campus,
+      revista: a.journalName,
+      cuartil: a.quartile,
+      similitud_pct: a.similarityService?.latestPercentage,
+      estado_traduccion: a.translationService?.status,
+      estado_apc: a.apcService?.status,
+      etapa_publicacion: a.publicationReport?.articleStage,
+      idoneidad_revista: a.predatoryCheck?.verdict || 'No evaluada',
+      usd_traduccion: a.translationCostUSD,
+      cop_apc: a.apcCostCOP,
+    })),
+  };
+}
+
 /* ─── Route handler ─── */
 export async function POST(req: NextRequest) {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -853,12 +1062,44 @@ export async function POST(req: NextRequest) {
 
   // Create authenticated server Supabase client
   const supabase = await createServerSupabaseClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) {
+    return Response.json({ error: 'No autenticado' }, { status: 401 });
+  }
+  const { data: callerProfile } = await supabase
+    .from('user_profiles')
+    .select('role, active')
+    .eq('id', user.id)
+    .single();
+  if (!callerProfile || callerProfile.active === false) {
+    return Response.json({ error: 'Sin permisos' }, { status: 403 });
+  }
+
+  const allowedByRole: Record<string, string[]> = {
+    admin: ['articulos', 'apc', 'translations', 'jornadas', 'books', 'journals', 'mentoring', 'finances', 'certificates', 'team', 'editors_school', 'executive', 'custom'],
+    director: ['articulos', 'apc', 'translations', 'jornadas', 'mentoring', 'team', 'executive'],
+    coord_proyectos: ['articulos', 'apc', 'translations'],
+    gestor_firmas: ['certificates'],
+    editor_libros: ['articulos', 'books', 'journals', 'jornadas', 'certificates', 'mentoring'],
+    editor_revista: ['articulos', 'journals', 'jornadas', 'mentoring'],
+    editor_jefe: ['journals'],
+    asistente: ['articulos', 'journals', 'books', 'jornadas', 'mentoring'],
+    coord_libros: ['books', 'jornadas', 'certificates'],
+    mentor: ['mentoring'],
+  };
+  const userEmail = (user.email || '').toLowerCase().trim();
+  const effectiveRole: string =
+    userEmail === 'jorge.navarro@unisimon.edu.co'
+      ? 'admin'
+      : (user.user_metadata?.app_role as string | undefined) || callerProfile.role;
+  const allowedForCaller = allowedByRole[effectiveRole] || [];
 
   // Support both legacy single type and new multi-type
-  const types: string[] = Array.isArray(reportTypes) ? reportTypes : [reportTypes];
+  const requestedTypes: string[] = Array.isArray(reportTypes) ? reportTypes : [reportTypes];
+  const types = requestedTypes.filter(t => allowedForCaller.includes(t));
 
   if (types.length === 0) {
-    return Response.json({ error: 'Selecciona al menos un tipo de informe' }, { status: 400 });
+    return Response.json({ error: 'No tienes permiso para generar este tipo de informe' }, { status: 403 });
   }
 
   // Fetch data for each selected type
@@ -866,10 +1107,12 @@ export async function POST(req: NextRequest) {
   const sections: string[] = [];
 
   const fetchers: Record<string, () => Promise<any>> = {
+    articulos: () => getArticulosData(yearFrom, yearTo),
     books: () => getBooksData(supabase, yearFrom, yearTo),
     journals: () => getJournalsData(supabase),
     apc: () => getAPCData(supabase, yearFrom, yearTo),
     translations: () => getTranslationsData(supabase, yearFrom, yearTo),
+    jornadas: () => getJornadasData(yearFrom, yearTo),
     mentoring: () => getMentoringData(supabase, yearFrom, yearTo),
     finances: () => getFinancesData(supabase, yearFrom, yearTo),
     certificates: () => getCertificatesData(supabase, yearFrom, yearTo),
@@ -877,10 +1120,12 @@ export async function POST(req: NextRequest) {
     editors_school: () => getEditorsSchoolData(supabase),
   };
   const labels: Record<string, string> = {
+    articulos: 'TRAZABILIDAD INTEGRAL DE ARTÍCULOS, SERVICIOS EDITORIALES Y REPORTE A METRI-K',
     books: 'LIBROS Y CAPÍTULOS',
     journals: 'REVISTAS CIENTÍFICAS',
     apc: 'PAGOS APC Y FONDO DE PUBLICACIÓN CIENTÍFICA',
     translations: 'TRADUCCIONES CIENTÍFICAS (ENAGO · DEPÓSITO PREPAGADO)',
+    jornadas: 'JORNADAS ACADÉMICAS Y DE CAPACITACIÓN DOCENTE',
     mentoring: 'PROGRAMA DE MENTORÍAS A INVESTIGADORES',
     finances: 'GESTIÓN FINANCIERA Y COSTOS',
     certificates: 'EMISIÓN DE CERTIFICADOS EDITORIALES',
@@ -892,7 +1137,9 @@ export async function POST(req: NextRequest) {
   const isCustom = types.includes('custom');
   const isExecutive = types.includes('executive');
   const modulesToFetch = isExecutive
-    ? ['books', 'journals', 'apc', 'translations', 'mentoring', 'finances', 'certificates', 'team']
+    ? (effectiveRole === 'admin'
+        ? ['books', 'journals', 'apc', 'translations', 'jornadas', 'mentoring', 'finances', 'certificates', 'team']
+        : ['apc', 'translations', 'jornadas', 'mentoring', 'books', 'journals', 'certificates', 'team'])
     : types.filter(t => t !== 'custom' && t !== 'executive');
 
   await Promise.all(
@@ -920,6 +1167,14 @@ export async function POST(req: NextRequest) {
 ## 5. Impacto académico (investigadores, facultades, revistas destino y cuartiles, aclarando la cobertura del dato).
 ## 6. Alertas y recomendaciones (incluye cuándo gestionar la próxima recarga).
 Usa siempre la moneda USD tal como viene en los datos.`;
+  } else if (sections.length === 1 && modulesToFetch[0] === 'jornadas') {
+    basePrompt = `Genera un INFORME EJECUTIVO INSTITUCIONAL sobre las JORNADAS ACADÉMICAS Y DE CAPACITACIÓN DOCENTE organizadas por la Vicerrectoría de Investigación, Extensión e Innovación y el Departamento de Publicaciones (período ${yearFrom}–${yearTo}). Estructura obligatoria con tablas claras:
+## 1. Ficha Institucional y Embudo de Participación y Certificación (tabla Etapa / Cantidad / % sobre consolidados: preinscritos, asistentes en sala, Día 1, Día 2, retención, evaluaciones calificadas con promedio sobre 20, y participantes certificables que cumplieron ≥80% / ≥6 horas).
+## 2. Cobertura Académica y Territorial (tabla por Facultad con Participantes, Certificados y % Tasa de Certificación; análisis por Sede Barranquilla vs. Cúcuta y por Rol Profesor vs. Administrativo).
+## 3. Alcance en Grupos de Investigación (tabla Top 10 Grupos de Investigación con participantes y certificados).
+## 4. Desempeño de la Agenda Académica y Ponentes (tabla con N.º, Conferencia, Ponente y % Satisfacción Positiva).
+## 5. Evaluación de Satisfacción Global y Percepción Docente (síntesis de las dimensiones de logística, pertinencia académica e impacto).
+## 6. Hoja de Ruta para la Próxima Edición (4.ª Jornada) basada en el Radar de Temas Solicitados por los docentes y sugerencias operativas.`;
   } else if (sections.length === 1) {
     basePrompt = `Genera un informe ejecutivo especializado sobre ${sections[0]} de la editorial universitaria para el período ${yearFrom}–${yearTo}.`;
   } else {

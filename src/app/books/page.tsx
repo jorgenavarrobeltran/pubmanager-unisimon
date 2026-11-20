@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
 import Link from 'next/link';
 import {
   Library, Plus, Search, Trash2, BarChart3, List,
@@ -41,6 +42,8 @@ type SortOption = 'recent' | 'year_desc' | 'year_asc' | 'title_asc' | 'title_des
 const PAGE_SIZE = 30;
 
 export default function BooksPage() {
+  const { isReadOnly } = useAuth();
+  const canEdit = !isReadOnly('books');
   const [books, setBooks] = useState<Book[]>([]);
   const [chapters, setChapters] = useState<{ id: string; book_id: string }[]>([]);
   const [authorLinks, setAuthorLinks] = useState<{ book_id: string; person_id: string; role: string }[]>([]);
@@ -216,63 +219,65 @@ export default function BooksPage() {
   return (
     <>
       <div className="sticky-toolbar">
-      <div className="page-header">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2>Libros y Capítulos</h2>
-            <p>{books.length} libros · {books.filter(b => b.status === 'publicado').length} publicados · {books.filter(b => b.status === 'en_proceso').length} en proceso</p>
-          </div>
-          <div className="flex gap-2">
-            <a
-              href="/downloads/Base_de_Datos_Libros_Unisimon_Actualizada.xlsx"
-              download="Base_de_Datos_Libros_Unisimon_Actualizada.xlsx"
-              className="btn btn-secondary"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', textDecoration: 'none' }}
-              title="Descargar base de datos completa de libros en Excel"
-            >
-              <Download size={18} /> Exportar Excel
-            </a>
-            <button className="btn btn-primary" onClick={() => setShowForm(true)}>
-              <Plus size={18} /> Nuevo Libro
-            </button>
+        <div className="page-header">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2>Libros y Capítulos</h2>
+              <p>{books.length} libros · {books.filter(b => b.status === 'publicado').length} publicados · {books.filter(b => b.status === 'en_proceso').length} en proceso</p>
+            </div>
+            <div className="flex gap-2">
+              <a
+                href="/downloads/Base_de_Datos_Libros_Unisimon_Actualizada.xlsx"
+                download="Base_de_Datos_Libros_Unisimon_Actualizada.xlsx"
+                className="btn btn-secondary"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', textDecoration: 'none' }}
+                title="Descargar base de datos completa de libros en Excel"
+              >
+                <Download size={18} /> Exportar Excel
+              </a>
+              {canEdit && (
+                <button className="btn btn-primary" onClick={() => setShowForm(true)}>
+                  <Plus size={18} /> Nuevo Libro
+                </button>
+              )}
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Tab bar */}
-      <div style={{
-        display: 'flex', gap: '0', borderBottom: '2px solid var(--gray-200)',
-        margin: '0 24px',
-      }}>
-        <button
-          onClick={() => setActiveTab('catalog')}
-          style={{
-            padding: '12px 24px', fontSize: '13px', fontWeight: 600,
-            color: activeTab === 'catalog' ? 'var(--primary)' : 'var(--gray-500)',
-            borderTop: 'none', borderLeft: 'none', borderRight: 'none',
-            borderBottom: activeTab === 'catalog' ? '2px solid var(--primary)' : '2px solid transparent',
-            background: 'none', cursor: 'pointer',
-            display: 'flex', alignItems: 'center', gap: '8px',
-            marginBottom: '-2px', transition: 'all 0.2s',
-          }}
-        >
-          <List size={16} /> Catálogo ({books.length})
-        </button>
-        <button
-          onClick={() => setActiveTab('stats')}
-          style={{
-            padding: '12px 24px', fontSize: '13px', fontWeight: 600,
-            color: activeTab === 'stats' ? 'var(--primary)' : 'var(--gray-500)',
-            borderTop: 'none', borderLeft: 'none', borderRight: 'none',
-            borderBottom: activeTab === 'stats' ? '2px solid var(--primary)' : '2px solid transparent',
-            background: 'none', cursor: 'pointer',
-            display: 'flex', alignItems: 'center', gap: '8px',
-            marginBottom: '-2px', transition: 'all 0.2s',
-          }}
-        >
-          <BarChart3 size={16} /> Estadísticas
-        </button>
-      </div>
+        {/* Tab bar */}
+        <div style={{
+          display: 'flex', gap: '0', borderBottom: '2px solid var(--gray-200)',
+          margin: '0 24px',
+        }}>
+          <button
+            onClick={() => setActiveTab('catalog')}
+            style={{
+              padding: '12px 24px', fontSize: '13px', fontWeight: 600,
+              color: activeTab === 'catalog' ? 'var(--primary)' : 'var(--gray-500)',
+              borderTop: 'none', borderLeft: 'none', borderRight: 'none',
+              borderBottom: activeTab === 'catalog' ? '2px solid var(--primary)' : '2px solid transparent',
+              background: 'none', cursor: 'pointer',
+              display: 'flex', alignItems: 'center', gap: '8px',
+              marginBottom: '-2px', transition: 'all 0.2s',
+            }}
+          >
+            <List size={16} /> Catálogo ({books.length})
+          </button>
+          <button
+            onClick={() => setActiveTab('stats')}
+            style={{
+              padding: '12px 24px', fontSize: '13px', fontWeight: 600,
+              color: activeTab === 'stats' ? 'var(--primary)' : 'var(--gray-500)',
+              borderTop: 'none', borderLeft: 'none', borderRight: 'none',
+              borderBottom: activeTab === 'stats' ? '2px solid var(--primary)' : '2px solid transparent',
+              background: 'none', cursor: 'pointer',
+              display: 'flex', alignItems: 'center', gap: '8px',
+              marginBottom: '-2px', transition: 'all 0.2s',
+            }}
+          >
+            <BarChart3 size={16} /> Estadísticas
+          </button>
+        </div>
       </div>
 
       <div className="page-content">
@@ -436,7 +441,7 @@ export default function BooksPage() {
                     <div className="empty-icon">📖</div>
                     <h3>{books.length === 0 ? 'Sin libros registrados' : 'Sin resultados'}</h3>
                     <p>{books.length === 0 ? 'Agrega tu primer libro o migra los datos del Excel.' : 'Intenta con otra búsqueda o filtro.'}</p>
-                    {books.length === 0 && (
+                    {books.length === 0 && canEdit && (
                       <button className="btn btn-primary" onClick={() => setShowForm(true)}>
                         <Plus size={16} /> Agregar Libro
                       </button>
@@ -501,9 +506,11 @@ export default function BooksPage() {
                               </td>
                               <td style={{ textAlign: 'center', color: 'var(--gray-600)' }}>{b.num_chapters || 0}</td>
                               <td>
-                                <button className="btn btn-ghost btn-icon" onClick={() => setDeleteTarget(b)} title="Eliminar">
-                                  <Trash2 size={14} color="var(--error)" />
-                                </button>
+                                {canEdit && (
+                                  <button className="btn btn-ghost btn-icon" onClick={() => setDeleteTarget(b)} title="Eliminar">
+                                    <Trash2 size={14} color="var(--error)" />
+                                  </button>
+                                )}
                               </td>
                             </tr>
                           );
