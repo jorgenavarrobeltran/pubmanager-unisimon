@@ -1,0 +1,6104 @@
+{
+  "updatedAt": "2026-11-27T18:37:34.743Z",
+  "totalAuthors": 483,
+  "withOrcid": 304,
+  "withScopusId": 299,
+  "withDuplicateProfiles": 124,
+  "authors": [
+    {
+      "cedula": "1140844746",
+      "cedula_alt": null,
+      "nombre_legal": "ACEVEDO VERGARA KALEB YIZHAK",
+      "nombre_mostrar": "Acevedo Vergara Kaleb Yizhak",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72251358",
+      "cedula_alt": null,
+      "nombre_legal": "ACOSTA HOYOS ANTONIO JOSE",
+      "nombre_mostrar": "Antonio J. Acosta Hoyos",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0001-7443-3982",
+      "scopus_author_id": "36998519000",
+      "scopus_author_ids": [
+        "36998519000",
+        "57965037000"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "72239372",
+      "cedula_alt": null,
+      "nombre_legal": "ACOSTA LOPEZ JOHAN ELIECER",
+      "nombre_mostrar": "Johan Eliécer Acosta López",
+      "facultad": "Ciencias Jurídicas y Sociales",
+      "orcid": "https://orcid.org/0000-0002-7330-6356",
+      "scopus_author_id": "56487941300",
+      "scopus_author_ids": [
+        "56487941300",
+        "56288596400"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "72171989",
+      "cedula_alt": null,
+      "nombre_legal": "ACOSTA VILLA CARLOS MANUEL",
+      "nombre_mostrar": "Acosta Villa Carlos Manuel",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-8666-7049",
+      "scopus_author_id": "57193956839",
+      "scopus_author_ids": [
+        "57193956839"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72357196",
+      "cedula_alt": null,
+      "nombre_legal": "ADIE VILLAFAÑE JONATHAN",
+      "nombre_mostrar": "Adie Villafañe Jonathan",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-6069-6594",
+      "scopus_author_id": "58667741500",
+      "scopus_author_ids": [
+        "58667741500"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "39069399",
+      "cedula_alt": null,
+      "nombre_legal": "AGUILAR CARO AURA INES",
+      "nombre_mostrar": "Aura Inés Aguilar Caro",
+      "facultad": "Ciencias Jurídicas y Sociales",
+      "orcid": "https://orcid.org/0000-0002-7569-2422",
+      "scopus_author_id": "57222567428",
+      "scopus_author_ids": [
+        "57222567428"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1045763922",
+      "cedula_alt": null,
+      "nombre_legal": "AHMAD MOSTAPHA",
+      "nombre_mostrar": "Mostapha Ahmad",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0002-3825-9478",
+      "scopus_author_id": "57202071592",
+      "scopus_author_ids": [
+        "57202071592",
+        "58024359800"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "22460893",
+      "cedula_alt": null,
+      "nombre_legal": "ALARCON VASQUEZ YOLIMA",
+      "nombre_mostrar": "Alarcon Vasquez Yolima",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-6357-8908",
+      "scopus_author_id": "57194285034",
+      "scopus_author_ids": [
+        "57194285034",
+        "57202908955"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "60330688",
+      "cedula_alt": null,
+      "nombre_legal": "ALBA NINO MAGALY",
+      "nombre_mostrar": "Alba Nino Magaly",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-4246-0876",
+      "scopus_author_id": "58149091700",
+      "scopus_author_ids": [
+        "58149091700"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32716837",
+      "cedula_alt": null,
+      "nombre_legal": "ALBOR CHADID LOURDES ISABEL",
+      "nombre_mostrar": "Albor Chadid Lourdes Isabel",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-1020-0749",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1232393942",
+      "cedula_alt": null,
+      "nombre_legal": "ALBORNOZ ARIAS NEIDA COROMOTO",
+      "nombre_mostrar": "Neida Coromoto Albornoz Arias",
+      "facultad": "Administración y Negocios",
+      "orcid": "https://orcid.org/0000-0001-7851-5985",
+      "scopus_author_id": "57194446275",
+      "scopus_author_ids": [
+        "57194446275"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1112776284",
+      "cedula_alt": null,
+      "nombre_legal": "ALCALDE GOMEZ VALENTINA",
+      "nombre_mostrar": "Alcalde Gomez Valentina",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "39948475",
+      "cedula_alt": null,
+      "nombre_legal": "ALDANA RIVERA EDNA ELIZABETH",
+      "nombre_mostrar": "Aldana Rivera Edna Elizabeth",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-0265-7298",
+      "scopus_author_id": "57201309876",
+      "scopus_author_ids": [
+        "57201309876",
+        "57540788500",
+        "59159855100"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "57411186",
+      "cedula_alt": null,
+      "nombre_legal": "ALMANZA IGLESIA MAURY",
+      "nombre_mostrar": "Almanza Iglesia Maury",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-3880-4683",
+      "scopus_author_id": "57574686700",
+      "scopus_author_ids": [
+        "57574686700"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1081919137",
+      "cedula_alt": null,
+      "nombre_legal": "ALMENDRALES ESCOBAR LISNETH DE JESUS",
+      "nombre_mostrar": "Almendrales Escobar Lisneth de Jesus",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57191887572",
+      "scopus_author_ids": [
+        "57191887572"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1192744418",
+      "cedula_alt": null,
+      "nombre_legal": "ALMENDRALES ESCOBAR WENDY JOHANA",
+      "nombre_mostrar": "Almendrales Escobar Wendy Johana",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32711298",
+      "cedula_alt": null,
+      "nombre_legal": "ALTAHONA CAICEDO YOMAIRA ESTHER",
+      "nombre_mostrar": "Altahona Caicedo Yomaira Esther",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72007901",
+      "cedula_alt": null,
+      "nombre_legal": "ALVAREZ MARTINEZ RONALD ENRIQUE",
+      "nombre_mostrar": "Alvarez Martinez Ronald Enrique",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-4218-5547",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "88238293",
+      "cedula_alt": null,
+      "nombre_legal": "ALVARO MENDOZA PEÑARANDA",
+      "nombre_mostrar": "Alvaro Mendoza Peñaranda",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72288456",
+      "cedula_alt": null,
+      "nombre_legal": "AMAYA CABRA RAFAEL EDUARDO",
+      "nombre_mostrar": "Amaya Cabra Rafael Eduardo",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-0075-596X",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "60279730",
+      "cedula_alt": null,
+      "nombre_legal": "ANA EMILCE CONTRERAS WILCHES",
+      "nombre_mostrar": "Ana Emilce Contreras Wilches",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1094240757",
+      "cedula_alt": null,
+      "nombre_legal": "ANAYA ROMERO MARCO ELIECER",
+      "nombre_mostrar": "Anaya Romero Marco Eliecer",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-1483-6699",
+      "scopus_author_id": "57208940816",
+      "scopus_author_ids": [
+        "57208940816",
+        "57216806258"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "77146915",
+      "cedula_alt": null,
+      "nombre_legal": "ANDERSON SMITH FLOREZ FUENTES",
+      "nombre_mostrar": "Anderson Smith Florez Fuentes",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1090390880",
+      "cedula_alt": null,
+      "nombre_legal": "ANDRADE FOSSI CLEIVER FABIAN",
+      "nombre_mostrar": "Andrade Fossi Cleiver Fabian",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1090412997",
+      "cedula_alt": null,
+      "nombre_legal": "ANGÉLICA ALEXANDRA CARRILLO GUECHA",
+      "nombre_mostrar": "Angélica Alexandra Carrillo Guecha",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1090454763",
+      "cedula_alt": null,
+      "nombre_legal": "ANGELICA MARIA RAMOS MONTEJO",
+      "nombre_mostrar": "Angelica Maria Ramos Montejo",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72284945",
+      "cedula_alt": null,
+      "nombre_legal": "ANIBAL GUERRA DAVID DE JESUS",
+      "nombre_mostrar": "Anibal Guerra David de Jesus",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-1671-8469",
+      "scopus_author_id": "58076249300",
+      "scopus_author_ids": [
+        "58076249300"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "144927119",
+      "cedula_alt": "805486",
+      "nombre_legal": "ANTONIO JOSE BRAVO VALERO",
+      "nombre_mostrar": "Antonio Jose Bravo Valero",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "655740",
+      "cedula_alt": null,
+      "nombre_legal": "ARANGUREN DIAZ YANI CRISTINA",
+      "nombre_mostrar": "Yani Aranguren Díaz",
+      "facultad": "Ciencias Básicas y Biomédicas",
+      "orcid": "https://orcid.org/0000-0001-6475-2787",
+      "scopus_author_id": "58220637300",
+      "scopus_author_ids": [
+        "35931958700",
+        "58220637300"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "52706927",
+      "cedula_alt": null,
+      "nombre_legal": "ARAQUE CASTELLANOS FRANLET ROCIO",
+      "nombre_mostrar": "Araque Castellanos Franlet Rocio",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1143352641",
+      "cedula_alt": null,
+      "nombre_legal": "ARIZA ORTIZ SELENE MARGARITA",
+      "nombre_mostrar": "Selene Margarita Ariza Ortiz",
+      "facultad": "Ciencias Jurídicas y Sociales",
+      "orcid": "https://orcid.org/0000-0003-2533-5934",
+      "scopus_author_id": "57202628293",
+      "scopus_author_ids": [
+        "57202628293"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "12722363",
+      "cedula_alt": null,
+      "nombre_legal": "AROCA MARTINEZ GUSTAVO JOSE",
+      "nombre_mostrar": "Gustavo Aroca Martínez",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0002-9222-3257",
+      "scopus_author_id": "57193767797",
+      "scopus_author_ids": [
+        "57193767797",
+        "57853798100",
+        "57226125414",
+        "57222493858",
+        "57936367100",
+        "58559110500"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "72348733",
+      "cedula_alt": null,
+      "nombre_legal": "ARQUEZ MENDOZA MOISES ALBERTO",
+      "nombre_mostrar": "Arquez Mendoza Moises Alberto",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-1460-0288",
+      "scopus_author_id": "55370797500",
+      "scopus_author_ids": [
+        "55370797500",
+        "57219154383"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "72290563",
+      "cedula_alt": null,
+      "nombre_legal": "ARQUEZ MENDOZA SAIR ENRIQUE",
+      "nombre_mostrar": "Arquez Mendoza Sair Enrique",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57219501035",
+      "scopus_author_ids": [
+        "57219501035"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "22477768",
+      "cedula_alt": null,
+      "nombre_legal": "ARRIETA MATOS LUISA FERNANDA",
+      "nombre_mostrar": "Arrieta Matos Luisa Fernanda",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57214278155",
+      "scopus_author_ids": [
+        "57214278155",
+        "58172261900"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "72043212",
+      "cedula_alt": null,
+      "nombre_legal": "ARTEL ALCAZAR JORGE NAZIN HIKMET",
+      "nombre_mostrar": "Artel Alcazar Jorge Nazin Hikmet",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "64563186",
+      "cedula_alt": null,
+      "nombre_legal": "ARZUZA ORTEGA LAURA CRISTINA",
+      "nombre_mostrar": "Arzuza Ortega Laura Cristina",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "22606002",
+      "cedula_alt": null,
+      "nombre_legal": "BADILLO VILORIA MARIA AUXILIADORA",
+      "nombre_mostrar": "Badillo Viloria Maria Auxiliadora",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-4256-2795",
+      "scopus_author_id": "57201395899",
+      "scopus_author_ids": [
+        "57201395899",
+        "57438296000",
+        "57203531305"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "32684429",
+      "cedula_alt": null,
+      "nombre_legal": "BARAHONA GUZMAN NAYIDE",
+      "nombre_mostrar": "Barahona Guzman Nayide",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-3559-6900",
+      "scopus_author_id": "55014290100",
+      "scopus_author_ids": [
+        "55014290100",
+        "57217549063"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1018406597",
+      "cedula_alt": null,
+      "nombre_legal": "BARRAGAN AVILEZ CLARA MILENA",
+      "nombre_mostrar": "Barragan Avilez Clara Milena",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "60344496",
+      "cedula_alt": null,
+      "nombre_legal": "BARRERA CORTES DORIS YANETH",
+      "nombre_mostrar": "Barrera Cortes Doris Yaneth",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-6443-6757",
+      "scopus_author_id": "57205117468",
+      "scopus_author_ids": [
+        "57205117468"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "60388758",
+      "cedula_alt": null,
+      "nombre_legal": "BARRERA RODRIGUEZ LAURA VIANEY",
+      "nombre_mostrar": "Barrera Rodriguez Laura Vianey",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-6572-0469",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1042977978",
+      "cedula_alt": null,
+      "nombre_legal": "BARRIOS FONTALVO MURIEL CAROLINA",
+      "nombre_mostrar": "Barrios Fontalvo Muriel Carolina",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "55245417",
+      "cedula_alt": null,
+      "nombre_legal": "BARRIOS HERNANDEZ KARELIS DEL CARMEN",
+      "nombre_mostrar": "Barrios Hernandez Karelis del Carmen",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-8058-7811",
+      "scopus_author_id": "57193427417",
+      "scopus_author_ids": [
+        "57193427417",
+        "57216245132"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "88228638",
+      "cedula_alt": null,
+      "nombre_legal": "BASTO CAMACHO FABIAN EDUARDO",
+      "nombre_mostrar": "Basto Camacho Fabian Eduardo",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "52711073",
+      "cedula_alt": null,
+      "nombre_legal": "BAUTISTA SANDOVAL MARIA JUDITH",
+      "nombre_mostrar": "Bautista Sandoval Maria Judith",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-6259-2812",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "8706310",
+      "cedula_alt": null,
+      "nombre_legal": "BAYUELO SCHOONEWOLFF PORFIRIO ANDRES",
+      "nombre_mostrar": "Bayuelo Schoonewolff Porfirio Andres",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-8565-7447",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1063078408",
+      "cedula_alt": null,
+      "nombre_legal": "BELLO LEMUS YESIT",
+      "nombre_mostrar": "Yesit Bello Lemus",
+      "facultad": "Ciencias Básicas y Biomédicas",
+      "orcid": null,
+      "scopus_author_id": "57211802854",
+      "scopus_author_ids": [
+        "57211802854",
+        "57930941400"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "8670368",
+      "cedula_alt": null,
+      "nombre_legal": "BERMUDEZ BARRERA EDUARDO",
+      "nombre_mostrar": "Bermudez Barrera Eduardo",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-0104-0234",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "7977197",
+      "cedula_alt": "668776",
+      "nombre_legal": "BERMUDEZ PIRELA VALMORE JOSE",
+      "nombre_mostrar": "Valmore Bermúdez Pirela",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0003-1880-8887",
+      "scopus_author_id": "7006309426",
+      "scopus_author_ids": [
+        "7006309426",
+        "58045340900",
+        "57221916740"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "52998313",
+      "cedula_alt": null,
+      "nombre_legal": "BERNAL JIMENEZ MARY CARLOTA",
+      "nombre_mostrar": "Bernal Jimenez Mary Carlota",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-7565-2909",
+      "scopus_author_id": "57205115182",
+      "scopus_author_ids": [
+        "57205115182"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "16673600",
+      "cedula_alt": null,
+      "nombre_legal": "BERROCAL DURAN JUAN CARLOS",
+      "nombre_mostrar": "Berrocal Duran Juan Carlos",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-5695-4020",
+      "scopus_author_id": "57219442907",
+      "scopus_author_ids": [
+        "57219442907",
+        "57212006521"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "32888043",
+      "cedula_alt": null,
+      "nombre_legal": "BLANCO ARIZA ANA BEATRIZ",
+      "nombre_mostrar": "Ana Beatriz Blanco Ariza",
+      "facultad": "Administración y Negocios",
+      "orcid": "https://orcid.org/0000-0002-5400-1135",
+      "scopus_author_id": "57196370106",
+      "scopus_author_ids": [
+        "57196370106"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "73194769",
+      "cedula_alt": null,
+      "nombre_legal": "BLANCO PUELLO RAFAEL ANTONIO",
+      "nombre_mostrar": "Blanco Puello Rafael Antonio",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72276517",
+      "cedula_alt": null,
+      "nombre_legal": "BOLIVAR ANILLO HERNANDO JOSE",
+      "nombre_mostrar": "Bolivar Anillo Hernando Jose",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-4268-3781",
+      "scopus_author_id": "57204276830",
+      "scopus_author_ids": [
+        "57204276830"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "7453009",
+      "cedula_alt": null,
+      "nombre_legal": "BOLIVAR BERDUGO JORGE ELIECER",
+      "nombre_mostrar": "Bolivar Berdugo Jorge Eliecer",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-7904-5740",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1048219784",
+      "cedula_alt": null,
+      "nombre_legal": "BOLIVAR REDONDO JORGE MARIO",
+      "nombre_mostrar": "Jorge Mario Bolívar Redondo",
+      "facultad": "Facultad de Ingenierías",
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32694963",
+      "cedula_alt": null,
+      "nombre_legal": "BOLIVAR VASILEF TATIANA TERESA",
+      "nombre_mostrar": "Bolivar Vasilef Tatiana Teresa",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-0301-5163",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "73193163",
+      "cedula_alt": null,
+      "nombre_legal": "BONFANTE ALDANA MARIO ALFONSO",
+      "nombre_mostrar": "Bonfante Aldana Mario Alfonso",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-5852-5051",
+      "scopus_author_id": "57192267481",
+      "scopus_author_ids": [
+        "57192267481"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "37277725",
+      "cedula_alt": null,
+      "nombre_legal": "BONILLA CRUZ NIDIA JOHANA",
+      "nombre_mostrar": "Nidia Bonilla Cruz",
+      "facultad": "Ciencias Jurídicas y Sociales",
+      "orcid": "https://orcid.org/0000-0003-3375-4303",
+      "scopus_author_id": "57201681589",
+      "scopus_author_ids": [
+        "57201681589"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1047340467",
+      "cedula_alt": null,
+      "nombre_legal": "BORJA URZOLA ARANYS DEL CARMEN",
+      "nombre_mostrar": "Borja Urzola Aranys del Carmen",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57218658077",
+      "scopus_author_ids": [
+        "57218658077"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "805486",
+      "cedula_alt": null,
+      "nombre_legal": "BRAVO VALERO ANTONIO JOSE",
+      "nombre_mostrar": "Antonio José Bravo Valero",
+      "facultad": "Ciencias Básicas y Biomédicas",
+      "orcid": null,
+      "scopus_author_id": "14022369700",
+      "scopus_author_ids": [
+        "14022369700"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "84035964",
+      "cedula_alt": null,
+      "nombre_legal": "BRITO CARRILLO LUIS ENRIQUE",
+      "nombre_mostrar": "Brito Carrillo Luis Enrique",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-9212-0805",
+      "scopus_author_id": "57196087086",
+      "scopus_author_ids": [
+        "57196087086"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72277337",
+      "cedula_alt": null,
+      "nombre_legal": "CABALLERO TRUYOL TOMAS FRANCISCO",
+      "nombre_mostrar": "Caballero Truyol Tomas Francisco",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-2330-4712",
+      "scopus_author_id": "56509586700",
+      "scopus_author_ids": [
+        "56509586700"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32649361",
+      "cedula_alt": null,
+      "nombre_legal": "CABARCAS ALONSO VILMA DEL ROSARIO",
+      "nombre_mostrar": "Cabarcas Alonso Vilma del Rosario",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "73192689",
+      "cedula_alt": null,
+      "nombre_legal": "CABARCAS BARBOSA OMAR DE JESUS",
+      "nombre_mostrar": "Cabarcas Barbosa Omar de Jesus",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57294987400",
+      "scopus_author_ids": [
+        "57294987400",
+        "57219858884"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "8719353",
+      "cedula_alt": null,
+      "nombre_legal": "CABEZA GORDILLO RAFAEL",
+      "nombre_mostrar": "Cabeza Gordillo Rafael",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-0094-3802",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1045725418",
+      "cedula_alt": null,
+      "nombre_legal": "CABRERA BARRAZA JULIAN ANDRES",
+      "nombre_mostrar": "Cabrera Barraza Julian Andres",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57562427000",
+      "scopus_author_ids": [
+        "57562427000"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "71316688",
+      "cedula_alt": null,
+      "nombre_legal": "CADENA BONFANTI ALBERTO",
+      "nombre_mostrar": "Cadena Bonfanti Alberto",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72008289",
+      "cedula_alt": null,
+      "nombre_legal": "CADENA BONFANTI ANDRES ANGELO",
+      "nombre_mostrar": "Cadena Bonfanti Andres Angelo",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-3903-1915",
+      "scopus_author_id": "57203526952",
+      "scopus_author_ids": [
+        "57203526952",
+        "57210133979",
+        "57721379400"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "72229753",
+      "cedula_alt": null,
+      "nombre_legal": "CALABRIA SARMIENTO JUAN CARLOS",
+      "nombre_mostrar": "Calabria Sarmiento Juan Carlos",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-9160-1466",
+      "scopus_author_id": "57203140933",
+      "scopus_author_ids": [
+        "57203140933",
+        "57195344523",
+        "57207984557"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "57441979",
+      "cedula_alt": null,
+      "nombre_legal": "CAMPO TERNERA LILIA ANGELICA",
+      "nombre_mostrar": "Lilia Angelica Campo",
+      "facultad": "Ciencias Jurídicas y Sociales",
+      "orcid": "https://orcid.org/0000-0002-1472-0362",
+      "scopus_author_id": "57201477029",
+      "scopus_author_ids": [
+        "57201477029",
+        "57212621968"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "394668",
+      "cedula_alt": null,
+      "nombre_legal": "CAMPOS TORANZO YERAL",
+      "nombre_mostrar": "Campos Toranzo Yeral",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-8167-4079",
+      "scopus_author_id": "57205660112",
+      "scopus_author_ids": [
+        "57205660112"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32637297",
+      "cedula_alt": null,
+      "nombre_legal": "CARDEÑO SANMIGUEL GUADALUPE MARGARITA",
+      "nombre_mostrar": "Cardeño Sanmiguel Guadalupe Margarita",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-0003-9162",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "60448339",
+      "cedula_alt": null,
+      "nombre_legal": "CARLA JULIANA ASENCIO GONZÁLEZ",
+      "nombre_mostrar": "Carla Juliana Asencio González",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "3718634",
+      "cedula_alt": null,
+      "nombre_legal": "CARMONA ALVARADO FARID ALEJANDRO",
+      "nombre_mostrar": "Carmona Alvarado Farid Alejandro",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-3669-6746",
+      "scopus_author_id": "57209476529",
+      "scopus_author_ids": [
+        "57209476529"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72337161",
+      "cedula_alt": null,
+      "nombre_legal": "CARO BARRIOS LUIS MIGUEL",
+      "nombre_mostrar": "Caro Barrios Luis Miguel",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-3194-7569",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "60293627",
+      "cedula_alt": null,
+      "nombre_legal": "CARREÑO PAREDES MYRIAM TERESA",
+      "nombre_mostrar": "Carreño Paredes Myriam Teresa",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-7572-5618",
+      "scopus_author_id": "57201688290",
+      "scopus_author_ids": [
+        "57201688290"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "37443189",
+      "cedula_alt": null,
+      "nombre_legal": "CARRILLO GUECHA KAREN LIZETH",
+      "nombre_mostrar": "Carrillo Guecha Karen Lizeth",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "37294159",
+      "cedula_alt": null,
+      "nombre_legal": "CARRILLO SIERRA SANDRA MILENA",
+      "nombre_mostrar": "Sandra Milena Carrillo Sierra",
+      "facultad": "Ciencias Jurídicas y Sociales",
+      "orcid": "https://orcid.org/0000-0001-9848-2367",
+      "scopus_author_id": "57202353895",
+      "scopus_author_ids": [
+        "57202353895"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "577735",
+      "cedula_alt": null,
+      "nombre_legal": "CASTELLANO CARIDAD MARIA ISABEL",
+      "nombre_mostrar": "Castellano Caridad Maria Isabel",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "58945235700",
+      "scopus_author_ids": [
+        "58945235700"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "292426",
+      "cedula_alt": null,
+      "nombre_legal": "CASTELLANOS GONZALEZ LUIS MARCOS",
+      "nombre_mostrar": "Castellanos Gonzalez Luis Marcos",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-0506-5669",
+      "scopus_author_id": "57191267568",
+      "scopus_author_ids": [
+        "57191267568",
+        "57218168527",
+        "57210920625"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "55312240",
+      "cedula_alt": null,
+      "nombre_legal": "CASTILLO BOLAÑOS JENNIFER DEL CARMEN",
+      "nombre_mostrar": "Castillo Bolaños Jennifer del Carmen",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-9687-1457",
+      "scopus_author_id": "57260449000",
+      "scopus_author_ids": [
+        "57260449000"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "17950302",
+      "cedula_alt": null,
+      "nombre_legal": "CASTILLO PARODI LUIS AURELIO",
+      "nombre_mostrar": "Castillo Parodi Luis Aurelio",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57203589969",
+      "scopus_author_ids": [
+        "57203589969",
+        "58699165500"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1143224516",
+      "cedula_alt": null,
+      "nombre_legal": "CASTRO CASTAÑEDA YARLEY ISABEL",
+      "nombre_mostrar": "Yarley Castro Castañeda",
+      "facultad": "Facultad de Ingenierías",
+      "orcid": "https://orcid.org/0000-0001-6883-1546",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "85475447",
+      "cedula_alt": null,
+      "nombre_legal": "CASTRO GIL PACIFICO SEGUNDO",
+      "nombre_mostrar": "Castro Gil Pacifico Segundo",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-6238-6381",
+      "scopus_author_id": "57195392700",
+      "scopus_author_ids": [
+        "57195392700"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "9063317",
+      "cedula_alt": null,
+      "nombre_legal": "CAVIEDES HOYOS RAIMUNDO CLAVER",
+      "nombre_mostrar": "Raimundo Caviedes",
+      "facultad": "Ciencias Jurídicas y Sociales",
+      "orcid": "https://orcid.org/0000-0001-9131-3229",
+      "scopus_author_id": "57220003827",
+      "scopus_author_ids": [
+        "57220003827"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72357085",
+      "cedula_alt": null,
+      "nombre_legal": "CEBALLOS SANDOVAL JAIRO ANTONIO",
+      "nombre_mostrar": "Jairo Antonio Ceballos Sandoval",
+      "facultad": "Ciencias Básicas y Biomédicas",
+      "orcid": "https://orcid.org/0000-0002-3729-3674",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1043017941",
+      "cedula_alt": null,
+      "nombre_legal": "CEPEDA LLINAS DARIO JOSE",
+      "nombre_mostrar": "Cepeda Llinas Dario Jose",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "22729094",
+      "cedula_alt": null,
+      "nombre_legal": "CERVANTES ATIA VIVIANA",
+      "nombre_mostrar": "Viviana Cervantes Atia",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-5214-0414",
+      "scopus_author_id": "57193649901",
+      "scopus_author_ids": [
+        "57193649901",
+        "58046612300"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "22615637",
+      "cedula_alt": null,
+      "nombre_legal": "CERVANTES GIL ZAMIRA PATRICIA",
+      "nombre_mostrar": "Cervantes Gil Zamira Patricia",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "58485420200",
+      "scopus_author_ids": [
+        "58485420200"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "36696143",
+      "cedula_alt": null,
+      "nombre_legal": "CERVANTES HENRIQUEZ MARTHA LUCIA",
+      "nombre_mostrar": "Martha Lucía Cervantes Henríquez",
+      "facultad": "Ciencias Jurídicas y Sociales",
+      "orcid": "https://orcid.org/0000-0002-2148-5583",
+      "scopus_author_id": "56487984700",
+      "scopus_author_ids": [
+        "56487984700",
+        "56287548000"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1130246049",
+      "cedula_alt": null,
+      "nombre_legal": "CHACIN GONZALEZ MARICARMEN",
+      "nombre_mostrar": "Maricarmen Chacín González",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0002-5208-9401",
+      "scopus_author_id": "25621095900",
+      "scopus_author_ids": [
+        "25621095900",
+        "57212147448",
+        "58478974400"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1140815939",
+      "cedula_alt": null,
+      "nombre_legal": "CHAMORRO SOLANO SINDY MIRELLA",
+      "nombre_mostrar": "Chamorro Solano Sindy Mirella",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57192251873",
+      "scopus_author_ids": [
+        "57192251873"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32770070",
+      "cedula_alt": null,
+      "nombre_legal": "CHARRIS ESCOBAR ADALGIZA HELENA",
+      "nombre_mostrar": "Charris Escobar Adalgiza Helena",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72264694",
+      "cedula_alt": null,
+      "nombre_legal": "CHAVARRO PEÑA RONALD ANDRES",
+      "nombre_mostrar": "Chavarro Peña Ronald Andres",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-1445-7218",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "51628120",
+      "cedula_alt": null,
+      "nombre_legal": "CHINCHILLA OÑATE CARMEN MARIA",
+      "nombre_mostrar": "Chinchilla Oñate Carmen Maria",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "58996819800",
+      "scopus_author_ids": [
+        "58996819800"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1090423071",
+      "cedula_alt": null,
+      "nombre_legal": "CHRISTIAN SAMIR MENDEZ CASTILLO",
+      "nombre_mostrar": "Christian Samir Mendez Castillo",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1090422753",
+      "cedula_alt": null,
+      "nombre_legal": "CINDY KARINA LEAL ORTEGA",
+      "nombre_mostrar": "Cindy Karina Leal Ortega",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "60359839",
+      "cedula_alt": null,
+      "nombre_legal": "CLAUDIA EUFEMIA PARRA MEAURI",
+      "nombre_mostrar": "Claudia Eufemia Parra Meauri",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-1427-0728",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "50880387",
+      "cedula_alt": null,
+      "nombre_legal": "COAVAS MARTINEZ ANA LEONIDAS",
+      "nombre_mostrar": "Ana Leonidas Coavas Martínez",
+      "facultad": "Ciencias de la Salud",
+      "orcid": null,
+      "scopus_author_id": "58884018100",
+      "scopus_author_ids": [
+        "58884018100",
+        "58739576500"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "72133364",
+      "cedula_alt": null,
+      "nombre_legal": "CONDE MANOTAS JUAN CARLOS",
+      "nombre_mostrar": "Conde Manotas Juan Carlos",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57295756000",
+      "scopus_author_ids": [
+        "57295756000",
+        "57213285974"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1045695093",
+      "cedula_alt": null,
+      "nombre_legal": "CONSUEGRA ARIZA IGNACIO JOSE",
+      "nombre_mostrar": "Consuegra Ariza Ignacio Jose",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-5314-541X",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "8699006",
+      "cedula_alt": null,
+      "nombre_legal": "CONSUEGRA BOLIVAR IGNACIO SALOMON",
+      "nombre_mostrar": "Consuegra Bolivar Ignacio Salomon",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-6914-6126",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "55305597",
+      "cedula_alt": null,
+      "nombre_legal": "CONSUEGRA DIAZ GRANADOS MELIYARA SIREX",
+      "nombre_mostrar": "Consuegra Diaz Granados Meliyara Sirex",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1140855740",
+      "cedula_alt": null,
+      "nombre_legal": "CONSUEGRA DIAZ-GRANADOS MARIA SIREX",
+      "nombre_mostrar": "Consuegra Diaz-Granados Maria Sirex",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72258609",
+      "cedula_alt": null,
+      "nombre_legal": "CONSUEGRA MACHADO JOSE RAFAEL",
+      "nombre_mostrar": "Consuegra Machado Jose Rafael",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-4479-6632",
+      "scopus_author_id": "57205114671",
+      "scopus_author_ids": [
+        "57205114671",
+        "56493092000",
+        "57996436200"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "72261291",
+      "cedula_alt": null,
+      "nombre_legal": "CONSUEGRA RIVERA ROGER ALEXANDER",
+      "nombre_mostrar": "Consuegra Rivera Roger Alexander",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "58934701300",
+      "scopus_author_ids": [
+        "58934701300"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32831254",
+      "cedula_alt": null,
+      "nombre_legal": "CONSUEGRA SOLANO ENIS MARGARITA",
+      "nombre_mostrar": "Consuegra Solano Enis Margarita",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-8285-5533",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "91529426",
+      "cedula_alt": null,
+      "nombre_legal": "CONTRERAS SALINAS JHEISON ALBERTO",
+      "nombre_mostrar": "Contreras Salinas Jheison Alberto",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-2179-4175",
+      "scopus_author_id": "57196076166",
+      "scopus_author_ids": [
+        "57196076166",
+        "57203970670",
+        "57219355871"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "22338654",
+      "cedula_alt": null,
+      "nombre_legal": "CORREA DE MOLINA CECILIA DOLORES",
+      "nombre_mostrar": "Correa de Molina Cecilia Dolores",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57190864863",
+      "scopus_author_ids": [
+        "57190864863"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "78304092",
+      "cedula_alt": null,
+      "nombre_legal": "CORTES GOMEZ ELICEO",
+      "nombre_mostrar": "Cortes Gomez Eliceo",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57209848142",
+      "scopus_author_ids": [
+        "57209848142"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32681336",
+      "cedula_alt": null,
+      "nombre_legal": "CRISSIEN QUIROZ ESTELA MARINA",
+      "nombre_mostrar": "Crissien Quiroz Estela Marina",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-7844-9041",
+      "scopus_author_id": "57193744499",
+      "scopus_author_ids": [
+        "57193744499",
+        "57196005333",
+        "36642962500"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1093767016",
+      "cedula_alt": null,
+      "nombre_legal": "CRISTIAN ANDRES TOLOZA SIERRA",
+      "nombre_mostrar": "Cristian Andres Toloza Sierra",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-9908-0076",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "519853",
+      "cedula_alt": null,
+      "nombre_legal": "CUBEROS DE QUINTERO MARIA ANTONIA",
+      "nombre_mostrar": "María Antonia Cuberos de Quintero",
+      "facultad": "Ciencias Jurídicas y Sociales",
+      "orcid": "https://orcid.org/0000-0002-5235-552X",
+      "scopus_author_id": "57196280109",
+      "scopus_author_ids": [
+        "57196280109"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "44156056",
+      "cedula_alt": null,
+      "nombre_legal": "CUESTA GUZMAN MAVENKA",
+      "nombre_mostrar": "Cuesta Guzman Mavenka",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-3354-7902",
+      "scopus_author_id": "57217828439",
+      "scopus_author_ids": [
+        "57217828439"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "51939182",
+      "cedula_alt": null,
+      "nombre_legal": "D'JANON DONADO MAGDA LIGIA",
+      "nombre_mostrar": "D'janon Donado Magda Ligia",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-3724-395X",
+      "scopus_author_id": "57211924059",
+      "scopus_author_ids": [
+        "57211924059"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1045737755",
+      "cedula_alt": null,
+      "nombre_legal": "DAWD BERMEJO IBRAHIM KHALIL",
+      "nombre_mostrar": "Dawd Bermejo Ibrahim Khalil",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1140869275",
+      "cedula_alt": null,
+      "nombre_legal": "DAZA MARQUEZ NEMESIO MIGUEL",
+      "nombre_mostrar": "Daza Marquez Nemesio Miguel",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "58143687200",
+      "scopus_author_ids": [
+        "58143687200",
+        "59134854000"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1047221808",
+      "cedula_alt": null,
+      "nombre_legal": "DE ALBA MANJARRES YURINA BEATRIZ",
+      "nombre_mostrar": "De Alba Manjarres Yurina Beatriz",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1047451741",
+      "cedula_alt": null,
+      "nombre_legal": "DE AVILA PEREIRA HERNANDO JOSE",
+      "nombre_mostrar": "Hernando José De Ávila Pereira",
+      "facultad": "Facultad de Ingenierías",
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72186220",
+      "cedula_alt": null,
+      "nombre_legal": "DE LA CRUZ CHIMA MARIO RAFAEL",
+      "nombre_mostrar": "De la Cruz Chima Mario Rafael",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "58993811500",
+      "scopus_author_ids": [
+        "58993811500"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72181834",
+      "cedula_alt": null,
+      "nombre_legal": "DE LA HOZ GRANADILLO EFRAIN JAVIER",
+      "nombre_mostrar": "De la Hoz Granadillo Efrain Javier",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-5196-813X",
+      "scopus_author_id": "57070183000",
+      "scopus_author_ids": [
+        "57070183000",
+        "54991447300"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "72162411",
+      "cedula_alt": null,
+      "nombre_legal": "DE LA HOZ MERCADO MOISES DE JESUS",
+      "nombre_mostrar": "De la Hoz Mercado Moises de Jesus",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-3067-1609",
+      "scopus_author_id": "57225178156",
+      "scopus_author_ids": [
+        "57225178156"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72211931",
+      "cedula_alt": null,
+      "nombre_legal": "DE LA HOZ REYES REMBERTO JESUS",
+      "nombre_mostrar": "De la Hoz Reyes Remberto Jesus",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-3089-4976",
+      "scopus_author_id": "57614045200",
+      "scopus_author_ids": [
+        "57614045200"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "8801629",
+      "cedula_alt": null,
+      "nombre_legal": "DE MOYA CAMACHO ALDEMAR JOSE",
+      "nombre_mostrar": "De Moya Camacho Aldemar Jose",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1140849367",
+      "cedula_alt": null,
+      "nombre_legal": "DE MOYA HERNANDEZ YURINA SHARAU",
+      "nombre_mostrar": "De Moya Hernandez Yurina Sharau",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-5962-3841",
+      "scopus_author_id": "57216809317",
+      "scopus_author_ids": [
+        "57216809317",
+        "57204276415"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "582654",
+      "cedula_alt": null,
+      "nombre_legal": "DE PAOLI FABRICIO",
+      "nombre_mostrar": "De Paoli Fabricio",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57203978387",
+      "scopus_author_ids": [
+        "57203978387"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "52030306",
+      "cedula_alt": null,
+      "nombre_legal": "DELGADO OSORIO CLAUDIA PATRICIA",
+      "nombre_mostrar": "Delgado Osorio Claudia Patricia",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1090363242",
+      "cedula_alt": null,
+      "nombre_legal": "DIANA MARCELA PANTALEÓN PINTO",
+      "nombre_mostrar": "Diana Marcela Pantaleón Pinto",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "80762713",
+      "cedula_alt": null,
+      "nombre_legal": "DIAZ CAMARGO EDGAR ALEXIS",
+      "nombre_mostrar": "Édgar Alexis Díaz Camargo",
+      "facultad": "Ciencias Jurídicas y Sociales",
+      "orcid": "https://orcid.org/0000-0002-7349-3059",
+      "scopus_author_id": "57209466792",
+      "scopus_author_ids": [
+        "57209466792"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "88210128",
+      "cedula_alt": null,
+      "nombre_legal": "DIAZ GUECHA LEONARDO YOTUHEL",
+      "nombre_mostrar": "Diaz Guecha Leonardo Yotuhel",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-2619-5742",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "12646564",
+      "cedula_alt": null,
+      "nombre_legal": "DIAZ PEREZ ANDERSON",
+      "nombre_mostrar": "Anderson Díaz Pérez",
+      "facultad": "Departamento de Ciencias Sociales y Humanas",
+      "orcid": "https://orcid.org/0000-0003-2448-0953",
+      "scopus_author_id": "57202080159",
+      "scopus_author_ids": [
+        "57202080159",
+        "59288151800"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1098634772",
+      "cedula_alt": null,
+      "nombre_legal": "DIAZ RINCON SANDRA VIVIANA",
+      "nombre_mostrar": "Diaz Rincon Sandra Viviana",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-0154-008X",
+      "scopus_author_id": "57574599000",
+      "scopus_author_ids": [
+        "57574599000"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72309551",
+      "cedula_alt": null,
+      "nombre_legal": "DIAZ URIBE JAIME",
+      "nombre_mostrar": "Diaz Uribe Jaime",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1005344844",
+      "cedula_alt": null,
+      "nombre_legal": "DOMINGUEZ LOZANO BRAYAN STEVENN",
+      "nombre_mostrar": "Brayan Stevenn Domínguez Lozano",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0002-0158-7515",
+      "scopus_author_id": "57209212592",
+      "scopus_author_ids": [
+        "57209212592",
+        "57209367952"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "60360971",
+      "cedula_alt": null,
+      "nombre_legal": "DORIS ROCIO PALMA SUÁREZ",
+      "nombre_mostrar": "Doris Rocio Palma Suárez",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "88158610",
+      "cedula_alt": null,
+      "nombre_legal": "EDINSON MARTÍNEZ ROZO",
+      "nombre_mostrar": "Edinson Martínez Rozo",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1090444952",
+      "cedula_alt": null,
+      "nombre_legal": "EDUARDO ANDRES TORRES SANTOS",
+      "nombre_mostrar": "Eduardo Andres Torres Santos",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "55224764",
+      "cedula_alt": null,
+      "nombre_legal": "EGEA GARAVITO GLORIA",
+      "nombre_mostrar": "Egea Garavito Gloria",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-9425-0208",
+      "scopus_author_id": "35104808100",
+      "scopus_author_ids": [
+        "35104808100",
+        "51663319800",
+        "57205202472"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "37292743",
+      "cedula_alt": null,
+      "nombre_legal": "ELIANA MARIA MORA GARCÍA",
+      "nombre_mostrar": "Eliana Maria Mora García",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "22408581",
+      "cedula_alt": null,
+      "nombre_legal": "ELJACH PACHECO MATILDE MARIA",
+      "nombre_mostrar": "Eljach Pacheco Matilde Maria",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-7537-2966",
+      "scopus_author_id": "57209470829",
+      "scopus_author_ids": [
+        "57209470829"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "78763558",
+      "cedula_alt": null,
+      "nombre_legal": "ENAMORADO ESTRADA JAIRO ANTONIO",
+      "nombre_mostrar": "Enamorado Estrada Jairo Antonio",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-6991-9811",
+      "scopus_author_id": "57194706329",
+      "scopus_author_ids": [
+        "57194706329"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "6813307",
+      "cedula_alt": null,
+      "nombre_legal": "ESCAF JARABA LUIS JOSE",
+      "nombre_mostrar": "Luis José Escaf Jaraba",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0002-3827-9364",
+      "scopus_author_id": "57608027400",
+      "scopus_author_ids": [
+        "57608027400"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "22479850",
+      "cedula_alt": null,
+      "nombre_legal": "ESCUDERO CABARCAS JOHANA MARGARITA",
+      "nombre_mostrar": "Escudero Cabarcas Johana Margarita",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-3633-2424",
+      "scopus_author_id": "57203860752",
+      "scopus_author_ids": [
+        "57203860752"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "88131084",
+      "cedula_alt": null,
+      "nombre_legal": "ESPINOSA CASTRO JHON FRANKLIN",
+      "nombre_mostrar": "Espinosa Castro Jhon Franklin",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-2186-3000",
+      "scopus_author_id": "57209463629",
+      "scopus_author_ids": [
+        "57209463629"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "52149688",
+      "cedula_alt": null,
+      "nombre_legal": "ESPITALETA VERGARA ZILAC DEL CARMEN",
+      "nombre_mostrar": "Espitaleta Vergara Zilac del Carmen",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-4710-386X",
+      "scopus_author_id": "55856983900",
+      "scopus_author_ids": [
+        "55856983900",
+        "57222990927",
+        "57295640000",
+        "57808181400",
+        "58290344700",
+        "57212246837"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1051416792",
+      "cedula_alt": null,
+      "nombre_legal": "ESPITIA ALMEIDA FABIAN ANDRES",
+      "nombre_mostrar": "Fabián Andrés Espitia Almeida",
+      "facultad": "Ciencias Básicas y Biomédicas",
+      "orcid": "https://orcid.org/0000-0001-9885-5071",
+      "scopus_author_id": "57189052044",
+      "scopus_author_ids": [
+        "57189052044"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32722806",
+      "cedula_alt": null,
+      "nombre_legal": "ESTRADA LOPEZ HILDA HELENA",
+      "nombre_mostrar": "Hilda Estrada Lopez",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-7439-2658",
+      "scopus_author_id": "57195914297",
+      "scopus_author_ids": [
+        "57195914297",
+        "57195343235"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "13275286",
+      "cedula_alt": null,
+      "nombre_legal": "FABER ALBERTO PEÑA GARCÍA",
+      "nombre_mostrar": "Faber Alberto Peña García",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1093746462",
+      "cedula_alt": null,
+      "nombre_legal": "FABIAN ENRIQUE CUBILLOS ÁLVAREZ",
+      "nombre_mostrar": "Fabian Enrique Cubillos Álvarez",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-9763-5592",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "120009691",
+      "cedula_alt": "581440",
+      "nombre_legal": "FERNANDEZ MATOS DHAYANA CAROLINA",
+      "nombre_mostrar": "Fernandez Matos Dhayana Carolina",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-1529-1264",
+      "scopus_author_id": "57204521836",
+      "scopus_author_ids": [
+        "57204521836"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1140826758",
+      "cedula_alt": null,
+      "nombre_legal": "FERNANDEZ RODRIGUEZ RONIELD ELIAS",
+      "nombre_mostrar": "Ronield Elias Fernandez Rodriguez",
+      "facultad": "Ciencias Básicas y Biomédicas",
+      "orcid": "https://orcid.org/0000-0001-9002-2980",
+      "scopus_author_id": "57221293982",
+      "scopus_author_ids": [
+        "57221293982",
+        "57365824200"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "32609822",
+      "cedula_alt": null,
+      "nombre_legal": "FIGUEROA SOLANO NEREYA MILENE",
+      "nombre_mostrar": "Figueroa Solano Nereya Milene",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-3380-223X",
+      "scopus_author_id": "57194616044",
+      "scopus_author_ids": [
+        "57194616044"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "37246693",
+      "cedula_alt": null,
+      "nombre_legal": "FLOR STELLA AGUIRRE DE CUADROS",
+      "nombre_mostrar": "Flor Stella Aguirre de Cuadros",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "10274539",
+      "cedula_alt": null,
+      "nombre_legal": "FLOREZ ESCOBAR ALVARO MAURICIO",
+      "nombre_mostrar": "Florez Escobar Alvaro Mauricio",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-8215-9474",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "52930009",
+      "cedula_alt": null,
+      "nombre_legal": "FLOREZ HERNANDEZ SANDRA BONNIE",
+      "nombre_mostrar": "Florez Hernandez Sandra Bonnie",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "60394339",
+      "cedula_alt": null,
+      "nombre_legal": "FLOREZ ROMERO MARCELA LEONOR",
+      "nombre_mostrar": "Florez Romero Marcela Leonor",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-1341-1779",
+      "scopus_author_id": "36652628100",
+      "scopus_author_ids": [
+        "36652628100"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1140859110",
+      "cedula_alt": null,
+      "nombre_legal": "FLORIAN PACHECO WENDY LORAINE",
+      "nombre_mostrar": "Florian Pacheco Wendy Loraine",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "3735733",
+      "cedula_alt": null,
+      "nombre_legal": "FONTALVO PERALTA RUBEN ANTONIO",
+      "nombre_mostrar": "Fontalvo Peralta Ruben Antonio",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-7258-2447",
+      "scopus_author_id": "57209467722",
+      "scopus_author_ids": [
+        "57209467722"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "55239020",
+      "cedula_alt": null,
+      "nombre_legal": "FONTALVO PONTON FERNA YESMITH",
+      "nombre_mostrar": "Fontalvo Ponton Ferna Yesmith",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1092340228",
+      "cedula_alt": null,
+      "nombre_legal": "FORGIONY SANTOS JESUS ORESTES",
+      "nombre_mostrar": "Forgiony Santos Jesus Orestes",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-2686-7679",
+      "scopus_author_id": "57201692457",
+      "scopus_author_ids": [
+        "57201692457"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "22514463",
+      "cedula_alt": null,
+      "nombre_legal": "FORNARIS PAREJO ZULGENIS ESTER",
+      "nombre_mostrar": "Fornaris Parejo Zulgenis Ester",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1094243864",
+      "cedula_alt": null,
+      "nombre_legal": "FRANCIA MILENA ALMAZA CARO",
+      "nombre_mostrar": "Francia Milena Almaza Caro",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "57460731",
+      "cedula_alt": null,
+      "nombre_legal": "FRANCO MEJIA VIVIANA PAHOLA",
+      "nombre_mostrar": "Franco Mejia Viviana Pahola",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1102794637",
+      "cedula_alt": null,
+      "nombre_legal": "FRANCO VALENCIA KAREN",
+      "nombre_mostrar": "Franco Valencia Karen",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-9595-7080",
+      "scopus_author_id": "57205272076",
+      "scopus_author_ids": [
+        "57205272076",
+        "57210993581"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "88227526",
+      "cedula_alt": null,
+      "nombre_legal": "FRANKLIN ALBEIRO GOMEZ MENDOZA",
+      "nombre_mostrar": "Franklin Albeiro Gomez Mendoza",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1047375149",
+      "cedula_alt": null,
+      "nombre_legal": "GALAN FREYLE NATALY JULIETH",
+      "nombre_mostrar": "Nataly Julieth Galán Freyle",
+      "facultad": "Ciencias Básicas y Biomédicas",
+      "orcid": "https://orcid.org/0000-0002-2096-7900",
+      "scopus_author_id": "55795361700",
+      "scopus_author_ids": [
+        "55795361700",
+        "57965052900"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1067723241",
+      "cedula_alt": null,
+      "nombre_legal": "GALEANO MUÑOZ LUISA",
+      "nombre_mostrar": "Luisa Galeano Muñoz",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0001-6022-1372",
+      "scopus_author_id": "57200420665",
+      "scopus_author_ids": [
+        "57200420665"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72343908",
+      "cedula_alt": null,
+      "nombre_legal": "GALEANO PALENCIA EYMAN ANDRES",
+      "nombre_mostrar": "Galeano Palencia Eyman Andres",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-1078-3793",
+      "scopus_author_id": "57206777610",
+      "scopus_author_ids": [
+        "57206777610"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1140831707",
+      "cedula_alt": null,
+      "nombre_legal": "GARAVITO GARCIA KAROLAY",
+      "nombre_mostrar": "Garavito Garcia Karolay",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "80245796",
+      "cedula_alt": null,
+      "nombre_legal": "GARAVITO PATIÑO JOSE JOAN",
+      "nombre_mostrar": "Garavito Patiño Jose Joan",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-4299-9305",
+      "scopus_author_id": "57200566801",
+      "scopus_author_ids": [
+        "57200566801"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "22420377",
+      "cedula_alt": null,
+      "nombre_legal": "GARCIA ACUÑA YOMAIRA ESTHER",
+      "nombre_mostrar": "Garcia Acuña Yomaira Esther",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-0806-2145",
+      "scopus_author_id": "57202629583",
+      "scopus_author_ids": [
+        "57202629583"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72290399",
+      "cedula_alt": null,
+      "nombre_legal": "GARCIA ELGUEDO KENNY JESUS",
+      "nombre_mostrar": "Garcia Elguedo Kenny Jesus",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57217157108",
+      "scopus_author_ids": [
+        "57217157108"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1020733942",
+      "cedula_alt": null,
+      "nombre_legal": "GARCIA ESTEFAN DIEGO LUIS",
+      "nombre_mostrar": "Garcia Estefan Diego Luis",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "58399544800",
+      "scopus_author_ids": [
+        "58399544800"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72207214",
+      "cedula_alt": null,
+      "nombre_legal": "GARCIA GONZALEZ JOSE RAFAEL",
+      "nombre_mostrar": "José Rafael García González",
+      "facultad": "Ciencias Jurídicas y Sociales",
+      "orcid": "https://orcid.org/0000-0002-3365-6095",
+      "scopus_author_id": "57195275569",
+      "scopus_author_ids": [
+        "57195275569"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1047451582",
+      "cedula_alt": null,
+      "nombre_legal": "GARCIA GONZALEZ LUIS EDUARDO",
+      "nombre_mostrar": "Garcia Gonzalez Luis Eduardo",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "58399544800",
+      "scopus_author_ids": [
+        "58399544800"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "9273537",
+      "cedula_alt": null,
+      "nombre_legal": "GARCIA JIMENEZ RAFAEL",
+      "nombre_mostrar": "Rafael Garcia Jimenez",
+      "facultad": "Ciencias Básicas y Biomédicas",
+      "orcid": "https://orcid.org/0000-0001-6700-686X",
+      "scopus_author_id": "57202902464",
+      "scopus_author_ids": [
+        "57202902464",
+        "57196009937"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1046267348",
+      "cedula_alt": null,
+      "nombre_legal": "GARCIA MORENO ANGELICA MARGARITA",
+      "nombre_mostrar": "Garcia Moreno Angelica Margarita",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-2474-4381",
+      "scopus_author_id": "57208103507",
+      "scopus_author_ids": [
+        "57208103507"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32734741",
+      "cedula_alt": null,
+      "nombre_legal": "GARCIA NAVARRO ANGELA MARIA",
+      "nombre_mostrar": "Garcia Navarro Angela Maria",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-0131-7208",
+      "scopus_author_id": "57220008314",
+      "scopus_author_ids": [
+        "57220008314"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "30873956",
+      "cedula_alt": null,
+      "nombre_legal": "GARCIA PUELLO FLORALINDA",
+      "nombre_mostrar": "Floralinda García Puello",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0002-3565-5280",
+      "scopus_author_id": "57034282000",
+      "scopus_author_ids": [
+        "57034282000"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "55236710",
+      "cedula_alt": null,
+      "nombre_legal": "GARIZABALO DAVILA CLAUDIA MILENA",
+      "nombre_mostrar": "Garizabalo Davila Claudia Milena",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32700493",
+      "cedula_alt": null,
+      "nombre_legal": "GAUNA QUIÑONEZ AURA ESTHER",
+      "nombre_mostrar": "Gauna Quiñonez Aura Esther",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57737659700",
+      "scopus_author_ids": [
+        "57737659700"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1090401441",
+      "cedula_alt": null,
+      "nombre_legal": "GELVEZ ALMEIDA ELKIN",
+      "nombre_mostrar": "Elkin Gélvez Almeida",
+      "facultad": "Ciencias Básicas y Biomédicas",
+      "orcid": "https://orcid.org/0000-0001-5157-3341",
+      "scopus_author_id": "57200557989",
+      "scopus_author_ids": [
+        "57200557989"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "60383963",
+      "cedula_alt": null,
+      "nombre_legal": "GLADYS SHIRLEY RAMÍREZ VILLAMIZAR",
+      "nombre_mostrar": "Gladys Shirley Ramírez Villamizar",
+      "facultad": "Ciencias Jurídicas y Sociales",
+      "orcid": "https://orcid.org/0000-0002-3271-795X",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "15383243",
+      "cedula_alt": null,
+      "nombre_legal": "GOMEZ VAHOS JOVANY",
+      "nombre_mostrar": "Gomez Vahos Jovany",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-1958-7107",
+      "scopus_author_id": "57209464978",
+      "scopus_author_ids": [
+        "57209464978"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "13477899",
+      "cedula_alt": null,
+      "nombre_legal": "GONZALEZ GUTIERREZ ORLANDO",
+      "nombre_mostrar": "Gonzalez Gutierrez Orlando",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-1123-7412",
+      "scopus_author_id": "57208860942",
+      "scopus_author_ids": [
+        "57208860942",
+        "58514121300"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "57420643",
+      "cedula_alt": null,
+      "nombre_legal": "GONZALEZ MARTINEZ MARIA NOHEMI",
+      "nombre_mostrar": "Gonzalez Martinez Maria Nohemi",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-9419-2645",
+      "scopus_author_id": "57204516367",
+      "scopus_author_ids": [
+        "57204516367"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1045743861",
+      "cedula_alt": null,
+      "nombre_legal": "GONZALEZ OLIER CAMILO ANDRES",
+      "nombre_mostrar": "Camilo Andrés González Olier",
+      "facultad": "Facultad de Ingenierías",
+      "orcid": null,
+      "scopus_author_id": "58094460400",
+      "scopus_author_ids": [
+        "58094460400",
+        "57218502409"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1129566594",
+      "cedula_alt": null,
+      "nombre_legal": "GONZALEZ SOLANO FERNANDO RAFAEL",
+      "nombre_mostrar": "Gonzalez Solano Fernando Rafael",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "8801648",
+      "cedula_alt": null,
+      "nombre_legal": "GONZALEZ TORRES HENRY JOSETH",
+      "nombre_mostrar": "Henry Joseth González Torres",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0001-7434-4568",
+      "scopus_author_id": "57193801407",
+      "scopus_author_ids": [
+        "57193801407",
+        "57222982769"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "10065710",
+      "cedula_alt": null,
+      "nombre_legal": "GONZALEZ VELASCO JUAN MIGUEL",
+      "nombre_mostrar": "Gonzalez Velasco Juan Miguel",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "80236106",
+      "cedula_alt": null,
+      "nombre_legal": "GONZALO EDUARDO PARODI CASTRO",
+      "nombre_mostrar": "Gonzalo Eduardo Parodi Castro",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32754662",
+      "cedula_alt": null,
+      "nombre_legal": "GRAVINI DONADO MARBEL LUCIA",
+      "nombre_mostrar": "Marbel Gravini Donado",
+      "facultad": "Ciencias Jurídicas y Sociales",
+      "orcid": "https://orcid.org/0000-0003-3972-5271",
+      "scopus_author_id": "57201633326",
+      "scopus_author_ids": [
+        "57201633326"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "16849523",
+      "cedula_alt": null,
+      "nombre_legal": "GUILLEN BURGOS HERNAN FELIPE",
+      "nombre_mostrar": "Hernán Felipe Guillén Burgos",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0002-6961-4022",
+      "scopus_author_id": "57192927662",
+      "scopus_author_ids": [
+        "57681621300",
+        "57192927662"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "39058747",
+      "cedula_alt": null,
+      "nombre_legal": "GUTIERREZ CASTAÑEDA ANA ELVIA",
+      "nombre_mostrar": "Gutierrez Castañeda Ana Elvia",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-8434-8562",
+      "scopus_author_id": "57197792663",
+      "scopus_author_ids": [
+        "57197792663"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32734291",
+      "cedula_alt": null,
+      "nombre_legal": "GUZMAN GONZALEZ PATRICIA ELENA",
+      "nombre_mostrar": "Guzman Gonzalez Patricia Elena",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-7708-5503",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "30762211",
+      "cedula_alt": null,
+      "nombre_legal": "HERAZO BELTRAN ALIZ YANETH",
+      "nombre_mostrar": "Yaneth Herazo Beltran",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-3752-4353",
+      "scopus_author_id": "35519575000",
+      "scopus_author_ids": [
+        "35519575000",
+        "57212139528",
+        "57218331450",
+        "57217587922",
+        "59343936700"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "52014493",
+      "cedula_alt": null,
+      "nombre_legal": "HEREDIA VIZCAINO DIANA JUDITH",
+      "nombre_mostrar": "Heredia Vizcaino Diana Judith",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-4042-6394",
+      "scopus_author_id": "57188570659",
+      "scopus_author_ids": [
+        "57188570659",
+        "57195329580"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "6664315",
+      "cedula_alt": null,
+      "nombre_legal": "HERNANDEZ ALBARRACIN JUAN DIEGO",
+      "nombre_mostrar": "Juan Diego Hernández Albarracín",
+      "facultad": "Ciencias Jurídicas y Sociales",
+      "orcid": "https://orcid.org/0000-0003-2517-8393",
+      "scopus_author_id": "57195108357",
+      "scopus_author_ids": [
+        "57195108357"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "470445",
+      "cedula_alt": null,
+      "nombre_legal": "HERNANDEZ HERRERA HERNAN",
+      "nombre_mostrar": "Hernán Hernández Herrera",
+      "facultad": "Facultad de Ingenierías",
+      "orcid": "https://orcid.org/0000-0002-6035-245X",
+      "scopus_author_id": "57218171965",
+      "scopus_author_ids": [
+        "57218171965"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1090375509",
+      "cedula_alt": null,
+      "nombre_legal": "HERNANDEZ NIÑO ANDREA LISBETH",
+      "nombre_mostrar": "Hernandez Niño Andrea Lisbeth",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "60444429",
+      "cedula_alt": null,
+      "nombre_legal": "HERNANDEZ PEÑA YURLEY KARIME",
+      "nombre_mostrar": "Yurley Hernandez Peña",
+      "facultad": "Ciencias Básicas y Biomédicas",
+      "orcid": "https://orcid.org/0000-0002-0798-5178",
+      "scopus_author_id": "57200562089",
+      "scopus_author_ids": [
+        "57200562089"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1090425487",
+      "cedula_alt": null,
+      "nombre_legal": "HERNANDEZ RAMIREZ JOSE ANTONIO",
+      "nombre_mostrar": "Hernandez Ramirez Jose Antonio",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57217592385",
+      "scopus_author_ids": [
+        "57217592385"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "63509082",
+      "cedula_alt": null,
+      "nombre_legal": "HERRERA MARTINEZ SHEYLA VANESSA",
+      "nombre_mostrar": "Herrera Martinez Sheyla Vanessa",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-1897-3364",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1129572261",
+      "cedula_alt": null,
+      "nombre_legal": "HURTADO GOMEZ LEIDY VANESSA",
+      "nombre_mostrar": "Hurtado Gomez Leidy Vanessa",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1048209955",
+      "cedula_alt": null,
+      "nombre_legal": "IGLESIAS NAVAS MARIA AUXILIADORA",
+      "nombre_mostrar": "Iglesias Navas Maria Auxiliadora",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-0079-1346",
+      "scopus_author_id": "57200677778",
+      "scopus_author_ids": [
+        "57200677778"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "55250144",
+      "cedula_alt": null,
+      "nombre_legal": "IGLESIAS SOLANO ADRIANA MARIA",
+      "nombre_mostrar": "Iglesias Solano Adriana Maria",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-5919-5565",
+      "scopus_author_id": "57196420982",
+      "scopus_author_ids": [
+        "57196420982",
+        "57816386700"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "46379010",
+      "cedula_alt": null,
+      "nombre_legal": "IRMA LIZETH NUVAN HURTADO",
+      "nombre_mostrar": "Irma Lizeth Nuvan Hurtado",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "52111506",
+      "cedula_alt": null,
+      "nombre_legal": "ISAZA ZULUAGA CAROLINA",
+      "nombre_mostrar": "Isaza Zuluaga Carolina",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-6322-2469",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1094248220",
+      "cedula_alt": null,
+      "nombre_legal": "JAIMES MENDOZA STUART TIMRSTY WILSON",
+      "nombre_mostrar": "Jaimes Mendoza Stuart Timrsty Wilson",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "88032384",
+      "cedula_alt": null,
+      "nombre_legal": "JAIMES PARADA GERSON YESITH",
+      "nombre_mostrar": "Jaimes Parada Gerson Yesith",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-2416-8564",
+      "scopus_author_id": "57218569856",
+      "scopus_author_ids": [
+        "57218569856"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "5477944",
+      "cedula_alt": null,
+      "nombre_legal": "JAIMES VILLAMIZAR JUAN PABLO",
+      "nombre_mostrar": "Jaimes Villamizar Juan Pablo",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-4856-3238",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1091593371",
+      "cedula_alt": null,
+      "nombre_legal": "JESUS ANDRES OVALLOS OVALLOS",
+      "nombre_mostrar": "Jesus Andres Ovallos Ovallos",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1090510894",
+      "cedula_alt": null,
+      "nombre_legal": "JIHDE TATIANA HERNÁNDEZ GUTIÉRREZ",
+      "nombre_mostrar": "Jihde Tatiana Hernández Gutiérrez",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57217043092",
+      "scopus_author_ids": [
+        "57217043092"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "55303273",
+      "cedula_alt": null,
+      "nombre_legal": "JIMENEZ FIGUEROA GIOMAR",
+      "nombre_mostrar": "Jimenez Figueroa Giomar",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-8697-0424",
+      "scopus_author_id": "56487959600",
+      "scopus_author_ids": [
+        "56487959600",
+        "56288110300"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "19517178",
+      "cedula_alt": null,
+      "nombre_legal": "JIMENEZ MARTINEZ SERGIO VICENTE",
+      "nombre_mostrar": "Jimenez Martinez Sergio Vicente",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-0498-3791",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1042428857",
+      "cedula_alt": null,
+      "nombre_legal": "JIMENEZ REYES MALORY",
+      "nombre_mostrar": "Jimenez Reyes Malory",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-7573-6886",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1098756642",
+      "cedula_alt": null,
+      "nombre_legal": "JINNETH ANDREA RAMOS JAIMES",
+      "nombre_mostrar": "Jinneth Andrea Ramos Jaimes",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "88206787",
+      "cedula_alt": null,
+      "nombre_legal": "JOHEL ENRIQUE RODRIGUEZ FERNANDEZ",
+      "nombre_mostrar": "Johel Enrique Rodriguez Fernandez",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-8353-2736",
+      "scopus_author_id": "57199093207",
+      "scopus_author_ids": [
+        "57199093207"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "88196961",
+      "cedula_alt": null,
+      "nombre_legal": "JOVER ALONSO CABRALES PINEDA",
+      "nombre_mostrar": "Jover Alonso Cabrales Pineda",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1090450466",
+      "cedula_alt": null,
+      "nombre_legal": "JULIETH PAOLA ACEVEDO MENESES",
+      "nombre_mostrar": "Julieth Paola Acevedo Meneses",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72190253",
+      "cedula_alt": null,
+      "nombre_legal": "KUZMAR DAZA ISAAC ELIAS",
+      "nombre_mostrar": "Isaac Kuzmar Daza",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0001-8926-2434",
+      "scopus_author_id": "56315584700",
+      "scopus_author_ids": [
+        "56315584700"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32683775",
+      "cedula_alt": null,
+      "nombre_legal": "LABORDE CARDENAS CARMEN CECILIA",
+      "nombre_mostrar": "Carmen Cecilia Laborde Cárdenas",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0001-6225-8072",
+      "scopus_author_id": "57195394316",
+      "scopus_author_ids": [
+        "57195394316"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1140880391",
+      "cedula_alt": null,
+      "nombre_legal": "LAGUNA PACHECO ADRIANA PAOLA",
+      "nombre_mostrar": "Laguna Pacheco Adriana Paola",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-8120-9898",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72272582",
+      "cedula_alt": null,
+      "nombre_legal": "LANDAZURY VILLALBA LUIS FERNANDO",
+      "nombre_mostrar": "Landazury Villalba Luis Fernando",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-1190-4171",
+      "scopus_author_id": "57201417942",
+      "scopus_author_ids": [
+        "57201417942",
+        "57459816600"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "55301681",
+      "cedula_alt": null,
+      "nombre_legal": "LARA RODRIGUEZ YARELIS ESTHER",
+      "nombre_mostrar": "Lara Rodriguez Yarelis Esther",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "59419011600",
+      "scopus_author_ids": [
+        "59419011600"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72311285",
+      "cedula_alt": null,
+      "nombre_legal": "LARIOS ROSANIA JIMMY HELENO",
+      "nombre_mostrar": "Larios Rosania Jimmy Heleno",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-4250-2418",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1047339668",
+      "cedula_alt": null,
+      "nombre_legal": "LARIOS ROSANIA JOSE LUIS",
+      "nombre_mostrar": "Larios Rosania Jose Luis",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-0245-5442",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "33237906",
+      "cedula_alt": null,
+      "nombre_legal": "LASTRE AMELL GLORIA HELENA",
+      "nombre_mostrar": "Gloria Helena Lastre Amell",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0002-8855-3931",
+      "scopus_author_id": "56716284900",
+      "scopus_author_ids": [
+        "56716284900",
+        "58021026500"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1093754446",
+      "cedula_alt": null,
+      "nombre_legal": "LAURA KATERINE ROJAS PÉREZ",
+      "nombre_mostrar": "Laura Katerine Rojas Pérez",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1090384323",
+      "cedula_alt": null,
+      "nombre_legal": "LEAL PABON JESSICA LORENA",
+      "nombre_mostrar": "Leal Pabon Jessica Lorena",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "55223387",
+      "cedula_alt": null,
+      "nombre_legal": "LEON GARCIA MARCELA VIVIANA",
+      "nombre_mostrar": "Leon Garcia Marcela Viviana",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-9553-5080",
+      "scopus_author_id": "57211319690",
+      "scopus_author_ids": [
+        "57211319690"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "25800386",
+      "cedula_alt": null,
+      "nombre_legal": "LEON MEJIA GRETHEL",
+      "nombre_mostrar": "Grethel León Mejía",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0002-8326-8592",
+      "scopus_author_id": "37037893300",
+      "scopus_author_ids": [
+        "37037893300"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1049611140",
+      "cedula_alt": null,
+      "nombre_legal": "LEYDI YARITZA MARTINEZ PARDO",
+      "nombre_mostrar": "Leydi Yaritza Martinez Pardo",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "79576239",
+      "cedula_alt": null,
+      "nombre_legal": "LEYVA ROJAS JORGE ALONSO",
+      "nombre_mostrar": "Leyva Rojas Jorge Alonso",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-0897-8209",
+      "scopus_author_id": "57214465894",
+      "scopus_author_ids": [
+        "57214465894",
+        "57904870900"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1129572814",
+      "cedula_alt": null,
+      "nombre_legal": "LIEUW CERVANTES YANINE PAOLA",
+      "nombre_mostrar": "Lieuw Cervantes Yanine Paola",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "85462317",
+      "cedula_alt": null,
+      "nombre_legal": "LLANOS BOLIVAR RAMIRO JOSE",
+      "nombre_mostrar": "Llanos Bolivar Ramiro Jose",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "22521588",
+      "cedula_alt": null,
+      "nombre_legal": "LLINAS TORRES CLAUDIA DEL CARMEN",
+      "nombre_mostrar": "Llinas Torres Claudia del Carmen",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-2710-4358",
+      "scopus_author_id": "58077629200",
+      "scopus_author_ids": [
+        "58077629200"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "55305525",
+      "cedula_alt": null,
+      "nombre_legal": "LOPEZ FORERO LILIANA PATRICIA",
+      "nombre_mostrar": "Lopez Forero Liliana Patricia",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-4281-155X",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "22466303",
+      "cedula_alt": null,
+      "nombre_legal": "LOPEZ POLO LUDYS DEL CARMEN",
+      "nombre_mostrar": "Lopez Polo Ludys del Carmen",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-6436-0502",
+      "scopus_author_id": "57196238368",
+      "scopus_author_ids": [
+        "57196238368"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32675362",
+      "cedula_alt": null,
+      "nombre_legal": "LOPEZ RODRIGUEZ EMMA DORIS",
+      "nombre_mostrar": "Lopez Rodriguez Emma Doris",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-2284-5659",
+      "scopus_author_id": "59332835000",
+      "scopus_author_ids": [
+        "59332835000"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1129583326",
+      "cedula_alt": null,
+      "nombre_legal": "LORENZO DOMENICO ZANELLO RIVA",
+      "nombre_mostrar": "Lorenzo Domenico Zanello Riva",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57455342300",
+      "scopus_author_ids": [
+        "57455342300",
+        "57406644900"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "14228403",
+      "cedula_alt": null,
+      "nombre_legal": "LOZANO BELTRAN GERMAN ENRIQUE",
+      "nombre_mostrar": "Lozano Beltran German Enrique",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-5041-5226",
+      "scopus_author_id": "58753450200",
+      "scopus_author_ids": [
+        "58753450200"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "45528208",
+      "cedula_alt": null,
+      "nombre_legal": "LOZANO SOLANO DAYAN SURIG",
+      "nombre_mostrar": "Lozano Solano Dayan Surig",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-2764-8678",
+      "scopus_author_id": "36716561300",
+      "scopus_author_ids": [
+        "36716561300",
+        "57226792204",
+        "57216335442"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "10774675",
+      "cedula_alt": null,
+      "nombre_legal": "LUNA CARRASCAL JAIME DAVID",
+      "nombre_mostrar": "Jaime David Luna Carrascal",
+      "facultad": "Ciencias Básicas y Biomédicas",
+      "orcid": "https://orcid.org/0000-0003-4764-0999",
+      "scopus_author_id": "57205272037",
+      "scopus_author_ids": [
+        "57205272037"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "55220740",
+      "cedula_alt": null,
+      "nombre_legal": "LUNA RODRIGUEZ IBETH KARINA",
+      "nombre_mostrar": "Luna Rodriguez Ibeth Karina",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-1489-4992",
+      "scopus_author_id": "57205270989",
+      "scopus_author_ids": [
+        "57205270989",
+        "57216810841"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1140419475",
+      "cedula_alt": null,
+      "nombre_legal": "MACHADO SIERRA ELWI GUILLERMO",
+      "nombre_mostrar": "Machado Sierra Elwi Guillermo",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-3639-1990",
+      "scopus_author_id": "57189841316",
+      "scopus_author_ids": [
+        "57194043236",
+        "57192703476",
+        "57189841316"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1129576000",
+      "cedula_alt": null,
+      "nombre_legal": "MADRID ALVAREZ HAROLD MANUEL",
+      "nombre_mostrar": "Madrid Alvarez Harold Manuel",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-4756-6664",
+      "scopus_author_id": "57215343115",
+      "scopus_author_ids": [
+        "57215343115"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "12645382",
+      "cedula_alt": null,
+      "nombre_legal": "MAESTRE SERRANO RONALD YESID",
+      "nombre_mostrar": "Ronald Maestre Serrano",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0002-5858-9829",
+      "scopus_author_id": "59307033200",
+      "scopus_author_ids": [
+        "24768359200",
+        "57860674900",
+        "59307033200",
+        "58246107600"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "8747142",
+      "cedula_alt": null,
+      "nombre_legal": "MALAGON MEOLA FERNANDO JOSE",
+      "nombre_mostrar": "Malagon Meola Fernando Jose",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-9611-922X",
+      "scopus_author_id": "57210643239",
+      "scopus_author_ids": [
+        "57210643239"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1002129013",
+      "cedula_alt": null,
+      "nombre_legal": "MALDONADO CHARRIS SANDRA MILENA",
+      "nombre_mostrar": "Maldonado Charris Sandra Milena",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "8724802",
+      "cedula_alt": null,
+      "nombre_legal": "MANOTAS CABARCAS JOSE DAVID",
+      "nombre_mostrar": "Manotas Cabarcas Jose David",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-6945-8472",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1020734876",
+      "cedula_alt": null,
+      "nombre_legal": "MANRIQUE OTERO DIANA MARCELA",
+      "nombre_mostrar": "Manrique Otero Diana Marcela",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "22548934",
+      "cedula_alt": null,
+      "nombre_legal": "MANTILLA MORRON MIRARY",
+      "nombre_mostrar": "Mirary Mantilla Morrón",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0001-6239-9596",
+      "scopus_author_id": "57192210841",
+      "scopus_author_ids": [
+        "57192210841"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "7464228",
+      "cedula_alt": null,
+      "nombre_legal": "MANZUR AYALA RICARDO",
+      "nombre_mostrar": "Manzur Ayala Ricardo",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-4046-9690",
+      "scopus_author_id": "57201901235",
+      "scopus_author_ids": [
+        "57201901235",
+        "59424568500",
+        "59308807800"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1093783567",
+      "cedula_alt": null,
+      "nombre_legal": "MARIA DANIELA RAMIREZ LINDARTE",
+      "nombre_mostrar": "Maria Daniela Ramirez Lindarte",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1004996523",
+      "cedula_alt": null,
+      "nombre_legal": "MARIA DEL PILAR CÁRDENAS PALOMO",
+      "nombre_mostrar": "Maria del Pilar Cárdenas Palomo",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1090443509",
+      "cedula_alt": null,
+      "nombre_legal": "MARIA FERNANDA ROZO RIAÑO",
+      "nombre_mostrar": "Maria Fernanda Rozo Riaño",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32842143",
+      "cedula_alt": null,
+      "nombre_legal": "MARIANO VILORIA MARELVIS",
+      "nombre_mostrar": "Mariano Viloria Marelvis",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-1353-0727",
+      "scopus_author_id": "57219243853",
+      "scopus_author_ids": [
+        "57219243853"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72142059",
+      "cedula_alt": null,
+      "nombre_legal": "MARIN ESCOBAR JUAN CARLOS",
+      "nombre_mostrar": "Marin Escobar Juan Carlos",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-5244-7328",
+      "scopus_author_id": "57201641641",
+      "scopus_author_ids": [
+        "57201641641"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72195100",
+      "cedula_alt": null,
+      "nombre_legal": "MARTELO LOPEZ ENRIQUE",
+      "nombre_mostrar": "Martelo Lopez Enrique",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-2718-5853",
+      "scopus_author_id": "57220185816",
+      "scopus_author_ids": [
+        "57220185816"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "22462422",
+      "cedula_alt": null,
+      "nombre_legal": "MARTINEZ BANFI MARTHA LUZ",
+      "nombre_mostrar": "Martha Martinez Banfi",
+      "facultad": "Ciencias Jurídicas y Sociales",
+      "orcid": "https://orcid.org/0000-0003-2730-7590",
+      "scopus_author_id": "57200535537",
+      "scopus_author_ids": [
+        "57200535537",
+        "58343859600"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1052081626",
+      "cedula_alt": null,
+      "nombre_legal": "MARTINEZ CASTRO OSCAR SEGUNDO",
+      "nombre_mostrar": "Martinez Castro Oscar Segundo",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57195447596",
+      "scopus_author_ids": [
+        "57195447596"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "356096",
+      "cedula_alt": null,
+      "nombre_legal": "MARTINEZ DIAZ VICENTE LEONEL",
+      "nombre_mostrar": "Martinez Diaz Vicente Leonel",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-4102-0839",
+      "scopus_author_id": "57200537408",
+      "scopus_author_ids": [
+        "57200537408",
+        "57211474528",
+        "57218159174",
+        "57218166284"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "64567599",
+      "cedula_alt": null,
+      "nombre_legal": "MARTINEZ ROYERT JUDITH CRISTINA",
+      "nombre_mostrar": "Judith Cristina Martínez Royert",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0002-4468-8578",
+      "scopus_author_id": "57189842786",
+      "scopus_author_ids": [
+        "57189842786",
+        "57197805979"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "27682041",
+      "cedula_alt": null,
+      "nombre_legal": "MARTINEZ SANTANA MARIA CAROLINA",
+      "nombre_mostrar": "Martinez Santana Maria Carolina",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-0170-6799",
+      "scopus_author_id": "57208208653",
+      "scopus_author_ids": [
+        "57208208653"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "19790609",
+      "cedula_alt": null,
+      "nombre_legal": "MARTINEZ SIERRA DAVID ENRIQUE",
+      "nombre_mostrar": "David Enrique Martínez Sierra",
+      "facultad": "Facultad de Ingenierías",
+      "orcid": "https://orcid.org/0000-0002-7260-348X",
+      "scopus_author_id": "14519846800",
+      "scopus_author_ids": [
+        "14519846800",
+        "57201492088"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "60257664",
+      "cedula_alt": null,
+      "nombre_legal": "MARYURI ASTRID BORRERO RODRIGUEZ",
+      "nombre_mostrar": "Maryuri Astrid Borrero Rodriguez",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-3025-1321",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "13247404",
+      "cedula_alt": null,
+      "nombre_legal": "MAXIMO VICUÑA DE LA ROSA",
+      "nombre_mostrar": "Maximo Vicuña de la Rosa",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-2343-4915",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "91214799",
+      "cedula_alt": null,
+      "nombre_legal": "MEDINA ORTIZ OSCAR DARIO",
+      "nombre_mostrar": "Oscar Medina Ortiz",
+      "facultad": "Ciencias Jurídicas y Sociales",
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "7472594",
+      "cedula_alt": null,
+      "nombre_legal": "MEISEL LANNER ROBERTO",
+      "nombre_mostrar": "Meisel Lanner Roberto",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-2228-7140",
+      "scopus_author_id": "58652671400",
+      "scopus_author_ids": [
+        "58652671400"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1042433017",
+      "cedula_alt": null,
+      "nombre_legal": "MEJIA ACUÑA FRANCISCO JAVIER",
+      "nombre_mostrar": "Mejia Acuña Francisco Javier",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57213815599",
+      "scopus_author_ids": [
+        "57213815599",
+        "57217221661"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "72173304",
+      "cedula_alt": null,
+      "nombre_legal": "MEJIA GUY DEMOSTENES",
+      "nombre_mostrar": "Mejia Guy Demostenes",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "56117860100",
+      "scopus_author_ids": [
+        "56117860100"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1140828827",
+      "cedula_alt": null,
+      "nombre_legal": "MEJIA RODRIGUEZ DANIA LIZ",
+      "nombre_mostrar": "Mejia Rodriguez Dania Liz",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-3302-0254",
+      "scopus_author_id": "57212457528",
+      "scopus_author_ids": [
+        "57212457528"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "22464389",
+      "cedula_alt": null,
+      "nombre_legal": "MEJIA SEGURA ELSY LILIANA",
+      "nombre_mostrar": "Mejia Segura Elsy Liliana",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-7791-161X",
+      "scopus_author_id": "57201456637",
+      "scopus_author_ids": [
+        "57201456637"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1140863408",
+      "cedula_alt": null,
+      "nombre_legal": "MELAMED VARELA ENRIQUE",
+      "nombre_mostrar": "Melamed Varela Enrique",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-7519-4450",
+      "scopus_author_id": "57195609749",
+      "scopus_author_ids": [
+        "57195609749"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32790974",
+      "cedula_alt": null,
+      "nombre_legal": "MELENDEZ PEREZ ANA MARIA",
+      "nombre_mostrar": "Melendez Perez Ana Maria",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-7318-1557",
+      "scopus_author_id": "58548819100",
+      "scopus_author_ids": [
+        "58548819100"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "8603960",
+      "cedula_alt": null,
+      "nombre_legal": "MENDEZ TORRENEGRA FERNANDO MIGUEL",
+      "nombre_mostrar": "Mendez Torrenegra Fernando Miguel",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57205663651",
+      "scopus_author_ids": [
+        "57205663651",
+        "58921546600"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "55226514",
+      "cedula_alt": null,
+      "nombre_legal": "MENDINUETA MARTINEZ MARTHA ELENA",
+      "nombre_mostrar": "Martha Mendinueta",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0002-0238-1551",
+      "scopus_author_id": "56655818500",
+      "scopus_author_ids": [
+        "56655818500",
+        "57206776095",
+        "57216965630",
+        "58343859600",
+        "59343636300"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "12711978",
+      "cedula_alt": null,
+      "nombre_legal": "MENDOZA GUERRA JOSE MARIA",
+      "nombre_mostrar": "Mendoza Guerra Jose Maria",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-3116-5372",
+      "scopus_author_id": "56042167200",
+      "scopus_author_ids": [
+        "56042167200",
+        "58139203100"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1090410761",
+      "cedula_alt": null,
+      "nombre_legal": "MENDOZA RINCON BEATRIZ MILAGROS",
+      "nombre_mostrar": "Mendoza Rincon Beatriz Milagros",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1042429578",
+      "cedula_alt": null,
+      "nombre_legal": "MENDOZA SANCHEZ XILENE",
+      "nombre_mostrar": "Mendoza Sanchez Xilene",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "45562764",
+      "cedula_alt": null,
+      "nombre_legal": "MEÑACA GUERRERO INDIRA",
+      "nombre_mostrar": "Indira Meñaca Guerrero",
+      "facultad": "Administración y Negocios",
+      "orcid": "https://orcid.org/0000-0002-0355-8937",
+      "scopus_author_id": "57199330508",
+      "scopus_author_ids": [
+        "57199330508",
+        "57216571906"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "32708354",
+      "cedula_alt": null,
+      "nombre_legal": "MERCADO PEÑALOZA MABEL HELENA",
+      "nombre_mostrar": "Mercado Peñaloza Mabel Helena",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-6802-2271",
+      "scopus_author_id": "57226686684",
+      "scopus_author_ids": [
+        "57226686684",
+        "57219251619"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "72174974",
+      "cedula_alt": null,
+      "nombre_legal": "MESSINO SOZA ALEXIS RAFAEL",
+      "nombre_mostrar": "Messino Soza Alexis Rafael",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-4417-2659",
+      "scopus_author_id": "57210638017",
+      "scopus_author_ids": [
+        "57210638017",
+        "57212414740",
+        "57196411905"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "009241736",
+      "cedula_alt": "617361",
+      "nombre_legal": "MIGUEL ANGEL VERA",
+      "nombre_mostrar": "Miguel Ángel Vera",
+      "facultad": "Ciencias Básicas y Biomédicas",
+      "orcid": null,
+      "scopus_author_id": "57203214239",
+      "scopus_author_ids": [
+        "57203214239"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "597479",
+      "cedula_alt": null,
+      "nombre_legal": "MIGUEL MORFFE PERAZA",
+      "nombre_mostrar": "Miguel Morffe Peraza",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "22516009",
+      "cedula_alt": null,
+      "nombre_legal": "MIRANDA ACOSTA YANIS ESTHER",
+      "nombre_mostrar": "Miranda Acosta Yanis Esther",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-7502-3552",
+      "scopus_author_id": "57197791577",
+      "scopus_author_ids": [
+        "57197791577"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "67008333",
+      "cedula_alt": null,
+      "nombre_legal": "MONSALVE PELAEZ MAGDA ANDREA",
+      "nombre_mostrar": "Monsalve Pelaez Magda Andrea",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-8522-346X",
+      "scopus_author_id": "57204940977",
+      "scopus_author_ids": [
+        "57204940977"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1047339473",
+      "cedula_alt": null,
+      "nombre_legal": "MONTENEGRO RIVERA CARELYS MILAGRO",
+      "nombre_mostrar": "Carelys Montenegro Rivera",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0003-4083-8329",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32721726",
+      "cedula_alt": null,
+      "nombre_legal": "MORALES CAMACHO MARIBEL SOFIA",
+      "nombre_mostrar": "Morales Camacho Maribel Sofia",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-9660-1967",
+      "scopus_author_id": "57196085920",
+      "scopus_author_ids": [
+        "57196085920"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32815505",
+      "cedula_alt": null,
+      "nombre_legal": "MORALES CASTRO YOLANDA ROSA",
+      "nombre_mostrar": "Morales Castro Yolanda Rosa",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-4425-2328",
+      "scopus_author_id": "57212007502",
+      "scopus_author_ids": [
+        "57212007502",
+        "57212620316",
+        "58162209200"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "32936056",
+      "cedula_alt": null,
+      "nombre_legal": "MORENO TRILLOS SILVIA CAROLINA",
+      "nombre_mostrar": "Silvia Moreno Trillos",
+      "facultad": "Facultad de Ingenierías",
+      "orcid": "https://orcid.org/0000-0002-4525-6734",
+      "scopus_author_id": "57192268409",
+      "scopus_author_ids": [
+        "57192268409"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72221267",
+      "cedula_alt": null,
+      "nombre_legal": "MORON POLO FERNANDO ANTONIO",
+      "nombre_mostrar": "Moron Polo Fernando Antonio",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-0939-9284",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1010196876",
+      "cedula_alt": null,
+      "nombre_legal": "MUNOZ LOPEZ CARLOS ANDRES",
+      "nombre_mostrar": "Munoz Lopez Carlos Andres",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-1448-4352",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "8735563",
+      "cedula_alt": null,
+      "nombre_legal": "MUÑOZ QUERALES EDGARDO ENRIQUE",
+      "nombre_mostrar": "Muñoz Querales Edgardo Enrique",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57217992344",
+      "scopus_author_ids": [
+        "57217992344"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1140838199",
+      "cedula_alt": null,
+      "nombre_legal": "MUÑOZ REYES YESSICA DEL CARMEN",
+      "nombre_mostrar": "Muñoz Reyes Yessica del Carmen",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "53060997",
+      "cedula_alt": null,
+      "nombre_legal": "MUÑOZ ROZO NATALIA",
+      "nombre_mostrar": "Muñoz Rozo Natalia",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-2373-271X",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "22478579",
+      "cedula_alt": null,
+      "nombre_legal": "NARANJO AFRICANO GLORIA MARIA",
+      "nombre_mostrar": "Gloria Naranjo Africano",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0001-9610-1604",
+      "scopus_author_id": "57206772131",
+      "scopus_author_ids": [
+        "57206772131",
+        "59160024500"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1093762416",
+      "cedula_alt": null,
+      "nombre_legal": "NAVA SARMIENTO ENMANUEL OMAR",
+      "nombre_mostrar": "Nava Sarmiento Enmanuel Omar",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-2311-8354",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "79904202",
+      "cedula_alt": null,
+      "nombre_legal": "NAVARRO DIAZ LUIS RICARDO",
+      "nombre_mostrar": "Navarro Diaz Luis Ricardo",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-9397-8494",
+      "scopus_author_id": "57210641791",
+      "scopus_author_ids": [
+        "57210641791",
+        "57222374668",
+        "57995507800"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "72272551",
+      "cedula_alt": null,
+      "nombre_legal": "NAVARRO JIMENEZ EDUARDO IGNACIO",
+      "nombre_mostrar": "Eduardo Ignacio Navarro Jiménez",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0002-8171-662X",
+      "scopus_author_id": "57195397827",
+      "scopus_author_ids": [
+        "57195397827"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1129511409",
+      "cedula_alt": null,
+      "nombre_legal": "NAVARRO OJEDA NEBIS ADRIANA",
+      "nombre_mostrar": "Navarro Ojeda Nebis Adriana",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-4296-787X",
+      "scopus_author_id": "57205272691",
+      "scopus_author_ids": [
+        "57205272691"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "19767483",
+      "cedula_alt": null,
+      "nombre_legal": "NAVARRO QUIROZ ELKIN ANTONIO",
+      "nombre_mostrar": "Elkin Navarro Quiroz",
+      "facultad": "Ciencias Básicas y Biomédicas",
+      "orcid": "https://orcid.org/0000-0001-7567-6409",
+      "scopus_author_id": "57191891321",
+      "scopus_author_ids": [
+        "57191891321",
+        "57965036900",
+        "59419695400",
+        "36624141300"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "32679579",
+      "cedula_alt": null,
+      "nombre_legal": "NAVARRO SUAREZ DORIS DEL CARMEN",
+      "nombre_mostrar": "Navarro Suarez Doris del Carmen",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-7865-9433",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "60266997",
+      "cedula_alt": null,
+      "nombre_legal": "NINO HERNANDEZ LUCIA MERCEDES",
+      "nombre_mostrar": "Nino Hernandez Lucia Mercedes",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "22493418",
+      "cedula_alt": null,
+      "nombre_legal": "NOGUERA MACHACON LUZ MERY",
+      "nombre_mostrar": "Luz Mery Noguera",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0002-2706-4253",
+      "scopus_author_id": "55858540500",
+      "scopus_author_ids": [
+        "55858540500",
+        "57374305400"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "13451505",
+      "cedula_alt": null,
+      "nombre_legal": "NUMA SAN JUAN NAHIM .",
+      "nombre_mostrar": "Numa San Juan Nahim .",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-2134-6230",
+      "scopus_author_id": "57214291419",
+      "scopus_author_ids": [
+        "57214291419"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1072525134",
+      "cedula_alt": null,
+      "nombre_legal": "NUÑEZ BRAVO NARLEDIS",
+      "nombre_mostrar": "Narledis Núñez Bravo",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0002-2851-8763",
+      "scopus_author_id": "57200406816",
+      "scopus_author_ids": [
+        "57200406816"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72000322",
+      "cedula_alt": null,
+      "nombre_legal": "OCHOA PERTUZ CARLOS ANDRES",
+      "nombre_mostrar": "Ochoa Pertuz Carlos Andres",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-2441-5107",
+      "scopus_author_id": "57192268941",
+      "scopus_author_ids": [
+        "57192268941"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "42366737",
+      "cedula_alt": null,
+      "nombre_legal": "OLIVERO VEGA ENOHEMIT",
+      "nombre_mostrar": "Enohemit Olivero",
+      "facultad": "Administración y Negocios",
+      "orcid": "https://orcid.org/0000-0002-3146-4620",
+      "scopus_author_id": "57193423245",
+      "scopus_author_ids": [
+        "57193423245",
+        "59159154800"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "33215139",
+      "cedula_alt": null,
+      "nombre_legal": "OLIVEROS ORTIZ LUDIS ESTHER",
+      "nombre_mostrar": "Oliveros Ortiz Ludis Esther",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-6657-8102",
+      "scopus_author_id": "57205272918",
+      "scopus_author_ids": [
+        "57205272918",
+        "57216805734"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "60360279",
+      "cedula_alt": null,
+      "nombre_legal": "OMAIRA SUAREZ BERNAL",
+      "nombre_mostrar": "Omaira Suarez Bernal",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "13453414",
+      "cedula_alt": null,
+      "nombre_legal": "OMAR ROZO PEREZ",
+      "nombre_mostrar": "Omar Rozo Pérez",
+      "facultad": "Ciencias Jurídicas y Sociales",
+      "orcid": "https://orcid.org/0000-0002-2348-2810",
+      "scopus_author_id": "13453414",
+      "scopus_author_ids": [
+        "13453414"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "88231417",
+      "cedula_alt": null,
+      "nombre_legal": "ORDUZ GUALDRON FRANK STEWAR",
+      "nombre_mostrar": "Orduz Gualdron Frank Stewar",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-5400-124X",
+      "scopus_author_id": "57213605315",
+      "scopus_author_ids": [
+        "57213605315",
+        "57402522000"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1140822166",
+      "cedula_alt": null,
+      "nombre_legal": "OROZCO ACOSTA ERICK EDUARDO",
+      "nombre_mostrar": "Erick E. Orozco Acosta",
+      "facultad": "Facultad de Ingenierías",
+      "orcid": "https://orcid.org/0000-0002-1170-667X",
+      "scopus_author_id": "57195222778",
+      "scopus_author_ids": [
+        "57195222778"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1140820490",
+      "cedula_alt": null,
+      "nombre_legal": "OROZCO GUZMAN MANUEL GUILLERMO",
+      "nombre_mostrar": "Orozco Guzman Manuel Guillermo",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-0587-3738",
+      "scopus_author_id": "57213840417",
+      "scopus_author_ids": [
+        "57213840417",
+        "57211028400"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "43445259",
+      "cedula_alt": null,
+      "nombre_legal": "OROZCO IDARRAGA ANGELICA",
+      "nombre_mostrar": "Orozco Idarraga Angelica",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-9990-0532",
+      "scopus_author_id": "57222578001",
+      "scopus_author_ids": [
+        "57222578001",
+        "57260992400"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "79794536",
+      "cedula_alt": null,
+      "nombre_legal": "OROZCO RESTREPO GABRIEL ANTONIO",
+      "nombre_mostrar": "Orozco Restrepo Gabriel Antonio",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-1237-378X",
+      "scopus_author_id": "55889354200",
+      "scopus_author_ids": [
+        "55889354200",
+        "57192434604",
+        "58242383200"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "72290992",
+      "cedula_alt": null,
+      "nombre_legal": "OROZCO SANCHEZ CHRISTIAN DE JESUS",
+      "nombre_mostrar": "Orozco Sanchez Christian de Jesus",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57222066407",
+      "scopus_author_ids": [
+        "57222066407",
+        "58121621600"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "55245909",
+      "cedula_alt": null,
+      "nombre_legal": "ORTEGA CRESPO GISELLA MARIA",
+      "nombre_mostrar": "Ortega Crespo Gisella Maria",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57214884661",
+      "scopus_author_ids": [
+        "57214884661"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "64588864",
+      "cedula_alt": null,
+      "nombre_legal": "ORTIZ ANAYA YALENA",
+      "nombre_mostrar": "Ortiz Anaya Yalena",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72002980",
+      "cedula_alt": null,
+      "nombre_legal": "ORTIZ OSPINO LUIS EDUARDO",
+      "nombre_mostrar": "Luis Ortiz Ospino",
+      "facultad": "Facultad de Ingenierías",
+      "orcid": "https://orcid.org/0000-0002-9334-4026",
+      "scopus_author_id": "57195605080",
+      "scopus_author_ids": [
+        "57195605080"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "57412596",
+      "cedula_alt": null,
+      "nombre_legal": "ORTIZ PADILLA MYRIAM ESTHER",
+      "nombre_mostrar": "Myriam Esther Ortiz Padilla",
+      "facultad": "Ciencias Jurídicas y Sociales",
+      "orcid": "https://orcid.org/0000-0001-8964-9428",
+      "scopus_author_id": "57201636406",
+      "scopus_author_ids": [
+        "57201636406"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "9062476",
+      "cedula_alt": null,
+      "nombre_legal": "OSORIO TORRES CARLOS ENRIQUE",
+      "nombre_mostrar": "Osorio Torres Carlos Enrique",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-7901-033X",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1022325582",
+      "cedula_alt": null,
+      "nombre_legal": "OSPINA QUINTERO NATALIA",
+      "nombre_mostrar": "Ospina Quintero Natalia",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "58222341100",
+      "scopus_author_ids": [
+        "58222341100"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "78757160",
+      "cedula_alt": null,
+      "nombre_legal": "PACHECO LONDOÑO LEONARDO CARLOS",
+      "nombre_mostrar": "Leonardo Pacheco Londoño",
+      "facultad": "Ciencias Básicas y Biomédicas",
+      "orcid": "https://orcid.org/0000-0002-5770-3706",
+      "scopus_author_id": "7003783695",
+      "scopus_author_ids": [
+        "7003783695"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "92545712",
+      "cedula_alt": null,
+      "nombre_legal": "PACHECO LUGO LISANDRO ALFONSO",
+      "nombre_mostrar": "Lisandro Pacheco Lugo",
+      "facultad": "Ciencias Básicas y Biomédicas",
+      "orcid": "https://orcid.org/0000-0002-9248-4596",
+      "scopus_author_id": "54994083700",
+      "scopus_author_ids": [
+        "54994083700",
+        "57210135831",
+        "57965067400",
+        "57211320147"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "8506116",
+      "cedula_alt": null,
+      "nombre_legal": "PACHECO TRUJILLO LEONARDO JOSE",
+      "nombre_mostrar": "Pacheco Trujillo Leonardo Jose",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1129514790",
+      "cedula_alt": null,
+      "nombre_legal": "PACHECO YEPES JORGE LUIS",
+      "nombre_mostrar": "Jorge Luis Pacheco Yepes",
+      "facultad": "Facultad de Ingenierías",
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1143350668",
+      "cedula_alt": null,
+      "nombre_legal": "PAEZ ALMENTERO JHEIFER MANUEL",
+      "nombre_mostrar": "Paez Almentero Jheifer Manuel",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-3685-7132",
+      "scopus_author_id": "56682671200",
+      "scopus_author_ids": [
+        "56682671200",
+        "59345007600",
+        "59415972400"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "32781549",
+      "cedula_alt": null,
+      "nombre_legal": "PALACIO DURAN ERIKA PATRICIA",
+      "nombre_mostrar": "Palacio Duran Erika Patricia",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-2698-8734",
+      "scopus_author_id": "57202264392",
+      "scopus_author_ids": [
+        "57202264392",
+        "59343317100"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "32724218",
+      "cedula_alt": null,
+      "nombre_legal": "PALACIO OSORIO CARLA PATRICIA",
+      "nombre_mostrar": "Palacio Osorio Carla Patricia",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "22467441",
+      "cedula_alt": null,
+      "nombre_legal": "PALACIO VASQUEZ LINDA ARLENE",
+      "nombre_mostrar": "Palacio Vasquez Linda Arlene",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "5046932",
+      "cedula_alt": null,
+      "nombre_legal": "PALACIOS ARRIETA ALEXIS",
+      "nombre_mostrar": "Palacios Arrieta Alexis",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-9129-2883",
+      "scopus_author_id": "57204939675",
+      "scopus_author_ids": [
+        "57204939675",
+        "57212621632",
+        "57201197153"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "72287232",
+      "cedula_alt": null,
+      "nombre_legal": "PALENCIA RAMOS EDUARDO",
+      "nombre_mostrar": "Palencia Ramos Eduardo",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-2535-1854",
+      "scopus_author_id": "57211312425",
+      "scopus_author_ids": [
+        "57211312425"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "52717544",
+      "cedula_alt": null,
+      "nombre_legal": "PAREJA LOAIZA PAULA XIMENA",
+      "nombre_mostrar": "Paula Ximena Pareja Loaiza",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0001-5508-5791",
+      "scopus_author_id": "57205469957",
+      "scopus_author_ids": [
+        "57205469957",
+        "59306532600"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1062813037",
+      "cedula_alt": null,
+      "nombre_legal": "PATINO SAUCEDO ALVARO JAVIER",
+      "nombre_mostrar": "Patino Saucedo Alvaro Javier",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "88272866",
+      "cedula_alt": null,
+      "nombre_legal": "PATIÑO SANCHEZ DIERMAN DAVET",
+      "nombre_mostrar": "Patiño Sanchez Dierman Davet",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "41764663",
+      "cedula_alt": null,
+      "nombre_legal": "PATRICIA DEL PILAR MARTINEZ BARRIOS",
+      "nombre_mostrar": "Patricia del Pilar Martinez Barrios",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-5916-171X",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1090392844",
+      "cedula_alt": null,
+      "nombre_legal": "PEINADO CONTRERAS YURLEY CAROLINA",
+      "nombre_mostrar": "Peinado Contreras Yurley Carolina",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72018281",
+      "cedula_alt": null,
+      "nombre_legal": "PEÑA CONSUEGRA JORGE MARIO",
+      "nombre_mostrar": "Peña Consuegra Jorge Mario",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57221467539",
+      "scopus_author_ids": [
+        "57221467539"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72195158",
+      "cedula_alt": null,
+      "nombre_legal": "PEÑA MERLANO ENGELBERT SIDRAC",
+      "nombre_mostrar": "Peña Merlano Engelbert Sidrac",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-9456-7301",
+      "scopus_author_id": "59308361400",
+      "scopus_author_ids": [
+        "59308361400"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "37399645",
+      "cedula_alt": null,
+      "nombre_legal": "PEÑALOZA TARAZONA MARIANA ELENA",
+      "nombre_mostrar": "Mariana Elena Peñaloza Tarazona",
+      "facultad": "Departamento de Ciencias Sociales y Humanas",
+      "orcid": "https://orcid.org/0000-0002-3863-0580",
+      "scopus_author_id": "57210442863",
+      "scopus_author_ids": [
+        "57210442863"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1129566678",
+      "cedula_alt": null,
+      "nombre_legal": "PEREIRA SANANDRES NICOLE SAMUEL",
+      "nombre_mostrar": "Pereira Sanandres Nicole Samuel",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57219193356",
+      "scopus_author_ids": [
+        "57219193356"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72184534",
+      "cedula_alt": null,
+      "nombre_legal": "PEREZ BOSSIO JORGE ENRIQUE",
+      "nombre_mostrar": "Perez Bossio Jorge Enrique",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1045683875",
+      "cedula_alt": null,
+      "nombre_legal": "PEREZ CORONELL LEIDY HAIDY",
+      "nombre_mostrar": "Perez Coronell Leidy Haidy",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-5665-9910",
+      "scopus_author_id": "57943618500",
+      "scopus_author_ids": [
+        "57943618500",
+        "57215658393",
+        "57211428334"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "57140969",
+      "cedula_alt": null,
+      "nombre_legal": "PEREZ LAVALLE LILIANA DEL SOCORRO",
+      "nombre_mostrar": "Perez Lavalle Liliana del Socorro",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-4482-5031",
+      "scopus_author_id": "57189850922",
+      "scopus_author_ids": [
+        "57189850922",
+        "57216364251"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1090443049",
+      "cedula_alt": null,
+      "nombre_legal": "PEREZ PEREZ JUAN ERNESTO",
+      "nombre_mostrar": "Perez Perez Juan Ernesto",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "22463370",
+      "cedula_alt": null,
+      "nombre_legal": "PEREZ RUIZ NATALIA ANDREA",
+      "nombre_mostrar": "Natalia Andrea Perez Ruiz",
+      "facultad": "Ciencias Jurídicas y Sociales",
+      "orcid": "https://orcid.org/0000-0001-7671-2520",
+      "scopus_author_id": "57209474262",
+      "scopus_author_ids": [
+        "57209474262",
+        "57219857127"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "3826913",
+      "cedula_alt": null,
+      "nombre_legal": "PEREZ VASQUEZ RODOLFO",
+      "nombre_mostrar": "Perez Vasquez Rodolfo",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "9147425",
+      "cedula_alt": null,
+      "nombre_legal": "PIMIENTA ACOSTA ADOLFO JAVIER",
+      "nombre_mostrar": "Adolfo Javier Pimienta Acosta",
+      "facultad": "Ciencias Básicas y Biomédicas",
+      "orcid": "https://orcid.org/0000-0003-0114-2812",
+      "scopus_author_id": "57193457934",
+      "scopus_author_ids": [
+        "57193457934"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1129517033",
+      "cedula_alt": null,
+      "nombre_legal": "PINEDA ALHUCEMA WILMAR FERNANDO",
+      "nombre_mostrar": "Pineda Alhucema Wilmar Fernando",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-9991-8983",
+      "scopus_author_id": "56488028900",
+      "scopus_author_ids": [
+        "56488028900",
+        "56288394300"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "32791427",
+      "cedula_alt": null,
+      "nombre_legal": "PINILLOS PATIÑO YISEL DE LOS SANTOS",
+      "nombre_mostrar": "Yisel Pinillos Patiño",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0001-5047-3883",
+      "scopus_author_id": "55711438200",
+      "scopus_author_ids": [
+        "55711438200"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72004199",
+      "cedula_alt": null,
+      "nombre_legal": "PIÑERES ARIZA ISMAEL ENRIQUE",
+      "nombre_mostrar": "Piñeres Ariza Ismael Enrique",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72023492",
+      "cedula_alt": null,
+      "nombre_legal": "POLO GALLARDO RAUL OCTAVIO",
+      "nombre_mostrar": "Polo Gallardo Raul Octavio",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-4170-3901",
+      "scopus_author_id": "57202230292",
+      "scopus_author_ids": [
+        "57202230292",
+        "59344386500"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "43320370",
+      "cedula_alt": null,
+      "nombre_legal": "POSADA GONZALEZ NUBIA LEONOR",
+      "nombre_mostrar": "Posada Gonzalez Nubia Leonor",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1140877885",
+      "cedula_alt": null,
+      "nombre_legal": "PRADA SANCHEZ CAROL NATALY",
+      "nombre_mostrar": "Prada Sanchez Carol Nataly",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "450452",
+      "cedula_alt": "8540335",
+      "nombre_legal": "PRIETO PULIDO RONALD ANTONIO",
+      "nombre_mostrar": "Ronald Antonio Prieto Pulido",
+      "facultad": "Administración y Negocios",
+      "orcid": "https://orcid.org/0000-0003-3901-4250",
+      "scopus_author_id": "57189344746",
+      "scopus_author_ids": [
+        "57189344746",
+        "57218385887",
+        "57209466505",
+        "57212620255",
+        "57220585765"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "73579656",
+      "cedula_alt": null,
+      "nombre_legal": "PUCHE VILLADIEGO RICARDO AUGUSTO",
+      "nombre_mostrar": "Puche Villadiego Ricardo Augusto",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-9818-3877",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "8705749",
+      "cedula_alt": null,
+      "nombre_legal": "PUENTES ROZO PEDRO JULIO",
+      "nombre_mostrar": "Puentes Rozo Pedro Julio",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-8702-626X",
+      "scopus_author_id": "24588084200",
+      "scopus_author_ids": [
+        "24588084200",
+        "57211311732"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "8540335",
+      "cedula_alt": null,
+      "nombre_legal": "PULIDO ROJANO ALEXANDER DE JESUS",
+      "nombre_mostrar": "Alexander D. Pulido Rojano",
+      "facultad": "Facultad de Ingenierías",
+      "orcid": "https://orcid.org/0000-0001-5599-7977",
+      "scopus_author_id": "56906908900",
+      "scopus_author_ids": [
+        "56906908900",
+        "57905072100",
+        "57209244116"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1129535730",
+      "cedula_alt": null,
+      "nombre_legal": "QUIMBAYO OSPINA WILSON ARLEY",
+      "nombre_mostrar": "Quimbayo Ospina Wilson Arley",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1113630089",
+      "cedula_alt": null,
+      "nombre_legal": "QUINONES DIAZ KAREN ANDREA",
+      "nombre_mostrar": "Karen Quiñones",
+      "facultad": "Ciencias Jurídicas y Sociales",
+      "orcid": "https://orcid.org/0000-0002-7963-8175",
+      "scopus_author_id": "57209075566",
+      "scopus_author_ids": [
+        "57209075566"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "26794434",
+      "cedula_alt": null,
+      "nombre_legal": "QUINTERO CRUZ MARIA VICTORIA",
+      "nombre_mostrar": "María Victoria Quintero Cruz",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0001-9132-4016",
+      "scopus_author_id": "57200418491",
+      "scopus_author_ids": [
+        "57200418491"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "55302646",
+      "cedula_alt": null,
+      "nombre_legal": "QUINTERO GONZALEZ SANDRA MILENA",
+      "nombre_mostrar": "Quintero Gonzalez Sandra Milena",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "19077413",
+      "cedula_alt": null,
+      "nombre_legal": "QUINTERO MENDEZ VLADIMIR ALFONSO",
+      "nombre_mostrar": "Quintero Mendez Vladimir Alfonso",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-2996-7306",
+      "scopus_author_id": "59407800500",
+      "scopus_author_ids": [
+        "59407800500"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "73008646",
+      "cedula_alt": null,
+      "nombre_legal": "RAMIREZ LEON HERMES JAVIER",
+      "nombre_mostrar": "Hermes Javier Ramirez Leon",
+      "facultad": "Facultad de Ingenierías",
+      "orcid": null,
+      "scopus_author_id": "57210894557",
+      "scopus_author_ids": [
+        "57210894557"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "60376900",
+      "cedula_alt": null,
+      "nombre_legal": "RAMIREZ MARTINEZ CAROLINA",
+      "nombre_mostrar": "Carolina Ramírez Martínez",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-2627-159X",
+      "scopus_author_id": "57193402864",
+      "scopus_author_ids": [
+        "57193402864"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "36307232",
+      "cedula_alt": null,
+      "nombre_legal": "RAMON MONJE LUZ MARINA",
+      "nombre_mostrar": "Ramon Monje Luz Marina",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "58996985400",
+      "scopus_author_ids": [
+        "58996985400"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1140849434",
+      "cedula_alt": null,
+      "nombre_legal": "RAMOS CAMARGO JOSE LUIS",
+      "nombre_mostrar": "Ramos Camargo Jose Luis",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-0460-4480",
+      "scopus_author_id": "57217090921",
+      "scopus_author_ids": [
+        "57217090921"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "55309533",
+      "cedula_alt": null,
+      "nombre_legal": "RANGEL ARGOTE MAYRA ALEJANDRA",
+      "nombre_mostrar": "Rangel Argote Mayra Alejandra",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-8482-6886",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "88199787",
+      "cedula_alt": null,
+      "nombre_legal": "RAUL EDUARDO RODRIGUEZ IBAÑEZ",
+      "nombre_mostrar": "Raul Eduardo Rodriguez Ibañez",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-4547-8684",
+      "scopus_author_id": "57213828445",
+      "scopus_author_ids": [
+        "57213828445"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "22468036",
+      "cedula_alt": null,
+      "nombre_legal": "REBOLLEDO MORELO JENNY GREGORIA",
+      "nombre_mostrar": "Rebolledo Morelo Jenny Gregoria",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-2982-8656",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1007028449",
+      "cedula_alt": null,
+      "nombre_legal": "REGALAO NORIEGA CARLOS JOSE",
+      "nombre_mostrar": "Regalao Noriega Carlos Jose",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-7702-8106",
+      "scopus_author_id": "57218388219",
+      "scopus_author_ids": [
+        "57218388219",
+        "57291086900"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "77192742",
+      "cedula_alt": null,
+      "nombre_legal": "RESTREPO PIMIENTA JORGE LUIS",
+      "nombre_mostrar": "Restrepo Pimienta Jorge Luis",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-6285-7793",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32759419",
+      "cedula_alt": null,
+      "nombre_legal": "REYES RUIZ LIZETH",
+      "nombre_mostrar": "Lizeth Reyes Ruiz",
+      "facultad": "Ciencias Jurídicas y Sociales",
+      "orcid": "https://orcid.org/0000-0002-9469-8387",
+      "scopus_author_id": "57202940829",
+      "scopus_author_ids": [
+        "56893255000",
+        "56362490200",
+        "57202940829"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "13278205",
+      "cedula_alt": null,
+      "nombre_legal": "RIAÑO GARZON MANUEL ERNESTO",
+      "nombre_mostrar": "Riaño Garzon Manuel Ernesto",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-4476-9538",
+      "scopus_author_id": "57201665047",
+      "scopus_author_ids": [
+        "57201665047"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "9070661",
+      "cedula_alt": null,
+      "nombre_legal": "RICO CALVANO FLORENTINO",
+      "nombre_mostrar": "Florentino Rico Calvano",
+      "facultad": "Administración y Negocios",
+      "orcid": "https://orcid.org/0000-0002-6477-3761",
+      "scopus_author_id": "57573096700",
+      "scopus_author_ids": [
+        "57573096700"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "45691739",
+      "cedula_alt": null,
+      "nombre_legal": "RICO FONTALVO HEIDY MARGARITA",
+      "nombre_mostrar": "Heidy Rico Fontalvo",
+      "facultad": "Administración y Negocios",
+      "orcid": "https://orcid.org/0000-0003-4509-6117",
+      "scopus_author_id": "57296825500",
+      "scopus_author_ids": [
+        "57296825500",
+        "59057404300"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "88180916",
+      "cedula_alt": null,
+      "nombre_legal": "RINCON RAMON JOSE MARIA",
+      "nombre_mostrar": "Rincon Ramon Jose Maria",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1090985513",
+      "cedula_alt": null,
+      "nombre_legal": "RIOS LEON PABLO YAZEL",
+      "nombre_mostrar": "Rios Leon Pablo Yazel",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1045712313",
+      "cedula_alt": null,
+      "nombre_legal": "RIOS MERCADO PAOLA ANDREA",
+      "nombre_mostrar": "Rios Mercado Paola Andrea",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1048208103",
+      "cedula_alt": null,
+      "nombre_legal": "RIVERA ALVARADO JUAN GABRIEL",
+      "nombre_mostrar": "Juan Gabriel Rivera Alvarado",
+      "facultad": "Administración y Negocios",
+      "orcid": null,
+      "scopus_author_id": "57925847100",
+      "scopus_author_ids": [
+        "57925847100"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "60358295",
+      "cedula_alt": null,
+      "nombre_legal": "RIVERA ORTEGA RAQUEL",
+      "nombre_mostrar": "Rivera Ortega Raquel",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1090438869",
+      "cedula_alt": null,
+      "nombre_legal": "RIVERA PORRAS DIEGO ANDRES",
+      "nombre_mostrar": "Diego Andrés Rivera Porras",
+      "facultad": "Ciencias Jurídicas y Sociales",
+      "orcid": "https://orcid.org/0000-0003-2169-3208",
+      "scopus_author_id": "57201686491",
+      "scopus_author_ids": [
+        "57201686491"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1122405996",
+      "cedula_alt": null,
+      "nombre_legal": "ROBLES VEGA HEDRICK YOSEFT",
+      "nombre_mostrar": "Robles Vega Hedrick Yoseft",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "49793763",
+      "cedula_alt": null,
+      "nombre_legal": "ROCA PEREZ ANGELICA MARIA",
+      "nombre_mostrar": "Angélica Roca Pérez",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0001-8035-0737",
+      "scopus_author_id": "57189023828",
+      "scopus_author_ids": [
+        "57189023828"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1129509766",
+      "cedula_alt": null,
+      "nombre_legal": "RODELO OLMOS GREYS MARIA",
+      "nombre_mostrar": "Rodelo Olmos Greys Maria",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1090456155",
+      "cedula_alt": null,
+      "nombre_legal": "RODRIGUEZ ARENAS LUIS EDUARDO",
+      "nombre_mostrar": "Rodriguez Arenas Luis Eduardo",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "22548580",
+      "cedula_alt": null,
+      "nombre_legal": "RODRIGUEZ CALDERON GISELLA ROSSY",
+      "nombre_mostrar": "Rodriguez Calderon Gisella Rossy",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-4814-5770",
+      "scopus_author_id": "57195608637",
+      "scopus_author_ids": [
+        "57195608637"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72008299",
+      "cedula_alt": null,
+      "nombre_legal": "RODRIGUEZ CASTELLON JOSE MIGUEL",
+      "nombre_mostrar": "Rodriguez Castellon Jose Miguel",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-1659-5064",
+      "scopus_author_id": "59211020200",
+      "scopus_author_ids": [
+        "59211020200"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1090402523",
+      "cedula_alt": null,
+      "nombre_legal": "RODRIGUEZ DIAZ ANGELICA MARIA",
+      "nombre_mostrar": "Rodriguez Diaz Angelica Maria",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32683362",
+      "cedula_alt": null,
+      "nombre_legal": "RODRIGUEZ FERRER MARENA",
+      "nombre_mostrar": "Rodriguez Ferrer Marena",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-8053-8454",
+      "scopus_author_id": "55009434700",
+      "scopus_author_ids": [
+        "55009434700",
+        "49861153600"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1047373995",
+      "cedula_alt": null,
+      "nombre_legal": "RODRIGUEZ GUTIERREZ INGRITH DAYANA",
+      "nombre_mostrar": "Rodriguez Gutierrez Ingrith Dayana",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-9557-7336",
+      "scopus_author_id": "57196376554",
+      "scopus_author_ids": [
+        "57196376554"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32723756",
+      "cedula_alt": null,
+      "nombre_legal": "RODRIGUEZ LARA INES EMILIA",
+      "nombre_mostrar": "Rodriguez Lara Ines Emilia",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-5954-0034",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "8764769",
+      "cedula_alt": null,
+      "nombre_legal": "RODRIGUEZ LOPEZ JORGE RAFAEL",
+      "nombre_mostrar": "Jorge Rafael Rodríguez López",
+      "facultad": "Administración y Negocios",
+      "orcid": "https://orcid.org/0000-0002-7739-6029",
+      "scopus_author_id": "57202233462",
+      "scopus_author_ids": [
+        "57202233462",
+        "57212786112"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "13854749",
+      "cedula_alt": null,
+      "nombre_legal": "RODRIGUEZ SERPA FERNEY ASDRUBAL",
+      "nombre_mostrar": "Rodriguez Serpa Ferney Asdrubal",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-8197-7010",
+      "scopus_author_id": "58236667100",
+      "scopus_author_ids": [
+        "58236667100"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "88265141",
+      "cedula_alt": null,
+      "nombre_legal": "RODRIGUEZ VELASQUEZ WILMER YAZZID",
+      "nombre_mostrar": "Rodriguez Velasquez Wilmer Yazzid",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "22443406",
+      "cedula_alt": null,
+      "nombre_legal": "RODRIGUEZ VILLA DIANA ESTHER",
+      "nombre_mostrar": "Rodriguez Villa Diana Esther",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-8239-9523",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32857191",
+      "cedula_alt": null,
+      "nombre_legal": "ROJAS TORRES INDIANA LUZ",
+      "nombre_mostrar": "Indiana Luz Rojas Torres",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0002-2601-2363",
+      "scopus_author_id": "57210343688",
+      "scopus_author_ids": [
+        "57210343688",
+        "57225038843",
+        "57390750300"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "32814035",
+      "cedula_alt": null,
+      "nombre_legal": "ROMERO DE GUTIERREZ LAINETH HORLENES",
+      "nombre_mostrar": "Romero de Gutierrez Laineth Horlenes",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-5558-0266",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "7467373",
+      "cedula_alt": null,
+      "nombre_legal": "ROMERO JARAMILLO DOLCEY JACINTO",
+      "nombre_mostrar": "Romero Jaramillo Dolcey Jacinto",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "39763846100",
+      "scopus_author_ids": [
+        "39763846100"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "26666928",
+      "cedula_alt": null,
+      "nombre_legal": "ROMERO PEREZ IVON CATHERINE",
+      "nombre_mostrar": "Romero Perez Ivon Catherine",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-0910-1273",
+      "scopus_author_id": "57202907139",
+      "scopus_author_ids": [
+        "57202907139",
+        "58204146500"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1045666187",
+      "cedula_alt": null,
+      "nombre_legal": "ROSADO PORTO DAVID JAVIER",
+      "nombre_mostrar": "Rosado Porto David Javier",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-6199-0114",
+      "scopus_author_id": "57221912508",
+      "scopus_author_ids": [
+        "57221912508"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1097991777",
+      "cedula_alt": null,
+      "nombre_legal": "ROSALES RUIZ CINDY JOHANNA",
+      "nombre_mostrar": "Rosales Ruiz Cindy Johanna",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "55224866",
+      "cedula_alt": null,
+      "nombre_legal": "ROSERO FLOREZ KATHERINE",
+      "nombre_mostrar": "Rosero Florez Katherine",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-3016-2209",
+      "scopus_author_id": "57200677108",
+      "scopus_author_ids": [
+        "57200677108"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "55220818",
+      "cedula_alt": null,
+      "nombre_legal": "ROYERO MEZA JESIKA",
+      "nombre_mostrar": "Royero Meza Jesika",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72186928",
+      "cedula_alt": null,
+      "nombre_legal": "RUA ASCAR JUAN MANUEL",
+      "nombre_mostrar": "Rua Ascar Juan Manuel",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-7991-5518",
+      "scopus_author_id": "57324907400",
+      "scopus_author_ids": [
+        "57324907400"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "22523115",
+      "cedula_alt": null,
+      "nombre_legal": "RUBIO CASTRO ROSMIRA CECILIA",
+      "nombre_mostrar": "Rubio Castro Rosmira Cecilia",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-6743-723X",
+      "scopus_author_id": "57208861960",
+      "scopus_author_ids": [
+        "57208861960",
+        "58167283300"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "37398497",
+      "cedula_alt": null,
+      "nombre_legal": "RUIZ BENITEZ MARTHA LUCIA",
+      "nombre_mostrar": "Martha Lucia Ruiz Benitez",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-6793-7197",
+      "scopus_author_id": "57205271588",
+      "scopus_author_ids": [
+        "57205271588",
+        "57209502771",
+        "58962376400"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1094241900",
+      "cedula_alt": null,
+      "nombre_legal": "RUIZ DOMINGUEZ LUIS CARLOS",
+      "nombre_mostrar": "Ruiz Dominguez Luis Carlos",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-1362-7924",
+      "scopus_author_id": "57213355785",
+      "scopus_author_ids": [
+        "57213355785"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "64557746",
+      "cedula_alt": null,
+      "nombre_legal": "RUIZ GOMEZ GLADIS ISABEL",
+      "nombre_mostrar": "Ruiz Gomez Gladis Isabel",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-4295-6014",
+      "scopus_author_id": "57214219013",
+      "scopus_author_ids": [
+        "57214219013"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72266494",
+      "cedula_alt": null,
+      "nombre_legal": "RUIZ RANGEL JONATHAN RICARDO",
+      "nombre_mostrar": "Ruiz Rangel Jonathan Ricardo",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-5953-2947",
+      "scopus_author_id": "57200606773",
+      "scopus_author_ids": [
+        "57200606773"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "22448395",
+      "cedula_alt": null,
+      "nombre_legal": "RUIZ TAFUR PATRICIA",
+      "nombre_mostrar": "Ruiz Tafur Patricia",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-1786-1985",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "73241886",
+      "cedula_alt": null,
+      "nombre_legal": "RUZ GOMEZ ALEXANDER",
+      "nombre_mostrar": "Ruz Gomez Alexander",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-1625-4449",
+      "scopus_author_id": "57202510137",
+      "scopus_author_ids": [
+        "57202510137",
+        "57210637695"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "13497960",
+      "cedula_alt": null,
+      "nombre_legal": "SAENZ PEÑA FRANK HERNANDO",
+      "nombre_mostrar": "Saenz Peña Frank Hernando",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-8051-5220",
+      "scopus_author_id": "57196278705",
+      "scopus_author_ids": [
+        "57196278705"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "73166350",
+      "cedula_alt": null,
+      "nombre_legal": "SALAZAR ARAUJO EDUARDO JOSE RAFAEL",
+      "nombre_mostrar": "Salazar Araujo Eduardo Jose Rafael",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-3330-9042",
+      "scopus_author_id": "57197794733",
+      "scopus_author_ids": [
+        "57197794733",
+        "57212620073"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1093750050",
+      "cedula_alt": null,
+      "nombre_legal": "SALAZAR TORRES JUAN PABLO",
+      "nombre_mostrar": "Salazar Torres Juan Pablo",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-6826-203X",
+      "scopus_author_id": "57200569077",
+      "scopus_author_ids": [
+        "57200569077",
+        "58045524400",
+        "57210103657"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "64564542",
+      "cedula_alt": null,
+      "nombre_legal": "SALCEDO MENDOZA SORAYA PIEDAD",
+      "nombre_mostrar": "Salcedo Mendoza Soraya Piedad",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-2110-424X",
+      "scopus_author_id": "57112647300",
+      "scopus_author_ids": [
+        "57112647300",
+        "57112647299",
+        "57205247779"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "32697576",
+      "cedula_alt": null,
+      "nombre_legal": "SANCHEZ DE CASTRO MARY ISABEL",
+      "nombre_mostrar": "Sanchez de Castro Mary Isabel",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-0871-1467",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1129514839",
+      "cedula_alt": null,
+      "nombre_legal": "SANCHEZ GUETTE LILIBETH",
+      "nombre_mostrar": "Lilibeth Sánchez Güette",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0001-5044-6957",
+      "scopus_author_id": "57200420282",
+      "scopus_author_ids": [
+        "57200420282",
+        "57203159725"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1043177293",
+      "cedula_alt": null,
+      "nombre_legal": "SANCHEZ MERINO FREDY",
+      "nombre_mostrar": "Sanchez Merino Fredy",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "12532364",
+      "cedula_alt": null,
+      "nombre_legal": "SANCHEZ MORENO HERNANDO ALBERTO",
+      "nombre_mostrar": "Hernando Sánchez Moreno",
+      "facultad": "Ciencias Básicas y Biomédicas",
+      "orcid": "https://orcid.org/0000-0003-1435-1760",
+      "scopus_author_id": "57216965252",
+      "scopus_author_ids": [
+        "57216965252",
+        "57216970906",
+        "57208079979"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "43632277",
+      "cedula_alt": null,
+      "nombre_legal": "SANCHEZ SANCHEZ PAOLA ANDREA",
+      "nombre_mostrar": "Paola Andrea Sánchez Sánchez",
+      "facultad": "Facultad de Ingenierías",
+      "orcid": "https://orcid.org/0000-0002-3320-016X",
+      "scopus_author_id": "57195282095",
+      "scopus_author_ids": [
+        "57195282095"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1140867162",
+      "cedula_alt": null,
+      "nombre_legal": "SANCHEZ VILLEGAS MILGEN JOSE",
+      "nombre_mostrar": "Sanchez Villegas Milgen Jose",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57217042655",
+      "scopus_author_ids": [
+        "57217042655"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32682416",
+      "cedula_alt": null,
+      "nombre_legal": "SANDOVAL CAMACHO YANETH SORAIDA",
+      "nombre_mostrar": "Sandoval Camacho Yaneth Soraida",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-6179-0590",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1090452364",
+      "cedula_alt": null,
+      "nombre_legal": "SANDRA JOHANNA DURAN RONDON",
+      "nombre_mostrar": "Sandra Johanna Duran Rondon",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72293262",
+      "cedula_alt": null,
+      "nombre_legal": "SANMARTIN MENDOZA PAUL ADOLFO",
+      "nombre_mostrar": "Paul Sanmartín Mendoza",
+      "facultad": "Facultad de Ingenierías",
+      "orcid": "https://orcid.org/0000-0002-5748-2333",
+      "scopus_author_id": "57189037660",
+      "scopus_author_ids": [
+        "57189037660",
+        "57816386600",
+        "57212608010",
+        "58921410900",
+        "58286926600"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "88223351",
+      "cedula_alt": null,
+      "nombre_legal": "SANTAFE CHAUSTRE LUIS ENRIQUE",
+      "nombre_mostrar": "Santafe Chaustre Luis Enrique",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "55222762",
+      "cedula_alt": null,
+      "nombre_legal": "SARMIENTO GUTIERREZ JOANNY JUDITH",
+      "nombre_mostrar": "Sarmiento Gutierrez Joanny Judith",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57211969576",
+      "scopus_author_ids": [
+        "57211969576",
+        "57211804724"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1047219670",
+      "cedula_alt": null,
+      "nombre_legal": "SERJE MARTINEZ DAVID ALFONSO",
+      "nombre_mostrar": "Serje Martinez David Alfonso",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-9963-9231",
+      "scopus_author_id": "57195266523",
+      "scopus_author_ids": [
+        "57195266523"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "55303892",
+      "cedula_alt": null,
+      "nombre_legal": "SIERRA CRISSON ELOISA MARGARITA",
+      "nombre_mostrar": "Sierra Crisson Eloisa Margarita",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32706052",
+      "cedula_alt": null,
+      "nombre_legal": "SILVA TORRES VIVIANA",
+      "nombre_mostrar": "Silva Torres Viviana",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-1369-4534",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "79334105",
+      "cedula_alt": null,
+      "nombre_legal": "SILVERA ARENAS ANTONIO JOSE",
+      "nombre_mostrar": "Silvera Arenas Antonio Jose",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "55226156",
+      "cedula_alt": null,
+      "nombre_legal": "SOLANO GALINDO SARAKARINA",
+      "nombre_mostrar": "Solano Galindo Sarakarina",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-3966-0973",
+      "scopus_author_id": "58865762600",
+      "scopus_author_ids": [
+        "58865762600"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1140865252",
+      "cedula_alt": null,
+      "nombre_legal": "SOTO DIAZ ROOSVEL",
+      "nombre_mostrar": "Roosvel Soto Díaz",
+      "facultad": "Facultad de Ingenierías",
+      "orcid": null,
+      "scopus_author_id": "57224412819",
+      "scopus_author_ids": [
+        "57224412819"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "55313326",
+      "cedula_alt": null,
+      "nombre_legal": "SOTO VARELA ZAMIRA ELENA",
+      "nombre_mostrar": "Zamira Soto Varela",
+      "facultad": "Ciencias Básicas y Biomédicas",
+      "orcid": "https://orcid.org/0000-0002-0369-1017",
+      "scopus_author_id": "36624607600",
+      "scopus_author_ids": [
+        "36624607600",
+        "57811749000"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "88232040",
+      "cedula_alt": null,
+      "nombre_legal": "SUAREZ ESPITIA LUIS ARNULFO",
+      "nombre_mostrar": "Suarez Espitia Luis Arnulfo",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32759172",
+      "cedula_alt": null,
+      "nombre_legal": "SUAREZ PALACIO DAMARIS DEL SOCORRO",
+      "nombre_mostrar": "Suarez Palacio Damaris del Socorro",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-8227-216X",
+      "scopus_author_id": "56656345300",
+      "scopus_author_ids": [
+        "56656345300",
+        "57193745610",
+        "57196008613"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "32689418",
+      "cedula_alt": null,
+      "nombre_legal": "SUAREZ VILLA MARIELA ELISA",
+      "nombre_mostrar": "Suarez Villa Mariela Elisa",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-3489-5450",
+      "scopus_author_id": "56960457000",
+      "scopus_author_ids": [
+        "56960457000",
+        "57210845734",
+        "58020551800"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1045674873",
+      "cedula_alt": null,
+      "nombre_legal": "TABORDA FONTALVO JULIE MELISSA",
+      "nombre_mostrar": "Taborda Fontalvo Julie Melissa",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-5442-6459",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32690712",
+      "cedula_alt": null,
+      "nombre_legal": "TAFUR CASTILLO JANERY DEL SOCORRO",
+      "nombre_mostrar": "Tafur Castillo Janery del Socorro",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-5808-5495",
+      "scopus_author_id": "56960499500",
+      "scopus_author_ids": [
+        "56960499500",
+        "57218719384"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "22476510",
+      "cedula_alt": null,
+      "nombre_legal": "TORRES ANAYA MARICELA",
+      "nombre_mostrar": "Torres Anaya Maricela",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-4108-9569",
+      "scopus_author_id": "57206783766",
+      "scopus_author_ids": [
+        "57206783766"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72008579",
+      "cedula_alt": null,
+      "nombre_legal": "TORRES AVILA JOSE FERNANDO",
+      "nombre_mostrar": "Torres Avila Jose Fernando",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-3951-0214",
+      "scopus_author_id": "35073186400",
+      "scopus_author_ids": [
+        "35073186400"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "88241632",
+      "cedula_alt": null,
+      "nombre_legal": "TORRES BAYONA CARLOS HERNAN",
+      "nombre_mostrar": "Torres Bayona Carlos Hernan",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57904059700",
+      "scopus_author_ids": [
+        "57904059700"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "27005423",
+      "cedula_alt": null,
+      "nombre_legal": "TORRES BRITO MARCELA ALEJANDRA",
+      "nombre_mostrar": "Torres Brito Marcela Alejandra",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "22736474",
+      "cedula_alt": null,
+      "nombre_legal": "TORRES SALAZAR PRINCE LUZ",
+      "nombre_mostrar": "Prince Luz Torres Salazar",
+      "facultad": "Administración y Negocios",
+      "orcid": "https://orcid.org/0000-0002-6380-4933",
+      "scopus_author_id": "57195605103",
+      "scopus_author_ids": [
+        "57195605103"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "14316390",
+      "cedula_alt": null,
+      "nombre_legal": "URIBE URAN CARLOS MARIO",
+      "nombre_mostrar": "Uribe Uran Carlos Mario",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-3358-5706",
+      "scopus_author_id": "57209419237",
+      "scopus_author_ids": [
+        "57209419237",
+        "57216571747"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "19474082",
+      "cedula_alt": null,
+      "nombre_legal": "URINA TRIANA MANUEL ELISEO",
+      "nombre_mostrar": "Urina Triana Manuel Eliseo",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57189383662",
+      "scopus_author_ids": [
+        "57221300111",
+        "57189383662"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "19345831",
+      "cedula_alt": null,
+      "nombre_legal": "URINA TRIANA MIGUEL ALBERTO",
+      "nombre_mostrar": "Miguel Urina Triana",
+      "facultad": "Ciencias de la Salud",
+      "orcid": "https://orcid.org/0000-0001-6003-4622",
+      "scopus_author_id": "6506505835",
+      "scopus_author_ids": [
+        "6506505835",
+        "57203934465",
+        "59480483100"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "79913717",
+      "cedula_alt": null,
+      "nombre_legal": "VALBUENA PRADA OSCAR",
+      "nombre_mostrar": "Valbuena Prada Oscar",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-3080-8839",
+      "scopus_author_id": "57194174928",
+      "scopus_author_ids": [
+        "57194174928"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "60348940",
+      "cedula_alt": null,
+      "nombre_legal": "VALERO DIAZ BRENDA MARIA",
+      "nombre_mostrar": "Valero Diaz Brenda Maria",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-6800-4479",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "78692173",
+      "cedula_alt": null,
+      "nombre_legal": "VALLE ROBLES JULIO ENRIQUE",
+      "nombre_mostrar": "Valle Robles Julio Enrique",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1045689521",
+      "cedula_alt": null,
+      "nombre_legal": "VALLEJO PALACIO ERIKA LORENA",
+      "nombre_mostrar": "Vallejo Palacio Erika Lorena",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "60393890",
+      "cedula_alt": null,
+      "nombre_legal": "VARGAS ANGULO SANDRA MILENA",
+      "nombre_mostrar": "Sandra Milena Vargas Angulo",
+      "facultad": "Ciencias Jurídicas y Sociales",
+      "orcid": "https://orcid.org/0000-0001-7091-4092",
+      "scopus_author_id": "57200414062",
+      "scopus_author_ids": [
+        "57200414062"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "5417295",
+      "cedula_alt": null,
+      "nombre_legal": "VARGAS CLAVIJO ONOFRE",
+      "nombre_mostrar": "Vargas Clavijo Onofre",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "8666782",
+      "cedula_alt": null,
+      "nombre_legal": "VARGAS MANOTAS JOSE ENRIQUE",
+      "nombre_mostrar": "Jose Vargas Manotas",
+      "facultad": "Ciencias de la Salud",
+      "orcid": null,
+      "scopus_author_id": "59434310500",
+      "scopus_author_ids": [
+        "59434310500"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1118847984",
+      "cedula_alt": null,
+      "nombre_legal": "VEGA FUENTES MARCO JOSE",
+      "nombre_mostrar": "Vega Fuentes Marco Jose",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "19234768",
+      "cedula_alt": null,
+      "nombre_legal": "VEGA LLAMAS RODOLFO",
+      "nombre_mostrar": "Vega Llamas Rodolfo",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-8222-0626",
+      "scopus_author_id": "57221308466",
+      "scopus_author_ids": [
+        "57221308466"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "22810972",
+      "cedula_alt": null,
+      "nombre_legal": "VEGA SAMPAYO YOLANDA",
+      "nombre_mostrar": "Yolanda Vega Sampayo",
+      "facultad": "Administración y Negocios",
+      "orcid": "https://orcid.org/0000-0002-4622-7257",
+      "scopus_author_id": "57219910182",
+      "scopus_author_ids": [
+        "57219910182"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32698782",
+      "cedula_alt": null,
+      "nombre_legal": "VERA BRAND JULIETA",
+      "nombre_mostrar": "Vera Brand Julieta",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": "57210847797",
+      "scopus_author_ids": [
+        "57210847797"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "617361",
+      "cedula_alt": null,
+      "nombre_legal": "VERA MIGUEL ANGEL",
+      "nombre_mostrar": "Miguel Ángel Vera",
+      "facultad": "Ciencias Básicas y Biomédicas",
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1064984277",
+      "cedula_alt": null,
+      "nombre_legal": "VERDEZA VILLALOBOS ARNALDO",
+      "nombre_mostrar": "Verdeza Villalobos Arnaldo",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-5147-2417",
+      "scopus_author_id": "55813743500",
+      "scopus_author_ids": [
+        "55813743500",
+        "57212620418"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "45761730",
+      "cedula_alt": null,
+      "nombre_legal": "VERENA BERNARDA RAMÍREZ MORALES",
+      "nombre_mostrar": "Verena Bernarda Ramírez Morales",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1140859115",
+      "cedula_alt": null,
+      "nombre_legal": "VICTOR ANDRES MEZA RODRIGUEZ",
+      "nombre_mostrar": "Victor Andres Meza Rodriguez",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-4948-8257",
+      "scopus_author_id": "57209711991",
+      "scopus_author_ids": [
+        "57209711991"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "12191535",
+      "cedula_alt": null,
+      "nombre_legal": "VIDARTE CLAROS JOSE ARMANDO",
+      "nombre_mostrar": "Vidarte Claros Jose Armando",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "72193873",
+      "cedula_alt": null,
+      "nombre_legal": "VILLALBA VILLADIEGO ANUAR ANTONIO",
+      "nombre_mostrar": "Villalba Villadiego Anuar Antonio",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0002-5536-1773",
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "73088632",
+      "cedula_alt": null,
+      "nombre_legal": "VILLAMIL GOMEZ WILMER ERNESTO",
+      "nombre_mostrar": "Wilmer Ernesto Villamil-Gómez",
+      "facultad": "Ciencias de la Salud",
+      "orcid": null,
+      "scopus_author_id": "13604798600",
+      "scopus_author_ids": [
+        "13604798600"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "88204763",
+      "cedula_alt": null,
+      "nombre_legal": "VILLAMIZAR GARCIA LUIS HUMBERTO",
+      "nombre_mostrar": "Villamizar Garcia Luis Humberto",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-0352-5251",
+      "scopus_author_id": "58399544800",
+      "scopus_author_ids": [
+        "58399544800"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1140842940",
+      "cedula_alt": null,
+      "nombre_legal": "VILLANUEVA CANTILLO JEYMS",
+      "nombre_mostrar": "Villanueva Cantillo Jeyms",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-2403-4806",
+      "scopus_author_id": "57217222943",
+      "scopus_author_ids": [
+        "57217222943",
+        "57221314396"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "3906382",
+      "cedula_alt": null,
+      "nombre_legal": "VILLARREAL GONZALEZ REYNALDO FARID",
+      "nombre_mostrar": "Villarreal Gonzalez Reynaldo Farid",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-7346-2589",
+      "scopus_author_id": "57202912173",
+      "scopus_author_ids": [
+        "57202912173",
+        "57215588262",
+        "58082171000"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1042444782",
+      "cedula_alt": null,
+      "nombre_legal": "VILLAZON VILLARREAL HECTOR DAVID",
+      "nombre_mostrar": "Villazon Villarreal Hector David",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "27592816",
+      "cedula_alt": null,
+      "nombre_legal": "VIVIAN VANESSA ARENAS VILLAMIZAR",
+      "nombre_mostrar": "Vivian Vanessa Arenas Villamizar",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-0295-4302",
+      "scopus_author_id": "57215988040",
+      "scopus_author_ids": [
+        "57215988040"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "63481528",
+      "cedula_alt": null,
+      "nombre_legal": "YANETH PEÑARANDA PEDRAZA",
+      "nombre_mostrar": "Yaneth Peñaranda Pedraza",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "32896308",
+      "cedula_alt": null,
+      "nombre_legal": "YAÑEZ TORREGROZA ZULEIMA ISABEL",
+      "nombre_mostrar": "Yañez Torregroza Zuleima Isabel",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0003-3187-8708",
+      "scopus_author_id": "55311526300",
+      "scopus_author_ids": [
+        "55311526300",
+        "57209685178"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "45691896",
+      "cedula_alt": null,
+      "nombre_legal": "YEPES JIMENEZ ISABEL CRISTINA",
+      "nombre_mostrar": "Isabel Yepes Jimenez",
+      "facultad": "Administración y Negocios",
+      "orcid": null,
+      "scopus_author_id": "58941249200",
+      "scopus_author_ids": [
+        "58941249200"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1090368492",
+      "cedula_alt": null,
+      "nombre_legal": "YORLEY ADRIANA MORA URBINA",
+      "nombre_mostrar": "Yorley Adriana Mora Urbina",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "79833392",
+      "cedula_alt": null,
+      "nombre_legal": "YOSA REYES JUVENAL",
+      "nombre_mostrar": "Juvenal Yosa Reyes",
+      "facultad": "Ciencias Básicas y Biomédicas",
+      "orcid": "https://orcid.org/0000-0002-6492-2640",
+      "scopus_author_id": "26030773200",
+      "scopus_author_ids": [
+        "26030773200",
+        "58671796200"
+      ],
+      "multiples_perfiles_scopus": true
+    },
+    {
+      "cedula": "1060238259",
+      "cedula_alt": null,
+      "nombre_legal": "YURY TENORIO MELENJE",
+      "nombre_mostrar": "Yury Tenorio Melenje",
+      "facultad": null,
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "40928243",
+      "cedula_alt": null,
+      "nombre_legal": "ZABALETA DE ARMAS MILENA ISABEL",
+      "nombre_mostrar": "Zabaleta de Armas Milena Isabel",
+      "facultad": null,
+      "orcid": "https://orcid.org/0000-0001-7890-2838",
+      "scopus_author_id": "57196095724",
+      "scopus_author_ids": [
+        "57196095724"
+      ],
+      "multiples_perfiles_scopus": false
+    },
+    {
+      "cedula": "1090421798",
+      "cedula_alt": null,
+      "nombre_legal": "ZULY GABRIELA SEQUEDA SANABRIA",
+      "nombre_mostrar": "Zuly Gabriela Sequeda Sanabria",
+      "facultad": "Ciencias Jurídicas y Sociales",
+      "orcid": null,
+      "scopus_author_id": null,
+      "scopus_author_ids": [],
+      "multiples_perfiles_scopus": false
+    }
+  ]
+}

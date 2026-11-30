@@ -58,6 +58,42 @@ export default function JournalPredatoryChecker({
   const [responsibilityAccepted, setResponsibilityAccepted] = useState(initialResponsibilityAccepted);
   const [showProtocolGuide, setShowProtocolGuide] = useState(!compact);
   const [saving, setSaving] = useState(false);
+  const [liveLookupQuery, setLiveLookupQuery] = useState(initialIssn || initialJournalName || '');
+  const [liveLookupBusy, setLiveLookupBusy] = useState(false);
+  const [liveJournalInfo, setLiveJournalInfo] = useState<any | null>(null);
+  const [liveLookupError, setLiveLookupError] = useState<string | null>(null);
+
+  const handleLiveScopusCheck = async () => {
+    const q = (liveLookupQuery || issn || journalName).trim();
+    if (!q) return;
+    setLiveLookupBusy(true);
+    setLiveLookupError(null);
+    try {
+      const res = await fetch(`/api/live-sync?action=lookup-journal&query=${encodeURIComponent(q)}`);
+      const data = await res.json();
+      if (!res.ok || !data.found) {
+        setLiveJournalInfo(null);
+        setLiveLookupError('No se encontraron registros en Scopus, DOAJ ni OpenAlex para ese ISSN o título. Revise ortografía o verifique posible revista no indexada.');
+        return;
+      }
+      setLiveJournalInfo(data);
+      if (data.title) setJournalName(data.title);
+      if (data.publisher) setPublisher(data.publisher);
+      if (data.issnOnline || data.issnPrint) setIssn(data.issnOnline || data.issnPrint);
+      if (data.quartile) setQuartile(data.quartile as QuartileType);
+
+      // Auto-populate Q6 (Active in Whitelists: Scopus / DOAJ) & Q11 (Volume Inflation in SCImago)
+      setAnswers((prev) => ({
+        ...prev,
+        Q6: data.scopusActive || data.inDoaj ? 'SI' : data.inScopus && !data.scopusActive ? 'NO' : prev.Q6,
+        ...(data.totalDocsYear != null ? { Q11: data.volumeInflationAlert ? 'SI' : 'NO' } : {}),
+      }));
+    } catch {
+      setLiveLookupError('Error de conexión al consultar Elsevier Scopus / DOAJ.');
+    } finally {
+      setLiveLookupBusy(false);
+    }
+  };
 
   const answeredCount = Object.keys(answers).length;
   const evaluation = useMemo(
@@ -229,6 +265,134 @@ export default function JournalPredatoryChecker({
                 <div style={{ fontSize: '11.5px', color: '#475569', lineHeight: 1.45 }}>{s.desc}</div>
               </div>
             ))}
+          </div>
+        )}
+      </div>
+
+      {/* Consulta Automática en Vivo (API Oficial Elsevier Scopus + DOAJ + OpenAlex) */}
+      <div
+        style={{
+          background: 'linear-gradient(135deg, #FFF7ED 0%, #FFFFFF 100%)',
+          borderRadius: '16px',
+          border: '1px solid #FDBA74',
+          padding: '18px 20px',
+          boxShadow: '0 2px 10px rgba(234, 88, 12, 0.06)',
+        }}
+      >
+        <div style={{ fontSize: '14px', fontWeight: 800, color: '#9A3412', marginBottom: '4px' }}>
+          🔬 Consulta Automática en Tiempo Real — API Oficial Elsevier Scopus + DOAJ + OpenAlex
+        </div>
+        <p style={{ margin: '0 0 10px', fontSize: '12px', color: '#7C2D12' }}>
+          Ingrese el ISSN (recomendado, ej. 0959-6526 o 0124-0137) o el nombre exacto de la revista para verificar automáticamente cobertura activa en Scopus, CiteScore, SJR, cuartil oficial y registro DOAJ.
+        </p>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <input
+            value={liveLookupQuery}
+            onChange={(e) => setLiveLookupQuery(e.target.value)}
+            placeholder="ISSN (ej. 2045-2322) o título exacto de la revista..."
+            style={{ flex: 1, minWidth: '240px', padding: '9px 12px', borderRadius: '10px', border: '1px solid #FDBA74', fontSize: '13px', background: 'white' }}
+          />
+          <button
+            type="button"
+            disabled={liveLookupBusy}
+            onClick={handleLiveScopusCheck}
+            style={{
+              padding: '9px 16px',
+              borderRadius: '10px',
+              border: 'none',
+              background: '#EA580C',
+              color: 'white',
+              fontSize: '13px',
+              fontWeight: 800,
+              cursor: 'pointer',
+            }}
+          >
+            {liveLookupBusy ? 'Verificando en Scopus...' : 'Verificar en Scopus + DOAJ'}
+          </button>
+        </div>
+
+        {liveLookupError && (
+          <div style={{ marginTop: '10px', padding: '10px 12px', borderRadius: '10px', background: '#FEF2F2', border: '1px solid #FECACA', color: '#991B1B', fontSize: '12px', fontWeight: 700 }}>
+            ⚠️ {liveLookupError}
+          </div>
+        )}
+
+        {liveJournalInfo && (
+          <div
+            style={{
+              marginTop: '12px',
+              padding: '12px 14px',
+              borderRadius: '12px',
+              background: liveJournalInfo.scopusDiscontinuedWarning ? '#FEF2F2' : '#ECFDF5',
+              border: `1px solid ${liveJournalInfo.scopusDiscontinuedWarning ? '#EF4444' : '#10B981'}`,
+              fontSize: '12.5px',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '6px' }}>
+              <div style={{ fontWeight: 800, color: '#0F172A', fontSize: '14px' }}>
+                {liveJournalInfo.title}{' '}
+                <span style={{ fontSize: '11px', padding: '2px 8px', borderRadius: '99px', background: liveJournalInfo.scopusActive ? '#059669' : '#64748B', color: 'white', marginLeft: '6px' }}>
+                  {liveJournalInfo.scopusActive
+                    ? `SCOPUS ACTIVA · ${liveJournalInfo.scimagoQuartile ? `SCImago ${liveJournalInfo.scimagoQuartile}` : `CiteScore ${liveJournalInfo.quartile}`}`
+                    : liveJournalInfo.inScopus
+                    ? 'DESCONTINUADA EN SCOPUS'
+                    : 'NO INDEXADA EN SCOPUS'}
+                </span>
+                {liveJournalInfo.openAccessDiamond && (
+                  <span style={{ fontSize: '11px', padding: '2px 8px', borderRadius: '99px', background: '#7C3AED', color: 'white', marginLeft: '6px' }}>
+                    💎 Diamante ($0 APC)
+                  </span>
+                )}
+                {liveJournalInfo.inDoaj && (
+                  <span style={{ fontSize: '11px', padding: '2px 8px', borderRadius: '99px', background: '#0284C7', color: 'white', marginLeft: '6px' }}>
+                    ✓ DOAJ
+                  </span>
+                )}
+              </div>
+              <div style={{ display: 'flex', gap: '10px' }}>
+                {liveJournalInfo.scimagoUrl && (
+                  <a href={liveJournalInfo.scimagoUrl} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 800, color: '#C2410C', fontSize: '12px' }}>
+                    Ficha SCImago ↗
+                  </a>
+                )}
+                {liveJournalInfo.scopusUrl && (
+                  <a href={liveJournalInfo.scopusUrl} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 800, color: '#0369A1', fontSize: '12px' }}>
+                    Ficha Scopus ↗
+                  </a>
+                )}
+              </div>
+            </div>
+            {liveJournalInfo.scopusDiscontinuedWarning && (
+              <div style={{ color: '#B91C1C', fontWeight: 800, marginBottom: '6px' }}>{liveJournalInfo.scopusDiscontinuedWarning}</div>
+            )}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px', color: '#334155' }}>
+              <span><strong>Editorial:</strong> {liveJournalInfo.publisher}</span>
+              {liveJournalInfo.scimagoQuartile && (
+                <span><strong>Cuartil Oficial SCImago ({liveJournalInfo.scimagoYear}):</strong> {liveJournalInfo.scimagoQuartile}</span>
+              )}
+              {liveJournalInfo.coverageYears && <span><strong>Cobertura Scopus:</strong> {liveJournalInfo.coverageYears}</span>}
+              {liveJournalInfo.citeScoreCurrent != null && (
+                <span><strong>CiteScore ({liveJournalInfo.citeScoreCurrentYear}):</strong> {liveJournalInfo.citeScoreCurrent}</span>
+              )}
+              {liveJournalInfo.citeScoreTracker != null && (
+                <span><strong>Tracker ({liveJournalInfo.citeScoreTrackerYear}):</strong> {liveJournalInfo.citeScoreTracker}</span>
+              )}
+              {liveJournalInfo.sjr != null && <span><strong>SJR:</strong> {liveJournalInfo.sjr}</span>}
+              {liveJournalInfo.snip != null && <span><strong>SNIP:</strong> {liveJournalInfo.snip}</span>}
+              {liveJournalInfo.totalDocsYear != null && (
+                <span><strong>Docs SCImago ({liveJournalInfo.scimagoYear} / 3 años):</strong> {liveJournalInfo.totalDocsYear} / {liveJournalInfo.totalDocs3Years}</span>
+              )}
+              {liveJournalInfo.hIndex != null && <span><strong>H-Index:</strong> {liveJournalInfo.hIndex}</span>}
+            </div>
+            {Array.isArray(liveJournalInfo.scimagoCategories) && liveJournalInfo.scimagoCategories.length > 0 && (
+              <div style={{ marginTop: '8px', display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                {liveJournalInfo.scimagoCategories.map((c: any) => (
+                  <span key={`${c.name}-${c.quartile}`} style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '6px', background: 'rgba(15,23,42,0.06)', color: '#1E293B' }}>
+                    {c.name}: <strong>{c.quartile}</strong>
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>

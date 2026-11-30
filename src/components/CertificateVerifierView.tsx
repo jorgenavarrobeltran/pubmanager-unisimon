@@ -28,6 +28,7 @@ interface VerifiedCertificate {
   issueDate: string;
   signerName: string;
   signerRole: string;
+  bongaUrl?: string | null;
 }
 
 export default function CertificateVerifierView({ initialCode = '' }: { initialCode?: string }) {
@@ -256,6 +257,30 @@ export default function CertificateVerifierView({ initialCode = '' }: { initialC
                 {cert.bookContainerTitle && (
                   <div style={{ fontSize: '13px', color: '#475569', marginTop: '4px' }}>
                     <strong>Libro contenedor:</strong> {cert.bookContainerTitle}
+                  </div>
+                )}
+                {cert.bongaUrl && (
+                  <div style={{ marginTop: '10px' }}>
+                    <a
+                      href={cert.bongaUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '7px',
+                        padding: '7px 14px',
+                        borderRadius: '10px',
+                        background: '#F0FDF4',
+                        border: '1.5px solid #86EFAC',
+                        color: '#15803D',
+                        fontSize: '12.5px',
+                        fontWeight: 800,
+                        textDecoration: 'none',
+                      }}
+                    >
+                      📚 Consultar Obra en Repositorio Institucional Bonga <ExternalLink size={13} />
+                    </a>
                   </div>
                 )}
               </div>

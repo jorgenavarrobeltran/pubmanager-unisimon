@@ -86,21 +86,15 @@ export interface JornadaEdition {
   suggestions: string[];
 }
 
+import { normalizeUnisimonFaculty } from './unisimonFaculties';
+
 function cleanText(s: any): string {
   return String(s ?? '').replace(/\s+/g, ' ').replace(/\.$/, '').trim();
 }
 
 export function normalizeFacultyName(f: any): string {
   const raw = cleanText(f);
-  const low = raw.toLowerCase();
-  if (low.includes('salud')) return 'Facultad de Ciencias de la Salud';
-  if (low.includes('jurídic') || low.includes('juridic')) return 'Facultad de Ciencias Jurídicas y Sociales';
-  if (low.includes('administraci')) return 'Facultad de Administración y Negocios';
-  if (low.includes('vicerrector')) return 'Vicerrectoría de Investigación, Extensión e Innovación';
-  if (low.includes('ingenier')) return 'Facultad de Ingenierías';
-  if (low.includes('sociales y humanas')) return 'Departamento de Ciencias Sociales y Humanas';
-  if (low.includes('básicas') || low.includes('basicas') || low.includes('biomédic')) return 'Facultad de Ciencias Básicas y Biomédicas';
-  return raw || 'Sin especificar';
+  return normalizeUnisimonFaculty(raw, '', { allowTransversal: true, fallback: 'Sin especificar' });
 }
 
 function pickField(row: Record<string, any>, patterns: RegExp[]): string {

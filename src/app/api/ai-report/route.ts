@@ -2,11 +2,16 @@ import { GoogleGenAI } from '@google/genai';
 import { NextRequest } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
-import initialAPCData from '@/lib/apc-initial-data.json';
 import scopusBenchmark from '@/lib/scopus-benchmark.json';
-import initialTranslationsData from '@/lib/translations-initial-data.json';
-import initialJornadasStore from '@/lib/jornadas-initial-data.json';
 import { loadArticlesStore } from '@/lib/articlesCloudStore';
+import {
+  getLiveScopusBenchmark,
+  loadApcCloudStore,
+  loadTranslationsCloudStore,
+  loadEditorsSchoolStore,
+  loadCompilatioStore,
+  loadFinancesDatawaveStore,
+} from '@/lib/liveDataEngine';
 
 /* ─── Helpers to paginate past 1000-row PostgREST limit ─── */
 async function fetchAll(supabase: any, table: string, select: string) {
@@ -147,28 +152,74 @@ async function getJournalsData(supabase: any) {
 }
 
 async function getFinancesData(supabase: any, yearFrom: number, yearTo: number) {
-  const { data: expenses, error } = await supabase.from('expenses').select('*');
-  if (error) console.error('getFinancesData:', error.message);
-  if (!expenses) return { gastos: [] };
+  const [dw, { data: extServices }] = await Promise.all([
+    loadFinancesDatawaveStore().catch(() => ({
+      costCenter: { code: '340201008', name: 'DEPARTAMENTO DE PUBLICACIONES', campus: 'Barranquilla' },
+      budgetExecution2026: [],
+      monthlyExecution2026: [],
+      purchaseOrders: [],
+      providersSummary: [],
+    })),
+    supabase.from('external_services').select('*'),
+  ]);
 
-  const filtered = expenses.filter((e: any) => {
-    const year = new Date(e.date).getFullYear();
-    return year >= yearFrom && year <= yearTo;
-  });
-
+  const posInRange = (dw.purchaseOrders || []).filter((p: any) => p.year >= yearFrom && p.year <= yearTo);
   const byCategory: Record<string, number> = {};
-  const byYear: Record<number, number> = {};
-  for (const e of filtered) {
-    byCategory[e.category] = (byCategory[e.category] || 0) + (e.amount || 0);
-    const y = new Date(e.date).getFullYear();
-    byYear[y] = (byYear[y] || 0) + (e.amount || 0);
+  const byYear: Record<number, { ordenes_unicas: number; lineas: number; valor_cop: number }> = {};
+  const yearOrderSets = new Map<number, Set<string>>();
+
+  for (const p of posInRange) {
+    const cat = p.editorialCategory || 'Otro';
+    byCategory[cat] = Math.round((byCategory[cat] || 0) + (p.amount || 0));
+    const y = Number(p.year || 2026);
+    byYear[y] ??= { ordenes_unicas: 0, lineas: 0, valor_cop: 0 };
+    byYear[y].lineas += 1;
+    byYear[y].valor_cop = Math.round(byYear[y].valor_cop + (p.amount || 0));
+    const s = yearOrderSets.get(y) || new Set<string>();
+    s.add(String(p.poNumber));
+    yearOrderSets.set(y, s);
+  }
+  for (const [y, s] of yearOrderSets.entries()) {
+    if (byYear[y]) byYear[y].ordenes_unicas = s.size;
   }
 
+  const funcAccs = (dw.budgetExecution2026 || []).filter((a: any) => a.budgetGroup === 'GASTOS DE FUNCIONAMIENTO');
+  const persAccs = (dw.budgetExecution2026 || []).filter((a: any) => a.budgetGroup === 'GASTOS DE PERSONAL');
+  const totalApproved2026 = Math.round((dw.budgetExecution2026 || []).reduce((s: number, a: any) => s + (a.approvedBudget || 0), 0));
+  const totalExecuted2026 = Math.round((dw.budgetExecution2026 || []).reduce((s: number, a: any) => s + (a.executedTotal || 0), 0));
+
   return {
-    total_gastos: filtered.reduce((s: number, e: any) => s + (e.amount || 0), 0),
-    num_transacciones: filtered.length,
-    gastos_por_categoria: byCategory,
-    gastos_por_año: byYear,
+    fuente_oficial: 'DataWave — Bodega Financiera Universidad Simón Bolívar (Centro de Costo 340201008 — Departamento de Publicaciones)',
+    ejecucion_presupuestal_2026: {
+      presupuesto_total_aprobado_cop: totalApproved2026,
+      total_ejecutado_ene_nov_cop: totalExecuted2026,
+      porcentaje_ejecucion_global: totalApproved2026 > 0 ? `${((totalExecuted2026 / totalApproved2026) * 100).toFixed(1)}%` : '0%',
+      gastos_funcionamiento_aprobado_cop: Math.round(funcAccs.reduce((s: number, a: any) => s + (a.approvedBudget || 0), 0)),
+      gastos_funcionamiento_ejecutado_cop: Math.round(funcAccs.reduce((s: number, a: any) => s + (a.executedTotal || 0), 0)),
+      gastos_personal_aprobado_cop: Math.round(persAccs.reduce((s: number, a: any) => s + (a.approvedBudget || 0), 0)),
+      gastos_personal_ejecutado_cop: Math.round(persAccs.reduce((s: number, a: any) => s + (a.executedTotal || 0), 0)),
+      cuentas_contables: (dw.budgetExecution2026 || []).map((a: any) => ({
+        cuenta: `${a.accountId} - ${a.accountName}`,
+        grupo: a.budgetGroup,
+        aprobado_cop: Math.round(a.approvedBudget || 0),
+        ejecutado_cop: Math.round(a.executedTotal || 0),
+        ejecucion_pct: a.executionPct != null ? `${a.executionPct}%` : 'Sin ppto inicial específico',
+      })),
+      curva_mensual_2026: dw.monthlyExecution2026 || [],
+    },
+    ordenes_de_compra_datawave: {
+      periodo_consultado: `${yearFrom}–${yearTo}`,
+      lineas_registradas: posInRange.length,
+      ordenes_unicas: new Set(posInRange.map((p: any) => p.poNumber)).size,
+      valor_total_ordenes_cop: Math.round(posInRange.reduce((s: number, p: any) => s + (p.amount || 0), 0)),
+      por_linea_editorial: byCategory,
+      evolucion_por_año: byYear,
+      top_10_proveedores: (dw.providersSummary || []).slice(0, 10),
+    },
+    convenios_y_reportes_ferias: (extServices || []).filter((e: any) => {
+      const yr = parseInt(String(e.request_date || e.created_at || '').slice(0, 4), 10);
+      return isNaN(yr) || (yr >= yearFrom && yr <= yearTo);
+    }),
   };
 }
 
@@ -371,22 +422,36 @@ async function getTeamData(supabase: any) {
   };
 }
 
-async function getEditorsSchoolData(supabase: any) {
-  const { data: sessions, error } = await supabase.from('editors_school').select('*');
-  if (error || !sessions || sessions.length === 0) {
+async function getEditorsSchoolData(_supabase: any) {
+  const cloud = await loadEditorsSchoolStore().catch(() => ({ programMetadata: null, facultyTeam: [], editions: [], sessions: [] }));
+  const sessions = cloud.sessions || [];
+  const editions = cloud.editions || [];
+  if (sessions.length === 0 && editions.length === 0) {
     return {
       estado: 'En fase de programación y convocatoria',
       sesiones: [],
       total_sesiones: 0,
-      nota: 'Módulo Escuela de Editores recientemente inaugurado en PubManager para consolidar talleres de formación para comités editoriales, evaluadores y autores.',
+      nota: 'Módulo Escuela de Editores conectado a Supabase Cloud para consolidar talleres de formación editorial.',
     };
   }
 
   return {
     estado: 'Activo',
+    programa: cloud.programMetadata || null,
+    cuerpo_docente: (cloud.facultyTeam || []).map((f: any) => ({ nombre: f.name, rol: f.role, modulos: f.modules })),
+    resumen_cohortes: editions.map((e: any) => ({
+      cohorte: e.cohortLabel,
+      periodo: e.period,
+      inscritos_oficiales: e.officialEnrolledCount,
+      docentes_invitados: e.guestProfessorsCount,
+      certificados: e.officialCertifiedCount,
+      en_pasantia_pec: e.inPracticeCount,
+      estado: e.status,
+    })),
     total_sesiones: sessions.length,
+    sesiones_realizadas: sessions.filter((s: any) => s.status === 'Realizada').length,
     sesiones: sessions,
-    nota: 'Módulo de formación y acompañamiento pedagógico a la comunidad editorial.',
+    nota: 'Escuela de Editoras y Editores ("Donde el saber también se edita"): articulada con el Programa Institucional de Semilleros SI2 mediante la Pasantía Editorial Científica (PEC).',
   };
 }
 
@@ -412,33 +477,28 @@ function normalizeAPCResearcherName(name: string): string {
   return s.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
 }
 
-async function getAPCData(supabase: any, yearFrom: number, yearTo: number) {
-  let payments: any[] = [];
-  let budgets: any[] = [];
-
-  try {
-    const { data: pData } = await supabase.from('apc_payments').select('*');
-    if (pData && pData.length > 0) payments = pData;
-
-    const { data: bData } = await supabase.from('apc_annual_budgets').select('*');
-    if (bData && bData.length > 0) budgets = bData;
-  } catch (e) {
-    console.error('getAPCData supabase error:', e);
-  }
-
-  if (payments.length === 0 && (initialAPCData as any)?.payments) {
-    payments = (initialAPCData as any).payments;
-  }
-  if (budgets.length === 0 && (initialAPCData as any)?.budgets) {
-    budgets = (initialAPCData as any).budgets;
-  }
+async function getAPCData(_supabase: any, yearFrom: number, yearTo: number) {
+  const apcCloud = await loadApcCloudStore().catch(() => ({
+    payments: [],
+    budgets: [],
+  }));
+  const payments: any[] = apcCloud.payments || [];
+  const budgets: any[] = apcCloud.budgets || [];
+  const liveScopus = await getLiveScopusBenchmark(false).catch(() => scopusBenchmark as any);
 
   const filtered = payments.filter((p: any) => {
+    const est = String(p.estado_final || '').toUpperCase().trim();
+    if (est.includes('NO AVALAD') || est.includes('NO APROBAD') || est.includes('ANULAD') || est.includes('NO PROCEDER') || est === 'DEVUELTA') {
+      return false;
+    }
     const y = p.year || parseInt(String(p.fecha_pago || p.fecha_autorizacion || '').substring(0, 4), 10);
     return y >= yearFrom && y <= yearTo;
   });
 
   const totalInvertido = filtered.reduce((acc, p) => acc + (p.valor_pagado_pesos || 0), 0);
+  const pagadoEnFirme = filtered.filter(p => !p.es_proyectado).reduce((acc, p) => acc + (p.valor_pagado_pesos || 0), 0);
+  const proyectadoPendiente = filtered.filter(p => p.es_proyectado).reduce((acc, p) => acc + (p.valor_pagado_pesos || 0), 0);
+  const pendientesCount = filtered.filter(p => p.es_proyectado).length;
   const paidCount = filtered.filter(p => p.valor_pagado_pesos > 0).length;
   const avgCostCOP = paidCount > 0 ? Math.round(totalInvertido / paidCount) : 0;
 
@@ -524,8 +584,8 @@ async function getAPCData(supabase: any, yearFrom: number, yearTo: number) {
   const totalBolsaAsignada = budgetSummary.reduce((acc, b) => acc + b.bolsa_asignada_cop, 0);
   const totalBolsaSaldo = totalBolsaAsignada - totalInvertido;
 
-  // Scopus benchmark calculation: % de publicaciones subsidiadas con APC
-  const scopusTotals = (scopusBenchmark as any).yearlyScopusTotals as Record<string, number>;
+  // Scopus benchmark calculation: % de publicaciones subsidiadas con APC (sincronizado en vivo desde Elsevier Scopus API)
+  const scopusTotals = (liveScopus as any).yearlyScopusTotals as Record<string, number>;
   let totalScopusEnPeriodo = 0;
   for (let yr = yearFrom; yr <= yearTo; yr++) {
     totalScopusEnPeriodo += scopusTotals[yr.toString()] || 0;
@@ -551,7 +611,11 @@ async function getAPCData(supabase: any, yearFrom: number, yearTo: number) {
     resumen_periodo: {
       periodo: `${yearFrom}–${yearTo}`,
       total_articulos_apoyados: filtered.length,
-      total_inversion_apc_cop: totalInvertido,
+      articulos_pagados_en_firme: filtered.length - pendientesCount,
+      articulos_pendientes_proyectados_proxima_semana: pendientesCount,
+      total_inversion_comprometida_apc_cop: totalInvertido,
+      pagado_en_firme_cop: pagadoEnFirme,
+      proyectado_proxima_semana_cop: proyectadoPendiente,
       costo_promedio_por_paper_cop: avgCostCOP,
       ticket_minimo_cop: paidTickets.length > 0 ? Math.min(...paidTickets) : 0,
       ticket_maximo_cop: paidTickets.length > 0 ? Math.max(...paidTickets) : 0,
@@ -588,20 +652,14 @@ const trKey = (name: string) =>
     .replace(/\by equipo\b|\bequipo\b/g, '').replace(/[^a-z\s]/g, ' ')
     .split(/\s+/).filter(Boolean).sort().join(' ');
 
-async function getTranslationsData(supabase: any, yearFrom: number, yearTo: number) {
-  let orders: any[] = [];
-  let deposits: any[] = [];
-  let fuente = `Histórico ENAGO (${(initialTranslationsData as any).source_file || 'Excel'})`;
-  try {
-    const { data: oData } = await supabase.from('translation_orders').select('*');
-    if (oData && oData.length > 0) { orders = oData; fuente = 'Supabase (translation_orders)'; }
-    const { data: dData } = await supabase.from('translation_deposits').select('*');
-    if (dData && dData.length > 0) deposits = dData;
-  } catch (e) {
-    console.error('getTranslationsData supabase error:', e);
-  }
-  if (orders.length === 0) orders = (initialTranslationsData as any).orders || [];
-  if (deposits.length === 0) deposits = (initialTranslationsData as any).deposits || [];
+async function getTranslationsData(_supabase: any, yearFrom: number, yearTo: number) {
+  const trCloud = await loadTranslationsCloudStore().catch(() => ({
+    orders: [],
+    deposits: [],
+  }));
+  let orders: any[] = trCloud.orders || [];
+  let deposits: any[] = trCloud.deposits || [];
+  const fuente = 'PostgreSQL Relacional (Tabla translation_orders ENAGO UNISIL)';
 
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const fee = (o: any) => Number(o.fee_usd) || 0;
@@ -771,24 +829,45 @@ async function getTranslationsData(supabase: any, yearFrom: number, yearTo: numb
 }
 
 async function getJornadasData(yearFrom: number, yearTo: number) {
-  let editions: any[] = (initialJornadasStore as any).editions || [];
+  let editions: any[] = [];
 
-  // Try loading latest cloud-persisted store from Supabase Storage bucket 'jornadas_files'
+  // Load editions + participants directly from PostgreSQL relational tables
   try {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     if (url && key) {
       const admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
-      const { data: blob } = await admin.storage.from('jornadas_files').download('state/jornadas_store.json');
-      if (blob) {
-        const parsed = JSON.parse(await blob.text());
-        if (parsed && Array.isArray(parsed.editions) && parsed.editions.length > 0) {
-          editions = parsed.editions;
-        }
-      }
+      const [edRows, partRows] = await Promise.all([
+        fetchAll(admin, 'jornada_editions', '*'),
+        fetchAll(admin, 'jornada_participants', '*'),
+      ]);
+      editions = edRows.map((ed: any) => ({
+        ...(ed.metadata || {}),
+        id: ed.id,
+        editionNumber: ed.edition_number,
+        editionLabel: ed.edition_label,
+        year: ed.year,
+        title: ed.title,
+        status: ed.status,
+        summaryCounts: ed.summary_counts || {},
+        sessions: ed.sessions || [],
+        surveyMetrics: ed.survey_metrics || [],
+        topicClusters: ed.topic_clusters || [],
+        participants: partRows
+          .filter((p: any) => p.edition_id === ed.id)
+          .map((p: any) => ({
+            ...(p.payload || {}),
+            id: p.id,
+            documento: p.documento,
+            nombre: p.nombre,
+            facultad: p.facultad,
+            horasAcumuladas: Number(p.horas_acumuladas || 0),
+            cumpleCertificacion: Boolean(p.cumple_certificacion),
+          })),
+      }));
     }
   } catch {
-    // Fallback to seed JSON
+    // Keep empty array if query fails
   }
 
   const inRange = editions.filter((e: any) => !yearFrom || (e.year >= yearFrom && e.year <= yearTo));
@@ -999,8 +1078,22 @@ ${lengthInstructions[reportLength] || lengthInstructions.executive}`;
 }
 
 async function getArticulosData(yearFrom: number, yearTo: number) {
-  const store = await loadArticlesStore();
+  const [store, compilatio] = await Promise.all([
+    loadArticlesStore(),
+    loadCompilatioStore().catch(() => ({ software: 'Compilatio Magister+', thresholdSimilarityPct: 20, collections: [], improvementCases: [], records: [] })),
+  ]);
   const list = store.articles.filter((a) => a.year >= yearFrom && a.year <= yearTo);
+  const compRows = (compilatio.records || []).filter((r: any) => !r.year || (r.year >= yearFrom && r.year <= yearTo));
+  const compWithSim = compRows.filter((r: any) => r.similarityPct != null);
+  const compWithAi = compRows.filter((r: any) => r.aiPct != null);
+  const compApproved = compWithSim.filter((r: any) => r.similarityPct <= 20).length;
+  const compByReviewer: Record<string, number> = {};
+  const compByDocType: Record<string, number> = {};
+  for (const r of compRows) {
+    compByReviewer[r.reviewerName || 'Equipo Editorial'] = (compByReviewer[r.reviewerName || 'Equipo Editorial'] || 0) + 1;
+    compByDocType[r.docType || 'Artículo Científico'] = (compByDocType[r.docType || 'Artículo Científico'] || 0) + 1;
+  }
+
   const byFaculty: Record<string, any> = {};
   for (const a of list) {
     const key = `${a.campus} - ${a.faculty}`;
@@ -1031,7 +1124,27 @@ async function getArticulosData(yearFrom: number, yearTo: number) {
     f.inversion_apc_cop += Number(a.apcCostCOP || 0);
   }
   return {
-    total_expedientes: list.length,
+    revisiones_similitud_compilatio: {
+      software: compilatio.software || 'Compilatio Magister+',
+      meta_institucional_similitud_pct: '≤ 20%',
+      total_documentos_auditados: compRows.length,
+      documentos_con_dictamen_similitud: compWithSim.length,
+      aprobados_le_20_pct: compApproved,
+      tasa_aprobacion_similitud: compWithSim.length ? `${((compApproved / compWithSim.length) * 100).toFixed(1)}%` : '0%',
+      superaron_20_pct: compWithSim.length - compApproved,
+      promedio_similitud_textual_pct: compWithSim.length
+        ? Number((compWithSim.reduce((s: number, r: any) => s + Number(r.similarityPct || 0), 0) / compWithSim.length).toFixed(2))
+        : 0,
+      documentos_evaluados_detector_ia: compWithAi.length,
+      promedio_escritura_ia_pct: compWithAi.length
+        ? Number((compWithAi.reduce((s: number, r: any) => s + Number(r.aiPct || 0), 0) / compWithAi.length).toFixed(2))
+        : 0,
+      distribucion_por_tipo_documento: compByDocType,
+      revisiones_por_profesional_depositante: compByReviewer,
+      desglose_por_coleccion_carpeta: compilatio.collections || [],
+      casos_destacados_mejora_acompanada: compilatio.improvementCases || [],
+    },
+    total_expedientes_trazabilidad: list.length,
     resumen_por_facultad_sede: byFaculty,
     expedientes_detalle: list.slice(0, 60).map((a) => ({
       codigo: a.articleCode,
@@ -1138,8 +1251,8 @@ export async function POST(req: NextRequest) {
   const isExecutive = types.includes('executive');
   const modulesToFetch = isExecutive
     ? (effectiveRole === 'admin'
-        ? ['books', 'journals', 'apc', 'translations', 'jornadas', 'mentoring', 'finances', 'certificates', 'team']
-        : ['apc', 'translations', 'jornadas', 'mentoring', 'books', 'journals', 'certificates', 'team'])
+        ? ['articulos', 'books', 'journals', 'apc', 'translations', 'jornadas', 'editors_school', 'mentoring', 'finances', 'certificates', 'team']
+        : ['articulos', 'apc', 'translations', 'jornadas', 'mentoring', 'books', 'journals', 'certificates', 'team'])
     : types.filter(t => t !== 'custom' && t !== 'executive');
 
   await Promise.all(

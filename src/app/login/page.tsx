@@ -3,10 +3,13 @@
 import { useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
-import { Lock, Mail, Eye, EyeOff, AlertCircle } from 'lucide-react';
+import { Lock, User, Eye, EyeOff, AlertCircle, GraduationCap, Users, Building2 } from 'lucide-react';
+
+type ProfileTab = 'docente' | 'equipo' | 'facultad';
 
 export default function LoginPage() {
-  const [email, setEmail] = useState('');
+  const [profileTab, setProfileTab] = useState<ProfileTab>('docente');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
@@ -18,27 +21,65 @@ export default function LoginPage() {
     setError('');
     setLoading(true);
 
-    const supabase = createClient();
-    const { error: authError } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
-      password,
-    });
+    try {
+      const res = await fetch('/api/public/unified-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          identifier: identifier.trim(),
+          password: password.trim(),
+        }),
+      });
 
-    if (authError) {
-      setLoading(false);
-      if (authError.message.includes('Invalid login')) {
-        setError('Correo o contraseña incorrectos');
-      } else if (authError.message.includes('Email not confirmed')) {
-        setError('Tu cuenta no ha sido confirmada. Revisa tu correo.');
-      } else {
-        setError(authError.message);
+      const payload = await res.json();
+      if (!res.ok || !payload?.ok) {
+        setLoading(false);
+        setError(payload?.error || 'Usuario/cédula o contraseña incorrectos');
+        return;
       }
-      return;
-    }
 
-    router.push('/');
-    router.refresh();
+      const supabase = createClient();
+      const { error: authError } = await supabase.auth.signInWithPassword({
+        email: payload.resolvedEmail,
+        password: payload.authPassword,
+      });
+
+      if (authError) {
+        setLoading(false);
+        setError('No se pudo establecer la sesión. Verifica tus credenciales.');
+        return;
+      }
+
+      router.push(payload.redirectTo || '/mi-panel');
+      router.refresh();
+    } catch {
+      setLoading(false);
+      setError('Error de conexión al iniciar sesión.');
+    }
   };
+
+  const tabHints: Record<ProfileTab, { label: string; placeholder: string; pwdHint: string; helpText: string }> = {
+    docente: {
+      label: 'Número de Cédula o Correo Institucional',
+      placeholder: 'Ej: 32754662 o tu.correo@unisimon.edu.co',
+      pwdHint: 'Tu cédula (sin puntos) o tu clave personal',
+      helpText: 'Ingresa con tu número de cédula como usuario y contraseña inicial para consultar tus publicaciones, APC, traducciones, libros, mentorías y certificados.',
+    },
+    equipo: {
+      label: 'Cédula, Usuario o Correo del Equipo Editorial',
+      placeholder: 'Ej: juan.pinerez, 1140838199 o correo@unisimon.edu.co',
+      pwdHint: 'Tu cédula o contraseña asignada',
+      helpText: 'Acceso para Jefatura, Coordinación, Coeditores de Revistas, Gestores por Facultad, Apoyo Editorial y Editores en Jefe.',
+    },
+    facultad: {
+      label: 'Usuario o Código de Facultad / Departamento',
+      placeholder: 'Ej: salud, ingenierias, juridicas, basicas, administracion, humanas',
+      pwdHint: 'Código institucional de facultad (ej: 340204)',
+      helpText: 'Panel ejecutivo consolidado por Decanatura / Dirección con métricas de todos sus docentes, inversión APC, traducciones, Scopus y comparativo interanual.',
+    },
+  };
+
+  const hint = tabHints[profileTab];
 
   return (
     <div style={{
@@ -49,120 +90,161 @@ export default function LoginPage() {
       background: 'linear-gradient(135deg, #0a1628 0%, #1a2a4a 40%, #09843B 100%)',
       padding: '20px',
     }}>
-      {/* Background decoration */}
       <div style={{
         position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, pointerEvents: 'none',
         background: 'radial-gradient(circle at 20% 80%, rgba(9,132,59,0.15) 0%, transparent 50%), radial-gradient(circle at 80% 20%, rgba(9,132,59,0.1) 0%, transparent 50%)',
       }} />
 
       <div style={{
-        width: '100%', maxWidth: '420px', position: 'relative', zIndex: 1,
+        width: '100%', maxWidth: '460px', position: 'relative', zIndex: 1,
       }}>
         {/* Logo */}
-        <div style={{ textAlign: 'center', marginBottom: '32px' }}>
+        <div style={{ textAlign: 'center', marginBottom: '26px' }}>
           <div style={{
-            width: '72px', height: '72px', borderRadius: '18px', margin: '0 auto 16px',
+            width: '68px', height: '68px', borderRadius: '18px', margin: '0 auto 14px',
             background: 'linear-gradient(135deg, #09843B, #0aa64d)',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: '28px', fontWeight: 800, color: 'white', letterSpacing: '-1px',
+            fontSize: '26px', fontWeight: 800, color: 'white', letterSpacing: '-1px',
             boxShadow: '0 8px 32px rgba(9,132,59,0.4)',
           }}>
             PM
           </div>
           <h1 style={{
-            fontSize: '28px', fontWeight: 800, color: 'white', margin: 0, letterSpacing: '-0.5px',
+            fontSize: '27px', fontWeight: 800, color: 'white', margin: 0, letterSpacing: '-0.5px',
           }}>
-            PubManager
+            PubManager 360°
           </h1>
           <p style={{
-            fontSize: '13px', color: 'rgba(255,255,255,0.5)', marginTop: '4px',
+            fontSize: '13px', color: 'rgba(255,255,255,0.6)', marginTop: '4px',
             fontWeight: 500,
           }}>
-            Universidad Simón Bolívar — Gestión Editorial
+            Universidad Simón Bolívar — Docentes · Equipo Editorial · Facultades
           </p>
         </div>
 
         {/* Login Card */}
         <div style={{
-          background: 'rgba(255,255,255,0.07)',
+          background: 'rgba(255,255,255,0.08)',
           backdropFilter: 'blur(20px)',
           WebkitBackdropFilter: 'blur(20px)',
           borderRadius: '20px',
-          border: '1px solid rgba(255,255,255,0.12)',
-          padding: '36px',
-          boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
+          border: '1px solid rgba(255,255,255,0.14)',
+          padding: '30px 32px',
+          boxShadow: '0 20px 60px rgba(0,0,0,0.32)',
         }}>
-          <h2 style={{
-            fontSize: '18px', fontWeight: 700, color: 'white', marginBottom: '4px',
+          {/* Profile Selector Pills */}
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(3, 1fr)',
+            gap: '6px',
+            padding: '5px',
+            background: 'rgba(0,0,0,0.25)',
+            borderRadius: '12px',
+            marginBottom: '18px',
           }}>
-            Iniciar Sesión
-          </h2>
+            {[
+              { id: 'docente' as const, label: 'Docente', icon: <GraduationCap size={14} /> },
+              { id: 'equipo' as const, label: 'Equipo Pub.', icon: <Users size={14} /> },
+              { id: 'facultad' as const, label: 'Facultad', icon: <Building2 size={14} /> },
+            ].map(t => {
+              const active = profileTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => { setProfileTab(t.id); setError(''); }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    padding: '9px 8px',
+                    borderRadius: '9px',
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    background: active ? 'linear-gradient(135deg, #09843B, #0aa64d)' : 'transparent',
+                    color: active ? 'white' : 'rgba(255,255,255,0.65)',
+                    transition: 'all 0.15s',
+                  }}
+                >
+                  {t.icon}
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+
           <p style={{
-            fontSize: '13px', color: 'rgba(255,255,255,0.45)', marginBottom: '28px',
+            fontSize: '12px',
+            lineHeight: 1.45,
+            color: 'rgba(255,255,255,0.7)',
+            background: 'rgba(255,255,255,0.05)',
+            border: '1px solid rgba(255,255,255,0.09)',
+            padding: '10px 12px',
+            borderRadius: '10px',
+            marginBottom: '18px',
           }}>
-            Ingresa tus credenciales para acceder
+            {hint.helpText}
           </p>
 
           {error && (
             <div style={{
               display: 'flex', alignItems: 'center', gap: '8px',
               padding: '10px 14px', borderRadius: '10px',
-              background: 'rgba(229,57,53,0.15)', border: '1px solid rgba(229,57,53,0.3)',
-              marginBottom: '20px',
+              background: 'rgba(229,57,53,0.18)', border: '1px solid rgba(229,57,53,0.35)',
+              marginBottom: '18px',
             }}>
-              <AlertCircle size={16} color="#EF5350" style={{ flexShrink: 0 }} />
-              <span style={{ fontSize: '13px', color: '#EF5350', fontWeight: 500 }}>{error}</span>
+              <AlertCircle size={16} color="#FCA5A5" style={{ flexShrink: 0 }} />
+              <span style={{ fontSize: '12.5px', color: '#FECACA', fontWeight: 500 }}>{error}</span>
             </div>
           )}
 
           <form onSubmit={handleLogin}>
-            <div style={{ marginBottom: '16px' }}>
-              <label style={{ fontSize: '12px', fontWeight: 600, color: 'rgba(255,255,255,0.6)', display: 'block', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                Correo Electrónico
+            <div style={{ marginBottom: '15px' }}>
+              <label style={{ fontSize: '11.5px', fontWeight: 700, color: 'rgba(255,255,255,0.75)', display: 'block', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                {hint.label}
               </label>
               <div style={{ position: 'relative' }}>
-                <Mail size={16} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: 'rgba(255,255,255,0.3)' }} />
+                <User size={16} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: 'rgba(255,255,255,0.4)' }} />
                 <input
-                  type="email"
-                  value={email}
-                  onChange={e => setEmail(e.target.value)}
-                  placeholder="tu@email.com"
+                  type="text"
+                  value={identifier}
+                  onChange={e => setIdentifier(e.target.value)}
+                  placeholder={hint.placeholder}
                   required
                   autoFocus
                   style={{
                     width: '100%', padding: '12px 14px 12px 42px',
-                    background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.15)',
+                    background: 'rgba(255,255,255,0.09)', border: '1px solid rgba(255,255,255,0.18)',
                     borderRadius: '12px', color: 'white', fontSize: '14px',
                     outline: 'none', transition: 'all 0.2s',
                     boxSizing: 'border-box',
                   }}
-                  onFocus={e => { e.target.style.borderColor = 'rgba(9,132,59,0.6)'; e.target.style.background = 'rgba(255,255,255,0.12)'; }}
-                  onBlur={e => { e.target.style.borderColor = 'rgba(255,255,255,0.15)'; e.target.style.background = 'rgba(255,255,255,0.08)'; }}
                 />
               </div>
             </div>
 
-            <div style={{ marginBottom: '24px' }}>
-              <label style={{ fontSize: '12px', fontWeight: 600, color: 'rgba(255,255,255,0.6)', display: 'block', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+            <div style={{ marginBottom: '22px' }}>
+              <label style={{ fontSize: '11.5px', fontWeight: 700, color: 'rgba(255,255,255,0.75)', display: 'block', marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
                 Contraseña
               </label>
               <div style={{ position: 'relative' }}>
-                <Lock size={16} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: 'rgba(255,255,255,0.3)' }} />
+                <Lock size={16} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: 'rgba(255,255,255,0.4)' }} />
                 <input
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={e => setPassword(e.target.value)}
-                  placeholder="••••••••"
+                  placeholder={hint.pwdHint}
                   required
                   style={{
                     width: '100%', padding: '12px 42px 12px 42px',
-                    background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.15)',
+                    background: 'rgba(255,255,255,0.09)', border: '1px solid rgba(255,255,255,0.18)',
                     borderRadius: '12px', color: 'white', fontSize: '14px',
                     outline: 'none', transition: 'all 0.2s',
                     boxSizing: 'border-box',
                   }}
-                  onFocus={e => { e.target.style.borderColor = 'rgba(9,132,59,0.6)'; e.target.style.background = 'rgba(255,255,255,0.12)'; }}
-                  onBlur={e => { e.target.style.borderColor = 'rgba(255,255,255,0.15)'; e.target.style.background = 'rgba(255,255,255,0.08)'; }}
                 />
                 <button
                   type="button"
@@ -170,7 +252,7 @@ export default function LoginPage() {
                   style={{
                     position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)',
                     background: 'none', border: 'none', cursor: 'pointer', padding: '4px',
-                    color: 'rgba(255,255,255,0.4)',
+                    color: 'rgba(255,255,255,0.45)',
                   }}
                 >
                   {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -180,105 +262,40 @@ export default function LoginPage() {
 
             <button
               type="submit"
-              disabled={loading || !email || !password}
+              disabled={loading || !identifier || !password}
               style={{
-                width: '100%', padding: '14px',
+                width: '100%', padding: '13px',
                 background: loading ? 'rgba(9,132,59,0.5)' : 'linear-gradient(135deg, #09843B, #0aa64d)',
                 color: 'white', border: 'none', borderRadius: '12px',
                 fontSize: '15px', fontWeight: 700, cursor: loading ? 'wait' : 'pointer',
-                boxShadow: loading ? 'none' : '0 4px 16px rgba(9,132,59,0.3)',
+                boxShadow: loading ? 'none' : '0 4px 16px rgba(9,132,59,0.35)',
                 transition: 'all 0.2s',
-                opacity: !email || !password ? 0.6 : 1,
+                opacity: !identifier || !password ? 0.6 : 1,
               }}
             >
-              {loading ? (
-                <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
-                  <span style={{
-                    width: '16px', height: '16px', border: '2px solid rgba(255,255,255,0.3)',
-                    borderTopColor: 'white', borderRadius: '50%',
-                    animation: 'spin 0.6s linear infinite',
-                  }} />
-                  Ingresando...
-                </span>
-              ) : 'Ingresar'}
+              {loading ? 'Verificando acceso...' : 'Ingresar a Mi Panel 360°'}
             </button>
           </form>
 
-          {/* Accesos rápidos para Investigadores Docentes */}
-          <div style={{ marginTop: '22px', paddingTop: '18px', borderTop: '1px solid rgba(255,255,255,0.12)' }}>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: 'rgba(255,255,255,0.55)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '10px', textAlign: 'center' }}>
-              Portales para Investigadores y Docentes
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <a
-                href="/portal-investigador"
-                style={{
-                  display: 'block',
-                  padding: '10px 14px',
-                  borderRadius: '10px',
-                  background: 'rgba(9,132,59,0.25)',
-                  border: '1px solid rgba(16,185,129,0.45)',
-                  color: '#A7F3D0',
-                  fontSize: '12.5px',
-                  fontWeight: 700,
-                  textDecoration: 'none',
-                  textAlign: 'center',
-                }}
-              >
-                🔬 Portal de Artículos (Similitud, Traducción, APC y Reporte Metas)
-              </a>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                <a
-                  href="/verificar-revista"
-                  style={{
-                    padding: '9px 10px',
-                    borderRadius: '10px',
-                    background: 'rgba(255,255,255,0.08)',
-                    border: '1px solid rgba(255,255,255,0.14)',
-                    color: 'rgba(255,255,255,0.85)',
-                    fontSize: '11.5px',
-                    fontWeight: 600,
-                    textDecoration: 'none',
-                    textAlign: 'center',
-                  }}
-                >
-                  🛡️ Test Revistas
-                </a>
-                <a
-                  href="/solicitar-certificado"
-                  style={{
-                    padding: '9px 10px',
-                    borderRadius: '10px',
-                    background: 'rgba(255,255,255,0.08)',
-                    border: '1px solid rgba(255,255,255,0.14)',
-                    color: 'rgba(255,255,255,0.85)',
-                    fontSize: '11.5px',
-                    fontWeight: 600,
-                    textDecoration: 'none',
-                    textAlign: 'center',
-                  }}
-                >
-                  📜 Certificados
-                </a>
-              </div>
+          {/* Aviso de autenticación obligatoria */}
+          <div style={{ marginTop: '20px', paddingTop: '16px', borderTop: '1px solid rgba(255,255,255,0.12)', textAlign: 'center' }}>
+            <div style={{ fontSize: '11.5px', lineHeight: 1.5, color: 'rgba(255,255,255,0.65)' }}>
+              🔒 <strong>Inicio de sesión obligatorio para todo trámite:</strong> Similitud, Traducción ENAGO, Pago APC, Evaluación de Revista y Solicitud de Certificados Minciencias se gestionan autenticándote con tu cédula o usuario institucional.
             </div>
           </div>
         </div>
 
         <p style={{
-          textAlign: 'center', marginTop: '24px',
-          fontSize: '11px', color: 'rgba(255,255,255,0.3)',
+          textAlign: 'center', marginTop: '20px',
+          fontSize: '11px', color: 'rgba(255,255,255,0.35)',
         }}>
           © {new Date().getFullYear()} Universidad Simón Bolívar — Departamento de Publicaciones
         </p>
       </div>
 
       <style jsx>{`
-        @keyframes spin {
-          to { transform: rotate(360deg); }
-        }
         input::placeholder {
-          color: rgba(255,255,255,0.25);
+          color: rgba(255,255,255,0.32);
         }
       `}</style>
     </div>

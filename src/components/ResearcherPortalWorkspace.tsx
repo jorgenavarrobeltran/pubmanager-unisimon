@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import Link from 'next/link';
 import {
   Search,
   Plus,
@@ -9,6 +10,7 @@ import {
   Languages,
   Receipt,
   Megaphone,
+  Award,
   CheckCircle2,
   AlertTriangle,
   Clock,
@@ -41,7 +43,7 @@ export default function ResearcherPortalWorkspace({
   embeddedDocId = '',
   embeddedName = '',
 }: Props) {
-  const isEmbedded = Boolean(embeddedEmail);
+  const isEmbedded = Boolean(embeddedEmail || embeddedDocId);
 
   const [authTab, setAuthTab] = useState<'fast' | 'code' | 'login' | 'register'>('fast');
   const [lookupDocId, setLookupDocId] = useState(embeddedDocId);
@@ -65,6 +67,7 @@ export default function ResearcherPortalWorkspace({
 
   // Modals
   const [showNewArticleModal, setShowNewArticleModal] = useState(false);
+  const [showQuickJournalChecker, setShowQuickJournalChecker] = useState(false);
   const [activeServiceModal, setActiveServiceModal] = useState<{
     article: ScientificArticle;
     service: 'REVISTA' | 'SIMILITUD' | 'TRADUCCION' | 'APC' | 'REPORTE_METRIK';
@@ -80,7 +83,7 @@ export default function ResearcherPortalWorkspace({
     cvlac: '',
     googleScholar: '',
     campus: 'Barranquilla' as 'Barranquilla' | 'Cúcuta',
-    faculty: 'Facultad de Ciencias de la Salud',
+    faculty: 'Ciencias de la Salud',
     program: '',
     researchCenter: '',
     groupCode: '',
@@ -174,7 +177,7 @@ export default function ResearcherPortalWorkspace({
           authorName: r.name || embeddedName || prev.authorName,
           authorEmail: r.email || m || prev.authorEmail,
           campus: r.campus || 'Barranquilla',
-          faculty: r.faculty || 'Facultad de Ciencias de la Salud',
+          faculty: r.faculty || 'Ciencias de la Salud',
           program: r.program || '',
           groupCode: r.groupCode || '',
           groupName: r.groupName || '',
@@ -191,8 +194,9 @@ export default function ResearcherPortalWorkspace({
   );
 
   useEffect(() => {
-    if (isEmbedded && embeddedEmail) {
-      handleLookup(embeddedDocId, embeddedEmail);
+    if (isEmbedded && (embeddedDocId || embeddedEmail)) {
+      const cleanMail = embeddedEmail.endsWith('@docentes.unisimon.edu.co') ? '' : embeddedEmail;
+      handleLookup(embeddedDocId, cleanMail);
     }
   }, [isEmbedded, embeddedDocId, embeddedEmail, handleLookup]);
 
@@ -726,7 +730,10 @@ export default function ResearcherPortalWorkspace({
             <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
               <button
                 type="button"
-                onClick={() => setShowNewArticleModal(true)}
+                onClick={() => {
+                  setForm((prev) => ({ ...prev, initialService: 'NONE' }));
+                  setShowNewArticleModal(true);
+                }}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -765,6 +772,111 @@ export default function ResearcherPortalWorkspace({
                   Cambiar Investigador
                 </button>
               )}
+            </div>
+          </div>
+
+          {/* Barra Central de Solicitud Directa de Todos los Servicios Editoriales */}
+          <div
+            style={{
+              background: 'white',
+              borderRadius: '18px',
+              border: '1px solid #E2E8F0',
+              padding: '18px 22px',
+              boxShadow: '0 4px 14px rgba(15, 23, 42, 0.03)',
+            }}
+          >
+            <div style={{ fontSize: '12px', fontWeight: 800, color: '#0F172A', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '12px' }}>
+              ⚡ Solicitar Servicios Editoriales al Departamento de Publicaciones
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: '10px' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setForm((prev) => ({ ...prev, initialService: 'SIMILITUD' }));
+                  setShowNewArticleModal(true);
+                }}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: '9px', padding: '12px 14px',
+                  borderRadius: '12px', border: '1.5px solid #BFDBFE', background: '#EFF6FF',
+                  color: '#1E40AF', fontSize: '12.5px', fontWeight: 800, cursor: 'pointer', textAlign: 'left',
+                }}
+              >
+                <FileSearch size={18} style={{ flexShrink: 0 }} />
+                <span>Solicitar Similitud<br /><small style={{ fontWeight: 600, opacity: 0.85 }}>Compilatio / iThenticate ≤20%</small></span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setForm((prev) => ({ ...prev, initialService: 'TRADUCCION' }));
+                  setShowNewArticleModal(true);
+                }}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: '9px', padding: '12px 14px',
+                  borderRadius: '12px', border: '1.5px solid #C7D2FE', background: '#EEF2FF',
+                  color: '#3730A3', fontSize: '12.5px', fontWeight: 800, cursor: 'pointer', textAlign: 'left',
+                }}
+              >
+                <Languages size={18} style={{ flexShrink: 0 }} />
+                <span>Solicitar Traducción<br /><small style={{ fontWeight: 600, opacity: 0.85 }}>Traducción y Estilo ENAGO</small></span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setForm((prev) => ({ ...prev, initialService: 'APC' }));
+                  setShowNewArticleModal(true);
+                }}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: '9px', padding: '12px 14px',
+                  borderRadius: '12px', border: '1.5px solid #A7F3D0', background: '#ECFDF5',
+                  color: '#065F46', fontSize: '12.5px', fontWeight: 800, cursor: 'pointer', textAlign: 'left',
+                }}
+              >
+                <Receipt size={18} style={{ flexShrink: 0 }} />
+                <span>Solicitar Pago APC<br /><small style={{ fontWeight: 600, opacity: 0.85 }}>Financiación Q1–Q4 Scopus</small></span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowQuickJournalChecker(true)}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: '9px', padding: '12px 14px',
+                  borderRadius: '12px', border: '1.5px solid #FDE68A', background: '#FFFBEB',
+                  color: '#92400E', fontSize: '12.5px', fontWeight: 800, cursor: 'pointer', textAlign: 'left',
+                }}
+              >
+                <ShieldCheck size={18} style={{ flexShrink: 0 }} />
+                <span>Evaluar Revista<br /><small style={{ fontWeight: 600, opacity: 0.85 }}>Test Anti-Depredadoras (15 p.)</small></span>
+              </button>
+
+              <Link
+                href="/solicitar-certificado"
+                style={{
+                  display: 'flex', alignItems: 'center', gap: '9px', padding: '12px 14px',
+                  borderRadius: '12px', border: '1.5px solid #FBCFE8', background: '#FDF2F8',
+                  color: '#9D174D', fontSize: '12.5px', fontWeight: 800, textDecoration: 'none', textAlign: 'left',
+                }}
+              >
+                <Award size={18} style={{ flexShrink: 0 }} />
+                <span>Solicitar Certificado<br /><small style={{ fontWeight: 600, opacity: 0.85 }}>Avales y Certificados Minciencias</small></span>
+              </Link>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setForm((prev) => ({ ...prev, initialService: 'REPORTE_METRIK' }));
+                  setShowNewArticleModal(true);
+                }}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: '9px', padding: '12px 14px',
+                  borderRadius: '12px', border: '1.5px solid #99F6E4', background: '#F0FDFA',
+                  color: '#115E59', fontSize: '12.5px', fontWeight: 800, cursor: 'pointer', textAlign: 'left',
+                }}
+              >
+                <Megaphone size={18} style={{ flexShrink: 0 }} />
+                <span>Reportar Publicación<br /><small style={{ fontWeight: 600, opacity: 0.85 }}>Cumplimiento Metas Metri-K</small></span>
+              </button>
             </div>
           </div>
 
@@ -950,15 +1062,22 @@ export default function ResearcherPortalWorkspace({
                             </a>
                           )}
                         </div>
-                        {(!tr.active || tr.status === 'RECHAZADA_DIRECCION') && (
-                          <button
-                            type="button"
-                            onClick={() => openServiceAction(art, 'TRADUCCION')}
-                            style={{ padding: '6px 10px', borderRadius: '8px', border: 'none', background: '#4F46E5', color: 'white', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer' }}
-                          >
-                            Solicitar Traducción
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => openServiceAction(art, 'TRADUCCION')}
+                          style={{
+                            padding: '6px 10px',
+                            borderRadius: '8px',
+                            border: tr.active && tr.status !== 'RECHAZADA_DIRECCION' ? '1px solid #C7D2FE' : 'none',
+                            background: tr.active && tr.status !== 'RECHAZADA_DIRECCION' ? 'white' : '#4F46E5',
+                            color: tr.active && tr.status !== 'RECHAZADA_DIRECCION' ? '#4F46E5' : 'white',
+                            fontSize: '11.5px',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {!tr.active || tr.status === 'RECHAZADA_DIRECCION' ? 'Solicitar Traducción' : 'Solicitar / Actualizar'}
+                        </button>
                       </div>
 
                       {/* 3. Pago APC */}
@@ -976,15 +1095,26 @@ export default function ResearcherPortalWorkspace({
                             </a>
                           )}
                         </div>
-                        {(!apc.active || apc.status === 'DEVUELTO_CORRECCION') && (
-                          <button
-                            type="button"
-                            onClick={() => openServiceAction(art, 'APC')}
-                            style={{ padding: '6px 10px', borderRadius: '8px', border: 'none', background: '#09843B', color: 'white', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer' }}
-                          >
-                            {apc.status === 'DEVUELTO_CORRECCION' ? 'Subsanar Soportes APC' : 'Solicitar Pago APC'}
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => openServiceAction(art, 'APC')}
+                          style={{
+                            padding: '6px 10px',
+                            borderRadius: '8px',
+                            border: apc.active && apc.status !== 'DEVUELTO_CORRECCION' ? '1px solid #A7F3D0' : 'none',
+                            background: apc.active && apc.status !== 'DEVUELTO_CORRECCION' ? 'white' : '#09843B',
+                            color: apc.active && apc.status !== 'DEVUELTO_CORRECCION' ? '#09843B' : 'white',
+                            fontSize: '11.5px',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {apc.status === 'DEVUELTO_CORRECCION'
+                            ? 'Subsanar Soportes APC'
+                            : !apc.active
+                              ? 'Solicitar Pago APC'
+                              : 'Actualizar / Soportes APC'}
+                        </button>
                       </div>
 
                       {/* 4. Notificación Publicación / Metas Metri-K */}
@@ -1006,6 +1136,27 @@ export default function ResearcherPortalWorkspace({
                           {rep.active ? 'Actualizar DOI / Estado' : 'Notificar Publicación'}
                         </button>
                       </div>
+
+                      {/* 5. Solicitud de Certificado / Aval */}
+                      <div style={{ padding: '12px', borderRadius: '12px', background: '#FDF2F8', border: '1px solid #FBCFE8', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '8px' }}>
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 800, color: '#831843' }}>
+                            <Award size={15} color="#DB2777" /> 5. Certificado / Aval
+                          </div>
+                          <div style={{ fontSize: '11.5px', color: '#9D174D', marginTop: '4px' }}>
+                            Certificación o aval institucional Minciencias
+                          </div>
+                        </div>
+                        <Link
+                          href={`/solicitar-certificado?origin=externo&title=${encodeURIComponent(art.title)}&year=${encodeURIComponent(String(art.year || new Date().getFullYear()))}`}
+                          style={{
+                            padding: '6px 10px', borderRadius: '8px', background: '#DB2777',
+                            color: 'white', fontSize: '11.5px', fontWeight: 700, textDecoration: 'none', textAlign: 'center',
+                          }}
+                        >
+                          Solicitar Certificado →
+                        </Link>
+                      </div>
                     </div>
                   </div>
                 );
@@ -1013,6 +1164,39 @@ export default function ResearcherPortalWorkspace({
             </div>
           )}
         </>
+      )}
+
+      {/* MODAL 0: Verificador Rápido de Revistas sin crear expediente previo */}
+      {showQuickJournalChecker && (
+        <div
+          onClick={() => setShowQuickJournalChecker(false)}
+          style={{
+            position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.65)', zIndex: 1000,
+            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '18px',
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: 'white', borderRadius: '20px', width: '100%', maxWidth: '900px',
+              maxHeight: '90vh', overflowY: 'auto', padding: '24px 26px',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 900, color: '#0F172A' }}>
+                🛡️ Evaluador de Idoneidad de Revista Científica (SCImago / Scopus / DOAJ)
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowQuickJournalChecker(false)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748B' }}
+              >
+                <X size={22} />
+              </button>
+            </div>
+            <JournalPredatoryChecker />
+          </div>
+        </div>
       )}
 
       {/* MODAL 1: Crear Nuevo Expediente Único de Artículo (Cero Redundancia) */}
@@ -1127,8 +1311,61 @@ export default function ResearcherPortalWorkspace({
 
               {/* Bloque 2: Artículo, Revista, Liderazgo y Coautoría Estudiantil */}
               <div style={{ padding: '14px 16px', borderRadius: '12px', background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
-                <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#09843B', marginBottom: '10px' }}>
-                  2. DATOS DEL ARTÍCULO, REVISTA DESTINO Y COAUTORÍA
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+                  <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#09843B' }}>
+                    2. DATOS DEL ARTÍCULO, REVISTA DESTINO Y COAUTORÍA
+                  </div>
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const q = prompt('Ingrese el DOI (ej. 10.1038/s41598-026-43638-x) o el EID de Scopus (ej. 2-s2.0-85185721685):');
+                        if (!q || !q.trim()) return;
+                        const res = await fetch(`/api/live-sync?action=lookup-article&query=${encodeURIComponent(q.trim())}`);
+                        const meta = await res.json();
+                        if (!res.ok || !meta.found) {
+                          alert('No se encontró ese DOI o EID en Scopus ni Crossref.');
+                          return;
+                        }
+                        setForm((prev) => ({
+                          ...prev,
+                          title: meta.title || prev.title,
+                          journalName: meta.journalName || prev.journalName,
+                          publisher: meta.publisher || prev.publisher,
+                          issn: meta.issn || prev.issn,
+                          quartile: (meta.quartile || prev.quartile) as QuartileType,
+                        }));
+                      }}
+                      style={{ padding: '5px 10px', borderRadius: '8px', border: '1px solid #FDBA74', background: '#FFF7ED', color: '#C2410C', fontSize: '11.5px', fontWeight: 800, cursor: 'pointer' }}
+                    >
+                      🔬 Autocompletar por DOI / EID Scopus
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const q = (form.issn || form.journalName || prompt('Ingrese el ISSN o nombre de la revista destino:') || '').trim();
+                        if (!q) return;
+                        const res = await fetch(`/api/live-sync?action=lookup-journal&query=${encodeURIComponent(q)}`);
+                        const jMeta = await res.json();
+                        if (!res.ok || !jMeta.found) {
+                          alert('No se encontró esa revista en Scopus / OpenAlex.');
+                          return;
+                        }
+                        setForm((prev) => ({
+                          ...prev,
+                          journalName: jMeta.title || prev.journalName,
+                          publisher: jMeta.publisher || prev.publisher,
+                          issn: jMeta.issnOnline || jMeta.issnPrint || prev.issn,
+                          quartile: (jMeta.quartile || prev.quartile) as QuartileType,
+                          isOpenAccess: Boolean(jMeta.openAccess),
+                          journalUrl: jMeta.scopusUrl || prev.journalUrl,
+                        }));
+                      }}
+                      style={{ padding: '5px 10px', borderRadius: '8px', border: '1px solid #BAE6FD', background: '#F0F9FF', color: '#0369A1', fontSize: '11.5px', fontWeight: 800, cursor: 'pointer' }}
+                    >
+                      🔎 Verificar ISSN / Revista en Scopus
+                    </button>
+                  </div>
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '10px', marginBottom: '10px' }}>
                   <div>

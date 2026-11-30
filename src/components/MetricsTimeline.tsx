@@ -22,25 +22,59 @@ const METRIC_DEFS = [
 
 export default function MetricsTimeline() {
   const [data, setData] = useState<MetricRow[]>([]);
+  const [scholarList, setScholarList] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     async function load() {
       const supabase = createClient();
-      const { data: raw } = await supabase
-        .from('journal_metrics')
-        .select('journal_id, year, sjr, cite_score, impact_factor, h_index, journals!inner(name)')
-        .order('year', { ascending: true });
+      const [metricsRes, gsRes] = await Promise.all([
+        supabase
+          .from('journal_metrics')
+          .select('journal_id, year, sjr, cite_score, impact_factor, h_index, journals!inner(name)')
+          .order('year', { ascending: true }),
+        fetch('/api/live-sync?action=google-scholar-metrics', { cache: 'no-store' })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+      ]);
 
-      setData((raw || []).map((r: any) => ({
-        journal_id: r.journal_id,
-        journal_name: r.journals?.name || '?',
-        year: r.year,
-        sjr: r.sjr ? parseFloat(r.sjr) : null,
-        cite_score: r.cite_score ? parseFloat(r.cite_score) : null,
-        impact_factor: r.impact_factor ? parseFloat(r.impact_factor) : null,
-        h_index: r.h_index,
-      })));
+      const raw = metricsRes.data || [];
+      // Merge duplicate rows per (journal_id, year) across sources
+      const mergedMap = new Map<string, MetricRow>();
+      for (const r of raw as any[]) {
+        const key = `${r.journal_id}_${r.year}`;
+        const prev = mergedMap.get(key);
+        const sjrVal = r.sjr != null ? parseFloat(r.sjr) : null;
+        const csVal = r.cite_score != null ? parseFloat(r.cite_score) : null;
+        const ifVal = r.impact_factor != null ? parseFloat(r.impact_factor) : null;
+        const hVal = r.h_index != null ? Number(r.h_index) : null;
+        if (!prev) {
+          mergedMap.set(key, {
+            journal_id: r.journal_id,
+            journal_name: r.journals?.name || '?',
+            year: r.year,
+            sjr: sjrVal,
+            cite_score: csVal,
+            impact_factor: ifVal,
+            h_index: hVal,
+          });
+        } else {
+          mergedMap.set(key, {
+            ...prev,
+            sjr: prev.sjr ?? sjrVal,
+            cite_score: prev.cite_score ?? csVal,
+            impact_factor: prev.impact_factor ?? ifVal,
+            h_index: Math.max(prev.h_index ?? 0, hVal ?? 0) || null,
+          });
+        }
+      }
+
+      setData(Array.from(mergedMap.values()).sort((a, b) => a.year - b.year));
+      if (gsRes?.journals) {
+        setScholarList(
+          Object.values(gsRes.journals).sort((a: any, b: any) => (b.hIndexTotal || 0) - (a.hIndexTotal || 0))
+        );
+      }
       setLoading(false);
     }
     load();
@@ -128,6 +162,74 @@ export default function MetricsTimeline() {
 
   return (
     <div>
+      {scholarList.length > 0 && (
+        <div
+          style={{
+            marginBottom: '28px',
+            padding: '16px 20px',
+            borderRadius: '12px',
+            background: '#F8FAFF',
+            border: '1px solid #D2E3FC',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
+            <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 800, color: '#1967D2' }}>
+              🎓 Consolidado Institucional Google Scholar — Índice h, h5 ({scholarList[0]?.sinceLabel || 'Desde 2021'}) e i10
+            </h4>
+            <span style={{ fontSize: '11.5px', color: 'var(--gray-500)' }}>
+              Sincronizado con los 5 perfiles oficiales de Google Scholar Citations
+            </span>
+          </div>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', background: 'white', borderRadius: '8px' }}>
+              <thead>
+                <tr style={{ borderBottom: '2px solid #D2E3FC', color: 'var(--gray-600)', fontSize: '11.5px' }}>
+                  <th style={{ padding: '8px 12px', textAlign: 'left' }}>Revista</th>
+                  <th style={{ padding: '8px 12px', textAlign: 'right', color: '#1967D2' }}>Índice h (Total)</th>
+                  <th style={{ padding: '8px 12px', textAlign: 'right', color: '#1967D2' }}>Índice h5 ({scholarList[0]?.sinceLabel || '5 años'})</th>
+                  <th style={{ padding: '8px 12px', textAlign: 'right' }}>Índice i10 (Total)</th>
+                  <th style={{ padding: '8px 12px', textAlign: 'right' }}>Citas Totales</th>
+                  <th style={{ padding: '8px 12px', textAlign: 'right' }}>Citas ({scholarList[0]?.sinceLabel || '5 años'})</th>
+                  <th style={{ padding: '8px 12px', textAlign: 'center' }}>Perfil</th>
+                </tr>
+              </thead>
+              <tbody>
+                {scholarList.map((gs: any) => (
+                  <tr key={gs.journalId} style={{ borderBottom: '1px solid var(--gray-100)' }}>
+                    <td style={{ padding: '9px 12px', fontWeight: 700, color: 'var(--gray-800)' }}>{gs.journalName}</td>
+                    <td style={{ padding: '9px 12px', textAlign: 'right', fontFamily: 'monospace', fontWeight: 800, fontSize: '15px', color: '#1967D2' }}>
+                      {gs.hIndexTotal}
+                    </td>
+                    <td style={{ padding: '9px 12px', textAlign: 'right', fontFamily: 'monospace', fontWeight: 700, color: '#1967D2' }}>
+                      {gs.hIndexRecent}
+                    </td>
+                    <td style={{ padding: '9px 12px', textAlign: 'right', fontFamily: 'monospace', fontWeight: 600 }}>
+                      {Number(gs.i10Total).toLocaleString('es-CO')}
+                    </td>
+                    <td style={{ padding: '9px 12px', textAlign: 'right', fontFamily: 'monospace', fontWeight: 600 }}>
+                      {Number(gs.citationsTotal).toLocaleString('es-CO')}
+                    </td>
+                    <td style={{ padding: '9px 12px', textAlign: 'right', fontFamily: 'monospace', color: 'var(--gray-600)' }}>
+                      {Number(gs.citationsRecent).toLocaleString('es-CO')}
+                    </td>
+                    <td style={{ padding: '9px 12px', textAlign: 'center' }}>
+                      <a
+                        href={gs.scholarUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ color: '#1A73E8', fontWeight: 600, textDecoration: 'none', fontSize: '12px' }}
+                      >
+                        Abrir ↗
+                      </a>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {journals.map(([jId, { name, rows }]) => (
         <div key={jId} style={{
           marginBottom: '32px',

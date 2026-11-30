@@ -1,3 +1,5 @@
+import { OFFICIAL_UNISIMON_FACULTIES, normalizeUnisimonFaculty } from './unisimonFaculties';
+
 export type QuartileType = 'Q1' | 'Q2' | 'Q3' | 'Q4' | 'S/C';
 
 export type PredatoryVerdict = 'IDONEA' | 'SEGUNDA_VERIFICACION' | 'NO_IDONEA';
@@ -324,15 +326,15 @@ export const OFFICIAL_FACULTY_ASSIGNMENTS: FacultyAssignmentDef[] = [
   },
   {
     key: 'administracion',
-    canonicalFaculty: 'Facultad de Administración y Negocios',
+    canonicalFaculty: 'Administración y Negocios',
     campus: 'Barranquilla',
     professionalName: 'Yessica del Carmen Muñoz Reyes',
     professionalEmail: 'yessica.munoz@unisimon.edu.co',
-    aliases: ['administracion', 'negocios', 'economicas', 'contables'],
+    aliases: ['administracion', 'negocios', 'economicas', 'contables', 'fan'],
   },
   {
     key: 'basicas',
-    canonicalFaculty: 'Facultad de Ciencias Básicas y Biomédicas',
+    canonicalFaculty: 'Ciencias Básicas y Biomédicas',
     campus: 'Barranquilla',
     professionalName: 'Jair Antonio Padilla García',
     professionalEmail: 'jair.padillag@unisimon.edu.co',
@@ -340,7 +342,7 @@ export const OFFICIAL_FACULTY_ASSIGNMENTS: FacultyAssignmentDef[] = [
   },
   {
     key: 'salud',
-    canonicalFaculty: 'Facultad de Ciencias de la Salud',
+    canonicalFaculty: 'Ciencias de la Salud',
     campus: 'Barranquilla',
     professionalName: 'Wendy Johana Almendrales Escobar',
     professionalEmail: 'wendy.almendrales@unisimon.edu.co',
@@ -348,7 +350,7 @@ export const OFFICIAL_FACULTY_ASSIGNMENTS: FacultyAssignmentDef[] = [
   },
   {
     key: 'juridicas',
-    canonicalFaculty: 'Facultad de Ciencias Jurídicas y Sociales',
+    canonicalFaculty: 'Ciencias Jurídicas y Sociales',
     campus: 'Barranquilla',
     professionalName: 'Heidy Milena Borja Vargas',
     professionalEmail: 'heidy.borja@unisimon.edu.co',
@@ -372,14 +374,7 @@ export const OFFICIAL_FACULTY_ASSIGNMENTS: FacultyAssignmentDef[] = [
   },
 ];
 
-export const CANONICAL_FACULTIES = [
-  'Facultad de Ingenierías',
-  'Facultad de Administración y Negocios',
-  'Facultad de Ciencias Básicas y Biomédicas',
-  'Facultad de Ciencias de la Salud',
-  'Facultad de Ciencias Jurídicas y Sociales',
-  'Departamento de Ciencias Sociales y Humanas',
-];
+export const CANONICAL_FACULTIES: string[] = [...OFFICIAL_UNISIMON_FACULTIES];
 
 function normText(s: string): string {
   return (s || '')
@@ -390,18 +385,7 @@ function normText(s: string): string {
 }
 
 export function normalizeCanonicalFaculty(rawFaculty: string): string {
-  const f = normText(rawFaculty);
-  if (!f) return 'Facultad de Ciencias de la Salud';
-  if (f.includes('sociales y humanas') || f.includes('piea')) {
-    return 'Departamento de Ciencias Sociales y Humanas';
-  }
-  for (const item of OFFICIAL_FACULTY_ASSIGNMENTS) {
-    if (item.key === 'cucuta') continue;
-    if (item.aliases.some((alias) => f.includes(alias))) {
-      return item.canonicalFaculty;
-    }
-  }
-  return rawFaculty.trim();
+  return normalizeUnisimonFaculty(rawFaculty, '', { fallback: 'Ciencias de la Salud' });
 }
 
 export function resolveAssignedProfessional(faculty: string, campus: string): {

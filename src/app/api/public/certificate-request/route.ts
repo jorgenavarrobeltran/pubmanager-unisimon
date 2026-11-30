@@ -34,10 +34,10 @@ export async function GET(request: NextRequest) {
     const [{ data: books }, { data: journals }] = await Promise.all([
       supabase
         .from('books')
-        .select('id, title, isbn_print, isbn_digital, year_published, book_type')
+        .select('id, title, isbn_print, isbn_digital, year_published, book_type, repository_url')
         .eq('status', 'publicado')
         .order('year_published', { ascending: false })
-        .limit(300),
+        .limit(600),
       supabase
         .from('journals')
         .select('id, name, issn_print, issn_online, type')
@@ -137,6 +137,35 @@ export async function POST(request: NextRequest) {
         payloadFields[key] = value.trim();
       }
     });
+
+    // Auto-enrich internal book requests with Bonga repository_url if available in books catalog
+    if (!payloadFields.url_bonga && !payloadFields.enlace_repositorio) {
+      const { data: catalogBooks } = await supabase
+        .from('books')
+        .select('title, isbn_print, isbn_digital, repository_url')
+        .not('repository_url', 'is', null);
+      const normIsbn = (s: any) => String(s || '').replace(/[^0-9Xx]/g, '').toUpperCase();
+      const normTxt = (s: any) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      const reqIsbns = [payloadFields.isbn_digital, payloadFields.isbn_impreso, payloadFields.isbn_deposito, payloadFields.codigo_issn_isbn]
+        .map(normIsbn)
+        .filter((x) => x.length >= 10);
+      const reqTitle = normTxt(payloadFields.libro_titulo || payloadFields.titulo_obra || payloadFields.titulo_publicacion);
+      const matchedBook = (catalogBooks || []).find((b: any) => {
+        if (!b.repository_url) return false;
+        const i1 = normIsbn(b.isbn_digital);
+        const i2 = normIsbn(b.isbn_print);
+        if (reqIsbns.some((ri) => ri === i1 || ri === i2)) return true;
+        return reqTitle.length > 8 && normTxt(b.title) === reqTitle;
+      });
+      if (matchedBook?.repository_url) {
+        const cleanUrl = String(matchedBook.repository_url)
+          .trim()
+          .replace(/^http:\/\/hdl\.handle\.net\//i, 'https://hdl.handle.net/')
+          .replace(/^http:\/\/bonga\.unisimon\.edu\.co\//i, 'https://bonga.unisimon.edu.co/');
+        payloadFields.url_bonga = cleanUrl;
+        payloadFields.enlace_repositorio = cleanUrl;
+      }
+    }
 
     // Upload any attached PDF/DOCX files into certificates_files bucket
     const uploadedSupports: { label: string; url: string; path: string }[] = [];

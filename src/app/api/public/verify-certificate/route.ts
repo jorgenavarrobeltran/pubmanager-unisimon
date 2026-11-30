@@ -22,8 +22,8 @@ export async function GET(request: NextRequest) {
   const { data: certs, error } = await supabase
     .from('certificates')
     .select('*')
-    .order('created_at', { ascending: false })
-    .limit(1000);
+    .order('consecutive_number', { ascending: false })
+    .limit(2000);
 
   if (error) {
     return Response.json({ valid: false, error: 'Error consultando el registro institucional.' }, { status: 500 });
@@ -56,6 +56,49 @@ export async function GET(request: NextRequest) {
     Boolean(found.file_url) &&
     ['expedido', 'atendido', 'firmado', 'entregado'].includes(found.status);
 
+  // Resolve Bonga URL from generated_data or live lookup in books table
+  let bongaUrl: string | null =
+    String(gd.url_bonga || gd.enlace_repositorio || gd.repository_url || '').trim() || null;
+
+  if (!bongaUrl) {
+    const { data: bRows } = await supabase
+      .from('books')
+      .select('title, isbn_print, isbn_digital, repository_url')
+      .not('repository_url', 'is', null);
+    const normIsbn = (s: any) => String(s || '').replace(/[^0-9Xx]/g, '').toUpperCase();
+    const normTxt = (s: any) =>
+      String(s || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+    const candIsbns = [gd.isbn_digital, gd.isbn_impreso, gd.isbn_completo, gd.codigo_issn_isbn, gd.isbn_deposito]
+      .flatMap((raw) => String(raw || '').split(/[\/,;|\s]+/))
+      .map(normIsbn)
+      .filter((x) => x.length >= 10);
+    const candTitles = [gd.libro_titulo, found.title_reference, gd.titulo_publicacion, gd.titulo_obra]
+      .map(normTxt)
+      .filter((x) => x.length > 8);
+    const matched = (bRows || []).find((b: any) => {
+      if (!b.repository_url) return false;
+      const bi1 = normIsbn(b.isbn_digital);
+      const bi2 = normIsbn(b.isbn_print);
+      if (candIsbns.some((ci) => ci === bi1 || ci === bi2)) return true;
+      const bt = normTxt(b.title);
+      return candTitles.includes(bt);
+    });
+    if (matched?.repository_url) {
+      bongaUrl = String(matched.repository_url).trim();
+    }
+  }
+
+  if (bongaUrl) {
+    bongaUrl = bongaUrl
+      .replace(/^http:\/\/hdl\.handle\.net\//i, 'https://hdl.handle.net/')
+      .replace(/^http:\/\/bonga\.unisimon\.edu\.co\//i, 'https://bonga.unisimon.edu.co/');
+  }
+
   return Response.json({
     valid: true,
     certificate: {
@@ -65,6 +108,7 @@ export async function GET(request: NextRequest) {
       isOfficiallySigned,
       hasSignedPdf,
       signedFileUrl: hasSignedPdf ? found.file_url : null,
+      bongaUrl,
       certificateLabel: gd.bundle_role_label || tpl?.label || found.certificate_type,
       productTitle: prod?.title || tpl?.label || 'Certificación Bibliográfica Institucional',
       productBlock: prod?.block || 'Producción Académica y Científica',

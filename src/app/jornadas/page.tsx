@@ -11,7 +11,7 @@ import {
   FileText, Image as ImageIcon, ExternalLink, TrendingUp, BookOpen, X, Loader2, Lightbulb,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import initialSeed from '@/lib/jornadas-initial-data.json';
+import { OFFICIAL_UNISIMON_FACULTIES, TRANSVERSAL_INSTITUTIONAL_UNITS, normalizeUnisimonFaculty } from '@/lib/unisimonFaculties';
 import {
   parseJornadaRelacionExcel,
   parseJornadaSurveyExcel,
@@ -25,16 +25,14 @@ const COLORS = ['#09843B', '#2563EB', '#7C3AED', '#EA580C', '#0891B2', '#DB2777'
 const PAGE_SIZE = 18;
 
 const shortFac = (f: string) =>
-  f.replace(/^Facultad de /i, '')
-   .replace(/^Departamento de /i, 'Depto. ')
-   .replace(/^Vicerrectoría de Investigación.*/i, 'Vicerrectoría Inv.');
+  normalizeUnisimonFaculty(f, '', { allowTransversal: true, fallback: f });
 
 export default function JornadasCapacitacionPage() {
   const { isReadOnly } = useAuth();
   const canEdit = !isReadOnly('jornadas');
 
-  const [editions, setEditions] = useState<JornadaEdition[]>((initialSeed.editions as unknown) as JornadaEdition[]);
-  const [selectedEditionId, setSelectedEditionId] = useState<string>(initialSeed.editions[0]?.id || '');
+  const [editions, setEditions] = useState<JornadaEdition[]>([]);
+  const [selectedEditionId, setSelectedEditionId] = useState<string>('');
   const [activeTab, setActiveTab] = useState<'metricas' | 'agenda' | 'participantes' | 'encuesta' | 'archivos'>('metricas');
   const [showHistoricalCompare, setShowHistoricalCompare] = useState(false);
   const [savingCloud, setSavingCloud] = useState(false);
@@ -94,7 +92,7 @@ export default function JornadasCapacitacionPage() {
     correo: '',
     rol: 'Profesor',
     sede: 'Barranquilla',
-    facultad: 'Facultad de Ciencias de la Salud',
+    facultad: 'Ciencias de la Salud',
     grupo: 'Sin grupo adscrito',
     asistenciaDia1: true,
     asistenciaDia2: true,
@@ -167,8 +165,8 @@ export default function JornadasCapacitacionPage() {
     // Faculty breakdown
     const facMap = new Map<string, { facultad: string; short: string; participantes: number; certificados: number }>();
     for (const p of parts) {
-      const f = p.facultad || 'Sin especificar';
-      const entry = facMap.get(f) || { facultad: f, short: shortFac(f), participantes: 0, certificados: 0 };
+      const f = p.facultad ? normalizeUnisimonFaculty(p.facultad, '', { allowTransversal: true, fallback: p.facultad }) : 'Sin especificar';
+      const entry = facMap.get(f) || { facultad: f, short: f, participantes: 0, certificados: 0 };
       entry.participantes++;
       if (p.cumpleCertificacion) entry.certificados++;
       facMap.set(f, entry);
@@ -234,7 +232,7 @@ export default function JornadasCapacitacionPage() {
         p.correo.toLowerCase().includes(q) ||
         p.grupo.toLowerCase().includes(q);
       const matchSede = sedeFilter === 'all' || p.sede === sedeFilter;
-      const matchFac = facFilter === 'all' || p.facultad === facFilter;
+      const matchFac = facFilter === 'all' || shortFac(p.facultad) === facFilter;
       const matchRol = rolFilter === 'all' || p.rol === rolFilter;
       const matchCert =
         certFilter === 'all' ||
@@ -435,7 +433,12 @@ export default function JornadasCapacitacionPage() {
   if (!currentEdition || !analytics) return null;
 
   const sc = currentEdition.summaryCounts;
-  const uniqueFaculties = Array.from(new Set(currentEdition.participants.map(p => p.facultad))).sort();
+  const uniqueFaculties = Array.from(
+    new Set([
+      ...OFFICIAL_UNISIMON_FACULTIES,
+      ...currentEdition.participants.map(p => shortFac(p.facultad)).filter(Boolean),
+    ])
+  );
   const uniqueSedes = Array.from(new Set(currentEdition.participants.map(p => p.sede))).sort();
 
   const inputStyle: React.CSSProperties = {
@@ -807,12 +810,12 @@ export default function JornadasCapacitacionPage() {
                     <p style={{ margin: '0 0 14px', fontSize: '12px', color: '#64748B' }}>
                       Comparativo de asistencia consolidada frente a investigadores certificados
                     </p>
-                    <div style={{ width: '100%', height: 270 }}>
+                    <div style={{ width: '100%', height: 300 }}>
                       <ResponsiveContainer>
                         <BarChart data={analytics.facultyData} layout="vertical" margin={{ left: 10, right: 20 }}>
                           <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                           <XAxis type="number" fontSize={11} />
-                          <YAxis type="category" dataKey="short" width={145} fontSize={11} />
+                          <YAxis type="category" dataKey="short" width={235} fontSize={11} />
                           <Tooltip />
                           <Legend wrapperStyle={{ fontSize: '12px' }} />
                           <Bar dataKey="participantes" name="Total Participantes" fill="#93C5FD" radius={[0, 5, 5, 0]} />
@@ -1580,8 +1583,11 @@ export default function JornadasCapacitacionPage() {
               </div>
             </div>
             <div>
-              <label style={{ fontSize: '12px', fontWeight: 700 }}>Facultad / Unidad</label>
-              <input value={newPartForm.facultad} onChange={e => setNewPartForm({ ...newPartForm, facultad: e.target.value })} style={inputStyle} />
+              <label style={{ fontSize: '12px', fontWeight: 700 }}>Facultad / Departamento Oficial</label>
+              <select value={newPartForm.facultad} onChange={e => setNewPartForm({ ...newPartForm, facultad: e.target.value })} style={inputStyle}>
+                {OFFICIAL_UNISIMON_FACULTIES.map(f => <option key={f} value={f}>{f}</option>)}
+                {TRANSVERSAL_INSTITUTIONAL_UNITS.map(u => <option key={u} value={u}>{u}</option>)}
+              </select>
             </div>
             <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', padding: '10px', background: '#F8FAFC', borderRadius: '10px' }}>
               <label style={{ fontSize: '12.5px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}>

@@ -3,11 +3,12 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { OFFICIAL_UNISIMON_FACULTIES, normalizeUnisimonFaculty } from '@/lib/unisimonFaculties';
 import {
   Handshake, Plus, Search, BarChart3, TrendingUp,
   ChevronLeft, ChevronRight, X, GraduationCap, Building2,
   UserCheck, ClipboardList, Phone, Users, Filter,
-  PieChart, BarChart2, Activity,
+  PieChart, BarChart2, Activity, RefreshCw, ExternalLink,
 } from 'lucide-react';
 
 /* ---------- types ---------- */
@@ -179,14 +180,29 @@ export default function MentoriasPage() {
 
   /* ---------- derived data ---------- */
   const mentorNames = useMemo(() => [...new Set(sessions.map(s => s.mentor_name))].sort(), [sessions]);
-  const faculties = useMemo(() => [...new Set(sessions.map(s => s.researcher_faculty || '').filter(Boolean))].sort(), [sessions]);
+  const faculties = useMemo(() => {
+    const present = new Set<string>(OFFICIAL_UNISIMON_FACULTIES);
+    sessions.forEach(s => {
+      if (s.researcher_faculty) {
+        present.add(normalizeUnisimonFaculty(s.researcher_faculty, s.researcher_program, { fallback: s.researcher_faculty }));
+      }
+    });
+    return Array.from(present);
+  }, [sessions]);
   const platformValues = useMemo(() => [...new Set(sessions.map(s => s.platform_status || ''))].sort(), [sessions]);
 
   const filteredSessions = useMemo(() => {
     let r = sessions;
     if (filterAction !== 'all') r = r.filter(s => s.action === filterAction);
     if (filterMentor !== 'all') r = r.filter(s => s.mentor_name === filterMentor);
-    if (filterFaculty !== 'all') r = r.filter(s => (s.researcher_faculty || '') === filterFaculty);
+    if (filterFaculty !== 'all') {
+      r = r.filter(s => {
+        const canon = s.researcher_faculty
+          ? normalizeUnisimonFaculty(s.researcher_faculty, s.researcher_program, { fallback: s.researcher_faculty })
+          : '';
+        return canon === filterFaculty;
+      });
+    }
     if (filterPlatform !== 'all') r = r.filter(s => (s.platform_status || '') === filterPlatform);
     if (search) {
       const q = search.toLowerCase();
@@ -221,7 +237,9 @@ export default function MentoriasPage() {
   const facultyStats = useMemo(() => {
     const map: Record<string, number> = {};
     filteredSessions.forEach(s => {
-      const f = s.researcher_faculty || 'Sin facultad';
+      const f = s.researcher_faculty
+        ? normalizeUnisimonFaculty(s.researcher_faculty, s.researcher_program, { fallback: s.researcher_faculty })
+        : 'Sin facultad';
       map[f] = (map[f] || 0) + 1;
     });
     return Object.entries(map).sort((a, b) => b[1] - a[1]);
@@ -316,6 +334,41 @@ export default function MentoriasPage() {
   }
 
   const readOnly = isReadOnly('mentorias');
+  const [syncingScienti, setSyncingScienti] = useState(false);
+  const [scientiMsg, setScientiMsg] = useState<string | null>(null);
+  const [scientiMeta, setScientiMeta] = useState<Record<string, { leaderName: string; gruplacUrl: string | null }>>({});
+
+  useEffect(() => {
+    fetch('/api/live-sync?action=scienti-groups-meta', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : {}))
+      .then((m) => setScientiMeta(m || {}))
+      .catch(() => {});
+  }, [scientiMsg]);
+
+  const handleSyncScienti = async () => {
+    try {
+      setSyncingScienti(true);
+      setScientiMsg(null);
+      const res = await fetch('/api/live-sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'sync-scienti-groups' }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setScientiMsg(
+          `✅ Sincronizado con Scienti Minciencias (${data.convocatoria}): ${data.totalScientiGroups} grupos avalados (${data.insertedCount} nuevos, ${data.updatedCount} actualizados con categoría oficial).`
+        );
+        await loadData();
+      } else {
+        setScientiMsg(`⚠️ ${data.error || 'No se pudo conectar con Scienti'}`);
+      }
+    } catch {
+      setScientiMsg('⚠️ Error de red conectando con Scienti Minciencias.');
+    } finally {
+      setSyncingScienti(false);
+    }
+  };
 
   return (
     <>
@@ -323,25 +376,32 @@ export default function MentoriasPage() {
       <div className="sticky-toolbar">
         {/* Header */}
         <div className="page-header">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between" style={{ flexWrap: 'wrap', gap: '12px' }}>
             <div>
               <h2 style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                 <Handshake size={24} /> Mentorías de Investigación
               </h2>
               <p>Acompañamiento a investigadores y grupos — Universidad Simón Bolívar</p>
             </div>
-            {!readOnly && (
-              <button className="btn btn-primary" onClick={() => setShowForm(true)}>
-                <Plus size={18} /> Nueva Mentoría
-              </button>
-            )}
+            <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
+              {!readOnly && (
+                <button type="button" className="btn btn-secondary" onClick={handleSyncScienti} disabled={syncingScienti}>
+                  <RefreshCw size={16} /> {syncingScienti ? 'Consultando Scienti...' : 'Sincronizar Grupos Scienti'}
+                </button>
+              )}
+              {!readOnly && (
+                <button className="btn btn-primary" onClick={() => setShowForm(true)}>
+                  <Plus size={18} /> Nueva Mentoría
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
         {/* Tab bar */}
         <div style={{
           display: 'flex', gap: '0', borderBottom: '2px solid var(--gray-200)',
-          margin: '0 24px',
+          margin: '0 32px',
         }}>
           {([
             { id: 'dashboard' as const, label: 'Dashboard', icon: <BarChart3 size={16} /> },
@@ -366,6 +426,22 @@ export default function MentoriasPage() {
       </div>
 
       <div className="page-content">
+      {scientiMsg && (
+        <div
+          style={{
+            marginBottom: '16px',
+            padding: '12px 16px',
+            borderRadius: '12px',
+            background: scientiMsg.startsWith('✅') ? '#ECFDF5' : '#FFFBEB',
+            border: `1px solid ${scientiMsg.startsWith('✅') ? '#A7F3D0' : '#FDE68A'}`,
+            color: scientiMsg.startsWith('✅') ? '#065F46' : '#92400E',
+            fontSize: '13px',
+            fontWeight: 700,
+          }}
+        >
+          {scientiMsg}
+        </div>
+      )}
       {loading ? (
         <div style={{ textAlign: 'center', padding: '60px 0', color: 'var(--gray-400)' }}>Cargando datos...</div>
       ) : (
@@ -586,7 +662,7 @@ export default function MentoriasPage() {
                           <td style={{ fontSize: '12px', fontWeight: 500 }}>{s.mentor_name}</td>
                           <td style={{ fontSize: '12px' }}>{s.researcher_name || '—'}</td>
                           <td style={{ fontSize: '11px', color: 'var(--gray-500)' }}>{s.researcher_category || '—'}</td>
-                          <td style={{ fontSize: '11px', color: 'var(--gray-500)' }}>{s.researcher_faculty || '—'}</td>
+                          <td style={{ fontSize: '11px', color: 'var(--gray-500)' }}>{s.researcher_faculty ? normalizeUnisimonFaculty(s.researcher_faculty, s.researcher_program, { fallback: s.researcher_faculty }) : '—'}</td>
                           <td style={{ fontSize: '11px', color: 'var(--gray-500)' }}>{s.group_name || '—'}</td>
                           <td><span style={{ padding: '2px 6px', borderRadius: '10px', fontSize: '9px', fontWeight: 600, background: `${PLATFORM_COLORS[s.platform_status || ''] || '#ccc'}20`, color: PLATFORM_COLORS[s.platform_status || ''] || '#999' }}>{s.platform_status || '—'}</span></td>
                           <td style={{ fontSize: '11px', color: 'var(--gray-500)', maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.observations || '—'}</td>
@@ -634,7 +710,7 @@ export default function MentoriasPage() {
                             <td style={{ fontSize: '11px', color: 'var(--gray-500)' }}>{r.email || '—'}</td>
                             <td style={{ fontSize: '11px' }}>{r.role || '—'}</td>
                             <td style={{ fontSize: '11px' }}>{r.program || '—'}</td>
-                            <td style={{ fontSize: '11px' }}>{r.faculty || '—'}</td>
+                            <td style={{ fontSize: '11px' }}>{r.faculty ? normalizeUnisimonFaculty(r.faculty, r.program, { fallback: r.faculty }) : '—'}</td>
                             <td style={{ fontSize: '11px' }}>{r.campus || '—'}</td>
                             <td><span style={{ padding: '2px 8px', borderRadius: '12px', fontSize: '10px', fontWeight: 600, background: r.category_2024?.includes('Senior') ? '#E8F5E9' : r.category_2024?.includes('Asociado') ? '#E3F2FD' : '#FFF3E0', color: r.category_2024?.includes('Senior') ? '#2E7D32' : r.category_2024?.includes('Asociado') ? '#1565C0' : '#E65100' }}>{r.category_2024 || 'N/A'}</span></td>
                           </tr>
@@ -649,23 +725,70 @@ export default function MentoriasPage() {
           {/* ==================== GRUPOS ==================== */}
           {activeTab === 'grupos' && (
             <div>
-              <div className="flex items-center gap-3" style={{ marginBottom: '16px' }}>
-                <span style={{ fontSize: '12px', color: 'var(--gray-500)' }}>{groups.length} grupos de investigación</span>
+              <div className="flex items-center gap-3" style={{ marginBottom: '16px', flexWrap: 'wrap' }}>
+                <div className="search-bar" style={{ flex: 1, maxWidth: '400px' }}>
+                  <Search size={18} className="search-icon" />
+                  <input type="text" placeholder="Buscar grupo, código COL o líder..." value={search} onChange={e => setSearch(e.target.value)} />
+                </div>
+                <span style={{ fontSize: '12px', color: 'var(--gray-500)' }}>{groups.length} grupos de investigación avalados</span>
               </div>
               <div className="card">
                 <div style={{ overflowX: 'auto' }}>
                   <table className="data-table">
-                    <thead><tr><th>Código</th><th>Grupo</th><th>Categoría</th><th>Mentor</th><th>Integrantes</th></tr></thead>
+                    <thead>
+                      <tr>
+                        <th>Código / GrupLAC</th>
+                        <th>Grupo de Investigación</th>
+                        <th>Categoría</th>
+                        <th>Líder del Grupo (Scienti)</th>
+                        <th>Mentor Publicaciones</th>
+                        <th style={{ textAlign: 'center' }}>Integrantes</th>
+                      </tr>
+                    </thead>
                     <tbody>
-                      {groups.map(g => (
-                        <tr key={g.id}>
-                          <td style={{ fontSize: '11px', fontFamily: 'monospace', color: 'var(--gray-500)' }}>{g.code}</td>
-                          <td style={{ fontWeight: 500, fontSize: '12px' }}>{g.name}</td>
-                          <td><span style={{ padding: '2px 10px', borderRadius: '12px', fontSize: '11px', fontWeight: 700, background: g.category_2024 === 'A1' ? '#E8F5E9' : g.category_2024 === 'A' ? '#E3F2FD' : g.category_2024 === 'B' ? '#FFF3E0' : '#F5F5F5', color: g.category_2024 === 'A1' ? '#1B5E20' : g.category_2024 === 'A' ? '#0D47A1' : g.category_2024 === 'B' ? '#E65100' : '#757575' }}>{g.category_2024 || '—'}</span></td>
-                          <td style={{ fontSize: '12px' }}>{g.mentor_name || '—'}</td>
-                          <td style={{ fontSize: '12px', textAlign: 'center' }}>{g.member_count || '—'}</td>
-                        </tr>
-                      ))}
+                      {groups
+                        .filter(g => {
+                          if (!search) return true;
+                          const q = search.toLowerCase();
+                          const leader = scientiMeta[g.code?.toUpperCase()]?.leaderName || '';
+                          return (
+                            g.name.toLowerCase().includes(q) ||
+                            g.code.toLowerCase().includes(q) ||
+                            leader.toLowerCase().includes(q) ||
+                            (g.mentor_name || '').toLowerCase().includes(q)
+                          );
+                        })
+                        .map(g => {
+                          const meta = scientiMeta[g.code?.toUpperCase()];
+                          return (
+                            <tr key={g.id}>
+                              <td style={{ fontSize: '11px', fontFamily: 'monospace', color: 'var(--gray-600)' }}>
+                                <div>{g.code}</div>
+                                {meta?.gruplacUrl && (
+                                  <a
+                                    href={meta.gruplacUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    style={{ fontFamily: 'sans-serif', fontSize: '10.5px', fontWeight: 700, color: '#0369A1', display: 'inline-flex', alignItems: 'center', gap: '3px', marginTop: '2px' }}
+                                  >
+                                    GrupLAC <ExternalLink size={10} />
+                                  </a>
+                                )}
+                              </td>
+                              <td style={{ fontWeight: 600, fontSize: '12.5px' }}>{g.name}</td>
+                              <td>
+                                <span style={{ padding: '2px 10px', borderRadius: '12px', fontSize: '11px', fontWeight: 700, background: g.category_2024 === 'A1' ? '#E8F5E9' : g.category_2024 === 'A' ? '#E3F2FD' : g.category_2024 === 'B' ? '#FFF3E0' : '#F5F5F5', color: g.category_2024 === 'A1' ? '#1B5E20' : g.category_2024 === 'A' ? '#0D47A1' : g.category_2024 === 'B' ? '#E65100' : '#757575' }}>
+                                  {g.category_2024 || '—'}
+                                </span>
+                              </td>
+                              <td style={{ fontSize: '12px', fontWeight: 600, color: 'var(--gray-900)' }}>
+                                {meta?.leaderName || '—'}
+                              </td>
+                              <td style={{ fontSize: '12px', color: 'var(--gray-600)' }}>{g.mentor_name || 'Sin asignar'}</td>
+                              <td style={{ fontSize: '12px', textAlign: 'center' }}>{g.member_count || '—'}</td>
+                            </tr>
+                          );
+                        })}
                     </tbody>
                   </table>
                 </div>

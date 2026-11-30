@@ -32,26 +32,51 @@ export async function updateSession(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const pathname = request.nextUrl.pathname;
+  // Todo trámite requiere iniciar sesión obligatoriamente.
+  // Solo permanecen públicas: /login, /auth, /verificar/[code] (verificación externa de QR impreso en certificados),
+  // /boletin-print y el endpoint de inicio de sesión unificado.
   const isPublicRoute =
     pathname.startsWith('/login') ||
     pathname.startsWith('/auth') ||
-    pathname.startsWith('/solicitar-certificado') ||
-    pathname.startsWith('/verificar') ||
-    pathname.startsWith('/portal-investigador') ||
-    pathname.startsWith('/verificar-revista') ||
-    pathname.startsWith('/api/public');
+    pathname.startsWith('/verificar/') ||
+    pathname === '/verificar' ||
+    pathname.startsWith('/boletin-print') ||
+    pathname.startsWith('/api/public/unified-login') ||
+    pathname.startsWith('/api/public/verify-certificate') ||
+    (pathname.startsWith('/api/live-sync') && Boolean(request.headers.get('x-internal-sync')));
 
   // If not logged in and not on a public route, redirect to login
   if (!user && !isPublicRoute) {
+    if (pathname.startsWith('/api/')) {
+      return NextResponse.json({ error: 'Debes iniciar sesión para realizar este trámite.' }, { status: 401 });
+    }
     const url = request.nextUrl.clone();
     url.pathname = '/login';
     return NextResponse.redirect(url);
   }
 
-  // If logged in and on login page, redirect to dashboard (or /articulos for researchers)
+  // Redirect legacy /portal-investigador to authenticated /articulos
+  if (user && pathname.startsWith('/portal-investigador')) {
+    const url = request.nextUrl.clone();
+    url.pathname = '/articulos';
+    return NextResponse.redirect(url);
+  }
+
+  // If logged in and on login page, redirect to their personalized panel or dashboard
+  const metaAppRole = user?.user_metadata?.app_role;
   if (user && request.nextUrl.pathname.startsWith('/login')) {
     const url = request.nextUrl.clone();
-    url.pathname = user.user_metadata?.app_role === 'investigador' ? '/articulos' : '/';
+    url.pathname =
+      metaAppRole === 'investigador' || metaAppRole === 'decano_facultad'
+        ? '/mi-panel'
+        : '/';
+    return NextResponse.redirect(url);
+  }
+
+  // Redirect Docentes and Faculties from root `/` directly to their 360° personal panel
+  if (user && pathname === '/' && (metaAppRole === 'investigador' || metaAppRole === 'decano_facultad')) {
+    const url = request.nextUrl.clone();
+    url.pathname = '/mi-panel';
     return NextResponse.redirect(url);
   }
 

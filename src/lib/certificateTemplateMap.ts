@@ -3,6 +3,8 @@
  * Interno vs. Externo requirements checklists, and institutional constants.
  */
 
+import { OFFICIAL_UNISIMON_FACULTIES, TRANSVERSAL_INSTITUTIONAL_UNITS } from './unisimonFaculties';
+
 export type CertificateCategory =
   | 'aval'
   | 'creditos'
@@ -78,13 +80,8 @@ export interface MincienciasProductDef {
 export const UNISIMON_CAMPUSES = ['Barranquilla', 'Cúcuta'] as const;
 
 export const UNISIMON_FACULTIES = [
-  'Facultad de Administración y Negocios',
-  'Facultad de Ciencias Básicas y Biomédicas',
-  'Facultad de Ciencias de la Salud',
-  'Facultad de Ciencias Jurídicas y Sociales',
-  'Facultad de Ingenierías',
-  'Departamento de Ciencias Sociales y Humanas',
-  'Vicerrectoría de Investigación, Extensión e Innovación',
+  ...OFFICIAL_UNISIMON_FACULTIES,
+  ...TRANSVERSAL_INSTITUTIONAL_UNITS,
 ] as const;
 
 export const UNISIMON_RESEARCH_GROUPS = [
@@ -434,6 +431,7 @@ const commonBookFields: TemplateField[] = [
   { key: 'autores', label: 'Autor(es)/Autora(s)', type: 'textarea', required: true, placeholder: 'Nombres completos separados por comas' },
   { key: 'isbn_impreso', label: 'ISBN (impreso)', type: 'text', required: false, placeholder: '978-...' },
   { key: 'isbn_digital', label: 'ISBN (digital)', type: 'text', required: false, placeholder: '978-...' },
+  { key: 'url_bonga', label: 'Enlace en Repositorio Bonga (si está disponible)', type: 'text', required: false, placeholder: 'https://hdl.handle.net/20.500.12442/...' },
 ];
 
 const publicationDateFields: TemplateField[] = [
@@ -668,6 +666,7 @@ export const TEMPLATE_CONFIGS: TemplateConfig[] = [
     fields: [
       { key: 'libro_titulo', label: 'Título del libro contenedor', type: 'text', required: true },
       { key: 'anio_financiacion', label: 'Año de financiación', type: 'text', required: true, placeholder: '2025' },
+      { key: 'url_bonga', label: 'Enlace en Repositorio Bonga (si está disponible)', type: 'text', required: false, placeholder: 'https://hdl.handle.net/20.500.12442/...' },
       ...expeditionDateFields,
     ],
   },
@@ -855,7 +854,6 @@ export const TEMPLATE_CONFIGS: TemplateConfig[] = [
       { key: 'editores', label: 'Compilador(es) / Editor(es)', type: 'textarea', required: false },
       { key: 'editorial', label: 'Editorial', type: 'text', required: false, placeholder: 'Ediciones Universidad Simón Bolívar' },
       { key: 'ciudad', label: 'Ciudad de publicación', type: 'text', required: false, placeholder: 'Barranquilla, Colombia' },
-      { key: 'url_bonga', label: 'URL pública en Bonga', type: 'text', required: false },
       ...publicationDateFields,
       ...expeditionDateFields,
     ],
@@ -906,6 +904,7 @@ export const TEMPLATE_CONFIGS: TemplateConfig[] = [
       { key: 'isbn_digital', label: 'ISBN (digital)', type: 'text', required: false },
       { key: 'editorial', label: 'Nombre de la editorial', type: 'text', required: false },
       { key: 'ciudad', label: 'Ciudad de publicación', type: 'text', required: false },
+      { key: 'url_bonga', label: 'Enlace en Repositorio Bonga (si está disponible)', type: 'text', required: false, placeholder: 'https://hdl.handle.net/20.500.12442/...' },
       ...publicationDateFields,
       ...expeditionDateFields,
     ],
@@ -1048,7 +1047,37 @@ export const TEMPLATE_CONFIGS: TemplateConfig[] = [
     ],
   },
 
-  // COMPATIBILIDAD ADICIONAL (DECLARACIONES & LEGACY)
+  // COMPATIBILIDAD ADICIONAL (CERTIFICACIÓN INSTITUCIONAL DE SELLO PROPIO, DECLARACIONES & LEGACY)
+  {
+    id: 'cert-institucional-editorial',
+    category: 'evaluacion',
+    productCode: 'LIB',
+    originType: 'interno',
+    signer: 'jefe',
+    label: 'Certificado Institucional, Comité Editorial y Proceso de Arbitraje (Sello Unisimón)',
+    description: 'Certifica información institucional de Ediciones Unisimón, Política Editorial (OT-IN-01), Comité Editorial, arbitraje doble ciego y relación detallada de libros publicados',
+    templateFile: 'Certificado-Institucional-Proceso-Editorial.docx',
+    fields: [
+      { key: 'nombre_investigador', label: 'Nombre completo del autor(a) / compilador(a) / editor(a)', type: 'text', required: true, placeholder: 'Ej: PhD Marelys Mulford Hoyos' },
+      { key: 'tipo_documento', label: 'Tipo de documento', type: 'select', required: true, options: [
+        { value: 'C.C.', label: 'Cédula de Ciudadanía (C.C.)' },
+        { value: 'C.E.', label: 'Cédula de Extranjería (C.E.)' },
+        { value: 'Pasaporte', label: 'Pasaporte' },
+      ]},
+      { key: 'numero_documento', label: 'Número de documento', type: 'text', required: true, placeholder: 'Ej: 45.483.837' },
+      { key: 'libro_titulo', label: 'Título del libro (o relación de obras)', type: 'text', required: true },
+      { key: 'rol_autor', label: 'Rol acreditado en la obra', type: 'text', required: true, placeholder: 'Autora / Coautora / Compiladora / Editora Académica' },
+      { key: 'autores', label: 'Autores / Compiladores / Editores', type: 'textarea', required: true },
+      { key: 'isbn_digital', label: 'ISBN digital', type: 'text', required: false },
+      { key: 'isbn_impreso', label: 'ISBN impreso', type: 'text', required: false },
+      { key: 'anio_publicacion', label: 'Año de publicación', type: 'text', required: true, placeholder: '2019' },
+      { key: 'paginas_totales', label: 'Extensión (páginas)', type: 'text', required: false, placeholder: 'Ej: 177 páginas' },
+      { key: 'formato_edicion', label: 'Modalidad / Formato', type: 'text', required: false, placeholder: 'Edición Virtual (PDF) / Edición Impresa' },
+      { key: 'clasificacion_dewey', label: 'Clasificación Dewey / Thema', type: 'text', required: false },
+      { key: 'url_bonga', label: 'URL oficial en Repositorio Bonga', type: 'text', required: false, placeholder: 'https://hdl.handle.net/20.500.12442/...' },
+      ...expeditionDateFields,
+    ],
+  },
   {
     id: 'cert-editorial-libro',
     category: 'certificado_editorial',

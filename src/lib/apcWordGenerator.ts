@@ -376,8 +376,9 @@ export async function generateAPCWordReport(options: APCExportOptions) {
                 ],
               }),
               ...[2020, 2021, 2022, 2023, 2024, 2025, 2026].map(y => {
+                const liveRow = options.scopusBenchmark?.yearlyScopusComparison?.find(r => r.year === String(y));
                 const scopusTotals = (scopusBenchmarkData as any).yearlyScopusTotals as Record<string, number>;
-                const sTotal = scopusTotals[y.toString()] || 0;
+                const sTotal = liveRow ? liveRow.scopusTotal : (scopusTotals[y.toString()] || 0);
                 const aTotal = payments.filter(p => p.year === y).length;
                 const pct = sTotal > 0 ? ((aTotal / sTotal) * 100).toFixed(1) : '0';
                 const isSelected = String(y) === yearFilter;
@@ -391,12 +392,19 @@ export async function generateAPCWordReport(options: APCExportOptions) {
                 });
               }),
               new TableRow({
-                children: [
-                  createDataCell('CONSOLIDADO 2020-2026', true, COLORS.PRIMARY, 15),
-                  createDataCell('1.395 publicaciones Scopus', true, undefined, 35),
-                  createDataCell('373 artículos APC', true, COLORS.PRIMARY, 25),
-                  createDataCell('26.7% Subsidiado', true, COLORS.PRIMARY, 25),
-                ],
+                children: (() => {
+                  const totalScop = options.scopusBenchmark?.yearlyScopusComparison
+                    ? options.scopusBenchmark.yearlyScopusComparison.reduce((s, r) => s + r.scopusTotal, 0)
+                    : (scopusBenchmarkData as any).totalScopus2020_2026;
+                  const totalApc = payments.length;
+                  const totalPct = totalScop > 0 ? ((totalApc / totalScop) * 100).toFixed(1) : '0';
+                  return [
+                    createDataCell('CONSOLIDADO 2020-2026', true, COLORS.PRIMARY, 15),
+                    createDataCell(`${totalScop.toLocaleString('es-CO')} publicaciones Scopus`, true, undefined, 35),
+                    createDataCell(`${totalApc} artículos APC`, true, COLORS.PRIMARY, 25),
+                    createDataCell(`${totalPct}% Subsidiado`, true, COLORS.PRIMARY, 25),
+                  ];
+                })(),
               }),
             ],
           }),

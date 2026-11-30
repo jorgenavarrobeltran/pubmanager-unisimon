@@ -56,17 +56,26 @@ const emptyForm: BookFormData = {
 export default function BookForm({ isOpen, onClose, onSaved, book }: Props) {
   const [form, setForm] = useState<BookFormData>(emptyForm);
   const [faculties, setFaculties] = useState<Faculty[]>([]);
+  const [docentesOptions, setDocentesOptions] = useState<any[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
+    if (!isOpen || faculties.length > 0) return;
     async function load() {
       const supabase = createClient();
-      const { data } = await supabase.from('faculties').select('id, name').order('name');
+      const [{ data }, docRes] = await Promise.all([
+        supabase.from('faculties').select('id, name').order('name'),
+        fetch('/api/docentes?compact=1', { cache: 'no-store' }).catch(() => null),
+      ]);
       setFaculties(data || []);
+      if (docRes && docRes.ok) {
+        const dJson = await docRes.json();
+        if (Array.isArray(dJson.docentes)) setDocentesOptions(dJson.docentes);
+      }
     }
     load();
-  }, []);
+  }, [isOpen, faculties.length]);
 
   useEffect(() => {
     if (book) {
@@ -159,8 +168,33 @@ export default function BookForm({ isOpen, onClose, onSaved, book }: Props) {
         </div>
 
         <div className="form-group">
-          <label className="form-label">👤 Solicitante</label>
-          <input className="form-input" name="requester_name" value={form.requester_name} onChange={handleChange} placeholder="Nombre de quien hizo la solicitud" />
+          <label className="form-label">👤 Docente Solicitante (Directorio Maestro)</label>
+          <input
+            className="form-input"
+            name="requester_name"
+            list="docentes-master-books"
+            value={form.requester_name}
+            onChange={(e) => {
+              const val = e.target.value;
+              const hit = docentesOptions.find((d: any) => d.name === val);
+              const matchedFac = hit?.faculty
+                ? faculties.find(f => f.name.toLowerCase().includes(hit.faculty.toLowerCase()) || hit.faculty.toLowerCase().includes(f.name.toLowerCase()))
+                : null;
+              setForm(prev => ({
+                ...prev,
+                requester_name: val,
+                requester_email: hit?.email || prev.requester_email,
+                faculty_id: matchedFac?.id || prev.faculty_id,
+                research_group_code: hit?.groupCode || prev.research_group_code,
+              }));
+            }}
+            placeholder="Escribe nombre o cédula del docente Unisimón..."
+          />
+          <datalist id="docentes-master-books">
+            {docentesOptions.map((d: any) => (
+              <option key={d.id} value={d.name} label={`CC ${d.docId || 'S/D'} • ${d.faculty || ''}`} />
+            ))}
+          </datalist>
         </div>
 
         <div className="form-group">

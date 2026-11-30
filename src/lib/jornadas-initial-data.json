@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-11-19T22:52:30.544Z",
+  "updatedAt": "2026-11-27T21:29:15.898Z",
   "editions": [
     {
       "id": "edicion-3-2026",
@@ -136,7 +136,7 @@
         {
           "id": "p3-1",
           "documento": "1129497646",
-          "nombre": "Adis Mercedes Sanchez Sepulveda",
+          "nombre": "Adis Mercedes Sánchez Sepúlveda",
           "correo": "adis.sanchez@unisimon.edu.co",
           "rol": "Administrativo",
           "sede": "Barranquilla",
@@ -153,11 +153,11 @@
         {
           "id": "p3-2",
           "documento": "30762211",
-          "nombre": "Aliz Yaneth Herazo Beltran",
+          "nombre": "Yaneth Herazo Beltrán",
           "correo": "aliz.herazo@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Muévete Caribe",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -165,7 +165,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "30762211"
         },
         {
           "id": "p3-3",
@@ -182,16 +183,17 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "1090375509"
         },
         {
           "id": "p3-4",
           "documento": "49793763",
-          "nombre": "Angelica Maria Roca Perez",
+          "nombre": "Angélica María Roca Pérez",
           "correo": "angelica.roca@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Innovación, Desarrollo, Biotecnología en Salud y Medio Ambiente",
           "preinscrito": false,
           "asistenciaDia1": false,
@@ -199,7 +201,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "49793763"
         },
         {
           "id": "p3-5",
@@ -208,7 +211,7 @@
           "correo": "anyely.ballestas@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Sin grupo adscrito",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -216,16 +219,17 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "22479296"
         },
         {
           "id": "p3-6",
           "documento": "39069399",
-          "nombre": "Auraines Aguilar Caro",
+          "nombre": "Aura Inés Aguilar Caro",
           "correo": "aura.aguilar@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Estudios interdisciplinarios sobre Caribe",
           "preinscrito": false,
           "asistenciaDia1": false,
@@ -233,16 +237,17 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "39069399"
         },
         {
           "id": "p3-7",
           "documento": "32756890",
-          "nombre": "Belquis Del Carmen Peña López",
+          "nombre": "Belquis del Carmen Peña López",
           "correo": "belquis.pena@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Sin grupo adscrito",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -250,12 +255,13 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "32756890"
         },
         {
           "id": "p3-8",
           "documento": "1001942211",
-          "nombre": "Diego Alejandro Navarro Suarez",
+          "nombre": "Diego Alejandro Navarro Suárez",
           "correo": "diego.navarro@unisimon.edu.co",
           "rol": "Administrativo",
           "sede": "Barranquilla",
@@ -272,7 +278,7 @@
         {
           "id": "p3-9",
           "documento": "3650726",
-          "nombre": "Edgardo Jose Maiz Rangel",
+          "nombre": "Edgardo José Maiz Rangel",
           "correo": "edgardo.maiz@unisimon.edu.co",
           "rol": "Administrativo",
           "sede": "Barranquilla",
@@ -301,16 +307,17 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "72195100"
         },
         {
           "id": "p3-11",
           "documento": "22398028",
-          "nombre": "Fabian Alejandro Flores Lopez",
+          "nombre": "Fabián Alejandro Flores López",
           "correo": "invitado.delfin24@unisimon.edu.co",
           "rol": "Administrativo",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Neurociencias del Caribe",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -327,7 +334,7 @@
           "correo": "invitado.delfin113@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Neurociencias del Caribe",
           "preinscrito": true,
           "asistenciaDia1": false,
@@ -335,7 +342,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "23418970"
         },
         {
           "id": "p3-13",
@@ -361,7 +369,7 @@
           "correo": "german.lozano@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Básicas y Biomédicas",
+          "facultad": "Ciencias Básicas y Biomédicas",
           "grupo": "Bio-organizaciones",
           "preinscrito": true,
           "asistenciaDia1": false,
@@ -369,12 +377,13 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "14228403"
         },
         {
           "id": "p3-15",
           "documento": "1047451741",
-          "nombre": "Hernando José De Avila Pereira",
+          "nombre": "Hernando José de Ávila Pereira",
           "correo": "hernando.deavila@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
@@ -386,16 +395,17 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "1047451741"
         },
         {
           "id": "p3-16",
           "documento": "32722806",
-          "nombre": "Hilda Helena Estrada Lopez",
+          "nombre": "Hilda Helena Estrada López",
           "correo": "hilda.estrada@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Bio-organizaciones",
           "preinscrito": true,
           "asistenciaDia1": false,
@@ -403,7 +413,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "32722806"
         },
         {
           "id": "p3-17",
@@ -412,7 +423,7 @@
           "correo": "jamith.aragon@unisimon.edu.co",
           "rol": "Administrativo",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Sin grupo adscrito",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -425,7 +436,7 @@
         {
           "id": "p3-18",
           "documento": "1143350668",
-          "nombre": "Jheifer Manuel Paez Almentero",
+          "nombre": "Jheifer Manuel Páez Almentero",
           "correo": "jheifer.paez@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
@@ -437,7 +448,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "1143350668"
         },
         {
           "id": "p3-19",
@@ -454,12 +466,13 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "79531189"
         },
         {
           "id": "p3-20",
           "documento": "1090425487",
-          "nombre": "Jose Antonio Hernandez Ramirez",
+          "nombre": "José Antonio Hernández Ramírez",
           "correo": "jose.hernandezr@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
@@ -471,16 +484,17 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "1090425487"
         },
         {
           "id": "p3-21",
           "documento": "1044394448",
-          "nombre": "Joseth Armando Molina Molina",
+          "nombre": "Erika L Molina",
           "correo": "joseth.molina@unisimon.edu.co",
           "rol": "Administrativo",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Sin grupo adscrito",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -488,7 +502,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "1091653814"
         },
         {
           "id": "p3-22",
@@ -497,7 +512,7 @@
           "correo": "juan.jaimes@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Altos estudios de frontera",
           "preinscrito": true,
           "asistenciaDia1": false,
@@ -505,7 +520,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "5477944"
         },
         {
           "id": "p3-23",
@@ -531,7 +547,7 @@
           "correo": "luisa.arenalesv@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Sin grupo adscrito",
           "preinscrito": false,
           "asistenciaDia1": false,
@@ -539,12 +555,13 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "1019036450"
         },
         {
           "id": "p3-25",
           "documento": "24331683",
-          "nombre": "Luz Karime Hernandez Navarrete",
+          "nombre": "Luz Karime Hernández Navarrete",
           "correo": "luz.hernandezn@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
@@ -556,7 +573,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "24331683"
         },
         {
           "id": "p3-26",
@@ -565,7 +583,7 @@
           "correo": "magda.monsalve@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Pensamiento contable y gestión internacional",
           "preinscrito": true,
           "asistenciaDia1": false,
@@ -573,7 +591,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "67008333"
         },
         {
           "id": "p3-27",
@@ -582,7 +601,7 @@
           "correo": "manuel.riano@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Centro de investigación clínicas y traslacional",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -590,7 +609,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "13278205"
         },
         {
           "id": "p3-28",
@@ -599,7 +619,7 @@
           "correo": "prince.torres@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Gestión organizacional",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -607,7 +627,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "22736474"
         },
         {
           "id": "p3-29",
@@ -624,7 +645,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "60390677"
         },
         {
           "id": "p3-30",
@@ -633,7 +655,7 @@
           "correo": "vanessa.sotelo@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Sin grupo adscrito",
           "preinscrito": true,
           "asistenciaDia1": false,
@@ -641,12 +663,13 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "22520014"
         },
         {
           "id": "p3-31",
           "documento": "224462721",
-          "nombre": "Victoria Eugenia Bolivar Noguera",
+          "nombre": "Victoria Eugenia Bolívar Noguera",
           "correo": "victoria.bolivar@unisimon.edu.co",
           "rol": "Administrativo",
           "sede": "Barranquilla",
@@ -663,11 +686,11 @@
         {
           "id": "p3-32",
           "documento": "77023761",
-          "nombre": "Wilmar Duran Diaz",
+          "nombre": "Wilmar Duran Díaz",
           "correo": "wilmar.durand@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Sin grupo adscrito",
           "preinscrito": false,
           "asistenciaDia1": false,
@@ -675,7 +698,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "77023761"
         },
         {
           "id": "p3-33",
@@ -692,16 +716,17 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "37294518"
         },
         {
           "id": "p3-34",
           "documento": "32851825",
-          "nombre": "Yolyma Raquel De Los Reyes Blanco",
+          "nombre": "Yolyma Raquel de los Reyes Blanco",
           "correo": "yolima.delosreyes@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Sin grupo adscrito",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -709,7 +734,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "32851825"
         },
         {
           "id": "p3-35",
@@ -718,7 +744,7 @@
           "correo": "zully.goenaga@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Sin grupo adscrito",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -726,16 +752,17 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 3,
-          "cumpleCertificacion": false
+          "cumpleCertificacion": false,
+          "docente_id": "32834549"
         },
         {
           "id": "p3-36",
           "documento": "8801629",
-          "nombre": "Aldemar Jose De Moya Camacho",
+          "nombre": "De Moya Camacho Aldemar José",
           "correo": "aldemar.demoya@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Básicas y Biomédicas",
+          "facultad": "Ciencias Básicas y Biomédicas",
           "grupo": "Ciencias exactas, física y naturales aplicadas - GICEFYNA",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -743,7 +770,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "8801629"
         },
         {
           "id": "p3-37",
@@ -765,7 +793,7 @@
         {
           "id": "p3-38",
           "documento": "8540335",
-          "nombre": "Alexander De Jesus Pulido Rojano",
+          "nombre": "Ronald Antonio Prieto Pulido",
           "correo": "alexander.pulido@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
@@ -777,16 +805,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 19,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "450452"
         },
         {
           "id": "p3-39",
           "documento": "73241886",
-          "nombre": "Alexander Ruz Gomez",
+          "nombre": "Alexander Ruz Gómez",
           "correo": "alexander.ruz@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Pensamiento contable y gestión internacional",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -794,7 +823,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 19,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "73241886"
         },
         {
           "id": "p3-40",
@@ -803,7 +833,7 @@
           "correo": "alicia.cabrera@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Sin grupo adscrito",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -811,7 +841,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1043931045"
         },
         {
           "id": "p3-41",
@@ -820,7 +851,7 @@
           "correo": "ana.blanco@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Gestión organizacional",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -828,16 +859,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "32888043"
         },
         {
           "id": "p3-42",
           "documento": "50880387",
-          "nombre": "Ana Leonidas Coavas Martinez",
+          "nombre": "Ana Leonidas Coavas Martínez",
           "correo": "ana.coavas@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Cuidado de enfermería",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -845,12 +877,13 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "50880387"
         },
         {
           "id": "p3-43",
           "documento": "1075273039",
-          "nombre": "Ana Margarita Buelvas Hernandez",
+          "nombre": "Ana Margarita Buelvas Hernández",
           "correo": "ana.buelvas@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
@@ -862,7 +895,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1075273039"
         },
         {
           "id": "p3-44",
@@ -871,7 +905,7 @@
           "correo": "invitado.delfin47@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Neurociencias del Caribe",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -879,7 +913,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "21556374"
         },
         {
           "id": "p3-45",
@@ -896,7 +931,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1090394105"
         },
         {
           "id": "p3-46",
@@ -905,7 +941,7 @@
           "correo": "angela.garciana@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Derechos humanos, tendencias jurídicas y sociojurídicas contemporáneas",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -913,7 +949,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "32734741"
         },
         {
           "id": "p3-47",
@@ -922,7 +959,7 @@
           "correo": "angelica.jimenezc@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Pensamiento contable y gestión internacional",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -930,16 +967,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "55235061"
         },
         {
           "id": "p3-48",
           "documento": "43445259",
-          "nombre": "Angélica Orozco Idárraga",
+          "nombre": "Angélica Orozco Idarraga",
           "correo": "angelica.orozco@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Estudios de género, familia y sociedad (GEGFAS)",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -947,16 +985,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 19,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "43445259"
         },
         {
           "id": "p3-49",
           "documento": "1047340467",
-          "nombre": "Aranys Del Carmen Borja Urzola",
+          "nombre": "Aranys del Carmen Borja Urzola",
           "correo": "aranys.borja@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Básicas y Biomédicas",
+          "facultad": "Ciencias Básicas y Biomédicas",
           "grupo": "Bio-organizaciones",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -964,7 +1003,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1047340467"
         },
         {
           "id": "p3-50",
@@ -981,7 +1021,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1064984277"
         },
         {
           "id": "p3-51",
@@ -990,7 +1031,7 @@
           "correo": "astrid.restrepo@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Sin grupo adscrito",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -998,12 +1039,13 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "32612330"
         },
         {
           "id": "p3-52",
           "documento": "32873286",
-          "nombre": "Betssy María Navas De La Rans",
+          "nombre": "Betssy María Navas de la Rans",
           "correo": "betssy.navas@unisimon.edu.co",
           "rol": "Administrativo",
           "sede": "Cúcuta",
@@ -1020,11 +1062,11 @@
         {
           "id": "p3-53",
           "documento": "1005344844",
-          "nombre": "Brayan Stevenn Dominguez Lozano",
+          "nombre": "Brayan Stevenn Domínguez Lozano",
           "correo": "brayan.dominguezl@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Innovación, Desarrollo, Biotecnología en Salud y Medio Ambiente",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1032,7 +1074,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 19,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1005344844"
         },
         {
           "id": "p3-54",
@@ -1058,7 +1101,7 @@
           "correo": "carolina.ramirez@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Altos estudios de frontera",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1066,7 +1109,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "60376900"
         },
         {
           "id": "p3-56",
@@ -1075,7 +1119,7 @@
           "correo": "claudia.macias@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Básicas y Biomédicas",
+          "facultad": "Ciencias Básicas y Biomédicas",
           "grupo": "Sin grupo adscrito",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1083,12 +1127,13 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1082916618"
         },
         {
           "id": "p3-57",
           "documento": "1001946699",
-          "nombre": "Cristian Daniel Saltarin Sanchez",
+          "nombre": "Cristian Daniel Saltarin Sánchez",
           "correo": "cristian.saltarin@unisimon.edu.co",
           "rol": "Administrativo",
           "sede": "Barranquilla",
@@ -1109,7 +1154,7 @@
           "correo": "dana.antequera@unisimon.edu.co",
           "rol": "Administrativo",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Neurociencias del Caribe",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1122,7 +1167,7 @@
         {
           "id": "p3-59",
           "documento": "1140828827",
-          "nombre": "Dania Liz Mejia Rodriguez",
+          "nombre": "Dania Liz Mejía Rodríguez",
           "correo": "dania.mejia@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
@@ -1134,7 +1179,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1140828827"
         },
         {
           "id": "p3-60",
@@ -1160,7 +1206,7 @@
           "correo": "dayan.lozano@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Básicas y Biomédicas",
+          "facultad": "Ciencias Básicas y Biomédicas",
           "grupo": "Grupo de Investigación en Genética (G=I=G)",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1168,16 +1214,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "45528208"
         },
         {
           "id": "p3-62",
           "documento": "22443406",
-          "nombre": "Diana Esther Rodriguez Villa",
+          "nombre": "Diana Esther Rodríguez Villa",
           "correo": "diana.rodriguezv@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Cuidado de enfermería",
           "preinscrito": true,
           "asistenciaDia1": false,
@@ -1185,16 +1232,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "22443406"
         },
         {
           "id": "p3-63",
           "documento": "60360971",
-          "nombre": "Doris Rocio Palma Suárez",
+          "nombre": "Palma Suárez Doris Rocío",
           "correo": "rocio.palma@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Altos estudios de frontera",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1202,16 +1250,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "60360971"
         },
         {
           "id": "p3-64",
           "documento": "80762713",
-          "nombre": "Edgar Alexis Diaz Camargo",
+          "nombre": "Édgar Alexis Díaz Camargo",
           "correo": "edgara.diaz@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Altos estudios de frontera",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -1219,7 +1268,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "80762713"
         },
         {
           "id": "p3-65",
@@ -1228,7 +1278,7 @@
           "correo": "edna.aldana@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Cuidado de enfermería",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1236,16 +1286,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 19,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "39948475"
         },
         {
           "id": "p3-66",
           "documento": "72272551",
-          "nombre": "Eduardo Ignacio Navarro Jimenez",
+          "nombre": "Eduardo Ignacio Navarro Jiménez",
           "correo": "eduardo.navarro@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Nefrología",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1253,7 +1304,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "72272551"
         },
         {
           "id": "p3-67",
@@ -1262,7 +1314,7 @@
           "correo": "eduardo.salazar@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Gestión organizacional",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1270,16 +1322,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "73166350"
         },
         {
           "id": "p3-68",
           "documento": "55303892",
-          "nombre": "Eloisa Margarita Sierra Crissón",
+          "nombre": "Eloisa Margarita Sierra Crisson",
           "correo": "eloisa.sierra@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Sin grupo adscrito",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1287,7 +1340,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "55303892"
         },
         {
           "id": "p3-69",
@@ -1296,7 +1350,7 @@
           "correo": "elsy.mejia@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Neurociencias del Caribe",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1304,7 +1358,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "22464389"
         },
         {
           "id": "p3-70",
@@ -1313,7 +1368,7 @@
           "correo": "enohemit.olivero@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Pensamiento contable y gestión internacional",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1321,7 +1376,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "42366737"
         },
         {
           "id": "p3-71",
@@ -1330,7 +1386,7 @@
           "correo": "enrique.melamed@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Gestión organizacional",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1338,7 +1394,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1140863408"
         },
         {
           "id": "p3-72",
@@ -1364,7 +1421,7 @@
           "correo": "farid.carmona@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Educación, ciencias sociales y humanas",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1372,7 +1429,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "3718634"
         },
         {
           "id": "p3-74",
@@ -1381,7 +1439,7 @@
           "correo": "franlet.araque@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Altos estudios de frontera",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1389,16 +1447,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "52706927"
         },
         {
           "id": "p3-75",
           "documento": "55245909",
-          "nombre": "Gisella Maria Ortega Crespo",
+          "nombre": "Gisella María Ortega Crespo",
           "correo": "gisella.ortega@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Sin grupo adscrito",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -1406,16 +1465,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 17,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "55245909"
         },
         {
           "id": "p3-76",
           "documento": "282660",
-          "nombre": "Graciela Rosa Martinez Ochoa",
+          "nombre": "Graciela Rosa Martínez Ochoa",
           "correo": "graciela.martinez@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Sin grupo adscrito",
           "preinscrito": true,
           "asistenciaDia1": false,
@@ -1423,16 +1483,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "282660"
         },
         {
           "id": "p3-77",
           "documento": "25800386",
-          "nombre": "Grethel Leon Mejia",
+          "nombre": "Grethel León Mejía",
           "correo": "grethel.leon@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Básicas y Biomédicas",
+          "facultad": "Ciencias Básicas y Biomédicas",
           "grupo": "Grupo de Investigación en Genética (G=I=G)",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1440,16 +1501,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "25800386"
         },
         {
           "id": "p3-78",
           "documento": "22519994",
-          "nombre": "Greys De Jesus Jimenez Barrios",
+          "nombre": "Greys de Jesús Jiménez Barrios",
           "correo": "greys.jimenez@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Estudios de género, familia y sociedad (GEGFAS)",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1457,16 +1519,17 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "22519994"
         },
         {
           "id": "p3-79",
           "documento": "1129509766",
-          "nombre": "Greys Maria Rodelo Olmos",
+          "nombre": "Greys María Rodelo Olmos",
           "correo": "greys.rodelo@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Cuidado de enfermería",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1474,7 +1537,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1129509766"
         },
         {
           "id": "p3-80",
@@ -1483,7 +1547,7 @@
           "correo": "hector.vanegass@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Altos estudios de frontera",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1491,16 +1555,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1090374034"
         },
         {
           "id": "p3-81",
           "documento": "8801648",
-          "nombre": "Henry Joseth Gonzalez Torres",
+          "nombre": "Henry Joseth González Torres",
           "correo": "henry.gonzalez@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Innovación, Desarrollo, Biotecnología en Salud y Medio Ambiente",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1508,12 +1573,13 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "8801648"
         },
         {
           "id": "p3-82",
           "documento": "470445",
-          "nombre": "Hernan Hernández Herrera",
+          "nombre": "Hernán Hernández Herrera",
           "correo": "hernan.hernandez@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
@@ -1525,7 +1591,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "470445"
         },
         {
           "id": "p3-83",
@@ -1534,7 +1601,7 @@
           "correo": "hussein.jaafar@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Gestión organizacional",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1542,7 +1609,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "72172808"
         },
         {
           "id": "p3-84",
@@ -1551,7 +1619,7 @@
           "correo": "indiana.rojas@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Cuidado de enfermería",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1559,12 +1627,13 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 15,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "32857191"
         },
         {
           "id": "p3-85",
           "documento": "32723756",
-          "nombre": "Ines Emilia Rodriguez Lara",
+          "nombre": "Inés Emilia Rodríguez Lara",
           "correo": "ines.rodriguezl@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
@@ -1576,7 +1645,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "32723756"
         },
         {
           "id": "p3-86",
@@ -1593,12 +1663,13 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1047373995"
         },
         {
           "id": "p3-87",
           "documento": "32735237",
-          "nombre": "Isis Aydee Pájaro Muñoz",
+          "nombre": "Isis Pajaro Muñoz",
           "correo": "isis.pajaro@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
@@ -1610,12 +1681,13 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 19,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "32735237"
         },
         {
           "id": "p3-88",
           "documento": "26666928",
-          "nombre": "Ivón Catherine Romero Pérez",
+          "nombre": "Ivon Catherine Romero Pérez",
           "correo": "ivon.romero@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
@@ -1627,16 +1699,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "26666928"
         },
         {
           "id": "p3-89",
           "documento": "1140840978",
-          "nombre": "Jadit David Guzman Villa",
+          "nombre": "Jadit David Guzmán Villa",
           "correo": "jadit.guzman@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Sin grupo adscrito",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1644,12 +1717,13 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1140840978"
         },
         {
           "id": "p3-90",
           "documento": "1048273695",
-          "nombre": "Jair Antonio Padilla Garcia",
+          "nombre": "Jair Antonio Padilla García",
           "correo": "jair.padillag@unisimon.edu.co",
           "rol": "Administrativo",
           "sede": "Barranquilla",
@@ -1670,7 +1744,7 @@
           "correo": "jairo.enamorado@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Derechos humanos, tendencias jurídicas y sociojurídicas contemporáneas",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1678,16 +1752,17 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "78763558"
         },
         {
           "id": "p3-92",
           "documento": "52781430",
-          "nombre": "Jeimmy Maritza Bernal Gomez",
+          "nombre": "Jeimmy Maritza Bernal Gómez",
           "correo": "jeimmy.bernal@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Sin grupo adscrito",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1695,7 +1770,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "52781430"
         },
         {
           "id": "p3-93",
@@ -1704,7 +1780,7 @@
           "correo": "jenifer.bonivento@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Básicas y Biomédicas",
+          "facultad": "Ciencias Básicas y Biomédicas",
           "grupo": "Sin grupo adscrito",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1712,12 +1788,13 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 19,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1129583659"
         },
         {
           "id": "p3-94",
           "documento": "1090384323",
-          "nombre": "Jessica Lorena Leal Pabón",
+          "nombre": "Jessica Lorena Leal Pabon",
           "correo": "jessica.lealp@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
@@ -1729,16 +1806,17 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1090384323"
         },
         {
           "id": "p3-95",
           "documento": "1092340228",
-          "nombre": "Jesus Oreste Forgiony Santos",
+          "nombre": "Jesús Oreste Forgiony Santos",
           "correo": "jesus.forgiony@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Altos estudios de frontera",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -1746,7 +1824,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1092340228"
         },
         {
           "id": "p3-96",
@@ -1755,7 +1834,7 @@
           "correo": "jhon.espinosa@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Ciencias Básicas y Biomédicas",
+          "facultad": "Ciencias Básicas y Biomédicas",
           "grupo": "Altos estudios de frontera",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1763,16 +1842,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 19,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "88131084"
         },
         {
           "id": "p3-97",
           "documento": "72239372",
-          "nombre": "Johan Eliecer Acosta Lopez",
+          "nombre": "Johan Eliécer Acosta López",
           "correo": "johan.acosta@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Neurociencias del Caribe",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -1780,7 +1860,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "72239372"
         },
         {
           "id": "p3-98",
@@ -1789,7 +1870,7 @@
           "correo": "john.sanchez@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Gestión organizacional",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -1797,7 +1878,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "72293815"
         },
         {
           "id": "p3-99",
@@ -1814,12 +1896,13 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "72357196"
         },
         {
           "id": "p3-100",
           "documento": "1045683896",
-          "nombre": "Jorge Armando Navarro Beltran",
+          "nombre": "Jorge Armando Navarro Beltrán",
           "correo": "jorge.navarro@unisimon.edu.co",
           "rol": "Administrativo",
           "sede": "Barranquilla",
@@ -1831,12 +1914,13 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "DOC-1603"
         },
         {
           "id": "p3-101",
           "documento": "1002236123",
-          "nombre": "Jorge Luis Altamar Jimenez",
+          "nombre": "Jorge Luis Altamar Jiménez",
           "correo": "jorge.altamar@unisimon.edu.co",
           "rol": "Administrativo",
           "sede": "Barranquilla",
@@ -1865,7 +1949,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 18,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "88180916"
         },
         {
           "id": "p3-103",
@@ -1882,7 +1967,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 19,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "72207214"
         },
         {
           "id": "p3-104",
@@ -1899,12 +1985,13 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 19,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "15383243"
         },
         {
           "id": "p3-105",
           "documento": "1084744079",
-          "nombre": "Juan De Jesus Martinez Pertuz",
+          "nombre": "Juan de Jesús Martínez Pertuz",
           "correo": "juan.martinezpe@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
@@ -1916,12 +2003,13 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1084744079"
         },
         {
           "id": "p3-106",
           "documento": "1090443049",
-          "nombre": "Juan Ernesto Perez Perez",
+          "nombre": "Juan Ernesto Pérez Pérez",
           "correo": "juan.perezp@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
@@ -1933,12 +2021,13 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1090443049"
         },
         {
           "id": "p3-107",
           "documento": "1044421553",
-          "nombre": "Juan Fernando Piñeres Perez",
+          "nombre": "Juan Fernando Piñeres Pérez",
           "correo": "juan.pinerez@unisimon.edu.co",
           "rol": "Administrativo",
           "sede": "Barranquilla",
@@ -1959,7 +2048,7 @@
           "correo": "juan.rivera@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Grupo de Investigación en Gestión de la Innovación y la Tecnología",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -1967,7 +2056,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1048208103"
         },
         {
           "id": "p3-109",
@@ -1993,7 +2083,7 @@
           "correo": "juanp.salazar@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Ciencias Básicas y Biomédicas",
+          "facultad": "Ciencias Básicas y Biomédicas",
           "grupo": "Grupo de investigación en modelamiento científico e innovación empresarial - GIMCINE",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2001,16 +2091,17 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1093750050"
         },
         {
           "id": "p3-111",
           "documento": "64567599",
-          "nombre": "Judith Cristina Martinez Royert",
+          "nombre": "Judith Cristina Martínez Royert",
           "correo": "judith.martinez@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Cuidado de enfermería",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -2018,16 +2109,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "64567599"
         },
         {
           "id": "p3-112",
           "documento": "1045725418",
-          "nombre": "Julian Andres Cabrera Barraza",
+          "nombre": "Julián Andrés Cabrera Barraza",
           "correo": "julian.cabrera@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Básicas y Biomédicas",
+          "facultad": "Ciencias Básicas y Biomédicas",
           "grupo": "Enfermedades infecciosas y tropicales",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2035,16 +2127,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1045725418"
         },
         {
           "id": "p3-113",
           "documento": "55245417",
-          "nombre": "Karelis Del Carmen Barrios Hernández",
+          "nombre": "Barrios Hernández Karelis del Carmen",
           "correo": "karelis.barrios@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Grupo de Investigación en Gestión de la Innovación y la Tecnología",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -2052,7 +2145,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "55245417"
         },
         {
           "id": "p3-114",
@@ -2078,7 +2172,7 @@
           "correo": "karen.mendozat@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Altos estudios de frontera",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2086,7 +2180,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1090379246"
         },
         {
           "id": "p3-116",
@@ -2103,16 +2198,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1140831707"
         },
         {
           "id": "p3-117",
           "documento": "22669909",
-          "nombre": "Kaselle Maria Lubo Gonzalez",
+          "nombre": "Kaselle María Lubo González",
           "correo": "kaselle.lubo@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Sin grupo adscrito",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2120,7 +2216,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 19,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "22669909"
         },
         {
           "id": "p3-118",
@@ -2129,7 +2226,7 @@
           "correo": "kiara.campo@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Desarrollo humano, educación y procesos sociales",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2137,7 +2234,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1129540727"
         },
         {
           "id": "p3-119",
@@ -2146,7 +2244,7 @@
           "correo": "laura.arzuza@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Enfermedades infecciosas y tropicales",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2154,7 +2252,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "64563186"
         },
         {
           "id": "p3-120",
@@ -2163,7 +2262,7 @@
           "correo": "lay.viecco@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Básicas y Biomédicas",
+          "facultad": "Ciencias Básicas y Biomédicas",
           "grupo": "Sin grupo adscrito",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2171,12 +2270,13 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1062808977"
         },
         {
           "id": "p3-121",
           "documento": "72274321",
-          "nombre": "Leonardo Ladrón De Guevara Enriquez",
+          "nombre": "Leonardo Ladrón de Guevara Enriquez",
           "correo": "lladrondeguevara@unisimon.edu.co",
           "rol": "Administrativo",
           "sede": "Barranquilla",
@@ -2197,7 +2297,7 @@
           "correo": "leonardo.diaz@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Altos estudios de frontera",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -2205,16 +2305,17 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "88210128"
         },
         {
           "id": "p3-123",
           "documento": "1002133313",
-          "nombre": "Levis Jose Rolon Polo",
+          "nombre": "Levis José Rolon Polo",
           "correo": "levis.rolon@unisimon.edu.co",
           "rol": "Administrativo",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Neurociencias del Caribe",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2227,11 +2328,11 @@
         {
           "id": "p3-124",
           "documento": "57140969",
-          "nombre": "Liliana Del Socorro Pérez Lavalle",
+          "nombre": "Liliana del Socorro Pérez Lavalle",
           "correo": "liliana.perezl@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Básicas y Biomédicas",
+          "facultad": "Ciencias Básicas y Biomédicas",
           "grupo": "Bio-organizaciones",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2239,7 +2340,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 19,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "57140969"
         },
         {
           "id": "p3-125",
@@ -2256,7 +2358,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "55305525"
         },
         {
           "id": "p3-126",
@@ -2265,7 +2368,7 @@
           "correo": "lilibeth.sanchez@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Muévete Caribe",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2273,7 +2376,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1129514839"
         },
         {
           "id": "p3-127",
@@ -2282,7 +2386,7 @@
           "correo": "linda.palacio@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Bio-organizaciones",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2290,7 +2394,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 18,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "22467441"
         },
         {
           "id": "p3-128",
@@ -2299,7 +2404,7 @@
           "correo": "lizeth.reyes@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Educación, ciencias sociales y humanas",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2307,7 +2412,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "32759419"
         },
         {
           "id": "p3-129",
@@ -2324,7 +2430,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 19,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1065810463"
         },
         {
           "id": "p3-130",
@@ -2333,7 +2440,7 @@
           "correo": "lourdes.albor@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Estudios de género, familia y sociedad (GEGFAS)",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2341,7 +2448,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "32716837"
         },
         {
           "id": "p3-131",
@@ -2363,11 +2471,11 @@
         {
           "id": "p3-132",
           "documento": "1090456155",
-          "nombre": "Luis Eduardo Rodriguez Arenas",
+          "nombre": "Luis Eduardo Rodríguez Arenas",
           "correo": "luis.rodrigueza@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Grupo de investigación en modelamiento científico e innovación empresarial - GIMCINE",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2375,7 +2483,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1090456155"
         },
         {
           "id": "p3-133",
@@ -2392,7 +2501,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "292426"
         },
         {
           "id": "p3-134",
@@ -2409,12 +2519,13 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "22477768"
         },
         {
           "id": "p3-135",
           "documento": "36307232",
-          "nombre": "Luz Marina Ramon Monje",
+          "nombre": "Luz Marina Ramón Monje",
           "correo": "luz.ramon@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
@@ -2426,16 +2537,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "36307232"
         },
         {
           "id": "p3-136",
           "documento": "60330688",
-          "nombre": "Magali Alba Niño",
+          "nombre": "Magaly Alba Nino",
           "correo": "magali.alba@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Altos estudios de frontera",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2443,12 +2555,13 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "60330688"
         },
         {
           "id": "p3-137",
           "documento": "51939182",
-          "nombre": "Magda Ligia D’Janon Donado",
+          "nombre": "Magda Ligia D'janon Donado",
           "correo": "magda.djanond@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
@@ -2460,16 +2573,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "51939182"
         },
         {
           "id": "p3-138",
           "documento": "1044431572",
-          "nombre": "Maira Alejandra De La Asunción Torres",
+          "nombre": "Maira Alejandra de la Asunción Torres",
           "correo": "maira.delaasuncion@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Sin grupo adscrito",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -2477,16 +2591,17 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1044431572"
         },
         {
           "id": "p3-139",
           "documento": "49796191",
-          "nombre": "Maira Lisbeth Duran Suarez",
+          "nombre": "Maira Lisbeth Duran Suárez",
           "correo": "maira.duran@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Sin grupo adscrito",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -2494,16 +2609,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "49796191"
         },
         {
           "id": "p3-140",
           "documento": "1042428857",
-          "nombre": "Malory Johanna Jiménez Reyes",
+          "nombre": "Malory Jiménez Reyes",
           "correo": "malory.jimenez@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Educación, ciencias sociales y humanas",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -2511,7 +2627,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1042428857"
         },
         {
           "id": "p3-141",
@@ -2528,7 +2645,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 18,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "27005423"
         },
         {
           "id": "p3-142",
@@ -2537,7 +2655,7 @@
           "correo": "marcela.florez@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Grupo de investigación en modelamiento científico e innovación empresarial - GIMCINE",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2545,7 +2663,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "60394339"
         },
         {
           "id": "p3-143",
@@ -2554,7 +2673,7 @@
           "correo": "marcela.leon@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Derechos humanos, tendencias jurídicas y sociojurídicas contemporáneas",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2562,12 +2681,13 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 18,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "55223387"
         },
         {
           "id": "p3-144",
           "documento": "519853",
-          "nombre": "Maria Antonia Cuberos De Quintero",
+          "nombre": "María Antonia Cuberos de Quintero",
           "correo": "maria.cuberos@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
@@ -2579,16 +2699,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "519853"
         },
         {
           "id": "p3-145",
           "documento": "22606002",
-          "nombre": "Maria Auxiliadora Badillo Viloria",
+          "nombre": "María Auxiliadora Badillo Viloria",
           "correo": "maria.badillo@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Básicas y Biomédicas",
+          "facultad": "Ciencias Básicas y Biomédicas",
           "grupo": "Enfermedades infecciosas y tropicales",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2596,16 +2717,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 19,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "22606002"
         },
         {
           "id": "p3-146",
           "documento": "27682041",
-          "nombre": "Maria Carolina Martínez Santana",
+          "nombre": "María Carolina Martínez Santana",
           "correo": "mariac.martinez@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Altos estudios de frontera",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -2613,7 +2735,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "27682041"
         },
         {
           "id": "p3-147",
@@ -2622,7 +2745,7 @@
           "correo": "maria.vergarav@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Gestión organizacional",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2630,7 +2753,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 19,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1103950311"
         },
         {
           "id": "p3-148",
@@ -2639,7 +2763,7 @@
           "correo": "maria.quinteroc@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Estudios de género, familia y sociedad (GEGFAS)",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2647,16 +2771,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "26794434"
         },
         {
           "id": "p3-149",
           "documento": "36696143",
-          "nombre": "Martha Lucia Cervantes Henriquez",
+          "nombre": "Martha Lucía Cervantes Henríquez",
           "correo": "martha.cervantes@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Neurociencias del Caribe",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2664,16 +2789,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "36696143"
         },
         {
           "id": "p3-150",
           "documento": "37398497",
-          "nombre": "Martha Lucia Ruiz Benitez",
+          "nombre": "Martha Lucía Ruiz Benítez",
           "correo": "martha.ruiz@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Básicas y Biomédicas",
+          "facultad": "Ciencias Básicas y Biomédicas",
           "grupo": "Grupo de Investigación en Genética (G=I=G)",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2681,16 +2807,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "37398497"
         },
         {
           "id": "p3-151",
           "documento": "22462422",
-          "nombre": "Martha Luz Martinez Banfi",
+          "nombre": "Martha Luz Martínez Banfi",
           "correo": "martha.martinez@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Neurociencias del Caribe",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2698,12 +2825,13 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "22462422"
         },
         {
           "id": "p3-152",
           "documento": "72289277",
-          "nombre": "Mauricio Andres Vásquez Carbonell",
+          "nombre": "Mauricio Andrés Arturo Vásquez Carbonell",
           "correo": "mauricio.vasquez@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
@@ -2715,7 +2843,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "72289277"
         },
         {
           "id": "p3-153",
@@ -2724,7 +2853,7 @@
           "correo": "mauris.navarro@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Sin grupo adscrito",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -2732,7 +2861,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 19,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1045735907"
         },
         {
           "id": "p3-154",
@@ -2741,7 +2871,7 @@
           "correo": "maury.almanza@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Derechos humanos, tendencias jurídicas y sociojurídicas contemporáneas",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2749,16 +2879,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "57411186"
         },
         {
           "id": "p3-155",
           "documento": "55305597",
-          "nombre": "Meliyara Sirex Consuegra Díaz Granados",
+          "nombre": "Consuegra Díaz Granados Meliyara Sirex",
           "correo": "meliyara.consuegra@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Grupo de Investigación en Gestión de la Innovación y la Tecnología",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2766,7 +2897,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "55305597"
         },
         {
           "id": "p3-156",
@@ -2792,7 +2924,7 @@
           "correo": "mirary.mantilla@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Centro de investigaciones Cardiodiagnóstico S.A./Fundación del Caribe para la Investigación Biomédica",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2800,7 +2932,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "22548934"
         },
         {
           "id": "p3-158",
@@ -2817,7 +2950,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1042977978"
         },
         {
           "id": "p3-159",
@@ -2826,7 +2960,7 @@
           "correo": "myriam.carreno@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Altos estudios de frontera",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -2834,16 +2968,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 18,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "60293627"
         },
         {
           "id": "p3-160",
           "documento": "22463370",
-          "nombre": "Natalia Andrea Perez Ruiz",
+          "nombre": "Natalia Andrea Pérez Ruíz",
           "correo": "natalia.perezru@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Sinapsis educativa y social",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2851,7 +2986,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "22463370"
         },
         {
           "id": "p3-161",
@@ -2868,7 +3004,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "53060997"
         },
         {
           "id": "p3-162",
@@ -2885,7 +3022,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1232393942"
         },
         {
           "id": "p3-163",
@@ -2894,7 +3032,7 @@
           "correo": "nicole.pereira@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Básicas y Biomédicas",
+          "facultad": "Ciencias Básicas y Biomédicas",
           "grupo": "Sin grupo adscrito",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2902,7 +3040,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1129566678"
         },
         {
           "id": "p3-164",
@@ -2911,7 +3050,7 @@
           "correo": "nidia.bonilla@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Altos estudios de frontera",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -2919,16 +3058,17 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "37277725"
         },
         {
           "id": "p3-165",
           "documento": "37278451",
-          "nombre": "Nohora Elizabeth Alvarez Rey",
+          "nombre": "Nohora Elizabeth Álvarez Rey",
           "correo": "nohora.alvarezr@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Altos estudios de frontera",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -2936,7 +3076,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 18,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "37278451"
         },
         {
           "id": "p3-166",
@@ -2945,7 +3086,7 @@
           "correo": "norma.linan@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Cuidado de enfermería",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2953,16 +3094,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1140815522"
         },
         {
           "id": "p3-167",
           "documento": "60360279",
-          "nombre": "Omaira Suarez Bernal",
+          "nombre": "Bernal Omaira Suárez",
           "correo": "omaira.suarezb@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Altos estudios de frontera",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -2970,7 +3112,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "60360279"
         },
         {
           "id": "p3-168",
@@ -2979,7 +3122,7 @@
           "correo": "orlando.gonzalezg@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Altos estudios de frontera",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -2987,7 +3130,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 19,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "13477899"
         },
         {
           "id": "p3-169",
@@ -3004,7 +3148,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 19,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "43632277"
         },
         {
           "id": "p3-170",
@@ -3021,7 +3166,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "22468921"
         },
         {
           "id": "p3-171",
@@ -3030,7 +3176,7 @@
           "correo": "paula.pareja@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Enfermedades infecciosas y tropicales",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -3038,16 +3184,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "52717544"
         },
         {
           "id": "p3-172",
           "documento": "30765835",
-          "nombre": "Piedad De Jesus Baron Sepulveda",
+          "nombre": "Piedad Barón Sepúlveda",
           "correo": "piedad.baron@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Sin grupo adscrito",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -3055,16 +3202,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "DOC-1753"
         },
         {
           "id": "p3-173",
           "documento": "72023492",
-          "nombre": "Raul Octavio Polo Gallardo",
+          "nombre": "Raúl Octavio Polo Gallardo",
           "correo": "raul.pologa@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Nefrología",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -3072,7 +3220,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "72023492"
         },
         {
           "id": "p3-174",
@@ -3081,7 +3230,7 @@
           "correo": "ricardo.puche@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Democracia y modernización del Estado colombiano",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -3089,7 +3238,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "73579656"
         },
         {
           "id": "p3-175",
@@ -3098,7 +3248,7 @@
           "correo": "roger.consuegra@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Básicas y Biomédicas",
+          "facultad": "Ciencias Básicas y Biomédicas",
           "grupo": "Bio-organizaciones",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -3106,7 +3256,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 19,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "72261291"
         },
         {
           "id": "p3-176",
@@ -3115,7 +3266,7 @@
           "correo": "ronald.prieto@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Bio-organizaciones",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -3123,7 +3274,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "450452"
         },
         {
           "id": "p3-177",
@@ -3132,7 +3284,7 @@
           "correo": "ronald.maestre@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Enfermedades infecciosas y tropicales",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -3140,7 +3292,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "12645382"
         },
         {
           "id": "p3-178",
@@ -3149,7 +3302,7 @@
           "correo": "rose.portillo@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Sin grupo adscrito",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -3157,7 +3310,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "55232243"
         },
         {
           "id": "p3-179",
@@ -3166,7 +3320,7 @@
           "correo": "rosmira.rubioc@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Desarrollo humano, educación y procesos sociales",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -3174,7 +3328,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "22523115"
         },
         {
           "id": "p3-180",
@@ -3191,7 +3346,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "52930009"
         },
         {
           "id": "p3-181",
@@ -3217,7 +3373,7 @@
           "correo": "sandra.vargas@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Grupo de investigación en modelamiento científico e innovación empresarial - GIMCINE",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -3225,7 +3381,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "60393890"
         },
         {
           "id": "p3-183",
@@ -3234,7 +3391,7 @@
           "correo": "sandra.diaz@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Derechos humanos, tendencias jurídicas y sociojurídicas contemporáneas",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -3242,7 +3399,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1098634772"
         },
         {
           "id": "p3-184",
@@ -3251,7 +3409,7 @@
           "correo": "santiago.rodrigue1@unisimon.edu.co",
           "rol": "Administrativo",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Educación, ciencias sociales y humanas",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -3264,7 +3422,7 @@
         {
           "id": "p3-185",
           "documento": "1002209952",
-          "nombre": "Sharon Andrea Benitez Ayala",
+          "nombre": "Sharon Andrea Benítez Ayala",
           "correo": "sharon.benitez@unisimon.edu.co",
           "rol": "Administrativo",
           "sede": "Barranquilla",
@@ -3285,7 +3443,7 @@
           "correo": "sheyla.herrera@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Altos estudios de frontera",
           "preinscrito": false,
           "asistenciaDia1": false,
@@ -3293,7 +3451,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 19,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "63509082"
         },
         {
           "id": "p3-187",
@@ -3302,7 +3461,7 @@
           "correo": "victor.diaz@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Sin grupo adscrito",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -3310,7 +3469,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 18,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1067944117"
         },
         {
           "id": "p3-188",
@@ -3319,7 +3479,7 @@
           "correo": "viviana.cervantes@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Gestión organizacional",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -3327,7 +3487,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 19,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "22729094"
         },
         {
           "id": "p3-189",
@@ -3344,7 +3505,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1192744418"
         },
         {
           "id": "p3-190",
@@ -3353,7 +3515,7 @@
           "correo": "wilfrido.pulido@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Sin grupo adscrito",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -3361,7 +3523,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 19,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1143150352"
         },
         {
           "id": "p3-191",
@@ -3370,7 +3533,7 @@
           "correo": "yalena.ortiz@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias de la Salud",
+          "facultad": "Ciencias de la Salud",
           "grupo": "Cuidado de enfermería",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -3378,7 +3541,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "64588864"
         },
         {
           "id": "p3-192",
@@ -3395,7 +3559,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1143224516"
         },
         {
           "id": "p3-193",
@@ -3412,12 +3577,13 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "394668"
         },
         {
           "id": "p3-194",
           "documento": "1140838199",
-          "nombre": "Yessica Del Carmen Muñoz Reyes",
+          "nombre": "Yessica del Carmen Muñoz Reyes",
           "correo": "yessica.munoz@unisimon.edu.co",
           "rol": "Administrativo",
           "sede": "Barranquilla",
@@ -3429,12 +3595,13 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1140838199"
         },
         {
           "id": "p3-195",
           "documento": "1143233818",
-          "nombre": "Yira Carolina Diaz Ortega",
+          "nombre": "Yira Carolina Díaz Ortega",
           "correo": "yira.diaz@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
@@ -3446,7 +3613,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 19,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1143233818"
         },
         {
           "id": "p3-196",
@@ -3455,7 +3623,7 @@
           "correo": "yisella.rosania@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Básicas y Biomédicas",
+          "facultad": "Ciencias Básicas y Biomédicas",
           "grupo": "Sin grupo adscrito",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -3463,7 +3631,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 18,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1143457630"
         },
         {
           "id": "p3-197",
@@ -3472,7 +3641,7 @@
           "correo": "yolanda.morales@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Estudios de género, familia y sociedad (GEGFAS)",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -3480,7 +3649,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "32815505"
         },
         {
           "id": "p3-198",
@@ -3489,7 +3659,7 @@
           "correo": "yolanda.vega@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
-          "facultad": "Facultad de Administración y Negocios",
+          "facultad": "Administración y Negocios",
           "grupo": "Bio-organizaciones",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -3497,16 +3667,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 19,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "22810972"
         },
         {
           "id": "p3-199",
           "documento": "1092386147",
-          "nombre": "Yudy Karina Chaparro Suarez",
+          "nombre": "Yudy Karina Chaparro Suárez",
           "correo": "yudy.chaparros@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Grupo de investigación en modelamiento científico e innovación empresarial - GIMCINE",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -3514,7 +3685,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 17,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1092386147"
         },
         {
           "id": "p3-200",
@@ -3523,7 +3695,7 @@
           "correo": "yurany.ayala@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Altos estudios de frontera",
           "preinscrito": true,
           "asistenciaDia1": true,
@@ -3531,16 +3703,17 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": 20,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "37293326"
         },
         {
           "id": "p3-201",
           "documento": "52711073",
-          "nombre": "Maria Judith Bautista Sandoval",
+          "nombre": "María Judith Bautista Sandoval",
           "correo": "mariaj.bautista@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Cúcuta",
-          "facultad": "Facultad de Ciencias Jurídicas y Sociales",
+          "facultad": "Ciencias Jurídicas y Sociales",
           "grupo": "Altos estudios de frontera",
           "preinscrito": false,
           "asistenciaDia1": true,
@@ -3548,7 +3721,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "52711073"
         },
         {
           "id": "p3-202",
@@ -3565,7 +3739,8 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1001824278"
         },
         {
           "id": "p3-203",
@@ -3582,12 +3757,13 @@
           "evaluacionCompletada": true,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 9,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1045250404"
         },
         {
           "id": "p3-204",
           "documento": "1047375149",
-          "nombre": "Nataly Julieth Galan Freyle",
+          "nombre": "Nataly Julieth Galán Freyle",
           "correo": "nataly.galan@unisimon.edu.co",
           "rol": "Profesor",
           "sede": "Barranquilla",
@@ -3599,7 +3775,8 @@
           "evaluacionCompletada": false,
           "puntajeEvaluacion": null,
           "horasAcumuladas": 6,
-          "cumpleCertificacion": true
+          "cumpleCertificacion": true,
+          "docente_id": "1047375149"
         }
       ],
       "surveyMetrics": [

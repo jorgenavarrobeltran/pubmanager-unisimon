@@ -80,7 +80,7 @@ export async function GET(request: NextRequest) {
 
   const resolvedFaculty = researcherRow?.faculty
     ? normalizeCanonicalFaculty(researcherRow.faculty)
-    : 'Facultad de Ciencias de la Salud';
+    : 'Ciencias de la Salud';
 
   const assigned = resolveAssignedProfessional(resolvedFaculty, resolvedCampus);
 
@@ -108,7 +108,7 @@ export async function GET(request: NextRequest) {
         name: '',
         email,
         campus: 'Barranquilla' as const,
-        faculty: 'Facultad de Ciencias de la Salud',
+        faculty: 'Ciencias de la Salud',
         program: '',
         mincienciasCategory: '',
         groupCode: '',

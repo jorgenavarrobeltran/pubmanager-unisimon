@@ -6,6 +6,7 @@ import {
   Upload, Copy, Check, Clock, FileCheck2, ExternalLink, ShieldCheck, Loader2, BookOpen,
 } from 'lucide-react';
 import Link from 'next/link';
+import { useAuth } from '@/contexts/AuthContext';
 import {
   OFFICIAL_MINCIENCIAS_PRODUCTS,
   UNISIMON_CAMPUSES,
@@ -22,6 +23,7 @@ interface CatalogBook {
   isbn_print?: string;
   isbn_digital?: string;
   year_published?: number;
+  repository_url?: string;
 }
 
 interface CatalogJournal {
@@ -42,6 +44,7 @@ const STATUS_BADGE: Record<string, { label: string; bg: string; color: string }>
 };
 
 export default function SolicitarCertificadoPage() {
+  const { profile } = useAuth();
   const [activeTab, setActiveTab] = useState<'solicitar' | 'consultar'>('solicitar');
 
   // Catalog for Interno autocomplete
@@ -112,6 +115,70 @@ export default function SolicitarCertificadoPage() {
       .catch(() => {});
   }, []);
 
+  // Autocompletar datos del docente desde su sesión autenticada y parámetros de URL
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const sp = new URLSearchParams(window.location.search);
+      const qTitle = sp.get('title');
+      const qYear = sp.get('year');
+      const qIsbn = sp.get('isbn');
+      const qOrigin = sp.get('origin') as OriginType | null;
+      if (qOrigin === 'interno' || qOrigin === 'externo') setOriginType(qOrigin);
+      if (qTitle || qYear || qIsbn) {
+        setFields(prev => ({
+          ...prev,
+          ...(qTitle ? { libro_titulo: qTitle, titulo_obra: qTitle, titulo_publicacion: qTitle } : {}),
+          ...(qYear ? { anio_publicacion: qYear, anio_financiacion: qYear } : {}),
+          ...(qIsbn ? { isbn_digital: qIsbn, isbn_deposito: qIsbn } : {}),
+        }));
+      }
+    }
+
+    if (!profile) return;
+    const docId = profile.doc_id || '';
+    const mail = profile.email && !profile.email.endsWith('@docentes.unisimon.edu.co') ? profile.email : '';
+    if (docId) {
+      setNumeroDocumento(prev => prev || docId);
+      setTrackingQuery(prev => prev || docId);
+    }
+    if (mail) setCorreo(prev => prev || mail);
+    if (profile.canonical_faculty && (UNISIMON_FACULTIES as readonly string[]).includes(profile.canonical_faculty)) {
+      setFacultad(profile.canonical_faculty);
+    }
+    if (profile.full_name) {
+      const parts = profile.full_name.trim().split(/\s+/);
+      if (parts.length >= 3) {
+        const splitIdx = parts.length === 3 ? 1 : 2;
+        setNombres(prev => prev || parts.slice(0, splitIdx).join(' '));
+        setApellidos(prev => prev || parts.slice(splitIdx).join(' '));
+      } else {
+        setNombres(prev => prev || profile.full_name || '');
+      }
+    }
+
+    if (docId || mail) {
+      fetch(`/api/public/researcher-portal?doc_id=${encodeURIComponent(docId)}&email=${encodeURIComponent(mail)}`)
+        .then(r => (r.ok ? r.json() : null))
+        .then(data => {
+          const r = data?.researcher;
+          if (!r) return;
+          if (r.docId) setNumeroDocumento(r.docId);
+          if (r.email && !r.email.endsWith('@docentes.unisimon.edu.co')) setCorreo(r.email);
+          if (r.campus) setSede(r.campus);
+          if (r.faculty && (UNISIMON_FACULTIES as readonly string[]).includes(r.faculty)) setFacultad(r.faculty);
+          if (r.groupName) {
+            if ((UNISIMON_RESEARCH_GROUPS as readonly string[]).includes(r.groupName)) {
+              setGrupoSelect(r.groupName);
+            } else {
+              setGrupoSelect('__otro__');
+              setGrupoOtro(r.groupName);
+            }
+          }
+        })
+        .catch(() => {});
+    }
+  }, [profile]);
+
   const updateField = (key: string, val: string) => {
     setFields(prev => ({ ...prev, [key]: val }));
   };
@@ -136,6 +203,10 @@ export default function SolicitarCertificadoPage() {
     : [];
 
   const handleSelectCatalogBook = (b: CatalogBook) => {
+    const cleanBonga = (b.repository_url || '')
+      .trim()
+      .replace(/^http:\/\/hdl\.handle\.net\//i, 'https://hdl.handle.net/')
+      .replace(/^http:\/\/bonga\.unisimon\.edu\.co\//i, 'https://bonga.unisimon.edu.co/');
     setFields(prev => ({
       ...prev,
       libro_titulo: b.title,
@@ -146,6 +217,8 @@ export default function SolicitarCertificadoPage() {
       isbn_deposito: b.isbn_digital || b.isbn_print || '',
       anio_publicacion: b.year_published ? String(b.year_published) : prev.anio_publicacion,
       anio_financiacion: b.year_published ? String(b.year_published) : prev.anio_financiacion,
+      url_bonga: cleanBonga || prev.url_bonga || '',
+      enlace_repositorio: cleanBonga || prev.enlace_repositorio || '',
     }));
     setCatalogQuery('');
   };

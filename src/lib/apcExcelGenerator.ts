@@ -74,8 +74,12 @@ export function exportAPCToExcel(options: APCExcelExportOptions) {
   const detailRows = payments.map((p, idx) => ({
     'Año': p.year,
     'Consecutivo': p.consecutive || idx + 1,
+    'Investigador Principal': p.investigador_principal || p.investigador,
     'Investigador y Equipo': p.investigador,
     'Cédula / ID': p.cedula || '',
+    'ORCID Investigador': p.orcid || '',
+    'Scopus Author ID (AU-ID)': p.scopus_author_id || '',
+    'Perfiles Scopus Asociados': Array.isArray(p.scopus_author_ids) ? p.scopus_author_ids.join('; ') : '',
     'Fecha Autorización': p.fecha_autorizacion || '',
     'Autorizado Por': p.autorizado_por || '',
     'Título del Artículo': p.articulo,
@@ -92,9 +96,18 @@ export function exportAPCToExcel(options: APCExcelExportOptions) {
     'Cuartil': p.cuartil || 'S/C',
     'Estado Solicitud': p.estado_solicitud || 'ATENDIDA',
     'Estado Final': p.estado_final || 'PAGADA',
-    'Valor Pagado en Pesos (COP)': p.valor_pagado_pesos || 0,
+    'Fuente Conversión COP': p.fuente_cop || 'TESORERIA_REAL',
+    'TRM USD/COP Aplicada': p.trm_aplicada || '',
+    'Tasa Divisa/COP Aplicada': p.tasa_divisa_cop || '',
+    'Equivalente USD': p.monto_usd_equivalente || '',
+    'Valor Pagado / Proyectado en Pesos (COP)': p.valor_pagado_pesos || 0,
     'Valor Retenido Pesos (COP)': p.valor_retenido_pesos || 0,
     'País Origen Cuenta': p.pais_origen || '',
+    'Publicado en Scopus': p.en_scopus ? 'SI' : 'NO',
+    'Vinculado AF-ID Unisimón': p.en_scopus ? (p.en_scopus_afid_unisimon ? 'SI' : 'PENDIENTE AF-ID') : 'N/A',
+    'Scopus EID': p.scopus_eid || '',
+    'Citas en Scopus': p.scopus_cited_by ?? 0,
+    'Estado Publicación': p.estado_publicacion || '',
     'Link / DOI Publicación': p.link_publicacion || '',
     'Programa Académico': p.programa_academico || '',
     'Facultad': p.facultad || '',
@@ -110,27 +123,38 @@ export function exportAPCToExcel(options: APCExcelExportOptions) {
   XLSX.utils.book_append_sheet(wb, wsDetails, 'Pagos APC');
 
   // Sheet 3: Benchmark Scopus
-  const scopusTotals = (scopusBenchmarkData as any).yearlyScopusTotals as Record<string, number>;
+  const scopusTotals: Record<string, number> = { ...((scopusBenchmarkData as any).yearlyScopusTotals || {}) };
+  if (scopusBenchmark?.yearlyScopusComparison) {
+    for (const row of scopusBenchmark.yearlyScopusComparison) {
+      scopusTotals[row.year] = row.scopusTotal;
+    }
+  }
+  const yearsList = [2020, 2021, 2022, 2023, 2024, 2025, 2026];
+  const totalScopusConsolidado = yearsList.reduce((acc, y) => acc + (scopusTotals[y.toString()] || 0), 0);
+  const totalApcConsolidado = payments.length;
+  const pctConsolidado =
+    totalScopusConsolidado > 0 ? `${((totalApcConsolidado / totalScopusConsolidado) * 100).toFixed(1)}%` : '0%';
+
   const benchmarkRows = [
     ['BENCHMARK OFICIAL DE PRODUCCIÓN CIENTÍFICA SCOPUS VS APOYOS APC UNISIMÓN'],
-    ['Fuente:', (scopusBenchmarkData as any).source],
+    ['Fuente:', 'Elsevier Scopus API (Sincronización en Vivo AF-ID 60106970 + 60112687)'],
     ['Instituciones:', (scopusBenchmarkData as any).institutions.join(' / ')],
     ['Tipos de Documento:', (scopusBenchmarkData as any).documentTypes.join(', ')],
     ['Ecuación Scopus:', (scopusBenchmarkData as any).query],
     [],
     ['Año', 'Producción Total Scopus (Artículos + Revisiones)', 'Artículos con Apoyo Financiero APC', '% Subsidiado con Pago APC', 'Notas Estratégicas'],
-    ...[2020, 2021, 2022, 2023, 2024, 2025, 2026].map(y => {
+    ...yearsList.map(y => {
       const sTotal = scopusTotals[y.toString()] || 0;
       const aTotal = payments.filter(p => p.year === y).length;
       const pct = sTotal > 0 ? parseFloat(((aTotal / sTotal) * 100).toFixed(1)) : 0;
       let nota = '';
-      if (y === 2022) nota = 'Pico histórico de apalancamiento institucional (37.9%)';
-      else if (y === 2025) nota = 'Un tercio exacto de toda la producción Scopus (33.3%)';
-      else if (y === 2026) nota = 'Vigencia actual en curso 2026-1 (24.5%)';
+      if (y === 2022) nota = `Pico histórico de apalancamiento institucional (${pct}%)`;
+      else if (y === 2025) nota = `Cobertura consolidada vigencia 2025 (${pct}%)`;
+      else if (y === 2026) nota = `Vigencia actual sincronizada en vivo desde Scopus (${pct}%)`;
       return [y, sTotal, aTotal, `${pct}%`, nota];
     }),
     [],
-    ['TOTAL CONSOLIDADO 2020-2026', (scopusBenchmarkData as any).totalScopus2020_2026, 373, '26.7%', '1 de cada 4 papers Scopus Unisimón financiado por Fondo APC'],
+    ['TOTAL CONSOLIDADO 2020-2026', totalScopusConsolidado, totalApcConsolidado, pctConsolidado, 'Indicador calculado con conteo Scopus en vivo'],
   ];
   const wsBenchmark = XLSX.utils.aoa_to_sheet(benchmarkRows);
   XLSX.utils.book_append_sheet(wb, wsBenchmark, 'Benchmark Scopus');

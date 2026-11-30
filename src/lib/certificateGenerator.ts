@@ -61,6 +61,14 @@ function dataUrlToUint8Array(dataUrl: string): Uint8Array {
   return new Uint8Array(Buffer.from(base64, 'base64'));
 }
 
+export function normalizeBongaUrl(raw?: string | null): string {
+  const clean = String(raw || '').trim();
+  if (!clean || !/^https?:\/\//i.test(clean)) return '';
+  return clean
+    .replace(/^http:\/\/hdl\.handle\.net\//i, 'https://hdl.handle.net/')
+    .replace(/^http:\/\/bonga\.unisimon\.edu\.co\//i, 'https://bonga.unisimon.edu.co/');
+}
+
 function normalizeCertificatePlaceholders(
   rawData: Record<string, any>,
   templateOriginType?: string
@@ -86,14 +94,38 @@ function normalizeCertificatePlaceholders(
   if (!data.anio_financiacion) {
     data.anio_financiacion = data.anio_publicacion || String(new Date().getFullYear());
   }
-  if (!data.medio_divulgacion && data.enlace_repositorio) {
-    data.medio_divulgacion = data.enlace_repositorio;
+
+  const resolvedRepoUrl = normalizeBongaUrl(
+    data.url_bonga ||
+      data.enlace_repositorio ||
+      data.repository_url ||
+      (typeof data.medio_divulgacion === 'string' && /^https?:\/\//i.test(data.medio_divulgacion)
+        ? data.medio_divulgacion
+        : '')
+  );
+  if (resolvedRepoUrl) {
+    if (!data.url_bonga) data.url_bonga = resolvedRepoUrl;
+    else data.url_bonga = normalizeBongaUrl(data.url_bonga) || data.url_bonga;
+    if (!data.enlace_repositorio) data.enlace_repositorio = resolvedRepoUrl;
+    if (!data.medio_divulgacion) data.medio_divulgacion = resolvedRepoUrl;
   }
-  if (!data.enlace_repositorio && data.url_bonga) {
-    data.enlace_repositorio = data.url_bonga;
-  }
-  if (!data.url_bonga && data.enlace_repositorio) {
-    data.url_bonga = data.enlace_repositorio;
+  if (Array.isArray(data.capitulos) && data.capitulos.length > 0) {
+    data.capitulos = data.capitulos.map((ch: any, idx: number) => {
+      const num = ch.cap_numero || String(idx + 1);
+      const pagsRaw = String(ch.paginas || '').trim();
+      const cleanPags = !pagsRaw || pagsRaw === 'S/P' || pagsRaw === '---' || pagsRaw === '-'
+        ? 'Edición digital'
+        : pagsRaw;
+      const autoresStr = ch.cap_autores || ch.autores || 'Autor(es) registrado(s)';
+      return {
+        ...ch,
+        cap_numero: num,
+        cap_titulo: String(ch.cap_titulo || ch.title || '').replace(/\s+/g, ' ').trim(),
+        cap_autores: autoresStr,
+        paginas: cleanPags,
+        cap_autores_pags: `${autoresStr}${cleanPags !== 'Edición digital' ? ` (Págs. ${cleanPags})` : ''}`,
+      };
+    });
   }
   const now = new Date();
   const months = [
@@ -104,6 +136,167 @@ function normalizeCertificatePlaceholders(
   if (!data.mes_expedicion) data.mes_expedicion = months[now.getMonth()];
   if (!data.anio_expedicion) data.anio_expedicion = String(now.getFullYear());
   return data;
+}
+
+/**
+ * Automatically injects a clickable institutional repository reference paragraph
+ * into any certificate when `url_bonga` / `enlace_repositorio` is available and
+ * the Word template did not already render the link in its body text.
+ */
+function injectBongaLinkIfMissing(zip: PizZip, rawRepoUrl?: string): void {
+  const repoUrl = normalizeBongaUrl(rawRepoUrl);
+  if (!repoUrl) return;
+
+  const docFile = zip.file('word/document.xml');
+  if (!docFile) return;
+  let docXml = docFile.asText();
+
+  const plainText = decodeXmlEntities(
+    (docXml.match(/<w:t\b[^>]*>([\s\S]*?)<\/w:t>/g) || [])
+      .map((t) => t.replace(/<[^>]+>/g, ''))
+      .join('')
+  );
+  const bareTarget = repoUrl.replace(/^https?:\/\//i, '').replace(/\/$/, '');
+  if (plainText.includes(repoUrl) || (bareTarget.length > 8 && plainText.includes(bareTarget))) {
+    return;
+  }
+
+  const isBongaHandle = /bonga\.unisimon\.edu\.co|20\.500\.12442/i.test(repoUrl);
+  const prefixLabel = isBongaHandle
+    ? 'Disponible para consulta pública en el Repositorio Institucional Bonga: '
+    : 'Enlace oficial de consulta en repositorio: ';
+
+  const relId = 'rIdBongaLink97';
+  const relsFile = zip.file('word/_rels/document.xml.rels');
+  let hasRel = false;
+  if (relsFile) {
+    let relsXml = relsFile.asText();
+    if (!relsXml.includes(`Id="${relId}"`)) {
+      relsXml = relsXml.replace(
+        '</Relationships>',
+        `<Relationship Id="${relId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${escapeXml(repoUrl)}" TargetMode="External"/></Relationships>`
+      );
+      zip.file('word/_rels/document.xml.rels', relsXml);
+    }
+    hasRel = true;
+  }
+
+  const linkRunXml =
+    `<w:r><w:rPr><w:rFonts w:ascii="Roboto" w:hAnsi="Roboto"/><w:color w:val="09843B"/><w:u w:val="single"/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr>` +
+    `<w:t xml:space="preserve">${escapeXml(repoUrl)}</w:t></w:r>`;
+
+  const bongaParaXml =
+    `<w:p><w:pPr><w:jc w:val="both"/><w:spacing w:before="80" w:after="100" w:line="240" w:lineRule="auto"/></w:pPr>` +
+    `<w:r><w:rPr><w:rFonts w:ascii="Roboto" w:hAnsi="Roboto"/><w:b/><w:bCs/><w:color w:val="1E293B"/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr>` +
+    `<w:t xml:space="preserve">${escapeXml(prefixLabel)}</w:t></w:r>` +
+    (hasRel
+      ? `<w:hyperlink r:id="${relId}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${linkRunXml}</w:hyperlink>`
+      : linkRunXml) +
+    `</w:p>`;
+
+  const expParaRegex = /<w:p\b[^>]*>(?:(?!<\/w:p>)[\s\S])*?(?:constancia se expide|se firma y expide|se firma en|dado en barranquilla)(?:(?!<\/w:p>)[\s\S])*?<\/w:p>/i;
+  if (expParaRegex.test(docXml)) {
+    docXml = docXml.replace(expParaRegex, (m) => `${bongaParaXml}${m}`);
+  } else {
+    const lineParaRegex = /<w:p\b[^>]*>(?:(?!<\/w:p>)[\s\S])*?_{8,}(?:(?!<\/w:p>)[\s\S])*?<\/w:p>/;
+    if (lineParaRegex.test(docXml)) {
+      docXml = docXml.replace(lineParaRegex, (m) => `${bongaParaXml}${m}`);
+    }
+  }
+  zip.file('word/document.xml', docXml);
+}
+
+/**
+ * Automatically injects a structured OpenXML table of chapters & authors per chapter
+ * into any book/editorial certificate when `capitulos` is provided and the template
+ * did not already render a `{#capitulos}` loop table.
+ */
+function injectChaptersTableIfMissing(
+  zip: PizZip,
+  rawTemplateXml: string,
+  capitulos?: Array<{ cap_numero?: string; cap_titulo?: string; cap_autores?: string; paginas?: string }>
+): void {
+  if (!Array.isArray(capitulos) || capitulos.length === 0) return;
+  // Skip if template natively rendered {#capitulos} loop
+  if (rawTemplateXml.includes('{#capitulos}')) return;
+
+  const docFile = zip.file('word/document.xml');
+  if (!docFile) return;
+  let docXml = docFile.asText();
+
+  const hasExplicitPages = capitulos.some(
+    (c) => c.paginas && c.paginas !== 'Edición digital' && c.paginas !== 'S/P'
+  );
+
+  const headingXml =
+    `<w:p><w:pPr><w:keepNext/><w:spacing w:before="140" w:after="60" w:line="240" w:lineRule="auto"/></w:pPr>` +
+    `<w:r><w:rPr><w:rFonts w:ascii="Roboto" w:hAnsi="Roboto"/><w:b/><w:bCs/><w:color w:val="064E27"/><w:sz w:val="19"/><w:szCs w:val="19"/></w:rPr>` +
+    `<w:t xml:space="preserve">${escapeXml(`RELACIÓN DE CAPÍTULOS Y AUTORES POR CAPÍTULO (${capitulos.length} CAPÍTULOS REGISTRADOS)`)}</w:t></w:r></w:p>`;
+
+  const gridXml = hasExplicitPages
+    ? `<w:tblGrid><w:gridCol w:w="680"/><w:gridCol w:w="4520"/><w:gridCol w:w="2920"/><w:gridCol w:w="1100"/></w:tblGrid>`
+    : `<w:tblGrid><w:gridCol w:w="720"/><w:gridCol w:w="5100"/><w:gridCol w:w="3400"/></w:tblGrid>`;
+
+  const headerCells = [
+    { w: hasExplicitPages ? 680 : 720, t: 'Cap.' },
+    { w: hasExplicitPages ? 4520 : 5100, t: 'Título del Capítulo' },
+    { w: hasExplicitPages ? 2920 : 3400, t: 'Autor(es) / Autora(s) del Capítulo' },
+    ...(hasExplicitPages ? [{ w: 1100, t: 'Páginas' }] : []),
+  ]
+    .map(
+      (col) =>
+        `<w:tc><w:tcPr><w:tcW w:w="${col.w}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="064E27"/><w:vAlign w:val="center"/></w:tcPr>` +
+        `<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="20" w:after="20"/></w:pPr>` +
+        `<w:r><w:rPr><w:rFonts w:ascii="Roboto" w:hAnsi="Roboto"/><w:b/><w:color w:val="FFFFFF"/><w:sz w:val="17"/><w:szCs w:val="17"/></w:rPr><w:t>${escapeXml(col.t)}</w:t></w:r></w:p></w:tc>`
+    )
+    .join('');
+
+  const bodyRowsXml = capitulos
+    .map((ch, idx) => {
+      const fill = idx % 2 === 0 ? 'F8FAFC' : 'FFFFFF';
+      const num = ch.cap_numero || String(idx + 1);
+      const cells = [
+        { w: hasExplicitPages ? 680 : 720, t: num, jc: 'center', bold: true },
+        { w: hasExplicitPages ? 4520 : 5100, t: ch.cap_titulo || '', jc: 'both', bold: false },
+        { w: hasExplicitPages ? 2920 : 3400, t: ch.cap_autores || '', jc: 'left', bold: false },
+        ...(hasExplicitPages ? [{ w: 1100, t: ch.paginas || '', jc: 'center', bold: false }] : []),
+      ]
+        .map(
+          (c) =>
+            `<w:tc><w:tcPr><w:tcW w:w="${c.w}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="${fill}"/><w:vAlign w:val="center"/></w:tcPr>` +
+            `<w:p><w:pPr><w:jc w:val="${c.jc}"/><w:spacing w:before="15" w:after="15" w:line="220" w:lineRule="auto"/></w:pPr>` +
+            `<w:r><w:rPr><w:rFonts w:ascii="Roboto" w:hAnsi="Roboto"/>${c.bold ? '<w:b/>' : ''}<w:color w:val="1E293B"/><w:sz w:val="17"/><w:szCs w:val="17"/></w:rPr><w:t xml:space="preserve">${escapeXml(c.t)}</w:t></w:r></w:p></w:tc>`
+        )
+        .join('');
+      return `<w:tr><w:trPr><w:cantSplit/></w:trPr>${cells}</w:tr>`;
+    })
+    .join('');
+
+  const tableXml =
+    headingXml +
+    `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/>` +
+    `<w:tblBorders>` +
+      `<w:top w:val="single" w:sz="6" w:space="0" w:color="94A3B8"/>` +
+      `<w:left w:val="single" w:sz="6" w:space="0" w:color="94A3B8"/>` +
+      `<w:bottom w:val="single" w:sz="6" w:space="0" w:color="94A3B8"/>` +
+      `<w:right w:val="single" w:sz="6" w:space="0" w:color="94A3B8"/>` +
+      `<w:insideH w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>` +
+      `<w:insideV w:val="single" w:sz="4" w:space="0" w:color="CBD5E1"/>` +
+    `</w:tblBorders>` +
+    `<w:tblCellMar><w:top w:w="45" w:type="dxa"/><w:left w:w="85" w:type="dxa"/><w:bottom w:w="45" w:type="dxa"/><w:right w:w="85" w:type="dxa"/></w:tblCellMar>` +
+    `</w:tblPr>${gridXml}<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>${headerCells}</w:tr>${bodyRowsXml}</w:tbl>` +
+    `<w:p><w:pPr><w:spacing w:before="0" w:after="80"/></w:pPr></w:p>`;
+
+  const expParaRegex = /<w:p\b[^>]*>(?:(?!<\/w:p>)[\s\S])*?(?:constancia se expide|se firma y expide|se firma en|dado en barranquilla)(?:(?!<\/w:p>)[\s\S])*?<\/w:p>/i;
+  if (expParaRegex.test(docXml)) {
+    docXml = docXml.replace(expParaRegex, (m) => `${tableXml}${m}`);
+  } else {
+    const lineParaRegex = /<w:p\b[^>]*>(?:(?!<\/w:p>)[\s\S])*?_{8,}(?:(?!<\/w:p>)[\s\S])*?<\/w:p>/;
+    if (lineParaRegex.test(docXml)) {
+      docXml = docXml.replace(lineParaRegex, (m) => `${tableXml}${m}`);
+    }
+  }
+  zip.file('word/document.xml', docXml);
 }
 
 async function injectSignatureIntoDocx(zip: PizZip, signatureDataUrl: string): Promise<void> {
@@ -311,6 +504,7 @@ export async function extractRenderedCertificateStructure(
       throw new Error(`No se pudo cargar /templates/${template.templateFile}`);
     }
     const zip = new PizZip(await response.arrayBuffer());
+    const rawTemplateXml = zip.file('word/document.xml')?.asText() || '';
     const data = normalizeCertificatePlaceholders(rawData, template.originType);
 
     const doc = new Docxtemplater(zip, {
@@ -320,6 +514,9 @@ export async function extractRenderedCertificateStructure(
     });
     doc.setData(data);
     doc.render();
+
+    injectBongaLinkIfMissing(doc.getZip(), data.url_bonga || data.enlace_repositorio);
+    injectChaptersTableIfMissing(doc.getZip(), rawTemplateXml, data.capitulos);
 
     const docXml = doc.getZip().file('word/document.xml')?.asText() || '';
     const bodyMatch = docXml.match(/<w:body>([\s\S]*?)<\/w:body>/);
@@ -482,7 +679,7 @@ export async function buildSignedCertificatePdfAndDocx(params: {
   templateId: string;
   rawData: Record<string, any>;
   consecutiveNumber?: number | string;
-  signatureDataUrl: string;
+  signatureDataUrl?: string;
   baseOrigin?: string;
 }): Promise<{
   success: boolean;
@@ -554,39 +751,105 @@ export async function buildSignedCertificatePdfAndDocx(params: {
     }
 
     if (blk.type === 'paragraph' && blk.text) {
+      const urlMatch = blk.text.match(/(https?:\/\/[^\s)]+)/i);
+      const isBongaLine = /Repositorio Institucional Bonga|Enlace oficial de consulta/i.test(blk.text);
       pdf.setFont('helvetica', blk.bold ? 'bold' : 'normal');
       pdf.setFontSize(10);
-      pdf.setTextColor(25, 33, 44);
+      if (isBongaLine) {
+        pdf.setTextColor(9, 132, 59);
+      } else {
+        pdf.setTextColor(25, 33, 44);
+      }
       const lines = pdf.splitTextToSize(blk.text, contentW);
       if (blk.align === 'center') {
         pdf.text(lines, pageW / 2, curY, { align: 'center' });
       } else {
-        pdf.text(lines, marginX, curY, { maxWidth: contentW, align: 'justify' });
+        pdf.text(lines, marginX, curY, {
+          maxWidth: contentW,
+          align: urlMatch ? 'left' : 'justify',
+        });
       }
-      curY += lines.length * 4.7 + 3.5;
+      const blockHeight = lines.length * 4.7;
+      if (urlMatch) {
+        pdf.link(marginX, curY - 3.6, contentW, blockHeight + 1.5, { url: urlMatch[1] });
+      }
+      curY += blockHeight + 3.5;
     } else if (blk.type === 'table' && blk.rows && blk.rows.length > 0) {
       const colCount = Math.max(...blk.rows.map((r) => r.length));
+      const hasHeaderRow = blk.rows.length > 1 && colCount >= 3;
+      const h0 = String(blk.rows[0]?.[0] || '').trim().toLowerCase();
+      const h1 = String(blk.rows[0]?.[1] || '').trim().toLowerCase();
+      const isCol0Number = /^(cap\.?|no\.?|#|n[°ºo]\.?)$/i.test(h0);
+      const isCol0Author = h0.includes('autor') && (h1.includes('titulo') || h1.includes('título') || h1.includes('cap'));
+
+      const resolvedColStyles: Record<number, any> =
+        colCount === 2
+          ? {
+              0: { fontStyle: 'bold', cellWidth: 52, halign: 'left', fillColor: [241, 245, 249] },
+              1: { cellWidth: contentW - 52, halign: 'left' },
+            }
+          : colCount === 3 && isCol0Number
+            ? {
+                0: { fontStyle: 'bold', cellWidth: 14, halign: 'center' },
+                1: { cellWidth: 92, halign: 'left' },
+                2: { cellWidth: contentW - 106, halign: 'left' },
+              }
+            : colCount === 3 && isCol0Author
+              ? {
+                  0: { cellWidth: 61.5, halign: 'left' },
+                  1: { cellWidth: 88.4, halign: 'left' },
+                  2: { cellWidth: contentW - 149.9, halign: 'center' },
+                }
+              : colCount === 3
+                ? {
+                    0: { cellWidth: 88.4, halign: 'left' },
+                    1: { cellWidth: 61.5, halign: 'left' },
+                    2: { cellWidth: contentW - 149.9, halign: 'center' },
+                  }
+                : colCount === 4
+                  ? {
+                      0: { fontStyle: 'bold', cellWidth: 14, halign: 'center' },
+                      1: { cellWidth: 81, halign: 'left' },
+                      2: { cellWidth: 58, halign: 'left' },
+                      3: { cellWidth: contentW - 153, halign: 'center' },
+                    }
+                  : {};
+
+      let lastDrawnPage = pdf.getNumberOfPages();
       autoTable(pdf, {
         startY: curY,
-        margin: { left: marginX, right: marginX },
-        body: blk.rows,
+        margin: { left: marginX, right: marginX, top: 42, bottom: 42 },
+        head: hasHeaderRow ? [blk.rows[0]] : undefined,
+        body: hasHeaderRow ? blk.rows.slice(1) : blk.rows,
         theme: 'plain',
+        headStyles: {
+          font: 'helvetica',
+          fontStyle: 'bold',
+          fontSize: 8.5,
+          fillColor: [6, 78, 39],
+          textColor: [255, 255, 255],
+          halign: 'center',
+          cellPadding: 2.2,
+          lineColor: [148, 163, 184],
+          lineWidth: 0.25,
+        },
         styles: {
           font: 'helvetica',
-          fontSize: 8.8,
-          cellPadding: 2.2,
+          fontSize: 8.4,
+          cellPadding: 2.0,
           textColor: [20, 28, 38],
           lineColor: [155, 168, 182],
           lineWidth: 0.25,
           valign: 'middle',
         },
-        columnStyles:
-          colCount === 2
-            ? {
-                0: { fontStyle: 'bold', cellWidth: 56, halign: 'center' },
-                1: { cellWidth: contentW - 56 },
-              }
-            : {},
+        alternateRowStyles: hasHeaderRow ? { fillColor: [248, 250, 252] } : undefined,
+        columnStyles: resolvedColStyles,
+        willDrawPage: (hookData) => {
+          if (hookData.pageNumber > lastDrawnPage) {
+            drawFrameAndHeaderFooter();
+            lastDrawnPage = hookData.pageNumber;
+          }
+        },
       });
       curY = ((pdf as any).lastAutoTable?.finalY || curY + 25) + 5.5;
     }
@@ -717,6 +980,7 @@ export async function generateCertificate(
 
     const arrayBuffer = await response.arrayBuffer();
     const zip = new PizZip(arrayBuffer);
+    const rawTemplateXml = zip.file('word/document.xml')?.asText() || '';
     const data = normalizeCertificatePlaceholders(rawData, template.originType);
 
     const doc = new Docxtemplater(zip, {
@@ -727,6 +991,9 @@ export async function generateCertificate(
 
     doc.setData(data);
     doc.render();
+
+    injectBongaLinkIfMissing(doc.getZip(), data.url_bonga || data.enlace_repositorio);
+    injectChaptersTableIfMissing(doc.getZip(), rawTemplateXml, data.capitulos);
 
     const verificationCode: string =
       data.verification_code ||

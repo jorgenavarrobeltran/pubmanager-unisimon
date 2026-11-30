@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
-import initialData from '@/lib/translations-initial-data.json';
+import { OFFICIAL_UNISIMON_FACULTIES, normalizeUnisimonFaculty } from '@/lib/unisimonFaculties';
 import {
   exportTranslationsToExcel,
   type TranslationOrder,
@@ -62,7 +62,8 @@ const researcherKey = (name: string) =>
   name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/\by equipo\b|\bequipo\b/g, '').replace(/[^a-z\s]/g, ' ')
     .split(/\s+/).filter(Boolean).sort().join(' ');
-const shortFaculty = (f: string) => f.replace(/^Facultad de /, '').replace(/^Departamento de /, 'Depto. ').replace(/^Centro de /, 'Centro ');
+const shortFaculty = (f: string) =>
+  normalizeUnisimonFaculty(f, '', { allowTransversal: true, fallback: f });
 
 function QuartileTag({ q }: { q?: string | null }) {
   const k = q || 'S/C';
@@ -94,10 +95,11 @@ export default function TraduccionesPage() {
   const canEdit = accessLevel('traducciones') === 'full';
   const supabase = useMemo(() => createClient(), []);
 
-  const [orders, setOrders] = useState<TranslationOrder[]>(initialData.orders as TranslationOrder[]);
-  const [deposits, setDeposits] = useState<TranslationDeposit[]>(initialData.deposits as TranslationDeposit[]);
-  const [source, setSource] = useState<'local' | 'supabase'>('local');
-  const [loading, setLoading] = useState(false);
+  const [orders, setOrders] = useState<TranslationOrder[]>([]);
+  const [deposits, setDeposits] = useState<TranslationDeposit[]>([]);
+  const [docentesOptions, setDocentesOptions] = useState<any[]>([]);
+  const [source, setSource] = useState<'local' | 'supabase'>('supabase');
+  const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'dashboard' | 'tabla' | 'deposito'>('deposito');
 
   const [selectedYear, setSelectedYear] = useState('all');
@@ -120,25 +122,41 @@ export default function TraduccionesPage() {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  /* ----- Load from Supabase (fallback: local historical dataset) ----- */
+  /* ----- Load from Supabase Cloud Store (100% persistent across sessions) ----- */
   const loadSupabaseData = useCallback(async () => {
     try {
       setLoading(true);
+      const [cloudRes, docRes] = await Promise.all([
+        fetch('/api/cloud-store?module=traducciones', { cache: 'no-store' }).catch(() => null),
+        fetch('/api/docentes?compact=1', { cache: 'no-store' }).catch(() => null),
+      ]);
+      if (docRes && docRes.ok) {
+        const dJson = await docRes.json();
+        if (Array.isArray(dJson.docentes)) setDocentesOptions(dJson.docentes);
+      }
+      if (cloudRes && cloudRes.ok) {
+        const store = await cloudRes.json();
+        if (Array.isArray(store.orders) && store.orders.length > 0) {
+          setOrders(store.orders.map((o: any) => ({ ...o, fee_usd: Number(o.fee_usd) || 0 })) as TranslationOrder[]);
+          setSource('supabase');
+        }
+        if (Array.isArray(store.deposits) && store.deposits.length > 0) {
+          setDeposits(
+            store.deposits.map((d: any) => ({
+              ...d,
+              amount_usd: Number(d.amount_usd),
+              withholding_tax_usd: Number(d.withholding_tax_usd),
+              received_usd: Number(d.received_usd),
+            })) as TranslationDeposit[]
+          );
+        }
+        return;
+      }
+
       const { data: oData, error: oErr } = await supabase.from('translation_orders').select('*').order('confirmed_on', { ascending: false });
       if (!oErr && oData && oData.length > 0) {
         setOrders(oData.map((o: any) => ({ ...o, fee_usd: Number(o.fee_usd) || 0 })) as TranslationOrder[]);
         setSource('supabase');
-      } else {
-        // Merge any ENAGO UNISIL orders synced from Trazabilidad de Artículos (/articulos)
-        const syncRes = await fetch('/api/articles?sync=traducciones').catch(() => null);
-        if (syncRes && syncRes.ok) {
-          const syncJson = await syncRes.json();
-          if (Array.isArray(syncJson.orders) && syncJson.orders.length > 0) {
-            const base = initialData.orders as TranslationOrder[];
-            const syncIds = new Set(syncJson.orders.map((x: any) => x.id));
-            setOrders([...(syncJson.orders as TranslationOrder[]), ...base.filter((b) => !syncIds.has(b.id))]);
-          }
-        }
       }
       const { data: dData, error: dErr } = await supabase.from('translation_deposits').select('*').order('deposit_date', { ascending: true });
       if (!dErr && dData && dData.length > 0) {
@@ -161,7 +179,13 @@ export default function TraduccionesPage() {
   );
   const availableYears = useMemo(() => Array.from(new Set(orders.map(o => o.year).filter(Boolean) as number[])).sort((a, b) => b - a), [orders]);
   const requesters = useMemo(() => Array.from(new Set(orders.map(o => o.requested_by).filter(Boolean) as string[])).sort(), [orders]);
-  const faculties = useMemo(() => Array.from(new Set(orders.map(o => o.facultad).filter(Boolean) as string[])).sort(), [orders]);
+  const faculties = useMemo(() => {
+    const present = new Set<string>(OFFICIAL_UNISIMON_FACULTIES);
+    orders.forEach(o => {
+      if (o.facultad) present.add(normalizeUnisimonFaculty(o.facultad, '', { fallback: o.facultad }));
+    });
+    return Array.from(present);
+  }, [orders]);
   const journals = useMemo(() => Array.from(new Set(orders.map(o => o.journal).filter(Boolean) as string[])).sort(), [orders]);
 
   const yearOrders = useMemo(
@@ -170,18 +194,37 @@ export default function TraduccionesPage() {
   );
 
   const filteredOrders = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
+    const norm = (s?: string | null) =>
+      String(s || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+    const qTokens = norm(searchTerm).split(' ').filter(Boolean);
     return sortedOrders.filter(o => {
       if (selectedYear !== 'all' && o.year !== parseInt(selectedYear)) return false;
       if (selectedService !== 'all' && o.service !== selectedService) return false;
       if (selectedStatus !== 'all' && o.status !== selectedStatus) return false;
       if (selectedRequester !== 'all' && o.requested_by !== selectedRequester) return false;
-      if (selectedFaculty !== 'all' && (o.facultad || '') !== (selectedFaculty === 'none' ? '' : selectedFaculty)) return false;
+      const canonFac = o.facultad ? normalizeUnisimonFaculty(o.facultad, '', { fallback: o.facultad }) : '';
+      if (selectedFaculty !== 'all' && canonFac !== (selectedFaculty === 'none' ? '' : selectedFaculty)) return false;
       if (selectedQuartile !== 'all' && (o.quartile || 'S/C') !== selectedQuartile) return false;
-      if (q) {
-        const hay = [o.assignment_number, o.requested_by, o.researcher_email, o.researcher_team, o.inquiry_number, o.manuscript_title, o.journal, o.facultad, o.notes]
-          .filter(Boolean).join(' ').toLowerCase();
-        if (!hay.includes(q)) return false;
+      if (qTokens.length > 0) {
+        const hay = norm([
+          o.assignment_number,
+          o.requested_by,
+          o.researcher_email,
+          o.researcher_team,
+          (o as any).investigador_estandarizado,
+          (o as any).cedula,
+          o.inquiry_number,
+          o.manuscript_title,
+          o.journal,
+          o.facultad,
+          o.notes,
+        ].filter(Boolean).join(' '));
+        if (!qTokens.every(t => hay.includes(t))) return false;
       }
       return true;
     });
@@ -479,12 +522,13 @@ export default function TraduccionesPage() {
     const map: Record<string, { name: string; count: number; usd: number; q12: number; faculty: string | null }> = {};
     yearOrders.forEach(o => {
       if (o.status === 'Cancelado') return;
-      const label = o.researcher_team || o.researcher_email;
+      const label = (o as any).investigador_estandarizado || o.researcher_team;
       if (!label) return;
-      const k = o.researcher_team ? researcherKey(o.researcher_team) : label;
+      const k = researcherKey(label);
       map[k] ??= { name: label, count: 0, usd: 0, q12: 0, faculty: null };
       const m = map[k];
-      if (label.length > m.name.length && o.researcher_team) m.name = label;
+      if ((o as any).investigador_estandarizado) m.name = (o as any).investigador_estandarizado;
+      else if (label.length > m.name.length) m.name = label;
       m.count++; m.usd += o.fee_usd;
       if (o.quartile === 'Q1' || o.quartile === 'Q2') m.q12++;
       if (!m.faculty && o.facultad) m.faculty = o.facultad;
@@ -507,8 +551,9 @@ export default function TraduccionesPage() {
     const map: Record<string, { name: string; short: string; count: number; usd: number }> = {};
     yearOrders.forEach(o => {
       if (o.status === 'Cancelado' || !o.facultad) return;
-      map[o.facultad] ??= { name: o.facultad, short: shortFaculty(o.facultad), count: 0, usd: 0 };
-      map[o.facultad].count++; map[o.facultad].usd += o.fee_usd;
+      const canon = normalizeUnisimonFaculty(o.facultad, '', { allowTransversal: true, fallback: o.facultad });
+      map[canon] ??= { name: canon, short: canon, count: 0, usd: 0 };
+      map[canon].count++; map[canon].usd += o.fee_usd;
     });
     return Object.values(map).sort((a, b) => b.count - a.count).map(f => ({ ...f, usd: Math.round(f.usd) }));
   }, [yearOrders]);
@@ -550,13 +595,17 @@ export default function TraduccionesPage() {
     const delivered = orderForm.delivered_on || null;
     const turnaround = confirmed && delivered ? Math.round((new Date(delivered).getTime() - new Date(confirmed).getTime()) / 86400000) : null;
     const fee = parseFloat(String(orderForm.fee_usd)) || 0;
-    const record: TranslationOrder = {
+    const matchedDocente = docentesOptions.find(
+      (d: any) => researcherKey(d.name) === researcherKey(orderForm.researcher_team)
+    );
+    const record: any = {
       id: orderForm.assignment_number.trim(),
       assignment_number: orderForm.assignment_number.trim(),
       provider: 'ENAGO',
       membership_id: 'UNISIL',
       year: confirmed ? parseInt(confirmed.slice(0, 4), 10) : new Date().getFullYear(),
       fee_usd: fee,
+      fee_cop_estimado: Math.round(fee * 3708.5),
       quoted_off_deposit_usd: null,
       charged_to_deposit: orderForm.charged_to_deposit && orderForm.status !== 'Cancelado' && fee > 0,
       confirmed_on: confirmed,
@@ -568,19 +617,33 @@ export default function TraduccionesPage() {
       inquiry_number: null,
       priority: 'Standard',
       requested_by: orderForm.requested_by.trim() || null,
-      researcher_email: orderForm.researcher_email.trim().toLowerCase() || null,
+      researcher_email: orderForm.researcher_email.trim().toLowerCase() || matchedDocente?.email || null,
       researcher_team: orderForm.researcher_team.trim() || null,
+      investigador_estandarizado: matchedDocente?.name || orderForm.researcher_team.trim() || null,
+      cedula: matchedDocente?.docId || null,
+      docente_id: matchedDocente?.id || null,
+      orcid: matchedDocente?.orcid || null,
+      scopus_author_id: matchedDocente?.scopusAuthorId || null,
       manuscript_title: orderForm.manuscript_title.trim() || null,
       journal: orderForm.journal.trim() || null,
       quartile: orderForm.quartile || null,
-      facultad: orderForm.facultad.trim() || null,
+      facultad: orderForm.facultad.trim() || (matchedDocente?.faculty !== 'Sin Facultad Asignada' ? matchedDocente?.faculty : null) || null,
       notes: orderForm.notes.trim() || null,
     };
     try {
-      const { error } = await supabase.from('translation_orders').insert(record);
-      setToast(error ? 'Guardado localmente (la tabla translation_orders aún no existe en Supabase).' : 'Encargo registrado correctamente.');
+      const cloudSave = await fetch('/api/cloud-store', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ module: 'traducciones', newOrder: record }),
+      });
+      if (cloudSave.ok) {
+        setSource('supabase');
+        setToast('Encargo guardado permanentemente en la nube (Supabase).');
+      } else {
+        setToast('Guardado en sesión actual.');
+      }
     } catch {
-      setToast('Guardado localmente.');
+      setToast('Guardado en sesión actual.');
     }
     setOrders(prev => [record, ...prev]);
     setSaving(false);
@@ -603,10 +666,19 @@ export default function TraduccionesPage() {
       notes: depositForm.notes.trim() || null,
     };
     try {
-      const { error } = await supabase.from('translation_deposits').upsert(record, { onConflict: 'id' });
-      setToast(error ? 'Depósito guardado localmente (tabla no disponible en Supabase).' : 'Depósito registrado correctamente.');
+      const cloudSave = await fetch('/api/cloud-store', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ module: 'traducciones', upsertDeposit: record }),
+      });
+      if (cloudSave.ok) {
+        setSource('supabase');
+        setToast('Depósito registrado permanentemente en la nube (Supabase).');
+      } else {
+        setToast('Depósito guardado en sesión actual.');
+      }
     } catch {
-      setToast('Depósito guardado localmente.');
+      setToast('Depósito guardado en sesión actual.');
     }
     setDeposits(prev => [...prev.filter(d => d.id !== record.id), record].sort((a, b) => a.deposit_date.localeCompare(b.deposit_date)));
     setSaving(false);
@@ -632,7 +704,7 @@ export default function TraduccionesPage() {
             <span><FileText size={13} /> {orders.length} encargos históricos</span>
             <span className={source === 'supabase' ? 'ok' : ''}>
               {loading ? <RefreshCw size={13} className="spin" /> : <Info size={13} />}
-              {source === 'supabase' ? 'Datos en línea (Supabase)' : `Histórico: ${initialData.source_file}`}
+              {source === 'supabase' ? 'Datos en línea (PostgreSQL)' : 'Histórico ENAGO UNISIL'}
             </span>
           </div>
         </div>
@@ -899,7 +971,7 @@ export default function TraduccionesPage() {
                   <BarChart data={facultyData} layout="vertical" margin={{ left: 10, right: 30 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#EEF2F7" horizontal={false} />
                     <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
-                    <YAxis type="category" dataKey="short" width={200} tick={{ fontSize: 11.5 }} />
+                    <YAxis type="category" dataKey="short" width={235} tick={{ fontSize: 11.5 }} />
                     <Tooltip formatter={(v: any, n: any) => (n === 'Encargos' ? v : usd(Number(v)))} labelFormatter={(_l: any, p: any) => p?.[0]?.payload?.name || ''} />
                     <Bar dataKey="count" name="Encargos" fill="#0EA5E9" radius={[0, 6, 6, 0]} />
                   </BarChart>
@@ -1250,11 +1322,13 @@ export default function TraduccionesPage() {
                 ['Correo investigador / supervisor', selectedOrder.researcher_email || '—'],
                 ['N° Inquiry', selectedOrder.inquiry_number || '—'],
                 ['Prioridad', selectedOrder.priority || '—'],
-                ['Equipo de investigadores', selectedOrder.researcher_team || '—'],
+                ['Equipo de investigadores', (selectedOrder as any).investigador_estandarizado || selectedOrder.researcher_team || '—'],
+                ['Cédula / ID Docente', (selectedOrder as any).cedula || '—'],
+                ['Equivalente COP (TRM año)', (selectedOrder as any).fee_cop_estimado ? `$${num((selectedOrder as any).fee_cop_estimado)} COP` : '—'],
                 ['Artículo', selectedOrder.manuscript_title || '—'],
                 ['Revista', selectedOrder.journal || '—'],
                 ['Cuartil', selectedOrder.quartile || 'Sin cuartil'],
-                ['Facultad', selectedOrder.facultad || '—'],
+                ['Facultad', selectedOrder.facultad ? shortFaculty(selectedOrder.facultad) : '—'],
               ] as [string, string][]).map(([k, v]) => (
                 <div key={k}><span>{k}</span><strong>{v}</strong></div>
               ))}
@@ -1283,13 +1357,41 @@ export default function TraduccionesPage() {
               <label>Gestionado por<input id="f-requester" list="requesters-list" value={orderForm.requested_by} onChange={e => setOrderForm({ ...orderForm, requested_by: e.target.value })} /></label>
               <datalist id="requesters-list">{requesters.map(r => <option key={r} value={r} />)}</datalist>
               <label className="full">Correo del investigador<input id="f-email" type="email" value={orderForm.researcher_email} onChange={e => setOrderForm({ ...orderForm, researcher_email: e.target.value })} /></label>
-              <label className="full">Equipo de investigadores solicitante<input id="f-team" value={orderForm.researcher_team} onChange={e => setOrderForm({ ...orderForm, researcher_team: e.target.value })} /></label>
+              <label className="full">
+                Docente / Equipo de investigadores solicitante (Directorio Maestro Unisimón)
+                <input
+                  id="f-team"
+                  list="docentes-master-enago"
+                  placeholder="Escribe nombre o cédula del docente..."
+                  value={orderForm.researcher_team}
+                  onChange={e => {
+                    const val = e.target.value;
+                    const hit = docentesOptions.find((d: any) => d.name === val || `${d.name} y equipo` === val);
+                    setOrderForm(prev => ({
+                      ...prev,
+                      researcher_team: val,
+                      facultad: hit?.faculty && hit.faculty !== 'Sin Facultad Asignada' ? hit.faculty : prev.facultad,
+                      researcher_email: !prev.researcher_email && hit?.email ? hit.email : prev.researcher_email,
+                    }));
+                  }}
+                />
+              </label>
+              <datalist id="docentes-master-enago">
+                {docentesOptions.map((d: any) => (
+                  <option key={d.id} value={d.name} label={`CC ${d.docId || 'S/D'} • ${d.faculty || ''}`} />
+                ))}
+              </datalist>
               <label className="full">Nombre del artículo<input id="f-title" value={orderForm.manuscript_title} onChange={e => setOrderForm({ ...orderForm, manuscript_title: e.target.value })} /></label>
               <label>Revista<input id="f-journal" list="journals-list" value={orderForm.journal} onChange={e => setOrderForm({ ...orderForm, journal: e.target.value })} /></label>
               <datalist id="journals-list">{journals.map(j => <option key={j} value={j} />)}</datalist>
               <label>Cuartil de la revista<select id="f-quartile" value={orderForm.quartile} onChange={e => setOrderForm({ ...orderForm, quartile: e.target.value })}><option value="">Sin cuartil</option>{QUARTILES.map(q => <option key={q}>{q}</option>)}</select></label>
-              <label className="full">Facultad<input id="f-faculty" list="faculties-list" value={orderForm.facultad} onChange={e => setOrderForm({ ...orderForm, facultad: e.target.value })} /></label>
-              <datalist id="faculties-list">{faculties.map(f => <option key={f} value={f} />)}</datalist>
+              <label className="full">
+                Facultad / Departamento Oficial
+                <select id="f-faculty" value={orderForm.facultad} onChange={e => setOrderForm({ ...orderForm, facultad: e.target.value })}>
+                  <option value="">— Seleccionar Facultad / Departamento —</option>
+                  {OFFICIAL_UNISIMON_FACULTIES.map(f => <option key={f} value={f}>{f}</option>)}
+                </select>
+              </label>
               <label className="full">Observaciones<textarea id="f-notes" rows={2} value={orderForm.notes} onChange={e => setOrderForm({ ...orderForm, notes: e.target.value })} /></label>
               <label className="full check"><input id="f-charged" type="checkbox" checked={orderForm.charged_to_deposit} onChange={e => setOrderForm({ ...orderForm, charged_to_deposit: e.target.checked })} /> Descontar del paquete prepagado</label>
               {orderForm.charged_to_deposit && (() => {
@@ -1342,7 +1444,7 @@ export default function TraduccionesPage() {
 
 /* ---------- Scoped styles ---------- */
 const STYLES = `
-.tr-page{padding:28px;max-width:1440px;margin:0 auto;color:var(--text-primary,#0F172A)}
+.tr-page{padding:24px 32px;color:var(--text-primary,#0F172A)}
 .tr-hero{position:relative;overflow:hidden;display:flex;flex-wrap:wrap;gap:24px;align-items:center;justify-content:space-between;
   padding:30px 32px;border-radius:22px;color:#fff;margin-bottom:22px;
   background:radial-gradient(1200px 400px at 85% -20%,rgba(56,189,248,.45),transparent 60%),linear-gradient(135deg,#1E1B4B 0%,#3730A3 45%,#0E7490 100%);

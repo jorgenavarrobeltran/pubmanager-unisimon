@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import {
   LayoutDashboard,
   ClipboardList,
@@ -21,13 +21,27 @@ import {
   Languages,
   Presentation,
   GitBranch,
+  FileSearch,
+  Megaphone,
+  ShieldCheck,
+  Sparkles,
   KeyRound,
+  UserCheck,
   X,
   Check,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { createClient } from '@/lib/supabase/client';
-import { useState } from 'react';
+import { useState, Suspense, useEffect } from 'react';
+
+function ActiveServicioSync({ onSync }: { onSync: (val: string) => void }) {
+  const sp = useSearchParams();
+  const s = sp.get('servicio') || '';
+  useEffect(() => {
+    onSync(s);
+  }, [s, onSync]);
+  return null;
+}
 
 const iconMap: Record<string, React.ComponentType<{ size?: number }>> = {
   LayoutDashboard,
@@ -46,28 +60,62 @@ const iconMap: Record<string, React.ComponentType<{ size?: number }>> = {
   Languages,
   Presentation,
   GitBranch,
+  FileSearch,
+  Megaphone,
+  ShieldCheck,
+  Sparkles,
+  UserCheck,
 };
+
+// Menú explícito exclusivo para Docentes Investigadores (muestra TODOS los 7 servicios posibles con 1 clic)
+const DOCENTE_NAV_ITEMS = [
+  { section: 'Mi Espacio Docente' },
+  { key: 'doc-panel', label: 'Mi Producción 360°', icon: 'UserCheck', href: '/mi-panel', badge: '360°' },
+  { key: 'doc-tramites', label: 'Mis Solicitudes en Curso', icon: 'ClipboardList', href: '/solicitar?servicio=mis-tramites' },
+
+  { section: 'Solicitar Servicios' },
+  { key: 'doc-similitud', label: 'Solicitar Similitud', icon: 'FileSearch', href: '/solicitar?servicio=similitud' },
+  { key: 'doc-traduccion', label: 'Solicitar Traducción', icon: 'Languages', href: '/solicitar?servicio=traduccion' },
+  { key: 'doc-apc', label: 'Solicitar Pago APC', icon: 'Receipt', href: '/solicitar?servicio=apc' },
+  { key: 'doc-publicacion', label: 'Notificar Publicación', icon: 'Megaphone', href: '/solicitar?servicio=publicacion' },
+  { key: 'doc-mentoria', label: 'Agendar Mentoría', icon: 'Handshake', href: '/solicitar?servicio=mentoria' },
+  { key: 'doc-revista', label: 'Evaluar Revista', icon: 'ShieldCheck', href: '/solicitar?servicio=revista' },
+  { key: 'doc-certificado', label: 'Solicitar Certificado', icon: 'Award', href: '/solicitar-certificado' },
+];
 
 // module key must match the key in AuthContext ACCESS_MATRIX
 const NAV_ITEMS = [
   { section: 'Principal' },
+  { key: 'mi-panel', label: 'Mi Panel 360°', icon: 'UserCheck', href: '/mi-panel', module: 'mi-panel', badge: '360°' },
   { key: 'dashboard', label: 'Dashboard', icon: 'LayoutDashboard', href: '/', module: 'dashboard' },
   { key: 'planner', label: 'Planificador', icon: 'ClipboardList', href: '/planner', module: 'planner' },
-  { section: 'Gestión Editorial' },
-  { key: 'articulos', label: 'Trazabilidad Artículos', icon: 'GitBranch', href: '/articulos', module: 'articulos' },
-  { key: 'journals', label: 'Revistas', icon: 'BookOpen', href: '/journals', module: 'journals' },
+
+  { section: 'Sello Editorial' },
   { key: 'books', label: 'Libros', icon: 'Library', href: '/books', module: 'books' },
-  { key: 'apc', label: 'Pagos APC', icon: 'Receipt', href: '/apc', module: 'apc' },
+  { key: 'journals', label: 'Revistas', icon: 'BookOpen', href: '/journals', module: 'journals' },
+
+  { section: 'Artículos y Apoyos' },
+  { key: 'solicitar', label: 'Ventanilla Servicios Docente', icon: 'Sparkles', href: '/solicitar', module: 'solicitar' },
+  { key: 'articulos', label: 'Trazabilidad Artículos', icon: 'GitBranch', href: '/articulos', module: 'articulos' },
+  { key: 'similitud', label: 'Similitud (Compilatio)', icon: 'FileSearch', href: '/similitud', module: 'similitud' },
   { key: 'traducciones', label: 'Traducciones', icon: 'Languages', href: '/traducciones', module: 'traducciones' },
+  { key: 'apc', label: 'Pagos APC', icon: 'Receipt', href: '/apc', module: 'apc' },
+
+  { section: 'Formación y Acompañamiento' },
   { key: 'mentorias', label: 'Mentorías', icon: 'Handshake', href: '/mentorias', module: 'mentorias' },
   { key: 'jornadas', label: 'Jornadas Capacitación', icon: 'Presentation', href: '/jornadas', module: 'jornadas' },
   { key: 'editors-school', label: 'Escuela de Editores', icon: 'GraduationCap', href: '/editors-school', module: 'editors-school' },
-  { key: 'team', label: 'Equipo', icon: 'Users', href: '/team', module: 'team' },
-  { section: 'Administración' },
+
+  { section: 'Administración y Avales' },
+  { key: 'solicitar-certificado', label: 'Solicitar Certificado', icon: 'Award', href: '/solicitar-certificado', module: 'solicitar-certificado' },
+  { key: 'certificates', label: 'Certificados (Gestión)', icon: 'Award', href: '/certificates', module: 'certificates' },
   { key: 'finances', label: 'Finanzas', icon: 'DollarSign', href: '/finances', module: 'finances' },
-  { key: 'certificates', label: 'Certificados', icon: 'Award', href: '/certificates', module: 'certificates' },
+  { key: 'team', label: 'Equipo y Rendimiento', icon: 'Users', href: '/team', module: 'team' },
   { key: 'policies', label: 'Políticas', icon: 'FileText', href: '/policies', module: 'policies' },
-  { section: 'Reportes' },
+
+  { section: 'Analítica y Sistema' },
+  { key: 'docentes', label: 'Docentes 360° (Gastos)', icon: 'Users', href: '/docentes', module: 'docentes', badge: '360°' },
+  { key: 'boletin', label: 'Boletín Editorial 2026', icon: 'BookOpen', href: '/boletin', module: 'reports', badge: 'N.º 1' },
   { key: 'reports', label: 'Informes', icon: 'BarChart3', href: '/reports', module: 'reports' },
   { key: 'settings', label: 'Configuración', icon: 'Settings', href: '/settings', module: 'settings' },
 ];
@@ -75,6 +123,7 @@ const NAV_ITEMS = [
 const ROLE_LABELS: Record<string, string> = {
   admin: 'Administrador',
   director: 'Vista Ejecutiva',
+  decano_facultad: 'Decanatura / Facultad',
   coord_proyectos: 'Coord. de Proyectos',
   gestor_firmas: 'Firmas Vicerrectoría',
   editor_libros: 'Gestora Editorial',
@@ -83,12 +132,13 @@ const ROLE_LABELS: Record<string, string> = {
   coord_libros: 'Coord. de Libros',
   mentor: 'Mentor(a)',
   asistente: 'Apoyo Editorial',
-  investigador: 'Investigador(a)',
+  investigador: 'Docente Investigador',
 };
 
 const ROLE_COLORS: Record<string, string> = {
   admin: '#E53935',
   director: '#7B1FA2',
+  decano_facultad: '#0D9488',
   coord_proyectos: '#00838F',
   gestor_firmas: '#AD1457',
   editor_libros: '#00897B',
@@ -104,6 +154,7 @@ export default function Sidebar() {
   const pathname = usePathname();
   const { user, profile, hasAccess, signOut, loading } = useAuth();
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const [activeServicio, setActiveServicio] = useState('');
 
   // Password change modal
   const [showPwdModal, setShowPwdModal] = useState(false);
@@ -114,14 +165,20 @@ export default function Sidebar() {
   const [pwdSuccess, setPwdSuccess] = useState(false);
 
   // Filter nav items strictly based on role — never flash unauthorized modules while loading
-  const visibleItems = NAV_ITEMS.filter(item => {
-    if ('section' in item && !('key' in item)) return true;
-    if (loading || !profile) return 'key' in item && item.key === 'dashboard';
-    if ('module' in item && item.module) {
-      return hasAccess(item.module);
-    }
-    return false;
-  });
+  const visibleItems =
+    profile?.role === 'investigador'
+      ? DOCENTE_NAV_ITEMS
+      : NAV_ITEMS.filter(item => {
+          if ('section' in item && !('key' in item)) return true;
+          if (loading || !profile) return 'key' in item && item.key === 'mi-panel';
+          if ('key' in item && item.key === 'solicitar-certificado' && hasAccess('certificates')) {
+            return false;
+          }
+          if ('module' in item && item.module) {
+            return hasAccess(item.module);
+          }
+          return false;
+        });
 
   // Remove consecutive section headers (when all items in section are hidden)
   const filteredItems = visibleItems.filter((item, i) => {
@@ -145,7 +202,10 @@ export default function Sidebar() {
     }
     setPwdSaving(true);
     const supabase = createClient();
-    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    const { error } = await supabase.auth.updateUser({
+      password: newPassword,
+      data: { custom_password_changed: true },
+    });
     setPwdSaving(false);
     if (error) {
       setPwdError(error.message);
@@ -162,6 +222,9 @@ export default function Sidebar() {
 
   return (
     <>
+      <Suspense fallback={null}>
+        <ActiveServicioSync onSync={setActiveServicio} />
+      </Suspense>
       <aside className="sidebar">
         <div className="sidebar-header">
           <div className="sidebar-logo">PM</div>
@@ -184,10 +247,13 @@ export default function Sidebar() {
             if (!('key' in item) || !item.href) return null;
 
             const Icon = iconMap[item.icon || ''];
-            const isActive =
-              item.href === '/'
+            const [hrefPath, hrefQuery] = item.href.split('?');
+            const expectedServicio = hrefQuery ? new URLSearchParams(hrefQuery).get('servicio') : null;
+            const isActive = expectedServicio
+              ? pathname === hrefPath && (activeServicio || 'similitud') === expectedServicio
+              : item.href === '/'
                 ? pathname === '/'
-                : pathname.startsWith(item.href);
+                : pathname === hrefPath || (hrefPath !== '/solicitar' && pathname.startsWith(hrefPath));
 
             return (
               <Link
@@ -195,7 +261,7 @@ export default function Sidebar() {
                 href={item.href}
                 className={`nav-item ${isActive ? 'active' : ''}`}
               >
-                {Icon && <Icon size={20} />}
+                {Icon && <Icon size={18} />}
                 <span>{item.label}</span>
                 {'badge' in item && Boolean((item as any).badge) && (
                   <span className="nav-badge">{String((item as any).badge)}</span>
@@ -207,7 +273,7 @@ export default function Sidebar() {
 
         {/* User footer */}
         <div style={{
-          padding: '12px 16px', borderTop: '1px solid var(--gray-100)',
+          padding: '12px 16px', borderTop: '1px solid rgba(255, 255, 255, 0.08)',
           position: 'relative',
         }}>
           <div
@@ -216,9 +282,9 @@ export default function Sidebar() {
               display: 'flex', alignItems: 'center', gap: '10px',
               padding: '8px 10px', borderRadius: 'var(--radius-md)',
               cursor: 'pointer', transition: 'background 0.15s',
-              background: showUserMenu ? 'var(--gray-50)' : 'transparent',
+              background: showUserMenu ? 'rgba(255, 255, 255, 0.10)' : 'transparent',
             }}
-            onMouseEnter={e => (e.currentTarget.style.background = 'var(--gray-50)')}
+            onMouseEnter={e => (e.currentTarget.style.background = 'rgba(255, 255, 255, 0.08)')}
             onMouseLeave={e => { if (!showUserMenu) e.currentTarget.style.background = 'transparent'; }}
           >
             <div style={{
@@ -232,18 +298,18 @@ export default function Sidebar() {
               {(profile?.full_name || profile?.email || user?.email || '?').substring(0, 2).toUpperCase()}
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--gray-800)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <div style={{ fontSize: '13px', fontWeight: 600, color: 'rgba(255, 255, 255, 0.92)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {profile?.full_name || user?.email?.split('@')[0] || 'Usuario'}
               </div>
               <div style={{
-                fontSize: '10px', fontWeight: 600,
-                color: profile ? (ROLE_COLORS[profile.role] || '#78909C') : '#09843B',
+                fontSize: '10px', fontWeight: 700,
+                color: '#86EFAC',
                 textTransform: 'uppercase', letterSpacing: '0.3px',
               }}>
                 {profile ? (ROLE_LABELS[profile.role] || profile.role) : 'Cargando...'}
               </div>
             </div>
-            <ChevronDown size={14} color="var(--gray-400)" style={{
+            <ChevronDown size={14} color="rgba(255, 255, 255, 0.6)" style={{
               transition: 'transform 0.2s',
               transform: showUserMenu ? 'rotate(180deg)' : 'none',
             }} />

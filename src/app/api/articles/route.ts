@@ -12,10 +12,13 @@ import {
 } from '@/lib/articlesCloudStore';
 import {
   buildPolicyAlertsForService,
+  buildSuggestedAffiliation,
+  createEmptyComplianceChecklist,
   evaluateJournalSuitability,
   normalizeCanonicalFaculty,
   recomputeArticleCosts,
   resolveAssignedProfessional,
+  type ScientificArticle,
 } from '@/lib/articlesTypesAndConstants';
 
 function cleanStr(v: unknown): string {
@@ -128,8 +131,148 @@ export async function POST(request: NextRequest) {
 
   const body = await request.json();
   const action = cleanStr(body.action);
-  const articleId = cleanStr(body.articleId);
   const store = await loadArticlesStore();
+  const now = new Date().toISOString();
+
+  const canPublicationsEdit = ['admin', 'editor_libros', 'editor_revista', 'asistente'].includes(caller.role);
+  const canProjectsEdit = ['admin', 'coord_proyectos'].includes(caller.role);
+
+  // Case B0: Crear internamente una nueva Solicitud de Similitud (crea el expediente ART-YYYY-XXXX + activa Similitud intento 1)
+  if (action === 'create_internal_similarity_request') {
+    if (!canPublicationsEdit && !canProjectsEdit) {
+      return Response.json({ error: 'Sin permisos para crear solicitudes de similitud.' }, { status: 403 });
+    }
+    const title = cleanStr(body.title);
+    const authorName = cleanStr(body.authorName);
+    if (!title || !authorName) {
+      return Response.json({ error: 'El título del manuscrito y el nombre del investigador son obligatorios.' }, { status: 400 });
+    }
+
+    const campus: 'Barranquilla' | 'Cúcuta' = body.campus === 'Cúcuta' ? 'Cúcuta' : 'Barranquilla';
+    const faculty = normalizeCanonicalFaculty(cleanStr(body.faculty) || 'Ciencias de la Salud');
+    const assigned = resolveAssignedProfessional(faculty, campus);
+    const yr = new Date().getFullYear();
+    const nextSeq = Number(store.lastSequence || store.articles.length || 0) + 1;
+    store.lastSequence = nextSeq;
+    const articleCode = `ART-${yr}-${String(nextSeq).padStart(4, '0')}`;
+    const month = new Date().getMonth() + 1;
+    const semesterCutoff = `${yr}-${month <= 6 ? '1 (Corte Mayo)' : '2 (Corte Noviembre)'}`;
+
+    const initialPctRaw = body.similarityPct !== undefined && body.similarityPct !== '' ? Number(body.similarityPct) : null;
+    const hasInitialReview = initialPctRaw !== null && !isNaN(initialPctRaw) && initialPctRaw >= 0 && initialPctRaw <= 100;
+    const passed = hasInitialReview ? initialPctRaw <= 20 : undefined;
+
+    const checklist = createEmptyComplianceChecklist();
+    if (hasInitialReview) {
+      checklist['L5_SIMILITUD'] = passed ? 'CUMPLE' : 'NO_CUMPLE';
+    }
+
+    const newArt: ScientificArticle = recomputeArticleCosts({
+      id: crypto.randomUUID(),
+      articleCode,
+      createdAt: now,
+      updatedAt: now,
+      year: yr,
+      semesterCutoff,
+      docId: cleanStr(body.docId),
+      authorName,
+      authorEmail: cleanStr(body.authorEmail).toLowerCase(),
+      campus,
+      faculty,
+      program: cleanStr(body.program),
+      groupCode: cleanStr(body.groupCode),
+      groupName: cleanStr(body.groupName),
+      mincienciasCategory: cleanStr(body.mincienciasCategory),
+      authorRoleInArticle: cleanStr(body.authorRoleInArticle) || 'Autor principal',
+      authorFunction: 'Profesor Investigador',
+      correspondingAuthorName: cleanStr(body.correspondingAuthorName) || authorName,
+      correspondingAuthorIsUSB: true,
+      nationalLeadership: true,
+      internationalCoauthorship: false,
+      internationalLeadership: false,
+      hasStudentCoauthors: false,
+      hasProject: Boolean(body.projectName),
+      projectName: cleanStr(body.projectName),
+      fundingType: 'Sin financiación específica',
+      title,
+      language: (body.language as any) || 'Inglés',
+      journalName: cleanStr(body.journalName) || 'Por definir',
+      issn: cleanStr(body.issn),
+      indexing: (body.indexing as any) || 'Scopus',
+      quartile: (body.quartile as any) || 'Q1',
+      journalActiveCoverage: true,
+      isOpenAccess: true,
+      assignedProfessionalName: assigned.professionalName,
+      assignedProfessionalEmail: assigned.professionalEmail,
+      assignedArea: assigned.assignedArea,
+      complianceChecklist: checklist,
+      suggestedAffiliation: buildSuggestedAffiliation(faculty, undefined, campus),
+      similarityService: {
+        active: true,
+        status: hasInitialReview ? (passed ? 'APROBADO' : 'REQUIERE_AJUSTES') : 'SOLICITADO',
+        requestedAt: now,
+        currentAttempt: 1,
+        latestPercentage: hasInitialReview ? initialPctRaw : null,
+        attempts: [
+          {
+            attemptNumber: 1,
+            submittedAt: now,
+            manuscriptUrl: cleanStr(body.manuscriptUrl) || undefined,
+            manuscriptName: cleanStr(body.manuscriptName) || undefined,
+            authorNotes: cleanStr(body.authorNotes) || undefined,
+            ...(hasInitialReview
+              ? {
+                  reviewedAt: now,
+                  reviewedBy: caller.fullName,
+                  similarityPct: initialPctRaw,
+                  passed,
+                  reportPdfUrl: cleanStr(body.reportPdfUrl) || undefined,
+                  reportPdfName: cleanStr(body.reportPdfName) || undefined,
+                  observations: cleanStr(body.observations) || undefined,
+                }
+              : {}),
+          },
+        ],
+      },
+      translationService: {
+        active: false,
+        status: 'NO_SOLICITADO',
+        serviceType: 'Traducción + Edición',
+        policyAlerts: [],
+      },
+      apcService: {
+        active: false,
+        status: 'NO_SOLICITADO',
+        policyAlerts: [],
+      },
+      publicationReport: {
+        active: false,
+        status: 'NO_REPORTADO',
+        articleStage: 'EN_PREPARACION',
+      },
+      translationCostUSD: 0,
+      apcCostCOP: 0,
+      auditTrail: [
+        {
+          id: crypto.randomUUID(),
+          at: now,
+          actorName: caller.fullName,
+          actorEmail: caller.email,
+          actorRole: caller.role,
+          service: 'SIMILITUD',
+          action: hasInitialReview
+            ? `Solicitud de Similitud creada y evaluada en intento 1/3 (${initialPctRaw}% — ${passed ? 'APROBADO' : 'REQUIERE AJUSTES'})`
+            : 'Solicitud de Similitud radicada desde el módulo de Similitud (Intento 1/3)',
+        },
+      ],
+    });
+
+    store.articles.unshift(newArt);
+    await saveArticlesStore(store, caller.email);
+    return Response.json({ ok: true, article: newArt });
+  }
+
+  const articleId = cleanStr(body.articleId);
   const idx = store.articles.findIndex((a) => a.id === articleId);
 
   if (idx === -1) {
@@ -137,10 +280,7 @@ export async function POST(request: NextRequest) {
   }
 
   const art = store.articles[idx];
-  const now = new Date().toISOString();
 
-  const canPublicationsEdit = ['admin', 'editor_libros', 'editor_revista', 'asistente'].includes(caller.role);
-  const canProjectsEdit = ['admin', 'coord_proyectos'].includes(caller.role);
   const canDirectorApprove =
     caller.role === 'admin' ||
     (caller.role === 'director' &&
@@ -148,8 +288,41 @@ export async function POST(request: NextRequest) {
   const canVicerrectoriaAuthorize =
     caller.role === 'admin' || caller.role === 'director' || caller.role === 'gestor_firmas';
 
+  // 0. Activar o radicar nuevo intento de similitud (Intento 1, 2 o 3) desde módulo Similitud
+  if (action === 'submit_similarity_attempt') {
+    if (!canPublicationsEdit && !canProjectsEdit) {
+      return Response.json({ error: 'Sin permisos para gestionar intentos de similitud.' }, { status: 403 });
+    }
+    const existingCount = art.similarityService?.attempts?.length || 0;
+    if (existingCount >= 3) {
+      return Response.json({ error: 'Este manuscrito ya alcanzó el tope institucional de 3 intentos de similitud.' }, { status: 400 });
+    }
+    const nextNum = (existingCount + 1) as 1 | 2 | 3;
+    art.similarityService.active = true;
+    art.similarityService.requestedAt = art.similarityService.requestedAt || now;
+    art.similarityService.currentAttempt = nextNum;
+    art.similarityService.status = 'EN_REVISION';
+    art.similarityService.attempts.push({
+      attemptNumber: nextNum,
+      submittedAt: now,
+      manuscriptUrl: cleanStr(body.manuscriptUrl) || undefined,
+      manuscriptName: cleanStr(body.manuscriptName) || undefined,
+      authorNotes: cleanStr(body.authorNotes) || undefined,
+    });
+    art.auditTrail.unshift({
+      id: crypto.randomUUID(),
+      at: now,
+      actorName: caller.fullName,
+      actorEmail: caller.email,
+      actorRole: caller.role,
+      service: 'SIMILITUD',
+      action: `Radicado Intento ${nextNum}/3 de Revisión de Similitud`,
+      detail: cleanStr(body.authorNotes) || undefined,
+    });
+  }
+
   // 1. Actualizar Metadatos Generales / Reasignar Facultad + Auditoría de los 10 Lineamientos
-  if (action === 'update_compliance_and_metadata') {
+  else if (action === 'update_compliance_and_metadata') {
     if (!canPublicationsEdit && !canProjectsEdit) {
       return Response.json({ error: 'Sin permisos para editar auditoría editorial.' }, { status: 403 });
     }

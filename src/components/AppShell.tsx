@@ -9,7 +9,11 @@ import AIChatWidget from '@/components/AIChatWidget';
 
 function resolveModuleFromPath(pathname: string): string | null {
   if (pathname === '/') return 'dashboard';
+  if (pathname.startsWith('/mi-panel')) return 'mi-panel';
   if (pathname.startsWith('/articulos')) return 'articulos';
+  if (pathname.startsWith('/portal-investigador')) return 'articulos';
+  if (pathname.startsWith('/verificar-revista')) return 'articulos';
+  if (pathname.startsWith('/similitud')) return 'similitud';
   if (pathname.startsWith('/planner')) return 'planner';
   if (pathname.startsWith('/journals')) return 'journals';
   if (pathname.startsWith('/books')) return 'books';
@@ -19,9 +23,13 @@ function resolveModuleFromPath(pathname: string): string | null {
   if (pathname.startsWith('/jornadas')) return 'jornadas';
   if (pathname.startsWith('/editors-school')) return 'editors-school';
   if (pathname.startsWith('/team')) return 'team';
+  if (pathname.startsWith('/docentes')) return 'docentes';
   if (pathname.startsWith('/finances')) return 'finances';
   if (pathname.startsWith('/certificates')) return 'certificates';
+  if (pathname.startsWith('/solicitar-certificado')) return 'solicitar-certificado';
+  if (pathname.startsWith('/solicitar')) return 'solicitar';
   if (pathname.startsWith('/policies')) return 'policies';
+  if (pathname.startsWith('/boletin')) return 'reports';
   if (pathname.startsWith('/reports')) return 'reports';
   if (pathname.startsWith('/settings')) return 'settings';
   return null;
@@ -29,7 +37,14 @@ function resolveModuleFromPath(pathname: string): string | null {
 
 function ProtectedLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { profile, loading, hasAccess, signOut } = useAuth();
+  const { user, profile, loading, hasAccess, signOut } = useAuth();
+
+  // Only external QR verification (/verificar/[code]) renders standalone when unauthenticated
+  const isPublicQrVerify = pathname === '/verificar' || pathname.startsWith('/verificar/');
+
+  if (!loading && !user && isPublicQrVerify) {
+    return <>{children}</>;
+  }
 
   if (loading) {
     return (
@@ -42,7 +57,6 @@ function ProtectedLayout({ children }: { children: React.ReactNode }) {
     );
   }
 
-  // Deactivated or missing profile check
   if (profile && profile.active === false) {
     return (
       <div style={{
@@ -65,13 +79,15 @@ function ProtectedLayout({ children }: { children: React.ReactNode }) {
     );
   }
 
-  const requiredModule = resolveModuleFromPath(pathname);
-  if (profile?.role === 'investigador' && pathname === '/') {
+  // Redirect roles without global Dashboard directly to Mi Panel 360°
+  if (profile && pathname === '/' && !hasAccess('dashboard')) {
     if (typeof window !== 'undefined') {
-      window.location.replace('/articulos');
+      window.location.replace('/mi-panel');
     }
     return null;
   }
+
+  const requiredModule = resolveModuleFromPath(pathname);
   const journalMatch = pathname.match(/^\/journals\/([^/]+)/);
   const journalSubId = journalMatch ? journalMatch[1] : null;
 
@@ -81,9 +97,15 @@ function ProtectedLayout({ children }: { children: React.ReactNode }) {
     Boolean(profile.journal_id) &&
     journalSubId !== profile.journal_id;
 
-  const isDenied =
-    (requiredModule !== null && !hasAccess(requiredModule)) ||
-    isOtherJournalBlocked;
+  // Allow any authenticated user to access /solicitar-certificado even if they also have /certificates
+  const effectiveAccess =
+    requiredModule === 'solicitar-certificado'
+      ? Boolean(hasAccess('solicitar-certificado') || hasAccess('certificates'))
+      : requiredModule !== null
+        ? hasAccess(requiredModule)
+        : true;
+
+  const isDenied = !effectiveAccess || isOtherJournalBlocked;
 
   return (
     <div className="app-layout">
@@ -97,10 +119,10 @@ function ProtectedLayout({ children }: { children: React.ReactNode }) {
                 Acceso restringido
               </h2>
               <p style={{ fontSize: '14px', color: 'var(--gray-500)', marginBottom: '24px', lineHeight: 1.6 }}>
-                Tu perfil actual no incluye acceso a este módulo. Si requieres habilitarlo, contacta al administrador de PubManager.
+                Tu perfil actual no incluye acceso a este módulo interno. Puedes regresar a tu panel personalizado.
               </p>
-              <Link href="/" className="btn btn-primary" style={{ justifyContent: 'center' }}>
-                Volver al Dashboard
+              <Link href="/mi-panel" className="btn btn-primary" style={{ justifyContent: 'center' }}>
+                Ir a Mi Panel 360°
               </Link>
             </div>
           </div>
@@ -115,16 +137,13 @@ function ProtectedLayout({ children }: { children: React.ReactNode }) {
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const isStandalonePublicPage =
+  const isAlwaysStandalone =
     pathname.startsWith('/login') ||
-    pathname.startsWith('/solicitar-certificado') ||
-    pathname.startsWith('/portal-investigador') ||
-    pathname.startsWith('/verificar-revista') ||
-    pathname.startsWith('/verificar');
+    pathname.startsWith('/boletin-print');
 
   return (
     <AuthProvider>
-      {isStandalonePublicPage ? children : <ProtectedLayout>{children}</ProtectedLayout>}
+      {isAlwaysStandalone ? children : <ProtectedLayout>{children}</ProtectedLayout>}
     </AuthProvider>
   );
 }

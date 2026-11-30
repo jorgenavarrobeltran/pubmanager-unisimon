@@ -235,49 +235,52 @@ export default function PlannerPage() {
   const inProgressCount = tasks.filter(t => t.status === 'en_progreso').length;
 
   return (
-    <div className="page-container">
+    <>
       {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '24px' }}>
-        <div>
-          <h1 className="page-title" style={{ marginBottom: '4px' }}>Planificador de Actividades</h1>
-          <p className="page-subtitle">{tasks.length} tareas · {pendingCount} pendientes · {inProgressCount} en progreso
-            {overdueCount > 0 && <span style={{ color: '#E53935', fontWeight: 600 }}> · ⚠ {overdueCount} vencidas</span>}
-          </p>
-        </div>
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-          {/* View toggle */}
-          <div style={{
-            display: 'flex', background: 'var(--gray-50)', borderRadius: 'var(--radius-md)',
-            padding: '2px', gap: '2px',
-          }}>
-            <button
-              onClick={() => setViewMode('kanban')}
-              style={{
-                padding: '6px 12px', borderRadius: 'var(--radius-sm)', border: 'none', cursor: 'pointer',
-                background: viewMode === 'kanban' ? 'white' : 'transparent',
-                color: viewMode === 'kanban' ? 'var(--gray-900)' : 'var(--gray-500)',
-                boxShadow: viewMode === 'kanban' ? 'var(--shadow-sm)' : 'none',
-                fontSize: '13px', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '4px',
-              }}
-            ><LayoutGrid size={14} /> Kanban</button>
-            <button
-              onClick={() => setViewMode('list')}
-              style={{
-                padding: '6px 12px', borderRadius: 'var(--radius-sm)', border: 'none', cursor: 'pointer',
-                background: viewMode === 'list' ? 'white' : 'transparent',
-                color: viewMode === 'list' ? 'var(--gray-900)' : 'var(--gray-500)',
-                boxShadow: viewMode === 'list' ? 'var(--shadow-sm)' : 'none',
-                fontSize: '13px', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '4px',
-              }}
-            ><List size={14} /> Lista</button>
+      <div className="page-header">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
+          <div>
+            <h2>Planificador de Actividades</h2>
+            <p>{tasks.length} tareas · {pendingCount} pendientes · {inProgressCount} en progreso
+              {overdueCount > 0 && <span style={{ color: '#E53935', fontWeight: 600 }}> · ⚠ {overdueCount} vencidas</span>}
+            </p>
           </div>
-          {!isReadOnly && (
-            <button className="btn btn-primary" onClick={openNew}><Plus size={16} /> Nueva Tarea</button>
-          )}
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            {/* View toggle */}
+            <div style={{
+              display: 'flex', background: 'var(--gray-100)', borderRadius: 'var(--radius-md)',
+              padding: '3px', gap: '2px',
+            }}>
+              <button
+                onClick={() => setViewMode('kanban')}
+                style={{
+                  padding: '6px 12px', borderRadius: 'var(--radius-sm)', border: 'none', cursor: 'pointer',
+                  background: viewMode === 'kanban' ? 'white' : 'transparent',
+                  color: viewMode === 'kanban' ? 'var(--gray-900)' : 'var(--gray-500)',
+                  boxShadow: viewMode === 'kanban' ? 'var(--shadow-sm)' : 'none',
+                  fontSize: '13px', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '4px',
+                }}
+              ><LayoutGrid size={14} /> Kanban</button>
+              <button
+                onClick={() => setViewMode('list')}
+                style={{
+                  padding: '6px 12px', borderRadius: 'var(--radius-sm)', border: 'none', cursor: 'pointer',
+                  background: viewMode === 'list' ? 'white' : 'transparent',
+                  color: viewMode === 'list' ? 'var(--gray-900)' : 'var(--gray-500)',
+                  boxShadow: viewMode === 'list' ? 'var(--shadow-sm)' : 'none',
+                  fontSize: '13px', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '4px',
+                }}
+              ><List size={14} /> Lista</button>
+            </div>
+            {!isReadOnly && (
+              <button className="btn btn-primary" onClick={openNew}><Plus size={16} /> Nueva Tarea</button>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Filters */}
+      <div className="page-content">
+        {/* Filters */}
       <div style={{ display: 'flex', gap: '10px', marginBottom: '20px', flexWrap: 'wrap' }}>
         <select value={filterUser} onChange={e => setFilterUser(e.target.value)}
           style={{ padding: '6px 10px', borderRadius: 'var(--radius-md)', border: '1px solid var(--gray-200)',
@@ -620,7 +623,8 @@ export default function PlannerPage() {
           </div>
         </div>
       )}
-    </div>
+      </div>
+    </>
   );
 }
 

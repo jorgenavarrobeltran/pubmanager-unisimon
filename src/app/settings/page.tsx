@@ -6,9 +6,10 @@ export default function SettingsPage() {
   const { profile } = useAuth();
 
   const cards = [
+    { icon: '🔄', title: 'Bases de Datos y Sincronización', desc: 'Centro unificado para actualizar Scopus, Google Scholar, OJS, Bonga, Scienti, SCImago y Cámara Colombiana del Libro.', href: '/settings/sync', adminOnly: true },
+    { icon: '👥', title: 'Usuarios', desc: 'Gestionar usuarios y permisos del sistema.', href: '/settings/users', adminOnly: true },
     { icon: '🏛️', title: 'Facultades', desc: 'Gestionar facultades y departamentos de la universidad.', href: '/settings' },
     { icon: '🏢', title: 'Proveedores', desc: 'Directorio de proveedores de diseño, impresión y diagramación.', href: '/finances' },
-    { icon: '👥', title: 'Usuarios', desc: 'Gestionar usuarios y permisos del sistema.', href: '/settings/users', adminOnly: true },
     { icon: '👤', title: 'Directorio de Personas', desc: 'Base centralizada de autores, pares y colaboradores con cédula.', href: '/settings' },
   ];
 

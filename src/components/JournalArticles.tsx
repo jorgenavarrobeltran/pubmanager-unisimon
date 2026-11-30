@@ -53,12 +53,13 @@ export default function JournalArticles({ journalId }: { journalId: string }) {
   const [expandedArticle, setExpandedArticle] = useState<string | null>(null);
   const [articleAuthors, setArticleAuthors] = useState<Record<string, any[]>>({});
   const [articleReviews, setArticleReviews] = useState<Record<string, any[]>>({});
+  const [ojsOfficialStats, setOjsOfficialStats] = useState<any | null>(null);
 
   useEffect(() => {
     async function load() {
       const supabase = createClient();
 
-      const [artsRes, viewsRes, reviewsRes] = await Promise.all([
+      const [artsRes, viewsRes, reviewsRes, ojsStatsRes] = await Promise.all([
         supabase
           .from('journal_articles')
           .select('id, ojs_id, title, section, status, language, keywords, doi, ojs_url, submission_date, source')
@@ -73,10 +74,14 @@ export default function JournalArticles({ journalId }: { journalId: string }) {
           .from('article_reviews')
           .select('recommendation, reviewer_first_name, reviewer_last_name')
           .eq('journal_id', journalId),
+        fetch(`/api/live-sync?action=ojs-editorial-stats&journalId=${encodeURIComponent(journalId)}`, { cache: 'no-store' })
+          .then(r => (r.ok ? r.json() : null))
+          .catch(() => null),
       ]);
 
       setArticles(artsRes.data || []);
       setViews(viewsRes.data || []);
+      if (ojsStatsRes) setOjsOfficialStats(ojsStatsRes);
 
       const reviews = reviewsRes.data || [];
       if (reviews.length > 0) {
@@ -211,6 +216,48 @@ export default function JournalArticles({ journalId }: { journalId: string }) {
 
   return (
     <div>
+      {ojsOfficialStats && (
+        <div
+          style={{
+            marginBottom: '18px',
+            padding: '14px 18px',
+            borderRadius: '14px',
+            background: 'linear-gradient(135deg, #F0FDF4 0%, #FFFFFF 100%)',
+            border: '1px solid #BBF7D0',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+            <div style={{ fontSize: '13px', fontWeight: 800, color: '#166534' }}>
+              🟢 Conectado en Vivo con OJS REST API v1 ({ojsOfficialStats.slug})
+            </div>
+            <span style={{ fontSize: '11px', color: '#15803D' }}>
+              Sincronizado: {new Date(ojsOfficialStats.syncedAt).toLocaleString('es-CO')}
+            </span>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: '10px' }}>
+            <div style={{ background: 'white', padding: '10px 12px', borderRadius: '10px', border: '1px solid #DCFCE7' }}>
+              <div style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--gray-500)' }}>TOTAL HISTÓRICO OJS</div>
+              <div style={{ fontSize: '20px', fontWeight: 800, color: 'var(--gray-900)' }}>{ojsOfficialStats.totalSubmissionsInOjs.toLocaleString('es-CO')}</div>
+            </div>
+            <div style={{ background: 'white', padding: '10px 12px', borderRadius: '10px', border: '1px solid #DCFCE7' }}>
+              <div style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--gray-500)' }}>EN CURSO AHORA</div>
+              <div style={{ fontSize: '20px', fontWeight: 800, color: '#0284C7' }}>{ojsOfficialStats.submissionsInProgress}</div>
+            </div>
+            <div style={{ background: 'white', padding: '10px 12px', borderRadius: '10px', border: '1px solid #DCFCE7' }}>
+              <div style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--gray-500)' }}>TASA DE RECHAZO</div>
+              <div style={{ fontSize: '20px', fontWeight: 800, color: '#DC2626' }}>{ojsOfficialStats.rejectionRatePct}%</div>
+              <div style={{ fontSize: '10px', color: 'var(--gray-400)' }}>
+                {ojsOfficialStats.submissionsDeclinedDeskReject} desk · {ojsOfficialStats.submissionsDeclinedPostReview} pares
+              </div>
+            </div>
+            <div style={{ background: 'white', padding: '10px 12px', borderRadius: '10px', border: '1px solid #DCFCE7' }}>
+              <div style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--gray-500)' }}>TASA ACEPTACIÓN</div>
+              <div style={{ fontSize: '20px', fontWeight: 800, color: '#059669' }}>{ojsOfficialStats.acceptanceRatePct}%</div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* KPI Cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(155px, 1fr))', gap: '12px', marginBottom: '24px' }}>
         {Object.entries(STATUS_CONFIG).map(([key, cfg]) => {

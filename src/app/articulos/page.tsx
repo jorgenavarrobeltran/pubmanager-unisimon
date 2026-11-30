@@ -26,11 +26,13 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import JournalPredatoryChecker from '@/components/JournalPredatoryChecker';
 import ResearcherPortalWorkspace from '@/components/ResearcherPortalWorkspace';
+import PipelineAfidWorkspace from '@/components/PipelineAfidWorkspace';
 import { exportMetrikArticlesExcel } from '@/lib/metrikExcelExporter';
 import {
   CANONICAL_FACULTIES,
   INSTITUTIONAL_LINEAMIENTOS,
   OFFICIAL_FACULTY_ASSIGNMENTS,
+  normalizeCanonicalFaculty,
   type ComplianceValue,
   type ScientificArticle,
 } from '@/lib/articlesTypesAndConstants';
@@ -48,7 +50,7 @@ export default function ArticulosTraceabilityPage() {
   const [articles, setArticles] = useState<ScientificArticle[]>([]);
   const [researchersCount, setResearchersCount] = useState(334);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'expedientes' | 'aprobaciones' | 'metrik' | 'verificador'>('expedientes');
+  const [activeTab, setActiveTab] = useState<'expedientes' | 'tuberia_afid' | 'aprobaciones' | 'metrik' | 'verificador'>('expedientes');
   const [toast, setToast] = useState<string | null>(null);
 
   // Filters
@@ -247,10 +249,19 @@ export default function ArticulosTraceabilityPage() {
 
   // Filtered Articles
   const filteredArticles = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
+    const normSearch = (s?: string | null) =>
+      String(s || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+    const qTokens = normSearch(searchTerm).split(' ').filter(Boolean);
+    const facFilterClean = normSearch(facultyFilter).replace(/^facultad de /, '');
+
     return articles.filter((a) => {
       if (onlyMyAssigned && myEmail && a.assignedProfessionalEmail.toLowerCase() !== myEmail) return false;
-      if (facultyFilter !== 'all' && a.faculty !== facultyFilter) return false;
+      if (facultyFilter !== 'all' && normSearch(a.faculty).replace(/^facultad de /, '') !== facFilterClean) return false;
       if (campusFilter !== 'all' && a.campus !== campusFilter) return false;
       if (quartileFilter !== 'all' && a.quartile !== quartileFilter) return false;
       if (cutoffFilter !== 'all' && a.semesterCutoff !== cutoffFilter) return false;
@@ -260,8 +271,8 @@ export default function ArticulosTraceabilityPage() {
       if (serviceFilter === 'reporte' && !a.publicationReport?.active) return false;
       if (serviceFilter === 'organico' && (a.translationCostUSD > 0 || a.apcCostCOP > 0)) return false;
 
-      if (q) {
-        const hay = [
+      if (qTokens.length > 0) {
+        const hay = normSearch([
           a.articleCode,
           a.title,
           a.authorName,
@@ -273,11 +284,8 @@ export default function ArticulosTraceabilityPage() {
           a.translationService?.inquiryCode,
           a.translationService?.unisilCode,
           a.publicationReport?.doi,
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
-        if (!hay.includes(q)) return false;
+        ].filter(Boolean).join(' '));
+        if (!qTokens.every(t => hay.includes(t))) return false;
       }
       return true;
     });
@@ -362,7 +370,7 @@ export default function ArticulosTraceabilityPage() {
   // If logged-in user is a Researcher with account & password (Decision A1)
   if (role === 'investigador') {
     return (
-      <div style={{ padding: '28px', maxWidth: '1240px', margin: '0 auto' }}>
+      <div className="page-content">
         <div
           style={{
             background: 'linear-gradient(135deg, #064E24 0%, #09843B 60%, #0E7490 100%)',
@@ -380,6 +388,7 @@ export default function ArticulosTraceabilityPage() {
           </p>
         </div>
         <ResearcherPortalWorkspace
+          embeddedDocId={profile?.doc_id || ''}
           embeddedEmail={profile?.email || ''}
           embeddedName={profile?.full_name || ''}
         />
@@ -393,7 +402,7 @@ export default function ArticulosTraceabilityPage() {
   const canVicerrectoriaAuth = role === 'admin' || role === 'director' || role === 'gestor_firmas';
 
   return (
-    <div style={{ padding: '26px', maxWidth: '1460px', margin: '0 auto' }}>
+    <div className="page-content">
       {toast && (
         <div
           style={{
@@ -479,25 +488,6 @@ export default function ArticulosTraceabilityPage() {
           >
             <Plus size={15} /> Radicar Artículo
           </button>
-          <Link
-            href="/portal-investigador"
-            target="_blank"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '7px',
-              padding: '10px 15px',
-              borderRadius: '11px',
-              background: 'rgba(255,255,255,0.15)',
-              border: '1px solid rgba(255,255,255,0.3)',
-              color: 'white',
-              fontSize: '12.5px',
-              fontWeight: 700,
-              textDecoration: 'none',
-            }}
-          >
-            Portal Público Docente <ExternalLink size={14} />
-          </Link>
           <button
             type="button"
             onClick={loadData}
@@ -523,7 +513,8 @@ export default function ArticulosTraceabilityPage() {
       {/* NAVEGACIÓN DE PESTAÑAS */}
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '20px' }}>
         {[
-          { id: 'expedientes', label: `📋 Expedientes de Artículos (${articles.length})` },
+          { id: 'expedientes', label: `📋 Expedientes Activos (${articles.length})` },
+          { id: 'tuberia_afid', label: '🚀 Tubería Borrador → Scopus & Recuperación AF-ID' },
           {
             id: 'aprobaciones',
             label: `✅ Bandeja de Aprobaciones y Pagos (${approvalQueue.length})`,
@@ -691,7 +682,7 @@ export default function ArticulosTraceabilityPage() {
                         <div style={{ fontSize: '11px', color: '#64748B' }}>
                           CC {a.docId} · {a.campus}
                         </div>
-                        <div style={{ fontSize: '11px', color: '#475569' }}>{a.faculty.replace(/^Facultad de /, '')}</div>
+                        <div style={{ fontSize: '11px', color: '#475569' }}>{normalizeCanonicalFaculty(a.faculty)}</div>
                       </td>
                       <td style={{ padding: '12px', maxWidth: '300px' }}>
                         <div style={{ fontWeight: 700, color: '#0F172A', lineHeight: 1.35 }}>{a.title}</div>
@@ -1095,6 +1086,11 @@ export default function ArticulosTraceabilityPage() {
 
           <JournalPredatoryChecker />
         </div>
+      )}
+
+      {/* ==================== PESTAÑA FASE 2: TUBERÍA DE BORRADOR A SCOPUS & AF-ID ==================== */}
+      {activeTab === 'tuberia_afid' && (
+        <PipelineAfidWorkspace initialSubTab="funnel" onDataMutated={loadData} />
       )}
 
       {/* ==================== MODAL / DRAWER DE GESTIÓN DEL EXPEDIENTE ÚNICO ==================== */}
@@ -1704,6 +1700,40 @@ export default function ArticulosTraceabilityPage() {
             {/* SUB-TAB 5: SERVICIO 4 — VALIDACIÓN DE PUBLICACIÓN Y REPORTE METRI-K */}
             {drawerTab === 'metrik' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                <div style={{ padding: '12px 14px', borderRadius: '12px', background: '#FFF7ED', border: '1px solid #FDBA74', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                  <div style={{ fontSize: '12px', color: '#9A3412' }}>
+                    <strong>🔬 Validación Oficial en Vivo (Elsevier Scopus API):</strong> Consulte por el DOI o el EID para completar automáticamente ambos identificadores, confirmar indexación en Scopus y verificar citas/autores.
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const q = (repEidInput || repDoiInput).trim();
+                      if (!q) {
+                        alert('Ingrese primero el DOI o el EID Scopus arriba o abajo para consultar en Elsevier.');
+                        return;
+                      }
+                      const res = await fetch(`/api/live-sync?action=lookup-article&query=${encodeURIComponent(q)}`);
+                      const meta = await res.json();
+                      if (!res.ok || !meta.found) {
+                        alert('No se encontró aún en Scopus ni Crossref.');
+                        return;
+                      }
+                      if (meta.doi) setRepDoiInput(meta.doi);
+                      if (meta.eid) {
+                        setRepEidInput(meta.eid);
+                        setRepStageInput('INDEXADO');
+                      }
+                      const usbNames = (meta.unisimonAuthors || []).map((a: any) => `${a.fullName}${a.scopusAuthorId ? ` (AUID: ${a.scopusAuthorId})` : ''}`).join(', ');
+                      setRepObsInput(
+                        `Verificado en ${meta.source} el ${new Date().toLocaleDateString('es-CO')} · Citas: ${meta.citedByCount} · Cuartil: ${meta.quartile}${usbNames ? ` · Autores Unisimón: ${usbNames}` : ''}`
+                      );
+                      setToast(`Verificado en ${meta.source}: ${meta.eid ? `Indexado EID ${meta.eid}` : `DOI ${meta.doi}`}`);
+                    }}
+                    style={{ padding: '7px 14px', borderRadius: '8px', border: 'none', background: '#EA580C', color: 'white', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
+                  >
+                    Verificar DOI / EID en Scopus
+                  </button>
+                </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                   <div>
                     <label style={{ fontSize: '12px', fontWeight: 700 }}>Etapa del Artículo</label>
@@ -1737,8 +1767,29 @@ export default function ArticulosTraceabilityPage() {
                     <input value={repVolInput} onChange={(e) => setRepVolInput(e.target.value)} style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1' }} />
                   </div>
                   <div>
-                    <label style={{ fontSize: '12px', fontWeight: 700 }}>Enlace Repositorio Institucional Bonga</label>
-                    <input value={repBongaInput} onChange={(e) => setRepBongaInput(e.target.value)} placeholder="https://bonga.unisimon.edu.co/..." style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1' }} />
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2px' }}>
+                      <label style={{ fontSize: '12px', fontWeight: 700 }}>Enlace Repositorio Institucional Bonga</label>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const q = (selectedArticle.title || repDoiInput).trim();
+                          if (!q) return;
+                          const res = await fetch(`/api/live-sync?action=search-bonga&scope=articles&query=${encodeURIComponent(q)}`);
+                          const data = await res.json();
+                          if (res.ok && data.items?.length > 0) {
+                            const hit = data.items[0];
+                            setRepBongaInput(hit.handleUrl);
+                            setToast(`✅ Encontrado en Bonga: ${hit.handleUrl}`);
+                          } else {
+                            alert('Aún no figura depositado con ese título en el repositorio Bonga.');
+                          }
+                        }}
+                        style={{ border: 'none', background: 'none', color: '#0369A1', fontSize: '11px', fontWeight: 800, cursor: 'pointer', textDecoration: 'underline' }}
+                      >
+                        🔎 Buscar en Bonga
+                      </button>
+                    </div>
+                    <input value={repBongaInput} onChange={(e) => setRepBongaInput(e.target.value)} placeholder="https://hdl.handle.net/20.500.12442/..." style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1' }} />
                   </div>
                 </div>
                 <textarea

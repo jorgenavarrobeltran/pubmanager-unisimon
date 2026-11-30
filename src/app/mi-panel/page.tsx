@@ -1,0 +1,1362 @@
+'use client';
+
+import { useState, useEffect, useCallback, useMemo, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { useAuth } from '@/contexts/AuthContext';
+import Link from 'next/link';
+import {
+  UserCheck,
+  GraduationCap,
+  Users,
+  Building2,
+  Receipt,
+  Languages,
+  BookOpen,
+  Award,
+  Handshake,
+  FileSearch,
+  ExternalLink,
+  RefreshCw,
+  Mail,
+  CheckCircle2,
+  Eye,
+  Calendar,
+  Globe,
+  Megaphone,
+  ShieldCheck,
+  ClipboardList,
+  Clock,
+  Target,
+  Download,
+} from 'lucide-react';
+
+type PanelMode = 'docente' | 'team' | 'faculty';
+
+const fmtCOP = (n: number) =>
+  new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(n || 0);
+
+const fmtUSD = (n: number) =>
+  new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n || 0);
+
+function MiPanelInner() {
+  const { profile } = useAuth();
+  const searchParams = useSearchParams();
+  const isSupervisor = profile?.role === 'admin' || profile?.role === 'director';
+
+  const qpViewType = searchParams.get('viewType') as PanelMode | null;
+  const qpId = searchParams.get('id');
+
+  const [mode, setMode] = useState<PanelMode>('team');
+  const [selectedTargetId, setSelectedTargetId] = useState<string>('');
+  const [docenteSearch, setDocenteSearch] = useState('');
+  const [selectedYear, setSelectedYear] = useState<string>('all');
+  const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+
+  // Scopus publications state for Docente
+  const [scopusData, setScopusData] = useState<{
+    totalResults: number;
+    totalCitations: number;
+    publications: any[];
+    scopusIds: string[];
+    syncedAt?: string;
+  } | null>(null);
+  const [loadingScopus, setLoadingScopus] = useState(false);
+
+  // Determine default mode from logged-in user or URL params
+  useEffect(() => {
+    if (isSupervisor && qpViewType && ['docente', 'team', 'faculty'].includes(qpViewType)) {
+      setMode(qpViewType);
+      if (qpId) setSelectedTargetId(qpId);
+      return;
+    }
+    if (!profile) return;
+    if (profile.role === 'investigador') {
+      setMode('docente');
+      setSelectedTargetId(profile.doc_id || profile.email);
+    } else if (profile.role === 'decano_facultad') {
+      setMode('faculty');
+      setSelectedTargetId(profile.canonical_faculty || '');
+    } else {
+      setMode('team');
+      setSelectedTargetId(profile.email);
+    }
+  }, [profile, isSupervisor, qpViewType, qpId]);
+
+  const fetchPanelData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const qs = new URLSearchParams();
+      if (mode === 'docente' && selectedTargetId) {
+        qs.set('targetType', 'docente');
+        qs.set('targetId', selectedTargetId);
+      }
+      const res = await fetch(`/api/team-360?${qs.toString()}`, { cache: 'no-store' });
+      if (res.ok) {
+        const json = await res.json();
+        setData(json);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [mode, selectedTargetId]);
+
+  const fetchScopusPublications = useCallback(
+    async (docTarget?: string, forceRefresh = false) => {
+      const target = docTarget || selectedTargetId || profile?.doc_id || '';
+      if (mode !== 'docente') return;
+      setLoadingScopus(true);
+      try {
+        const res = await fetch(
+          `/api/scopus-author?docId=${encodeURIComponent(target)}${forceRefresh ? '&refresh=1' : ''}`,
+          { cache: 'no-store' }
+        );
+        if (res.ok) {
+          const json = await res.json();
+          setScopusData(json);
+        }
+      } finally {
+        setLoadingScopus(false);
+      }
+    },
+    [mode, selectedTargetId, profile?.doc_id]
+  );
+
+  useEffect(() => {
+    setSelectedYear('all');
+    fetchPanelData();
+  }, [fetchPanelData]);
+
+  useEffect(() => {
+    if (mode === 'docente') {
+      fetchScopusPublications(selectedTargetId, false);
+    }
+  }, [mode, selectedTargetId, fetchScopusPublications]);
+
+  const activeTeamMember = useMemo(() => {
+    if (!data?.teamMembers) return null;
+    const list = (data.teamMembers as any[]).filter(m => m.active);
+    if (selectedTargetId) {
+      const found = list.find(
+        m =>
+          m.id === selectedTargetId ||
+          m.email.toLowerCase() === selectedTargetId.toLowerCase() ||
+          m.cedula === selectedTargetId
+      );
+      if (found) return found;
+    }
+    return list.find(m => m.email.toLowerCase() === (profile?.email || '').toLowerCase()) || list[0] || null;
+  }, [data, selectedTargetId, profile]);
+
+  const activeFaculty = useMemo(() => {
+    if (!data?.faculties360) return null;
+    const list = data.faculties360 as any[];
+    if (selectedTargetId) {
+      const found = list.find(
+        f =>
+          f.id === selectedTargetId ||
+          f.facultyName.toLowerCase() === selectedTargetId.toLowerCase() ||
+          f.username === selectedTargetId.toLowerCase()
+      );
+      if (found) return found;
+    }
+    return list[0] || null;
+  }, [data, selectedTargetId]);
+
+  const filteredDocenteOptions = useMemo(() => {
+    const list = (data?.docentesDirectoryCompact || []) as any[];
+    const q = docenteSearch.toLowerCase().trim();
+    if (!q) return list.slice(0, 60);
+    return list
+      .filter(
+        d =>
+          d.name.toLowerCase().includes(q) ||
+          String(d.docId || '').includes(q) ||
+          String(d.faculty || '').toLowerCase().includes(q)
+      )
+      .slice(0, 60);
+  }, [data, docenteSearch]);
+
+  const docDetail = data?.resolvedDocenteDetail;
+
+  // Dynamic available years across Scopus publications, APC, Translations, Books, Mentoring & Certificates
+  const docenteAvailableYears = useMemo(() => {
+    const yrs = new Set<number>();
+    (scopusData?.publications || []).forEach((p: any) => { if (p.year) yrs.add(Number(p.year)); });
+    (docDetail?.apcItems || []).forEach((a: any) => { if (a.year) yrs.add(Number(a.year)); });
+    (docDetail?.translationItems || []).forEach((t: any) => { if (t.year) yrs.add(Number(t.year)); });
+    (docDetail?.bookItems || []).forEach((b: any) => { if (b.year) yrs.add(Number(b.year)); });
+    (docDetail?.mentoringList || []).forEach((m: any) => {
+      const y = parseInt(String(m.session_date || '').slice(0, 4), 10);
+      if (y) yrs.add(y);
+    });
+    (docDetail?.certificatesList || []).forEach((c: any) => {
+      const y = parseInt(String(c.issue_date || c.created_at || '').slice(0, 4), 10);
+      if (y) yrs.add(y);
+    });
+    return Array.from(yrs).filter(y => y >= 1990).sort((a, b) => b - a);
+  }, [scopusData, docDetail]);
+
+  // Filtered lists by selectedYear for Docente
+  const filteredDocenteView = useMemo(() => {
+    if (!docDetail) return null;
+    const matchYr = (y?: number | string | null) =>
+      selectedYear === 'all' || String(y || '') === selectedYear;
+
+    const scopusPubs = (scopusData?.publications || []).filter((p: any) => matchYr(p.year));
+    const apcItems = (docDetail.apcItems || []).filter((a: any) => matchYr(a.year));
+    const translationItems = (docDetail.translationItems || []).filter((t: any) => matchYr(t.year));
+    const bookItems = (docDetail.bookItems || []).filter((b: any) => matchYr(b.year));
+    const mentoringList = (docDetail.mentoringList || []).filter((m: any) =>
+      matchYr(String(m.session_date || '').slice(0, 4))
+    );
+    const certificatesList = (docDetail.certificatesList || []).filter((c: any) =>
+      matchYr(String(c.issue_date || c.created_at || '').slice(0, 4))
+    );
+
+    const apcCOP = apcItems.reduce((s: number, a: any) => s + (Number(a.cop) || 0), 0);
+    const transCOP = translationItems.reduce((s: number, t: any) => s + (Number(t.cop) || 0), 0);
+    const transUSD = translationItems.reduce((s: number, t: any) => s + (Number(t.usd) || 0), 0);
+    const booksCOP = bookItems.reduce((s: number, b: any) => s + (Number(b.proRataCostCOP) || 0), 0);
+    const scopusCites = scopusPubs.reduce((s: number, p: any) => s + (Number(p.citedByCount) || 0), 0);
+
+    // Build set of APC EIDs / titles to badge Scopus papers funded by Unisimón
+    const apcEids = new Set(
+      (docDetail.apcItems || []).map((a: any) => String(a.scopusEid || '').trim()).filter(Boolean)
+    );
+
+    return {
+      scopusPubs,
+      scopusCites,
+      apcEids,
+      apcItems,
+      apcCOP,
+      translationItems,
+      transCOP,
+      transUSD,
+      bookItems,
+      booksCOP,
+      mentoringList,
+      certificatesList,
+      totalCOP: selectedYear === 'all'
+        ? (docDetail.metrics?.totalInvestmentCOP || 0)
+        : apcCOP + transCOP + booksCOP,
+    };
+  }, [docDetail, scopusData, selectedYear]);
+
+  if (loading && !data) {
+    return (
+      <div className="page-content" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
+        <div style={{ textAlign: 'center', color: 'var(--gray-500)' }}>
+          <RefreshCw size={30} color="var(--primary)" style={{ margin: '0 auto 10px' }} />
+          <div style={{ fontWeight: 700, color: 'var(--gray-800)' }}>Cargando tu Panel Personalizado 360°...</div>
+        </div>
+      </div>
+    );
+  }
+
+  const gm = data?.groupMeans;
+
+  return (
+    <>
+      <div className="page-header">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>
+          <div>
+            <h2 style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <UserCheck size={25} color="var(--primary)" />
+              Mi Panel 360° — Producción Científica, Servicios y Rendimiento
+            </h2>
+            <p>
+              {mode === 'docente'
+                ? 'Historial oficial en Scopus, servicios financiados por la Universidad Simón Bolívar y acceso directo a solicitudes.'
+                : mode === 'faculty'
+                  ? 'Consolidado ejecutivo exclusivo de tu Facultad / Departamento.'
+                  : 'Panel operativo personal de gestión editorial, revistas y comparación frente a la media del equipo.'}
+            </p>
+          </div>
+
+          {mode === 'docente' && (
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <Link href="/solicitar?servicio=similitud" className="btn btn-primary btn-sm">
+                ⚡ Ventanilla de los 7 Servicios
+              </Link>
+              <Link href="/solicitar?servicio=mis-tramites" className="btn btn-secondary btn-sm">
+                📋 Mis Solicitudes en Curso
+              </Link>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="page-content">
+        {/* Supervisor Live Preview Switcher (ONLY for Admin and Director) */}
+        {isSupervisor && (
+          <div
+            className="card"
+            style={{
+              padding: '14px 18px',
+              marginBottom: '20px',
+              background: 'linear-gradient(135deg, #0F172A, #1E293B)',
+              color: 'white',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '14px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <Eye size={18} color="#4ADE80" />
+              <div>
+                <div style={{ fontSize: '12px', fontWeight: 800, color: '#86EFAC', textTransform: 'uppercase' }}>
+                  Modo Vista Previa Ejecutiva (Exclusivo Jefatura / Dirección)
+                </div>
+                <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.75)' }}>
+                  Inspecciona en vivo el panel exacto que ve cada Docente, cada Integrante del Equipo o cada Facultad.
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+              {[
+                { id: 'team' as const, label: '👥 Equipo Pub.' },
+                { id: 'faculty' as const, label: '🏛️ 6 Facultades' },
+                { id: 'docente' as const, label: '🎓 762 Docentes' },
+              ].map(b => (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => {
+                    setMode(b.id);
+                    if (b.id === 'team') setSelectedTargetId(data?.teamMembers?.[3]?.id || '');
+                    if (b.id === 'faculty') setSelectedTargetId(data?.faculties360?.[3]?.id || '');
+                    if (b.id === 'docente') {
+                      const firstWithInv = (data?.docentesDirectoryCompact || []).find((d: any) => d.totalInvestmentCOP > 0);
+                      setSelectedTargetId(firstWithInv?.docId || firstWithInv?.id || '');
+                    }
+                  }}
+                  style={{
+                    padding: '7px 12px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    background: mode === b.id ? '#09843B' : 'rgba(255,255,255,0.12)',
+                    color: 'white',
+                  }}
+                >
+                  {b.label}
+                </button>
+              ))}
+
+              {mode === 'team' && (
+                <select
+                  value={activeTeamMember?.id || ''}
+                  onChange={e => setSelectedTargetId(e.target.value)}
+                  style={{ padding: '7px 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 700, color: '#0F172A' }}
+                >
+                  {(data?.teamMembers || [])
+                    .filter((m: any) => m.active)
+                    .map((m: any) => (
+                      <option key={m.id} value={m.id}>
+                        {m.canonicalName}
+                      </option>
+                    ))}
+                </select>
+              )}
+
+              {mode === 'faculty' && (
+                <select
+                  value={activeFaculty?.id || ''}
+                  onChange={e => setSelectedTargetId(e.target.value)}
+                  style={{ padding: '7px 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 700, color: '#0F172A' }}
+                >
+                  {(data?.faculties360 || []).map((f: any) => (
+                    <option key={f.id} value={f.id}>
+                      {f.facultyName}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {mode === 'docente' && (
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <input
+                    type="text"
+                    value={docenteSearch}
+                    onChange={e => setDocenteSearch(e.target.value)}
+                    placeholder="Filtrar nombre o cédula..."
+                    style={{ padding: '7px 10px', borderRadius: '8px', border: 'none', fontSize: '12px', width: '165px', color: '#0F172A' }}
+                  />
+                  <select
+                    value={selectedTargetId}
+                    onChange={e => setSelectedTargetId(e.target.value)}
+                    style={{ padding: '7px 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 700, color: '#0F172A', maxWidth: '250px' }}
+                  >
+                    {filteredDocenteOptions.map((d: any) => (
+                      <option key={d.id} value={d.docId || d.id}>
+                        {d.name} ({d.docId || 'S/C'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ================================================================ */}
+        {/* VISTA A: PANEL PERSONAL DEL DOCENTE INVESTIGADOR                 */}
+        {/* ================================================================ */}
+        {mode === 'docente' && (
+          <div style={{ display: 'grid', gap: '20px' }}>
+            {!docDetail || !filteredDocenteView ? (
+              <div className="card" style={{ padding: '36px', textAlign: 'center' }}>
+                <GraduationCap size={40} color="#09843B" style={{ margin: '0 auto 10px' }} />
+                <h3 style={{ margin: '0 0 6px', fontSize: '17px', fontWeight: 800 }}>Cargando perfil de investigador...</h3>
+              </div>
+            ) : (
+              <>
+                {/* Docente Hero Banner */}
+                <div className="card" style={{ padding: '22px 24px', borderLeft: '5px solid #09843B' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>
+                    <div>
+                      <span style={{ fontSize: '11px', fontWeight: 800, color: '#09843B', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                        Expediente Académico y Editorial Unificado — Universidad Simón Bolívar
+                      </span>
+                      <h3 style={{ margin: '4px 0', fontSize: '22px', fontWeight: 900, color: '#0F172A' }}>{docDetail.name}</h3>
+                      <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', fontSize: '12.5px', color: '#475569', marginTop: '6px' }}>
+                        <span>🪪 Cédula: <strong>{docDetail.docId || 'N/D'}</strong></span>
+                        <span>🏛️ Facultad: <strong>{docDetail.faculty}</strong></span>
+                        {docDetail.mincienciasCategory && <span>🏅 Categoría: <strong>{docDetail.mincienciasCategory}</strong></span>}
+                        {docDetail.scopusAuthorId && (
+                          <a
+                            href={`https://www.scopus.com/authid/detail.uri?authorId=${docDetail.scopusAuthorId}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{ color: '#0284C7', fontWeight: 800, textDecoration: 'none' }}
+                          >
+                            Scopus AU-ID: {docDetail.scopusAuthorId} ↗
+                          </a>
+                        )}
+                        {docDetail.orcid && <span>ORCID: <code>{docDetail.orcid}</code></span>}
+                      </div>
+                    </div>
+
+                    <div style={{ padding: '10px 14px', borderRadius: '10px', background: '#F8FAFC', border: '1px solid #E2E8F0', fontSize: '12px' }}>
+                      <div style={{ color: '#64748B', fontWeight: 700, fontSize: '10.5px', textTransform: 'uppercase' }}>
+                        Gestor(a) Editorial de tu Facultad
+                      </div>
+                      <div style={{ fontWeight: 800, color: '#0F172A', marginTop: '2px' }}>
+                        {docDetail.facultyBenchmark?.assignedProfessionalName}
+                      </div>
+                      <div style={{ color: '#09843B', fontSize: '11.5px' }}>
+                        <Mail size={11} style={{ display: 'inline', marginRight: '4px' }} />
+                        {docDetail.facultyBenchmark?.assignedProfessionalEmail}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Filtro Interactivo de Producción por Años */}
+                  <div style={{
+                    marginTop: '16px', paddingTop: '14px', borderTop: '1px solid #E2E8F0',
+                    display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap',
+                  }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', fontWeight: 800, color: '#334155', marginRight: '4px' }}>
+                      <Calendar size={14} color="#09843B" /> Filtrar toda mi producción por año:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedYear('all')}
+                      style={{
+                        padding: '5px 12px', borderRadius: '999px', border: 'none', cursor: 'pointer',
+                        fontSize: '12px', fontWeight: 800,
+                        background: selectedYear === 'all' ? '#09843B' : '#F1F5F9',
+                        color: selectedYear === 'all' ? 'white' : '#475569',
+                      }}
+                    >
+                      Histórico Completo
+                    </button>
+                    {docenteAvailableYears.map(yr => (
+                      <button
+                        key={yr}
+                        type="button"
+                        onClick={() => setSelectedYear(String(yr))}
+                        style={{
+                          padding: '5px 11px', borderRadius: '999px', border: 'none', cursor: 'pointer',
+                          fontSize: '12px', fontWeight: 700,
+                          background: selectedYear === String(yr) ? '#09843B' : '#F1F5F9',
+                          color: selectedYear === String(yr) ? 'white' : '#475569',
+                        }}
+                      >
+                        {yr}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Catálogo Directo de Todos los Servicios Editoriales para el Docente */}
+                <div className="card" style={{ padding: '18px 20px', background: 'linear-gradient(135deg, #FFFFFF, #F8FAFC)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '12px' }}>
+                    <div>
+                      <h4 style={{ margin: 0, fontSize: '14.5px', fontWeight: 900, color: '#0F172A' }}>
+                        ⚡ Solicitar Servicios al Departamento de Publicaciones
+                      </h4>
+                      <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#64748B' }}>
+                        Selecciona cualquier servicio para radicar tu solicitud con tus datos institucionales autocompletados.
+                      </p>
+                    </div>
+                    <Link
+                      href="/solicitar?servicio=mis-tramites"
+                      style={{ fontSize: '12px', fontWeight: 800, color: '#09843B', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                    >
+                      <ClipboardList size={14} /> Ver estado de mis solicitudes →
+                    </Link>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '10px' }}>
+                    {[
+                      { label: 'Solicitar Similitud', sub: 'Compilatio / iThenticate ≤20%', href: '/solicitar?servicio=similitud', bg: '#EFF6FF', border: '#BFDBFE', color: '#1D4ED8', Icon: FileSearch },
+                      { label: 'Solicitar Traducción', sub: 'Traducción y Estilo ENAGO', href: '/solicitar?servicio=traduccion', bg: '#EEF2FF', border: '#C7D2FE', color: '#4338CA', Icon: Languages },
+                      { label: 'Solicitar Pago APC', sub: 'Financiación Q1–Q4 Scopus', href: '/solicitar?servicio=apc', bg: '#ECFDF5', border: '#A7F3D0', color: '#065F46', Icon: Receipt },
+                      { label: 'Notificar Publicación', sub: 'Reporte DOI / Metri-K', href: '/solicitar?servicio=publicacion', bg: '#F0FDFA', border: '#99F6E4', color: '#0F766E', Icon: Megaphone },
+                      { label: 'Agendar Mentoría', sub: 'Asesoría con tu gestor(a)', href: '/solicitar?servicio=mentoria', bg: '#F5F3FF', border: '#DDD6FE', color: '#7C3AED', Icon: Handshake },
+                      { label: 'Evaluar Revista', sub: 'Test Anti-Depredadoras', href: '/solicitar?servicio=revista', bg: '#FFFBEB', border: '#FDE68A', color: '#B45309', Icon: ShieldCheck },
+                      { label: 'Solicitar Certificado', sub: 'Avales y Libros Minciencias', href: '/solicitar-certificado', bg: '#FDF2F8', border: '#FBCFE8', color: '#9D174D', Icon: Award },
+                    ].map(item => (
+                      <Link
+                        key={item.label}
+                        href={item.href}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '9px',
+                          padding: '11px 12px',
+                          borderRadius: '11px',
+                          background: item.bg,
+                          border: `1px solid ${item.border}`,
+                          color: item.color,
+                          textDecoration: 'none',
+                        }}
+                      >
+                        <item.Icon size={17} style={{ flexShrink: 0 }} />
+                        <div>
+                          <div style={{ fontSize: '12px', fontWeight: 800, lineHeight: 1.2 }}>{item.label}</div>
+                          <div style={{ fontSize: '10.5px', opacity: 0.85, marginTop: '2px' }}>{item.sub}</div>
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Docente KPIs (reactivos al año seleccionado) */}
+                <div className="stats-grid">
+                  <div className="stat-card">
+                    <div className="stat-icon" style={{ background: '#E0F2FE' }}><Globe size={22} color="#0284C7" /></div>
+                    <div className="stat-info">
+                      <h4>Artículos en Scopus {selectedYear !== 'all' ? `(${selectedYear})` : ''}</h4>
+                      <div className="stat-value">{loadingScopus ? '…' : filteredDocenteView.scopusPubs.length}</div>
+                      <div className="stat-subtitle">
+                        {filteredDocenteView.scopusCites} citas acumuladas en Scopus
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="stat-card">
+                    <div className="stat-icon" style={{ background: '#ECFDF5' }}><Receipt size={22} color="#09843B" /></div>
+                    <div className="stat-info">
+                      <h4>Inversión Recibida {selectedYear !== 'all' ? `(${selectedYear})` : ''}</h4>
+                      <div className="stat-value" style={{ fontSize: '19px' }}>{fmtCOP(filteredDocenteView.totalCOP)}</div>
+                      <div className="stat-subtitle">
+                        Media facultad: {fmtCOP(docDetail.facultyBenchmark?.avgInvestmentPerDocenteCOP || 0)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="stat-card">
+                    <div className="stat-icon" style={{ background: '#EFF6FF' }}><CheckCircle2 size={22} color="#2563EB" /></div>
+                    <div className="stat-info">
+                      <h4>Pagos APC Financiados</h4>
+                      <div className="stat-value">{filteredDocenteView.apcItems.length}</div>
+                      <div className="stat-subtitle">{fmtCOP(filteredDocenteView.apcCOP)}</div>
+                    </div>
+                  </div>
+
+                  <div className="stat-card">
+                    <div className="stat-icon" style={{ background: '#FEF3C7' }}><Languages size={22} color="#D97706" /></div>
+                    <div className="stat-info">
+                      <h4>Traducciones ENAGO</h4>
+                      <div className="stat-value">{filteredDocenteView.translationItems.length}</div>
+                      <div className="stat-subtitle">{fmtUSD(filteredDocenteView.transUSD)}</div>
+                    </div>
+                  </div>
+
+                  <div className="stat-card">
+                    <div className="stat-icon" style={{ background: '#F3E8FF' }}><BookOpen size={22} color="#7C3AED" /></div>
+                    <div className="stat-info">
+                      <h4>Libros y Capítulos</h4>
+                      <div className="stat-value">{filteredDocenteView.bookItems.length}</div>
+                      <div className="stat-subtitle">Ediciones Universidad Simón Bolívar</div>
+                    </div>
+                  </div>
+
+                  <div className="stat-card">
+                    <div className="stat-icon" style={{ background: '#FCE7F3' }}><Award size={22} color="#DB2777" /></div>
+                    <div className="stat-info">
+                      <h4>Certificados y Mentorías</h4>
+                      <div className="stat-value">
+                        {filteredDocenteView.certificatesList.length + filteredDocenteView.mentoringList.length}
+                      </div>
+                      <div className="stat-subtitle">
+                        {filteredDocenteView.certificatesList.length} certificados · {filteredDocenteView.mentoringList.length} mentorías
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 1. HISTORIAL OFICIAL DE ARTÍCULOS PUBLICADOS EN SCOPUS */}
+                <div className="card" style={{ padding: '20px 22px', borderTop: '3px solid #0284C7' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '14px' }}>
+                    <div>
+                      <h4 style={{ margin: 0, fontSize: '15.5px', fontWeight: 800, color: '#0F172A' }}>
+                        🔬 Historial Oficial de Artículos Indexados en Scopus ({filteredDocenteView.scopusPubs.length}{selectedYear !== 'all' ? ` en ${selectedYear}` : ''})
+                      </h4>
+                      <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#64748B' }}>
+                        Sincronizado directamente desde Elsevier Scopus API mediante tu identificador de autor ({(scopusData?.scopusIds || []).join(', ') || 'Sin AU-ID registrado'}).
+                      </p>
+                    </div>
+                    {docDetail.scopusAuthorId && (
+                      <button
+                        type="button"
+                        disabled={loadingScopus}
+                        onClick={() => fetchScopusPublications(docDetail.docId || docDetail.id, true)}
+                        style={{
+                          display: 'inline-flex', alignItems: 'center', gap: '6px',
+                          padding: '7px 12px', borderRadius: '8px', border: '1px solid #BAE6FD',
+                          background: '#F0F9FF', color: '#0369A1', fontSize: '12px', fontWeight: 700, cursor: 'pointer',
+                        }}
+                      >
+                        <RefreshCw size={13} /> {loadingScopus ? 'Sincronizando...' : 'Actualizar desde Scopus'}
+                      </button>
+                    )}
+                  </div>
+
+                  {loadingScopus ? (
+                    <div style={{ padding: '28px', textAlign: 'center', color: '#64748B', fontSize: '13px' }}>
+                      Consultando publicaciones del autor en Elsevier Scopus...
+                    </div>
+                  ) : filteredDocenteView.scopusPubs.length === 0 ? (
+                    <div style={{ padding: '24px', textAlign: 'center', color: '#64748B', fontSize: '13px', background: '#F8FAFC', borderRadius: '10px' }}>
+                      {selectedYear !== 'all'
+                        ? `No se registran artículos indexados en Scopus para el año ${selectedYear}.`
+                        : 'Aún no hay publicaciones asociadas a un Scopus Author ID en este perfil.'}
+                    </div>
+                  ) : (
+                    <div style={{ overflowX: 'auto' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
+                        <thead>
+                          <tr style={{ background: '#F8FAFC', borderBottom: '2px solid #E2E8F0', textAlign: 'left', fontSize: '11px', color: '#475569', textTransform: 'uppercase' }}>
+                            <th style={{ padding: '9px' }}>Año</th>
+                            <th style={{ padding: '9px' }}>Título del Artículo / Revista Scopus</th>
+                            <th style={{ padding: '9px', textAlign: 'center' }}>Tipo</th>
+                            <th style={{ padding: '9px', textAlign: 'center' }}>Citas Scopus</th>
+                            <th style={{ padding: '9px', textAlign: 'right' }}>Enlaces / Certificado</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredDocenteView.scopusPubs.map((pub: any) => {
+                            const fundedApc = filteredDocenteView.apcEids.has(pub.eid);
+                            return (
+                              <tr key={pub.eid} style={{ borderBottom: '1px solid #F1F5F9' }}>
+                                <td style={{ padding: '10px 9px', fontWeight: 800, color: '#0F172A', whiteSpace: 'nowrap' }}>
+                                  {pub.year || '—'}
+                                </td>
+                                <td style={{ padding: '10px 9px' }}>
+                                  <div style={{ fontWeight: 700, color: '#0F172A', lineHeight: 1.4 }}>{pub.title}</div>
+                                  <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '3px', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                                    <span>📰 <strong>{pub.journal}</strong></span>
+                                    {pub.issn && <span>ISSN: {pub.issn}</span>}
+                                    {pub.openAccess && (
+                                      <span style={{ padding: '1px 7px', borderRadius: '999px', background: '#FEF3C7', color: '#92400E', fontSize: '10.5px', fontWeight: 700 }}>
+                                        Open Access
+                                      </span>
+                                    )}
+                                    {fundedApc && (
+                                      <span style={{ padding: '1px 7px', borderRadius: '999px', background: '#DCFCE7', color: '#15803D', fontSize: '10.5px', fontWeight: 800 }}>
+                                        Financiado APC Unisimón
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td style={{ padding: '10px 9px', textAlign: 'center', fontSize: '11.5px', color: '#475569' }}>
+                                  {pub.subtypeDescription}
+                                </td>
+                                <td style={{ padding: '10px 9px', textAlign: 'center' }}>
+                                  <span style={{
+                                    display: 'inline-block', padding: '3px 9px', borderRadius: '999px',
+                                    background: pub.citedByCount > 0 ? '#E0F2FE' : '#F1F5F9',
+                                    color: pub.citedByCount > 0 ? '#0369A1' : '#64748B',
+                                    fontWeight: 800, fontSize: '12px',
+                                  }}>
+                                    {pub.citedByCount}
+                                  </span>
+                                </td>
+                                <td style={{ padding: '10px 9px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                  <div style={{ display: 'inline-flex', gap: '8px', alignItems: 'center' }}>
+                                    {pub.doi && (
+                                      <a
+                                        href={`https://doi.org/${pub.doi}`}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        style={{ fontSize: '11.5px', fontWeight: 700, color: '#2563EB', textDecoration: 'none' }}
+                                      >
+                                        DOI ↗
+                                      </a>
+                                    )}
+                                    <a
+                                      href={pub.scopusUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      style={{ fontSize: '11.5px', fontWeight: 700, color: '#0284C7', textDecoration: 'none' }}
+                                    >
+                                      Scopus ↗
+                                    </a>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                {/* 2. Artículos Financiados con APC */}
+                {filteredDocenteView.apcItems.length > 0 && (
+                  <div className="card" style={{ padding: '20px 22px' }}>
+                    <h4 style={{ margin: '0 0 12px', fontSize: '15px', fontWeight: 800 }}>
+                      💳 Artículos Financiados con Fondo APC ({filteredDocenteView.apcItems.length})
+                    </h4>
+                    <div style={{ overflowX: 'auto' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
+                        <thead>
+                          <tr style={{ background: '#F8FAFC', borderBottom: '2px solid #E2E8F0', textAlign: 'left', fontSize: '11px', color: '#475569' }}>
+                            <th style={{ padding: '9px' }}>Año</th>
+                            <th style={{ padding: '9px' }}>Artículo / Revista</th>
+                            <th style={{ padding: '9px', textAlign: 'center' }}>Cuartil</th>
+                            <th style={{ padding: '9px', textAlign: 'center' }}>Scopus</th>
+                            <th style={{ padding: '9px', textAlign: 'right' }}>Valor Pagado COP</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredDocenteView.apcItems.map((a: any, idx: number) => (
+                            <tr key={idx} style={{ borderBottom: '1px solid #F1F5F9' }}>
+                              <td style={{ padding: '9px', fontWeight: 700 }}>{a.year}</td>
+                              <td style={{ padding: '9px' }}>
+                                <div style={{ fontWeight: 700, color: '#0F172A' }}>{a.title}</div>
+                                <div style={{ fontSize: '11px', color: '#64748B' }}>{a.journal}</div>
+                              </td>
+                              <td style={{ padding: '9px', textAlign: 'center', fontWeight: 800 }}>{a.quartile || '—'}</td>
+                              <td style={{ padding: '9px', textAlign: 'center' }}>
+                                <span style={{
+                                  padding: '2px 8px', borderRadius: '999px', fontSize: '11px', fontWeight: 700,
+                                  background: a.inScopus ? '#DCFCE7' : '#F1F5F9',
+                                  color: a.inScopus ? '#15803D' : '#475569',
+                                }}>
+                                  {a.inScopus ? `En Scopus (${a.citations || 0} citas)` : 'En tránsito'}
+                                </span>
+                              </td>
+                              <td style={{ padding: '9px', textAlign: 'right', fontWeight: 800, color: '#09843B' }}>{fmtCOP(a.cop)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {/* 3. Traducciones ENAGO */}
+                {filteredDocenteView.translationItems.length > 0 && (
+                  <div className="card" style={{ padding: '20px 22px' }}>
+                    <h4 style={{ margin: '0 0 12px', fontSize: '15px', fontWeight: 800 }}>
+                      🌐 Servicios de Traducción y Edición ENAGO ({filteredDocenteView.translationItems.length})
+                    </h4>
+                    <div style={{ overflowX: 'auto' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
+                        <thead>
+                          <tr style={{ background: '#F8FAFC', borderBottom: '2px solid #E2E8F0', textAlign: 'left', fontSize: '11px', color: '#475569' }}>
+                            <th style={{ padding: '9px' }}>Código</th>
+                            <th style={{ padding: '9px' }}>Manuscrito / Revista</th>
+                            <th style={{ padding: '9px' }}>Servicio</th>
+                            <th style={{ padding: '9px', textAlign: 'right' }}>Valor USD</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredDocenteView.translationItems.map((t: any, idx: number) => (
+                            <tr key={idx} style={{ borderBottom: '1px solid #F1F5F9' }}>
+                              <td style={{ padding: '9px', fontWeight: 700 }}><code>{t.code}</code> ({t.year})</td>
+                              <td style={{ padding: '9px' }}>
+                                <div style={{ fontWeight: 600 }}>{t.title || 'Manuscrito científico'}</div>
+                                <div style={{ fontSize: '11px', color: '#64748B' }}>{t.journal || '—'}</div>
+                              </td>
+                              <td style={{ padding: '9px' }}>{t.service}</td>
+                              <td style={{ padding: '9px', textAlign: 'right', fontWeight: 800 }}>{fmtUSD(t.usd)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {/* 4. Libros y Capítulos con Solicitud Directa de Certificado */}
+                {filteredDocenteView.bookItems.length > 0 && (
+                  <div className="card" style={{ padding: '20px 22px' }}>
+                    <h4 style={{ margin: '0 0 12px', fontSize: '15px', fontWeight: 800 }}>
+                      📚 Libros y Capítulos — Ediciones Universidad Simón Bolívar ({filteredDocenteView.bookItems.length})
+                    </h4>
+                    <div style={{ display: 'grid', gap: '10px' }}>
+                      {filteredDocenteView.bookItems.map((b: any, idx: number) => (
+                        <div key={idx} style={{ padding: '12px 14px', borderRadius: '10px', border: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                          <div>
+                            <div style={{ fontWeight: 800, color: '#0F172A' }}>{b.title}</div>
+                            <div style={{ fontSize: '11.5px', color: '#64748B' }}>
+                              Rol: <strong>{b.role}</strong> · Año: {b.year || '—'} {b.isbn ? `· ISBN: ${b.isbn}` : ''}
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                            {b.repositoryUrl && (
+                              <a href={b.repositoryUrl} target="_blank" rel="noreferrer" style={{ fontSize: '12px', fontWeight: 700, color: '#09843B', textDecoration: 'none' }}>
+                                Repositorio Bonga ↗
+                              </a>
+                            )}
+                            <Link
+                              href={`/solicitar-certificado?origin=interno&title=${encodeURIComponent(b.title)}&year=${encodeURIComponent(String(b.year || ''))}&isbn=${encodeURIComponent(b.isbn || '')}`}
+                              style={{
+                                padding: '5px 10px', borderRadius: '7px', background: '#FDF2F8',
+                                border: '1px solid #FBCFE8', color: '#9D174D', fontSize: '11.5px', fontWeight: 700, textDecoration: 'none',
+                              }}
+                            >
+                              Solicitar Certificado
+                            </Link>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* ================================================================ */}
+        {/* VISTA B: PANEL PERSONAL DEL EQUIPO DE PUBLICACIONES / COEDITOR   */}
+        {/* ================================================================ */}
+        {mode === 'team' && activeTeamMember && (
+          <div style={{ display: 'grid', gap: '20px' }}>
+            <div className="card" style={{ padding: '22px 24px', borderLeft: '5px solid #1D4ED8' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>
+                <div>
+                  <span style={{ fontSize: '11px', fontWeight: 800, color: '#1D4ED8', textTransform: 'uppercase' }}>
+                    Panel Operativo del Equipo de Publicaciones
+                  </span>
+                  <h3 style={{ margin: '4px 0', fontSize: '22px', fontWeight: 900, color: '#0F172A' }}>
+                    {activeTeamMember.canonicalName}
+                  </h3>
+                  <div style={{ fontSize: '13px', color: '#475569' }}>
+                    {activeTeamMember.positionTitle} · <code>{activeTeamMember.email}</code>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+                  {activeTeamMember.weightedEvaluation && (
+                    <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#EFF6FF', border: '1px solid #BFDBFE', textAlign: 'right' }}>
+                      <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#1E40AF', textTransform: 'uppercase' }}>
+                        Evaluación Ponderada de tu Rol
+                      </div>
+                      <div style={{ fontSize: '24px', fontWeight: 900, color: '#1D4ED8' }}>
+                        {activeTeamMember.weightedEvaluation.weightedScore} pts
+                      </div>
+                      <div style={{ fontSize: '11px', color: '#1E3A8A', fontWeight: 700 }}>
+                        {activeTeamMember.weightedEvaluation.tierLabel}
+                      </div>
+                    </div>
+                  )}
+
+                  {activeTeamMember.benchmark?.isOperationalCohort && (
+                    <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#ECFDF5', border: '1px solid #A7F3D0', textAlign: 'right' }}>
+                      <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#065F46', textTransform: 'uppercase' }}>
+                        Índice vs. Media del Equipo (Base 100)
+                      </div>
+                      <div style={{ fontSize: '24px', fontWeight: 900, color: '#09843B' }}>
+                        {activeTeamMember.benchmark.performanceIndex} pts ({activeTeamMember.benchmark.diffVsGroupMeanPct >= 0 ? `+${activeTeamMember.benchmark.diffVsGroupMeanPct}%` : `${activeTeamMember.benchmark.diffVsGroupMeanPct}%`})
+                      </div>
+                      <div style={{ fontSize: '11px', color: '#065F46' }}>
+                        Tu carga 2026: <strong>{activeTeamMember.workload.operational2026}</strong> · Media grupal: <strong>{gm?.operationalWorkload2026}</strong>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="stats-grid">
+              <div className="stat-card">
+                <div className="stat-icon" style={{ background: '#ECFDF5' }}><BookOpen size={22} color="#09843B" /></div>
+                <div className="stat-info">
+                  <h4>Revista a Cargo</h4>
+                  <div className="stat-value" style={{ fontSize: '16px' }}>{activeTeamMember.journalInfo?.name || 'Apoyo Transversal'}</div>
+                  <div className="stat-subtitle">
+                    {activeTeamMember.journalInfo
+                      ? `${activeTeamMember.journalInfo.scopusQuartile || 'Indexada'} · h=${activeTeamMember.journalInfo.hIndex} · ${activeTeamMember.journalInfo.articles2026} art. 2026`
+                      : 'Sin revista individual asignada'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="stat-card">
+                <div className="stat-icon" style={{ background: '#EFF6FF' }}><Handshake size={22} color="#2563EB" /></div>
+                <div className="stat-info">
+                  <h4>Mis Mentorías (2026)</h4>
+                  <div className="stat-value">{activeTeamMember.mentoring.y2026}</div>
+                  <div className="stat-subtitle">
+                    {activeTeamMember.mentoring.completed} completadas · Media equipo: {gm?.mentoring2026}
+                  </div>
+                </div>
+              </div>
+
+              <div className="stat-card">
+                <div className="stat-icon" style={{ background: '#F3E8FF' }}><FileSearch size={22} color="#7C3AED" /></div>
+                <div className="stat-info">
+                  <h4>Similitud Compilatio</h4>
+                  <div className="stat-value">{activeTeamMember.compilatio.y2026}</div>
+                  <div className="stat-subtitle">
+                    {activeTeamMember.compilatio.approvedLe20} aprobados ≤20% · Media: {gm?.compilatio2026}
+                  </div>
+                </div>
+              </div>
+
+              <div className="stat-card">
+                <div className="stat-icon" style={{ background: '#FEF3C7' }}><Languages size={22} color="#D97706" /></div>
+                <div className="stat-info">
+                  <h4>Traducciones ENAGO</h4>
+                  <div className="stat-value">{activeTeamMember.translationsDirect.total} <span style={{ fontSize: '13px', color: '#64748B' }}>hist.</span></div>
+                  <div className="stat-subtitle">
+                    Directas 2026: {activeTeamMember.translationsDirect.y2026} · Facultad: {activeTeamMember.translationsFaculty.y2026}
+                  </div>
+                </div>
+              </div>
+
+              <div className="stat-card">
+                <div className="stat-icon" style={{ background: '#E0F2FE' }}><Receipt size={22} color="#0284C7" /></div>
+                <div className="stat-info">
+                  <h4>Pagos APC ({activeTeamMember.apc.scopeLabel})</h4>
+                  <div className="stat-value">{activeTeamMember.apc.y2025} → {activeTeamMember.apc.y2026}</div>
+                  <div className="stat-subtitle">
+                    {activeTeamMember.apc.total} históricos ({activeTeamMember.apc.scopusCount} en Scopus)
+                  </div>
+                </div>
+              </div>
+
+              <div className="stat-card">
+                <div className="stat-icon" style={{ background: '#FCE7F3' }}><Award size={22} color="#DB2777" /></div>
+                <div className="stat-info">
+                  <h4>Planificador & Evolución YoY</h4>
+                  <div className="stat-value">
+                    {activeTeamMember.planner.completed}/{activeTeamMember.planner.total} <span style={{ fontSize: '13px', color: '#64748B' }}>tareas</span>
+                  </div>
+                  <div className="stat-subtitle">
+                    Servicios 2025→2026: {activeTeamMember.workload.comparable2025} → {activeTeamMember.workload.comparable2026}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Evaluación Ponderada por Rol + Cumplimiento SLA Propio en Días Hábiles */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: '20px' }}>
+              {activeTeamMember.weightedEvaluation && (
+                <div className="card" style={{ padding: '20px 22px', borderTop: '3px solid #1D4ED8' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap', marginBottom: '12px' }}>
+                    <div>
+                      <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '7px' }}>
+                        <Target size={17} color="#1D4ED8" /> Metas Anuales y Evaluación Ponderada de tu Rol
+                      </h4>
+                      <div style={{ fontSize: '12px', color: '#64748B', marginTop: '2px' }}>
+                        Perfil: <strong>{activeTeamMember.weightedEvaluation.profileName}</strong> (suma ponderada al 100%)
+                      </div>
+                    </div>
+                    <span style={{
+                      padding: '4px 10px',
+                      borderRadius: '999px',
+                      fontSize: '11.5px',
+                      fontWeight: 800,
+                      background: activeTeamMember.weightedEvaluation.weightedScore >= 95
+                        ? '#DCFCE7'
+                        : activeTeamMember.weightedEvaluation.weightedScore >= 80
+                          ? '#EFF6FF'
+                          : '#FEF3C7',
+                      color: activeTeamMember.weightedEvaluation.weightedScore >= 95
+                        ? '#15803D'
+                        : activeTeamMember.weightedEvaluation.weightedScore >= 80
+                          ? '#1D4ED8'
+                          : '#B45309',
+                    }}>
+                      {activeTeamMember.weightedEvaluation.weightedScore} pts · {activeTeamMember.weightedEvaluation.tierLabel}
+                    </span>
+                  </div>
+
+                  <div style={{ overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
+                      <thead>
+                        <tr style={{ background: '#F8FAFC', borderBottom: '2px solid #E2E8F0', textAlign: 'left', fontSize: '10.5px', color: '#475569', textTransform: 'uppercase' }}>
+                          <th style={{ padding: '8px' }}>Indicador Clave (KPI)</th>
+                          <th style={{ padding: '8px', textAlign: 'center' }}>Peso</th>
+                          <th style={{ padding: '8px', textAlign: 'center' }}>Ejecutado / Meta</th>
+                          <th style={{ padding: '8px', textAlign: 'right' }}>Puntos</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(activeTeamMember.weightedEvaluation.kpiBreakdown || []).map((k: any) => (
+                          <tr key={k.key} style={{ borderBottom: '1px solid #F1F5F9' }}>
+                            <td style={{ padding: '8px' }}>
+                              <div style={{ fontWeight: 700, color: '#0F172A' }}>{k.label}</div>
+                              <div style={{ marginTop: '4px', height: '5px', width: '100%', background: '#E2E8F0', borderRadius: '999px', overflow: 'hidden' }}>
+                                <div
+                                  style={{
+                                    height: '100%',
+                                    width: `${Math.min(100, k.achievementPct)}%`,
+                                    background: k.achievementPct >= 95 ? '#09843B' : k.achievementPct >= 75 ? '#2563EB' : '#D97706',
+                                  }}
+                                />
+                              </div>
+                            </td>
+                            <td style={{ padding: '8px', textAlign: 'center', fontWeight: 800, color: '#475569' }}>
+                              {k.weight}%
+                            </td>
+                            <td style={{ padding: '8px', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              <strong style={{ color: '#0F172A' }}>{k.actual}</strong> / {k.target} <span style={{ fontSize: '10.5px', color: '#64748B' }}>{k.unit}</span>
+                              <div style={{ fontSize: '10.5px', fontWeight: 700, color: k.achievementPct >= 90 ? '#15803D' : '#64748B' }}>
+                                ({k.achievementPct}%)
+                              </div>
+                            </td>
+                            <td style={{ padding: '8px', textAlign: 'right', fontWeight: 900, color: '#1D4ED8' }}>
+                              {k.weightedPoints}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {activeTeamMember.sla && (
+                <div className="card" style={{ padding: '20px 22px', borderTop: '3px solid #09843B' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap', marginBottom: '12px' }}>
+                    <div>
+                      <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '7px' }}>
+                        <Clock size={17} color="#09843B" /> Cumplimiento de Acuerdos de Servicio (SLA Propio)
+                      </h4>
+                      <div style={{ fontSize: '12px', color: '#64748B', marginTop: '2px' }}>
+                        Conteo oficial en días hábiles de Colombia (excluye fines de semana y festivos nacionales)
+                      </div>
+                    </div>
+
+                    <div style={{ textAlign: 'right' }}>
+                      <span style={{
+                        padding: '4px 10px',
+                        borderRadius: '999px',
+                        fontSize: '11.5px',
+                        fontWeight: 800,
+                        background: activeTeamMember.sla.compliancePct === null || activeTeamMember.sla.compliancePct >= 90
+                          ? '#DCFCE7'
+                          : activeTeamMember.sla.compliancePct >= 75
+                            ? '#FEF3C7'
+                            : '#FEE2E2',
+                        color: activeTeamMember.sla.compliancePct === null || activeTeamMember.sla.compliancePct >= 90
+                          ? '#15803D'
+                          : activeTeamMember.sla.compliancePct >= 75
+                            ? '#B45309'
+                            : '#DC2626',
+                      }}>
+                        {activeTeamMember.sla.compliancePct !== null
+                          ? `${activeTeamMember.sla.compliancePct}% en SLA (${activeTeamMember.sla.withinSlaCount}/${activeTeamMember.sla.evaluatedCount})`
+                          : 'Sin mora registrada · Meta ≥90%'}
+                      </span>
+                      {activeTeamMember.sla.avgDays !== null && (
+                        <div style={{ fontSize: '11px', color: '#475569', marginTop: '3px' }}>
+                          Promedio respuesta: <strong>{activeTeamMember.sla.avgDays} días</strong>
+                          {activeTeamMember.sla.overdueOpenCount > 0 && (
+                            <span style={{ color: '#DC2626', fontWeight: 800 }}> · {activeTeamMember.sla.overdueOpenCount} abiertos fuera de SLA</span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div style={{ overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
+                      <thead>
+                        <tr style={{ background: '#F8FAFC', borderBottom: '2px solid #E2E8F0', textAlign: 'left', fontSize: '10.5px', color: '#475569', textTransform: 'uppercase' }}>
+                          <th style={{ padding: '8px' }}>Servicio Institucional</th>
+                          <th style={{ padding: '8px', textAlign: 'center' }}>Meta SLA</th>
+                          <th style={{ padding: '8px', textAlign: 'center' }}>Mis Casos</th>
+                          <th style={{ padding: '8px', textAlign: 'center' }}>Promedio</th>
+                          <th style={{ padding: '8px', textAlign: 'right' }}>% SLA</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(activeTeamMember.sla.byService || []).map((s: any) => (
+                          <tr key={s.serviceKey} style={{ borderBottom: '1px solid #F1F5F9' }}>
+                            <td style={{ padding: '8px', fontWeight: 700, color: '#0F172A' }}>{s.serviceLabel}</td>
+                            <td style={{ padding: '8px', textAlign: 'center', whiteSpace: 'nowrap', color: '#334155', fontWeight: 700 }}>
+                              ≤ {s.maxDays} {s.unitLabel}
+                            </td>
+                            <td style={{ padding: '8px', textAlign: 'center', color: '#475569' }}>
+                              {s.evaluatedCount > 0 ? `${s.withinSlaCount}/${s.evaluatedCount}` : '—'}
+                            </td>
+                            <td style={{ padding: '8px', textAlign: 'center', color: '#475569' }}>
+                              {s.avgDays !== null ? `${s.avgDays} d` : '—'}
+                            </td>
+                            <td style={{ padding: '8px', textAlign: 'right', fontWeight: 800, color: s.compliancePct === null ? '#94A3B8' : s.compliancePct >= 90 ? '#09843B' : '#B45309' }}>
+                              {s.compliancePct !== null ? `${s.compliancePct}%` : '—'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="card" style={{ padding: '20px 22px' }}>
+              <h4 style={{ margin: '0 0 10px', fontSize: '15px', fontWeight: 800 }}>Funciones y Módulos Activos a Cargo</h4>
+              <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '13px', color: '#334155', lineHeight: 1.65 }}>
+                {(activeTeamMember.responsibilities || []).map((r: string, idx: number) => (
+                  <li key={idx}>{r}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
+
+        {/* ================================================================ */}
+        {/* VISTA C: PANEL EJECUTIVO DE FACULTAD / DECANATURA                */}
+        {/* ================================================================ */}
+        {mode === 'faculty' && activeFaculty && (
+          <div style={{ display: 'grid', gap: '20px' }}>
+            <div className="card" style={{ padding: '22px 24px', borderLeft: '5px solid #0D9488' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>
+                <div>
+                  <span style={{ fontSize: '11px', fontWeight: 800, color: '#0D9488', textTransform: 'uppercase' }}>
+                    Panel Ejecutivo de Unidad Académica Oficial
+                  </span>
+                  <h3 style={{ margin: '4px 0', fontSize: '23px', fontWeight: 900, color: '#0F172A' }}>
+                    {activeFaculty.facultyName}
+                  </h3>
+                  <div style={{ fontSize: '13px', color: '#475569' }}>
+                    Gestor(a) Editorial asignado(a): <strong>{activeFaculty.assignedProfessionalName}</strong> ({activeFaculty.assignedProfessionalEmail})
+                  </div>
+                </div>
+
+                <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#F0FDFA', border: '1px solid #99F6E4', textAlign: 'right' }}>
+                  <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#0F766E', textTransform: 'uppercase' }}>
+                    Inversión Acumulada en Docentes
+                  </div>
+                  <div style={{ fontSize: '22px', fontWeight: 900, color: '#0D9488' }}>
+                    {fmtCOP(activeFaculty.totalInvestmentCOP)}
+                  </div>
+                  <div style={{ fontSize: '11px', color: '#115E59' }}>
+                    {activeFaculty.vsFacultyMeanInvestmentPct >= 0 ? `+${activeFaculty.vsFacultyMeanInvestmentPct}%` : `${activeFaculty.vsFacultyMeanInvestmentPct}%`} frente a la media de las 6 facultades
+                  </div>
+                </div>
+              </div>
+
+              {/* Barra de Descarga Oficial en 1 Clic para Decanaturas (Word, PDF, Excel) */}
+              <div style={{
+                marginTop: '14px',
+                paddingTop: '12px',
+                borderTop: '1px solid #E2E8F0',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '10px',
+                flexWrap: 'wrap',
+              }}>
+                <span style={{ fontSize: '12px', fontWeight: 800, color: '#334155' }}>
+                  📥 Descargar Informe Ejecutivo Oficial de {activeFaculty.facultyName} (2026 vs. 2025):
+                </span>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  {([
+                    { fmt: 'docx' as const, label: 'Word Oficial (.docx)', bg: '#EFF6FF', border: '#BFDBFE', color: '#1D4ED8' },
+                    { fmt: 'pdf' as const, label: 'PDF Institucional (.pdf)', bg: '#FEF2F2', border: '#FECACA', color: '#B91C1C' },
+                    { fmt: 'xlsx' as const, label: 'Excel Ejecutivo (.xlsx)', bg: '#ECFDF5', border: '#A7F3D0', color: '#065F46' },
+                  ]).map((btn) => (
+                    <button
+                      key={btn.fmt}
+                      type="button"
+                      onClick={async () => {
+                        const res = await fetch('/api/executive-intelligence', { cache: 'no-store' });
+                        if (!res.ok) return;
+                        const intel = await res.json();
+                        const fReport =
+                          (intel.facultyReports || []).find(
+                            (x: any) => x.facultyName.toLowerCase() === activeFaculty.facultyName.toLowerCase()
+                          ) || intel.facultyReports?.[0];
+                        if (!fReport) return;
+                        const mod = await import('@/lib/executiveDocumentsExporter');
+                        await mod.exportFacultyExecutiveReport({
+                          faculty: fReport,
+                          period: 'anual',
+                          format: btn.fmt,
+                        });
+                      }}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        padding: '6px 12px',
+                        borderRadius: '8px',
+                        border: `1px solid ${btn.border}`,
+                        background: btn.bg,
+                        color: btn.color,
+                        fontSize: '11.5px',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Download size={13} /> {btn.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="stats-grid">
+              <div className="stat-card">
+                <div className="stat-icon" style={{ background: '#ECFDF5' }}><Users size={22} color="#09843B" /></div>
+                <div className="stat-info">
+                  <h4>Docentes Adscritos</h4>
+                  <div className="stat-value">{activeFaculty.docentesCount}</div>
+                  <div className="stat-subtitle">{activeFaculty.docentesWithInvestment} con apoyo financiero · {activeFaculty.docentesWithScopusId} con Scopus ID</div>
+                </div>
+              </div>
+
+              <div className="stat-card">
+                <div className="stat-icon" style={{ background: '#EFF6FF' }}><Receipt size={22} color="#2563EB" /></div>
+                <div className="stat-info">
+                  <h4>Pagos APC (2025 → 2026)</h4>
+                  <div className="stat-value" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    {activeFaculty.apc.y2025} → {activeFaculty.apc.y2026}
+                    <span style={{ fontSize: '12px', color: activeFaculty.apc.yoyPct >= 0 ? '#15803D' : '#B45309' }}>
+                      ({activeFaculty.apc.yoyPct >= 0 ? `+${activeFaculty.apc.yoyPct}%` : `${activeFaculty.apc.yoyPct}%`})
+                    </span>
+                  </div>
+                  <div className="stat-subtitle">{activeFaculty.apc.total} históricos · {activeFaculty.apc.scopusPct}% en Scopus ({activeFaculty.apc.citations} citas)</div>
+                </div>
+              </div>
+
+              <div className="stat-card">
+                <div className="stat-icon" style={{ background: '#FEF3C7' }}><Languages size={22} color="#D97706" /></div>
+                <div className="stat-info">
+                  <h4>Traducciones (2025 → 2026)</h4>
+                  <div className="stat-value">{activeFaculty.translations.y2025} → {activeFaculty.translations.y2026}</div>
+                  <div className="stat-subtitle">{activeFaculty.translations.total} encargos ENAGO ({fmtUSD(activeFaculty.translations.usdTotal)})</div>
+                </div>
+              </div>
+
+              <div className="stat-card">
+                <div className="stat-icon" style={{ background: '#F3E8FF' }}><FileSearch size={22} color="#7C3AED" /></div>
+                <div className="stat-info">
+                  <h4>Similitud y Mentorías</h4>
+                  <div className="stat-value">{activeFaculty.compilatioCount + activeFaculty.mentoringCount}</div>
+                  <div className="stat-subtitle">{activeFaculty.compilatioCount} revisiones Compilatio · {activeFaculty.mentoringCount} mentorías</div>
+                </div>
+              </div>
+
+              <div className="stat-card">
+                <div className="stat-icon" style={{ background: '#E0F2FE' }}><Award size={22} color="#0284C7" /></div>
+                <div className="stat-info">
+                  <h4>Jornadas Capacitación</h4>
+                  <div className="stat-value">{activeFaculty.jornadas.certified}/{activeFaculty.jornadas.participants}</div>
+                  <div className="stat-subtitle">Docentes certificados (≥80% asistencia)</div>
+                </div>
+              </div>
+
+              <div className="stat-card">
+                <div className="stat-icon" style={{ background: '#FCE7F3' }}><BookOpen size={22} color="#DB2777" /></div>
+                <div className="stat-info">
+                  <h4>Libros y Capítulos</h4>
+                  <div className="stat-value">{activeFaculty.booksFromDocentes}</div>
+                  <div className="stat-subtitle">Participaciones editoriales de sus docentes</div>
+                </div>
+              </div>
+            </div>
+
+            {/* Top Docentes of Faculty */}
+            <div className="card" style={{ padding: '20px 22px' }}>
+              <h4 style={{ margin: '0 0 12px', fontSize: '15.5px', fontWeight: 800 }}>
+                🏆 Investigadores con Mayor Producción y Servicios en {activeFaculty.facultyName}
+              </h4>
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
+                  <thead>
+                    <tr style={{ background: '#F8FAFC', borderBottom: '2px solid #E2E8F0', textAlign: 'left', fontSize: '11px', color: '#475569', textTransform: 'uppercase' }}>
+                      <th style={{ padding: '9px' }}>Investigador</th>
+                      <th style={{ padding: '9px' }}>Cédula</th>
+                      <th style={{ padding: '9px', textAlign: 'center' }}>Artículos APC</th>
+                      <th style={{ padding: '9px', textAlign: 'center' }}>Traducciones</th>
+                      <th style={{ padding: '9px', textAlign: 'center' }}>Libros / Cap.</th>
+                      <th style={{ padding: '9px', textAlign: 'right' }}>Inversión Total COP</th>
+                      {isSupervisor && <th style={{ padding: '9px', textAlign: 'right' }}>Expediente</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(activeFaculty.topDocentes || []).map((d: any) => (
+                      <tr key={d.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
+                        <td style={{ padding: '9px', fontWeight: 700, color: '#0F172A' }}>{d.name}</td>
+                        <td style={{ padding: '9px' }}><code>{d.docId || '—'}</code></td>
+                        <td style={{ padding: '9px', textAlign: 'center', fontWeight: 700 }}>{d.metrics?.apcCount || 0}</td>
+                        <td style={{ padding: '9px', textAlign: 'center', fontWeight: 700 }}>{d.metrics?.translationsCount || 0}</td>
+                        <td style={{ padding: '9px', textAlign: 'center', fontWeight: 700 }}>{d.metrics?.booksTotal || 0}</td>
+                        <td style={{ padding: '9px', textAlign: 'right', fontWeight: 800, color: '#09843B' }}>
+                          {fmtCOP(d.metrics?.totalInvestmentCOP || 0)}
+                        </td>
+                        {isSupervisor && (
+                          <td style={{ padding: '9px', textAlign: 'right' }}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMode('docente');
+                                setSelectedTargetId(d.docId || d.id);
+                              }}
+                              style={{ padding: '4px 9px', borderRadius: '6px', border: '1px solid #CBD5E1', background: 'white', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}
+                            >
+                              Ver Panel →
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+export default function MiPanelPage() {
+  return (
+    <Suspense fallback={<div className="page-content">Cargando panel...</div>}>
+      <MiPanelInner />
+    </Suspense>
+  );
+}

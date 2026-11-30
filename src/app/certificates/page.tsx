@@ -110,13 +110,76 @@ export default function CertificatesPage() {
 
   const fetchCertificates = useCallback(async () => {
     setLoading(true);
-    const { data, error } = await supabase
-      .from('certificates')
-      .select('*')
-      .order('created_at', { ascending: false });
+    const [{ data, error }, { data: bRows }] = await Promise.all([
+      supabase
+        .from('certificates')
+        .select('*')
+        .order('consecutive_number', { ascending: false }),
+      supabase
+        .from('books')
+        .select('title, isbn_print, isbn_digital, repository_url')
+        .not('repository_url', 'is', null),
+    ]);
 
     if (!error && data) {
-      setCertificates(data as Certificate[]);
+      const normIsbn = (s: any) => String(s || '').replace(/[^0-9Xx]/g, '').toUpperCase();
+      const normTxt = (s: any) =>
+        String(s || '')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, ' ')
+          .trim();
+      const byIsbn = new Map<string, string>();
+      const byTitle = new Map<string, string>();
+      (bRows || []).forEach((b: any) => {
+        const cleanUrl = String(b.repository_url || '')
+          .trim()
+          .replace(/^http:\/\/hdl\.handle\.net\//i, 'https://hdl.handle.net/')
+          .replace(/^http:\/\/bonga\.unisimon\.edu\.co\//i, 'https://bonga.unisimon.edu.co/');
+        if (!cleanUrl) return;
+        const i1 = normIsbn(b.isbn_digital);
+        const i2 = normIsbn(b.isbn_print);
+        const t = normTxt(b.title);
+        if (i1.length >= 10) byIsbn.set(i1, cleanUrl);
+        if (i2.length >= 10) byIsbn.set(i2, cleanUrl);
+        if (t.length > 8) byTitle.set(t, cleanUrl);
+      });
+
+      const enriched = (data as Certificate[]).map((cert) => {
+        const gd = cert.generated_data || {};
+        if (gd.url_bonga || gd.enlace_repositorio) return cert;
+        const candIsbns = [gd.isbn_digital, gd.isbn_impreso, gd.isbn_completo, gd.codigo_issn_isbn, gd.isbn_deposito]
+          .flatMap((raw) => String(raw || '').split(/[\/,;|\s]+/))
+          .map(normIsbn)
+          .filter((x) => x.length >= 10);
+        let foundUrl = '';
+        for (const ci of candIsbns) {
+          if (byIsbn.has(ci)) {
+            foundUrl = byIsbn.get(ci)!;
+            break;
+          }
+        }
+        if (!foundUrl) {
+          for (const rawT of [gd.libro_titulo, cert.title_reference, gd.titulo_publicacion, gd.titulo_obra]) {
+            const nt = normTxt(rawT);
+            if (nt && byTitle.has(nt)) {
+              foundUrl = byTitle.get(nt)!;
+              break;
+            }
+          }
+        }
+        if (!foundUrl) return cert;
+        return {
+          ...cert,
+          generated_data: {
+            ...gd,
+            url_bonga: foundUrl,
+            enlace_repositorio: foundUrl,
+          },
+        };
+      });
+      setCertificates(enriched);
     }
     setLoading(false);
   }, [supabase]);
@@ -128,6 +191,9 @@ export default function CertificatesPage() {
   const resolveOrigin = (c: Certificate): OriginType => {
     if (c.generated_data?.origin_type === 'externo' || c.generated_data?.origin_type === 'interno') {
       return c.generated_data.origin_type;
+    }
+    if (c.certificate_type === 'cert-institucional-editorial' || c.editorial_type === 'sello_propio') {
+      return 'interno';
     }
     if (
       c.editorial_type === 'editorial_externa' ||
@@ -192,24 +258,26 @@ export default function CertificatesPage() {
   };
 
   const handleDownloadProjectedDocx = async (cert: Certificate) => {
-    const projectedUrl = cert.generated_data?.projected_docx_url;
-    if (projectedUrl) {
-      window.open(projectedUrl, '_blank', 'noopener,noreferrer');
-      return;
-    }
-    // Fallback: regenerate with immutable verification_code on the fly
+    // Regenerate live from template when available so latest fields (such as Bonga URL & immutable QR) are always included
     if (cert.certificate_type) {
       const res = await generateCertificate(
         cert.certificate_type,
         cert.generated_data || {},
         cert.consecutive_number
       );
-      if (res.success && res.verificationCode && !cert.generated_data?.verification_code) {
-        await supabase.from('certificates').update({
-          generated_data: { ...(cert.generated_data || {}), verification_code: res.verificationCode, verification_url: res.verificationUrl },
-        }).eq('id', cert.id);
-        fetchCertificates();
+      if (res.success) {
+        if (res.verificationCode && !cert.generated_data?.verification_code) {
+          await supabase.from('certificates').update({
+            generated_data: { ...(cert.generated_data || {}), verification_code: res.verificationCode, verification_url: res.verificationUrl },
+          }).eq('id', cert.id);
+          fetchCertificates();
+        }
+        return;
       }
+    }
+    const projectedUrl = cert.generated_data?.projected_docx_url;
+    if (projectedUrl) {
+      window.open(projectedUrl, '_blank', 'noopener,noreferrer');
     }
   };
 
@@ -753,8 +821,22 @@ export default function CertificatesPage() {
                           <strong>Investigador(a):</strong> {cert.recipient_name} · <strong>Tipo:</strong> {gd.bundle_role_label || cert.description || cert.certificate_type}
                         </div>
 
-                        {supports.length > 0 && (
+                        {(supports.length > 0 || gd.url_bonga || gd.enlace_repositorio) && (
                           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '8px' }}>
+                            {(gd.url_bonga || gd.enlace_repositorio) && (
+                              <a
+                                href={gd.url_bonga || gd.enlace_repositorio}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{
+                                  display: 'inline-flex', alignItems: 'center', gap: '4px',
+                                  padding: '4px 10px', borderRadius: '7px', background: '#F0FDF4',
+                                  border: '1px solid #86EFAC', color: '#15803D', fontSize: '11.5px', fontWeight: 800, textDecoration: 'none',
+                                }}
+                              >
+                                📚 Ver Libro en Bonga <ExternalLink size={11} />
+                              </a>
+                            )}
                             {supports.map((sf, idx) => (
                               <a
                                 key={idx}
@@ -1001,8 +1083,21 @@ export default function CertificatesPage() {
                                 Editorial: {gd.editorial}
                               </div>
                             )}
-                            {supports.length > 0 && (
+                            {(supports.length > 0 || gd.url_bonga || gd.enlace_repositorio) && (
                               <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: '5px' }}>
+                                {(gd.url_bonga || gd.enlace_repositorio) && (
+                                  <a
+                                    href={gd.url_bonga || gd.enlace_repositorio}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    style={{
+                                      fontSize: '10.5px', fontWeight: 800, color: '#15803D', background: '#DCFCE7',
+                                      padding: '2px 7px', borderRadius: '6px', textDecoration: 'none',
+                                    }}
+                                  >
+                                    📚 Bonga ↗
+                                  </a>
+                                )}
                                 {supports.map((sf, idx) => (
                                   <a
                                     key={idx}

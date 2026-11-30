@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
+import { getScimagoStatusSummary, loadTranslationsCloudStore } from '@/lib/liveDataEngine';
 
 interface Alert {
   id: string;
@@ -306,6 +307,42 @@ export async function GET(req: NextRequest) {
           description: `Se ha recaudado ${percent}% de la meta ($${totalIncome.toLocaleString()} de $${target.target_amount.toLocaleString()}). A este punto del año debería estar en ~${expectedPercent}%.`,
           actionUrl: '/finances',
           actionLabel: 'Ver Finanzas',
+        });
+      }
+    }
+
+    // ═══════════════════════════════════════
+    // 4B. VIGENCIA ANUAL DE ARCHIVO SCIMAGO SJR & SALDO ENAGO
+    // ═══════════════════════════════════════
+    const scimagoStatus = await getScimagoStatusSummary().catch(() => null);
+    if (scimagoStatus && scimagoStatus.status !== 'up_to_date') {
+      alerts.push({
+        id: 'scimago-annual-refresh',
+        type: scimagoStatus.severity === 'critical' ? 'critical' : scimagoStatus.severity === 'warning' ? 'warning' : 'info',
+        category: 'revistas',
+        title: scimagoStatus.title,
+        description: scimagoStatus.message,
+        actionUrl: '/journals',
+        actionLabel: 'Subir CSV SCImago',
+      });
+    }
+
+    const trStore = await loadTranslationsCloudStore().catch(() => null);
+    if (trStore && Array.isArray(trStore.deposits) && Array.isArray(trStore.orders)) {
+      const totalDep = trStore.deposits.reduce((s: number, d: any) => s + (Number(d.received_usd) || 0), 0);
+      const totalUsed = trStore.orders
+        .filter((o: any) => o.charged_to_deposit && Number(o.fee_usd) > 0 && o.status !== 'Cancelado')
+        .reduce((s: number, o: any) => s + (Number(o.fee_usd) || 0), 0);
+      const availUsd = Math.round((totalDep - totalUsed) * 100) / 100;
+      if (availUsd < 10000) {
+        alerts.push({
+          id: 'enago-low-balance',
+          type: availUsd < 4000 ? 'critical' : 'warning',
+          category: 'finanzas',
+          title: `🌐 Saldo prepagado ENAGO bajo: USD ${availUsd.toLocaleString('en-US')}`,
+          description: `El depósito UNISIL para traducciones está por debajo del umbral preventivo de USD 10,000. Gestione una nueva recarga con oportunidad.`,
+          actionUrl: '/traducciones',
+          actionLabel: 'Ver Depósito ENAGO',
         });
       }
     }

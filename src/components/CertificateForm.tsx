@@ -53,6 +53,7 @@ interface BookOption {
   editorial: string | null;
   year_published: number | null;
   book_type: string | null;
+  repository_url?: string | null;
   authors: string[];
   editors: string[];
   chapters: { id: string; title: string; authors: string[]; start_page?: number | null; end_page?: number | null }[];
@@ -209,22 +210,50 @@ export default function CertificateForm({ onClose, onGenerated, prefillData }: C
     setLoadingCatalog(true);
     try {
       const [{ data: bData }, { data: chData }, { data: jData }] = await Promise.all([
-        supabase.from('books').select('id, title, isbn_digital, isbn_print, editorial, year_published, book_type').order('title'),
+        supabase.from('books').select('id, title, isbn_digital, isbn_print, editorial, year_published, book_type, repository_url').order('title'),
         supabase.from('book_chapters').select('book_id'),
         supabase.from('journals').select('id, name, issn_online, issn_print, editor_name, ojs_url').order('name'),
       ]);
       const chMap = new Map<string, number>();
       (chData || []).forEach((c: any) => chMap.set(c.book_id, (chMap.get(c.book_id) || 0) + 1));
-      setBooks(
-        (bData || []).map((b: any) => ({
-          ...b,
-          authors: [],
-          editors: [],
-          chapters: [],
-          _chapterCount: chMap.get(b.id) || 0,
-        }))
-      );
+      const mappedBooks: BookOption[] = (bData || []).map((b: any) => ({
+        ...b,
+        authors: [],
+        editors: [],
+        chapters: [],
+        _chapterCount: chMap.get(b.id) || 0,
+      }));
+      setBooks(mappedBooks);
       setJournals(jData || []);
+
+      // Auto-resolve Bonga URL if opening an existing request whose book is in catalog
+      setFormData((prev: Record<string, any>) => {
+        if (prev.url_bonga || prev.enlace_repositorio) return prev;
+        const normIsbn = (s: any) => String(s || '').replace(/[^0-9Xx]/g, '').toUpperCase();
+        const normTxt = (s: any) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        const targetIsbns = [prev.isbn_digital, prev.isbn_impreso, prev.isbn_deposito, prev.codigo_issn_isbn]
+          .map(normIsbn)
+          .filter((x) => x.length >= 10);
+        const targetTitle = normTxt(prev.libro_titulo || prev.titulo_obra || prev.titulo_publicacion);
+        const hit = mappedBooks.find((b) => {
+          if (!b.repository_url) return false;
+          const bi1 = normIsbn(b.isbn_digital);
+          const bi2 = normIsbn(b.isbn_print);
+          if (targetIsbns.some((ti) => ti === bi1 || ti === bi2)) return true;
+          return targetTitle.length > 8 && normTxt(b.title) === targetTitle;
+        });
+        if (!hit?.repository_url) return prev;
+        const cleanUrl = hit.repository_url
+          .trim()
+          .replace(/^http:\/\/hdl\.handle\.net\//i, 'https://hdl.handle.net/')
+          .replace(/^http:\/\/bonga\.unisimon\.edu\.co\//i, 'https://bonga.unisimon.edu.co/');
+        return {
+          ...prev,
+          url_bonga: cleanUrl,
+          enlace_repositorio: cleanUrl,
+          medio_divulgacion: prev.medio_divulgacion || cleanUrl,
+        };
+      });
     } catch (e) {
       console.error(e);
     }
@@ -266,13 +295,58 @@ export default function CertificateForm({ onClose, onGenerated, prefillData }: C
       setSelectedBook(enriched);
       setSelectedMultiChapterIds(bChapters.map((c: { id: string }) => c.id));
 
+      // Smart chapter mode selection when the book has chapters in DB:
+      // 1) If in CAP_LIB or LIB_DIV and book has >1 chapter, Check if requester/author matches specific chapter(s);
+      //    otherwise default to 'varios_capitulos' (full chapter table) or auto-select Chapter 1 so capitulo_titulo is NEVER empty!
+      const searchAuthorHint = (formData.nombre_autor || formData.nombre_investigador || requesterName || '').trim().toLowerCase();
+      const matchingChaps = searchAuthorHint.length >= 4
+        ? bChapters.filter((ch: { authors: string[] }) =>
+            ch.authors.some((a: string) => a.toLowerCase().includes(searchAuthorHint) || searchAuthorHint.includes(a.toLowerCase()))
+          )
+        : [];
+
+      let nextChapterTitle = '';
+      let nextChapterAuthors = enriched.authors.join(', ');
+      let nextChapterPages = '';
+
+      if (bChapters.length > 0 && (productCode === 'CAP_LIB' || productCode === 'LIB_DIV')) {
+        if (matchingChaps.length === 1) {
+          setSubtype('capitulo');
+          setSelectedChapterId(matchingChaps[0].id);
+          nextChapterTitle = matchingChaps[0].title.replace(/\s+/g, ' ').trim();
+          nextChapterAuthors = matchingChaps[0].authors.join(', ') || nextChapterAuthors;
+          nextChapterPages = matchingChaps[0].start_page && matchingChaps[0].end_page
+            ? `${matchingChaps[0].start_page}-${matchingChaps[0].end_page}`
+            : '';
+        } else if (matchingChaps.length > 1) {
+          setSubtype('varios_capitulos');
+          setSelectedMultiChapterIds(matchingChaps.map((c: { id: string }) => c.id));
+        } else if (bChapters.length > 1) {
+          setSubtype('varios_capitulos');
+          setSelectedMultiChapterIds(bChapters.map((c: { id: string }) => c.id));
+          setSelectedChapterId(bChapters[0].id);
+          nextChapterTitle = bChapters[0].title.replace(/\s+/g, ' ').trim();
+        } else {
+          setSubtype('capitulo');
+          setSelectedChapterId(bChapters[0].id);
+          nextChapterTitle = bChapters[0].title.replace(/\s+/g, ' ').trim();
+          nextChapterAuthors = bChapters[0].authors.join(', ') || nextChapterAuthors;
+        }
+      }
+
       const yr = enriched.year_published ? String(enriched.year_published) : formData.anio_publicacion;
+      const bongaUrl = (enriched.repository_url || '')
+        .trim()
+        .replace(/^http:\/\/hdl\.handle\.net\//i, 'https://hdl.handle.net/')
+        .replace(/^http:\/\/bonga\.unisimon\.edu\.co\//i, 'https://bonga.unisimon.edu.co/');
       setFormData((prev: Record<string, any>) => ({
         ...prev,
         libro_titulo: enriched.title,
         titulo_obra: enriched.title,
         titulo_publicacion: enriched.title,
-        autores: enriched.authors.join(', ') || prev.autores,
+        capitulo_titulo: nextChapterTitle || prev.capitulo_titulo || '',
+        autores: nextChapterAuthors || prev.autores,
+        paginas: nextChapterPages || prev.paginas || '',
         editores: enriched.editors.join(', '),
         isbn_digital: enriched.isbn_digital || prev.isbn_digital || '',
         isbn_impreso: enriched.isbn_print || prev.isbn_impreso || '',
@@ -281,6 +355,10 @@ export default function CertificateForm({ onClose, onGenerated, prefillData }: C
         ciudad: 'Barranquilla, Colombia',
         anio_publicacion: yr,
         anio_financiacion: yr,
+        url_bonga: bongaUrl || prev.url_bonga || '',
+        enlace_repositorio: bongaUrl || prev.enlace_repositorio || '',
+        enlace_publicacion: bongaUrl || prev.enlace_publicacion || '',
+        medio_divulgacion: bongaUrl || prev.medio_divulgacion || '',
       }));
 
       // Auto-check internal items since loaded directly from Unisimón DB
@@ -382,16 +460,28 @@ export default function CertificateForm({ onClose, onGenerated, prefillData }: C
         checklist_verified: checkedItems,
       };
 
-      if (subtype === 'varios_capitulos' && selectedBook && selectedBook.chapters.length > 0) {
-        const chosen = selectedBook.chapters.filter(c => selectedMultiChapterIds.includes(c.id));
+      if (subtype === 'capitulo' && (productCode === 'CAP_LIB' || productCode === 'LIB_DIV') && !String(baseData.capitulo_titulo || '').trim()) {
+        throw new Error('Debes indicar o seleccionar el título del capítulo individual, o cambiar la modalidad a "Varios Capítulos (Tabla)".');
+      }
+
+      if (
+        selectedBook &&
+        selectedBook.chapters.length > 0 &&
+        (subtype === 'varios_capitulos' || productCode === 'LIB' || (productCode === 'LIB_DIV' && subtype === 'libro'))
+      ) {
+        const chosen =
+          subtype === 'varios_capitulos'
+            ? selectedBook.chapters.filter(c => selectedMultiChapterIds.includes(c.id))
+            : selectedBook.chapters;
         baseData.capitulos = chosen.map((ch, idx) => {
-          const pags = ch.start_page && ch.end_page ? `${ch.start_page}-${ch.end_page}` : 'S/P';
+          const pags = ch.start_page && ch.end_page ? `${ch.start_page}-${ch.end_page}` : 'Edición digital';
+          const authStr = ch.authors.length > 0 ? ch.authors.join(', ') : 'Autor(es) registrado(s)';
           return {
             cap_numero: String(idx + 1),
-            cap_titulo: ch.title,
-            cap_autores: ch.authors.join(', '),
+            cap_titulo: ch.title.replace(/\s+/g, ' ').trim(),
+            cap_autores: authStr,
             paginas: pags,
-            cap_autores_pags: `${ch.authors.join(', ')} (Págs. ${pags})`,
+            cap_autores_pags: pags !== 'Edición digital' ? `${authStr} (Págs. ${pags})` : authStr,
           };
         });
       }
@@ -822,6 +912,7 @@ export default function CertificateForm({ onClose, onGenerated, prefillData }: C
                                 <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#0F172A' }}>{b.title}</div>
                                 <div style={{ fontSize: '11px', color: '#64748B' }}>
                                   ISBN: {b.isbn_digital || b.isbn_print || '—'} · Año: {b.year_published || '—'}
+                                  {b.repository_url ? ' · 🔗 En Bonga' : ''}
                                 </div>
                               </div>
                               {(b._chapterCount || 0) > 0 && (
@@ -1094,6 +1185,38 @@ export default function CertificateForm({ onClose, onGenerated, prefillData }: C
                   </div>
                 );
               })()}
+
+              {/* Live Preview Table of Chapters & Authors per Chapter when book is compilatory */}
+              {selectedBook && selectedBook.chapters.length > 0 && (subtype === 'varios_capitulos' || productCode === 'LIB') && (
+                <div style={{ padding: '14px 16px', borderRadius: '12px', background: '#F0FDF4', border: '1.5px solid #86EFAC' }}>
+                  <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#14532D', marginBottom: '8px' }}>
+                    📚 Tabla Automática de Capítulos y Autores por Capítulo ({subtype === 'varios_capitulos' ? selectedMultiChapterIds.length : selectedBook.chapters.length} capítulos se incluirán en el certificado):
+                  </div>
+                  <div style={{ maxHeight: '190px', overflowY: 'auto', background: 'white', borderRadius: '9px', border: '1px solid #BBF7D0' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px' }}>
+                      <thead>
+                        <tr style={{ background: '#064E27', color: 'white' }}>
+                          <th style={{ padding: '6px 8px', width: '42px', textAlign: 'center' }}>Cap.</th>
+                          <th style={{ padding: '6px 10px', textAlign: 'left' }}>Título del Capítulo</th>
+                          <th style={{ padding: '6px 10px', textAlign: 'left' }}>Autor(es) por Capítulo</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(subtype === 'varios_capitulos'
+                          ? selectedBook.chapters.filter(c => selectedMultiChapterIds.includes(c.id))
+                          : selectedBook.chapters
+                        ).map((ch, i) => (
+                          <tr key={ch.id} style={{ borderBottom: '1px solid #E2E8F0', background: i % 2 === 0 ? '#F8FAFC' : 'white' }}>
+                            <td style={{ padding: '6px 8px', textAlign: 'center', fontWeight: 800, color: '#064E27' }}>{i + 1}</td>
+                            <td style={{ padding: '6px 10px', fontWeight: 600, color: '#0F172A' }}>{ch.title.replace(/\s+/g, ' ').trim()}</td>
+                            <td style={{ padding: '6px 10px', color: '#334155' }}>{ch.authors.join(', ') || '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
 
               {/* Internal Requester Tracking */}
               <div style={{ padding: '14px 16px', borderRadius: '12px', background: '#F8FAFC', border: '1px solid #E2E8F0' }}>

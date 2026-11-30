@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import Link from 'next/link';
 import {
   Library, Plus, Search, Trash2, BarChart3, List,
-  ChevronLeft, ChevronRight, Users, ArrowUpDown, Calendar, Filter, Download,
+  ChevronLeft, ChevronRight, Users, ArrowUpDown, Calendar, Filter, Download, RefreshCw, ExternalLink, Upload, ShieldCheck,
 } from 'lucide-react';
 import { BOOK_STAGES, BOOK_STATUSES, BOOK_TYPES, EDITION_TYPES } from '@/lib/constants';
 import BookForm from '@/components/BookForm';
@@ -14,6 +14,7 @@ import ConfirmDialog from '@/components/ConfirmDialog';
 import dynamic from 'next/dynamic';
 
 const BookStats = dynamic(() => import('@/components/BookStats'), { ssr: false });
+const CamlibroCollaboratorsAudit = dynamic(() => import('@/components/CamlibroCollaboratorsAudit'), { ssr: false });
 
 interface Book {
   id: string;
@@ -32,6 +33,9 @@ interface Book {
   subtipo_minciencias: string | null;
   num_authors: number | null;
   num_chapters: number | null;
+  author_names?: string[];
+  repository_url?: string | null;
+  doi?: string | null;
   faculty_name?: string;
   created_at?: string | null;
   updated_at?: string | null;
@@ -47,7 +51,7 @@ export default function BooksPage() {
   const [books, setBooks] = useState<Book[]>([]);
   const [chapters, setChapters] = useState<{ id: string; book_id: string }[]>([]);
   const [authorLinks, setAuthorLinks] = useState<{ book_id: string; person_id: string; role: string }[]>([]);
-  const [people, setPeople] = useState<Map<string, string>>(new Map());
+  const [statsLoaded, setStatsLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -56,65 +60,48 @@ export default function BooksPage() {
   const [showForm, setShowForm] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Book | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [activeTab, setActiveTab] = useState<'catalog' | 'stats'>('catalog');
+  const [activeTab, setActiveTab] = useState<'catalog' | 'stats' | 'audit'>('catalog');
   const [currentPage, setCurrentPage] = useState(1);
   const [sortBy, setSortBy] = useState<SortOption>('recent');
   const [yearFilter, setYearFilter] = useState<string>('all');
+  const [syncingBonga, setSyncingBonga] = useState(false);
+  const [uploadingCamlibro, setUploadingCamlibro] = useState(false);
+  const [bongaBanner, setBongaBanner] = useState<string | null>(null);
+  const camlibroFileRef = useRef<HTMLInputElement | null>(null);
 
   const loadBooks = useCallback(async () => {
-    const supabase = createClient();
-    // Fetch books (under 1000 so default limit is fine)
-    const booksRes = await supabase.from('books').select('*, faculties(name), created_at, updated_at')
-      .order('created_at', { ascending: false, nullsFirst: false });
-
-    // Fetch all chapters (may exceed 1000)
-    const allChapters: { id: string; book_id: string }[] = [];
-    let chOffset = 0;
-    while (true) {
-      const { data } = await supabase.from('book_chapters')
-        .select('id, book_id').range(chOffset, chOffset + 999);
-      if (!data || data.length === 0) break;
-      allChapters.push(...data);
-      if (data.length < 1000) break;
-      chOffset += 1000;
+    try {
+      const res = await fetch('/api/books-catalog', { cache: 'no-store' });
+      if (res.ok) {
+        const json = await res.json();
+        if (Array.isArray(json.books)) {
+          setBooks(json.books);
+          setStatsLoaded(false);
+        }
+      }
+    } finally {
+      setLoading(false);
     }
-
-    // Fetch all author links (may exceed 1000)
-    const allAuthors: { book_id: string; person_id: string; role: string }[] = [];
-    let authOffset = 0;
-    while (true) {
-      const { data } = await supabase.from('book_authors')
-        .select('book_id, person_id, role').range(authOffset, authOffset + 999);
-      if (!data || data.length === 0) break;
-      allAuthors.push(...data);
-      if (data.length < 1000) break;
-      authOffset += 1000;
-    }
-
-    // Fetch all people (names)
-    const allPeople: { id: string; full_name: string }[] = [];
-    let pplOffset = 0;
-    while (true) {
-      const { data } = await supabase.from('people')
-        .select('id, full_name').range(pplOffset, pplOffset + 999);
-      if (!data || data.length === 0) break;
-      allPeople.push(...data);
-      if (data.length < 1000) break;
-      pplOffset += 1000;
-    }
-    const peopleMap = new Map(allPeople.map(p => [p.id, p.full_name]));
-
-    setBooks((booksRes.data || []).map((b: any) => ({
-      ...b,
-      faculty_name: b.faculties?.name || null,
-    })));
-    setChapters(allChapters);
-    setAuthorLinks(allAuthors);
-    setPeople(peopleMap);
-    setLoading(false);
   }, []);
 
-  useEffect(() => { loadBooks(); }, [loadBooks]);
+  useEffect(() => {
+    loadBooks();
+  }, [loadBooks]);
+
+  // Lazy-load detailed chapter/author links ONLY when opening the Estadísticas tab
+  useEffect(() => {
+    if (activeTab !== 'stats' || statsLoaded) return;
+    fetch('/api/books-catalog?includeStats=1', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(json => {
+        if (json) {
+          if (Array.isArray(json.chapters)) setChapters(json.chapters);
+          if (Array.isArray(json.authorLinks)) setAuthorLinks(json.authorLinks);
+          setStatsLoaded(true);
+        }
+      })
+      .catch(() => {});
+  }, [activeTab, statsLoaded]);
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
@@ -132,56 +119,64 @@ export default function BooksPage() {
     setDeleting(false); setDeleteTarget(null); loadBooks();
   };
 
-  // Build a map of book_id → author names for search & display
-  const bookAuthorsMap = new Map<string, string[]>();
-  for (const link of authorLinks) {
-    const name = people.get(link.person_id);
-    if (name) {
-      if (!bookAuthorsMap.has(link.book_id)) bookAuthorsMap.set(link.book_id, []);
-      bookAuthorsMap.get(link.book_id)!.push(name);
+  // Build a map of book_id → author names from the pre-aggregated view
+  const bookAuthorsMap = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const b of books) {
+      if (Array.isArray(b.author_names) && b.author_names.length > 0) {
+        m.set(b.id, b.author_names);
+      }
     }
-  }
+    return m;
+  }, [books]);
 
   // Get unique years for the year filter
-  const availableYears = [...new Set(books.map(b => b.year_published).filter(Boolean) as number[])].sort((a, b) => b - a);
+  const availableYears = useMemo(
+    () => [...new Set(books.map(b => b.year_published).filter(Boolean) as number[])].sort((a, b) => b - a),
+    [books]
+  );
 
-  const filtered = books.filter(b => {
+  const filtered = useMemo(() => {
     const q = search.toLowerCase();
-    if (search) {
-      const titleMatch = b.title.toLowerCase().includes(q);
-      const isbnMatch = b.isbn_digital?.toLowerCase().includes(q) || b.isbn_print?.toLowerCase().includes(q);
-      const authorNames = bookAuthorsMap.get(b.id) || [];
-      const authorMatch = authorNames.some(n => n.toLowerCase().includes(q));
-      if (!titleMatch && !isbnMatch && !authorMatch) return false;
-    }
-    if (statusFilter !== 'all' && b.status !== statusFilter) return false;
-    if (stageFilter !== 'all' && b.current_stage !== stageFilter) return false;
-    if (typeFilter !== 'all' && b.book_type !== typeFilter) return false;
-    if (yearFilter !== 'all' && b.year_published?.toString() !== yearFilter) return false;
-    return true;
-  });
+    return books.filter(b => {
+      if (search) {
+        const titleMatch = b.title.toLowerCase().includes(q);
+        const isbnMatch = b.isbn_digital?.toLowerCase().includes(q) || b.isbn_print?.toLowerCase().includes(q);
+        const authorNames = bookAuthorsMap.get(b.id) || [];
+        const authorMatch = authorNames.some(n => n.toLowerCase().includes(q));
+        if (!titleMatch && !isbnMatch && !authorMatch) return false;
+      }
+      if (statusFilter !== 'all' && b.status !== statusFilter) return false;
+      if (stageFilter !== 'all' && b.current_stage !== stageFilter) return false;
+      if (typeFilter !== 'all' && b.book_type !== typeFilter) return false;
+      if (yearFilter !== 'all' && b.year_published?.toString() !== yearFilter) return false;
+      return true;
+    });
+  }, [books, search, statusFilter, stageFilter, typeFilter, yearFilter, bookAuthorsMap]);
 
   // Sort
-  const sorted = [...filtered].sort((a, b) => {
-    switch (sortBy) {
-      case 'recent':
-        return (b.created_at || '').localeCompare(a.created_at || '');
-      case 'year_desc':
-        return (b.year_published || 0) - (a.year_published || 0);
-      case 'year_asc':
-        return (a.year_published || 0) - (b.year_published || 0);
-      case 'title_asc':
-        return a.title.localeCompare(b.title, 'es');
-      case 'title_desc':
-        return b.title.localeCompare(a.title, 'es');
-      case 'authors_desc':
-        return (bookAuthorsMap.get(b.id)?.length || 0) - (bookAuthorsMap.get(a.id)?.length || 0);
-      case 'chapters_desc':
-        return (b.num_chapters || 0) - (a.num_chapters || 0);
-      default:
-        return 0;
-    }
-  });
+  const sorted = useMemo(() => {
+    return [...filtered].sort((a, b) => {
+      switch (sortBy) {
+        case 'recent':
+          return (b.created_at || '').localeCompare(a.created_at || '');
+        case 'year_desc':
+          return (b.year_published || 0) - (a.year_published || 0);
+        case 'year_asc':
+          return (a.year_published || 0) - (b.year_published || 0);
+        case 'title_asc':
+          return a.title.localeCompare(b.title, 'es');
+        case 'title_desc':
+          return b.title.localeCompare(a.title, 'es');
+        case 'authors_desc':
+          return (bookAuthorsMap.get(b.id)?.length || b.num_authors || 0) - (bookAuthorsMap.get(a.id)?.length || a.num_authors || 0);
+        case 'chapters_desc':
+          return (b.num_chapters || 0) - (a.num_chapters || 0);
+        default:
+          return 0;
+      }
+    });
+  }, [filtered, sortBy, bookAuthorsMap]);
 
   // Reset page when filters/sort change
   useEffect(() => { setCurrentPage(1); }, [search, statusFilter, stageFilter, typeFilter, yearFilter, sortBy]);
@@ -205,6 +200,83 @@ export default function BooksPage() {
     count: books.filter(b => b.status === s.key).length,
   }));
 
+  const handleSyncBonga = async () => {
+    try {
+      setSyncingBonga(true);
+      setBongaBanner(null);
+      const res = await fetch('/api/live-sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'sync-bonga-books', maxPages: 6 }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setBongaBanner(
+          `✅ Enlaces sincronizados con Bonga (${data.totalBongaBooksChecked} ítems verificados): ${data.updatedExistingCount} libros existentes actualizados con su enlace/DOI oficial en Bonga (0 creaciones automáticas).`
+        );
+        await loadBooks();
+      } else {
+        setBongaBanner(`⚠️ Error al sincronizar con Bonga: ${data.error || 'Intente nuevamente'}`);
+      }
+    } catch {
+      setBongaBanner('⚠️ Error de red conectando con Bonga.');
+    } finally {
+      setSyncingBonga(false);
+    }
+  };
+
+  const handleUploadCamlibroCsv = async (file: File) => {
+    try {
+      setUploadingCamlibro(true);
+      setBongaBanner(null);
+      const fd = new FormData();
+      fd.append('source', 'camlibro');
+      fd.append('file', file);
+      const res = await fetch('/api/live-sync', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (res.ok) {
+        setBongaBanner(
+          `✅ Cámara Colombiana del Libro actualizada (${Number(data.totalRecords).toLocaleString('es-CO')} ISBNs procesados): ${data.directIsbnMatches} coincidencias directas, ${data.siblingPairedCount} pares ISBN Impreso ↔ Digital enlazados por título y ${data.enrichedBooksCount} libros enriquecidos.`
+        );
+        await loadBooks();
+      } else {
+        setBongaBanner(`⚠️ Error procesando CSV de Cámara del Libro: ${data.error || 'Verifique el formato del archivo'}`);
+      }
+    } catch {
+      setBongaBanner('⚠️ Error de red al subir el CSV de la Cámara Colombiana del Libro.');
+    } finally {
+      setUploadingCamlibro(false);
+      if (camlibroFileRef.current) camlibroFileRef.current.value = '';
+    }
+  };
+
+  const handleExportLiveExcel = async () => {
+    const XLSX = await import('xlsx');
+    const rows = sorted.map((b, idx) => ({
+      'N°': idx + 1,
+      'Código': b.code || '',
+      'Título': b.title,
+      'Tipo': typeLabel(b.book_type || ''),
+      'Estado': statusConfig(b.status)?.label || b.status,
+      'Etapa': stageConfig(b.current_stage)?.label || b.current_stage,
+      'Año Publicación': b.year_published || '',
+      'ISBN Digital': b.isbn_digital || '',
+      'ISBN Impreso': b.isbn_print || '',
+      'DOI': b.doi || '',
+      'Enlace Repositorio Bonga': b.repository_url || '',
+      'Editorial': b.editorial || 'Ediciones Universidad Simón Bolívar',
+      'Facultad': b.faculty_name || '',
+      'Autores': (bookAuthorsMap.get(b.id) || []).join('; '),
+      'N° Autores': bookAuthorsMap.get(b.id)?.length || b.num_authors || 0,
+      'N° Capítulos': b.num_chapters || 0,
+      'Clasificación Minciencias': b.tipo_minciencias || '',
+    }));
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(rows);
+    XLSX.utils.book_append_sheet(wb, ws, 'Catálogo Libros Unisimón');
+    XLSX.writeFile(wb, `Catalogo_Vivo_Libros_Unisimon_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  };
+
   if (loading) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
@@ -223,18 +295,50 @@ export default function BooksPage() {
           <div className="flex items-center justify-between">
             <div>
               <h2>Libros y Capítulos</h2>
-              <p>{books.length} libros · {books.filter(b => b.status === 'publicado').length} publicados · {books.filter(b => b.status === 'en_proceso').length} en proceso</p>
+              <p>
+                {books.length} libros · {books.filter(b => b.status === 'publicado').length} publicados ·{' '}
+                {books.filter(b => b.repository_url).length} vinculados a Bonga · {books.filter(b => b.status === 'en_proceso').length} en proceso
+              </p>
             </div>
-            <div className="flex gap-2">
-              <a
-                href="/downloads/Base_de_Datos_Libros_Unisimon_Actualizada.xlsx"
-                download="Base_de_Datos_Libros_Unisimon_Actualizada.xlsx"
+            <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
+              {canEdit && (
+                <>
+                  <input
+                    ref={camlibroFileRef}
+                    type="file"
+                    accept=".csv,.txt"
+                    style={{ display: 'none' }}
+                    onChange={(e) => e.target.files?.[0] && handleUploadCamlibroCsv(e.target.files[0])}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => camlibroFileRef.current?.click()}
+                    disabled={uploadingCamlibro}
+                    title="Sube el archivo Libros ISBN.csv exportado de camlibro.com.co para cruzar metadatos y enlazar pares ISBN Impreso ↔ Digital"
+                  >
+                    <Upload size={17} /> {uploadingCamlibro ? 'Procesando ISBNs...' : 'CSV Cámara del Libro'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={handleSyncBonga}
+                    disabled={syncingBonga}
+                    title="Sincroniza en vivo obras nuevas y enlaces oficiales desde bonga.unisimon.edu.co (DSpace 7.6.1)"
+                  >
+                    <RefreshCw size={17} /> {syncingBonga ? 'Sincronizando Bonga...' : 'Sincronizar con Bonga'}
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={handleExportLiveExcel}
                 className="btn btn-secondary"
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', textDecoration: 'none' }}
-                title="Descargar base de datos completa de libros en Excel"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                title="Exportar en tiempo real la base de datos viva de libros a Excel"
               >
-                <Download size={18} /> Exportar Excel
-              </a>
+                <Download size={18} /> Exportar Excel Vivo
+              </button>
               {canEdit && (
                 <button className="btn btn-primary" onClick={() => setShowForm(true)}>
                   <Plus size={18} /> Nuevo Libro
@@ -247,7 +351,7 @@ export default function BooksPage() {
         {/* Tab bar */}
         <div style={{
           display: 'flex', gap: '0', borderBottom: '2px solid var(--gray-200)',
-          margin: '0 24px',
+          margin: '0 32px',
         }}>
           <button
             onClick={() => setActiveTab('catalog')}
@@ -277,12 +381,44 @@ export default function BooksPage() {
           >
             <BarChart3 size={16} /> Estadísticas
           </button>
+          <button
+            onClick={() => setActiveTab('audit')}
+            style={{
+              padding: '12px 24px', fontSize: '13px', fontWeight: 600,
+              color: activeTab === 'audit' ? 'var(--primary)' : 'var(--gray-500)',
+              borderTop: 'none', borderLeft: 'none', borderRight: 'none',
+              borderBottom: activeTab === 'audit' ? '2px solid var(--primary)' : '2px solid transparent',
+              background: 'none', cursor: 'pointer',
+              display: 'flex', alignItems: 'center', gap: '8px',
+              marginBottom: '-2px', transition: 'all 0.2s',
+            }}
+          >
+            <ShieldCheck size={16} /> Auditoría Autores (Cámara del Libro)
+          </button>
         </div>
       </div>
 
       <div className="page-content">
+        {bongaBanner && (
+          <div
+            style={{
+              marginBottom: '16px',
+              padding: '12px 16px',
+              borderRadius: '12px',
+              background: bongaBanner.startsWith('✅') ? '#ECFDF5' : '#FFFBEB',
+              border: `1px solid ${bongaBanner.startsWith('✅') ? '#A7F3D0' : '#FDE68A'}`,
+              color: bongaBanner.startsWith('✅') ? '#065F46' : '#92400E',
+              fontSize: '13px',
+              fontWeight: 700,
+            }}
+          >
+            {bongaBanner}
+          </div>
+        )}
         {activeTab === 'stats' ? (
           <BookStats books={books} chapters={chapters} authorLinks={authorLinks} />
+        ) : activeTab === 'audit' ? (
+          <CamlibroCollaboratorsAudit canEdit={canEdit} onChanged={loadBooks} />
         ) : (
           <>
             {/* Pipeline overview */}
@@ -486,7 +622,17 @@ export default function BooksPage() {
                                 </span>
                               </td>
                               <td style={{ fontFamily: 'monospace', fontSize: '11px', color: 'var(--gray-500)' }}>
-                                {b.isbn_digital || b.isbn_print || '—'}
+                                <div>{b.isbn_digital || b.isbn_print || '—'}</div>
+                                {b.repository_url && (
+                                  <a
+                                    href={b.repository_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    style={{ fontFamily: 'sans-serif', fontSize: '10.5px', fontWeight: 700, color: '#0369A1', display: 'inline-flex', alignItems: 'center', gap: '3px', marginTop: '2px' }}
+                                  >
+                                    Bonga <ExternalLink size={10} />
+                                  </a>
+                                )}
                               </td>
                               <td>
                                 {stage && (
@@ -578,7 +724,7 @@ export default function BooksPage() {
         )}
       </div>
 
-      <BookForm isOpen={showForm} onClose={() => setShowForm(false)} onSaved={loadBooks} />
+      {showForm && <BookForm isOpen={showForm} onClose={() => setShowForm(false)} onSaved={loadBooks} />}
 
       <ConfirmDialog
         isOpen={!!deleteTarget}

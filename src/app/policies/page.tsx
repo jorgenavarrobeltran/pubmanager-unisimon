@@ -176,21 +176,23 @@ export default function PoliciesPage() {
   );
 
   return (
-    <div className="page-container">
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '24px' }}>
-        <div>
-          <h1 className="page-title" style={{ marginBottom: '4px' }}>Políticas y Documentos</h1>
-          <p className="page-subtitle">Repositorio central de normativas, manuales y plantillas.</p>
+    <>
+      <div className="page-header">
+        <div className="flex items-center justify-between" style={{ flexWrap: 'wrap', gap: '12px' }}>
+          <div>
+            <h2>Políticas y Documentos</h2>
+            <p>Repositorio central de normativas, manuales y plantillas.</p>
+          </div>
+          {!isReadOnly && (
+            <button className="btn btn-primary" onClick={openNew}>
+              <Plus size={16} /> Subir Documento
+            </button>
+          )}
         </div>
-        {!isReadOnly && (
-          <button className="btn btn-primary" onClick={openNew}>
-            <Plus size={16} /> Subir Documento
-          </button>
-        )}
       </div>
 
-      {/* Filters */}
+      <div className="page-content">
+        {/* Filters */}
       <div style={{ display: 'flex', gap: '12px', marginBottom: '24px', flexWrap: 'wrap' }}>
         <div style={{ position: 'relative', flex: 1, minWidth: '250px', maxWidth: '400px' }}>
           <Search size={16} style={{ position: 'absolute', left: '12px', top: '9px', color: 'var(--gray-400)' }} />
@@ -315,6 +317,7 @@ export default function PoliciesPage() {
           </div>
         </div>
       )}
-    </div>
+      </div>
+    </>
   );
 }

@@ -1,18 +1,20 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import dynamic from 'next/dynamic';
-import { Sparkles, FileText, Download, Calendar, Receipt } from 'lucide-react';
+import { Sparkles, FileText, Download, Calendar, Receipt, BookOpen, ExternalLink } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 
 const AIReportGenerator = dynamic(() => import('@/components/AIReportGenerator'), { ssr: false });
+const ExecutiveIntelligenceCenter = dynamic(() => import('@/components/ExecutiveIntelligenceCenter'), { ssr: false });
 
 const REPORTS = [
   {
-    icon: '🔬', title: 'Informe de Trazabilidad de Artículos y Metas (Metri-K)', aiType: 'articulos',
-    desc: 'Ciclo integral de artículos científicos: revisión de similitud iThenticate (≤20%), evaluación anti-depredadoras, cotizaciones ENAGO, pagos APC, producción indexada y cumplimiento por facultad.',
+    icon: '🔬', title: 'Informe de Similitud (Compilatio), Artículos y Metri-K', aiType: 'articulos',
+    desc: 'Consolidado anual de revisiones en Compilatio Magister+ (similitud ≤20%, detección de IA y textos sospechosos en artículos y tesis), evaluación anti-depredadoras, cotizaciones ENAGO, pagos APC y trazabilidad.',
     gradient: 'linear-gradient(135deg, #064E24, #0F766E)',
-    leader: 'Departamento de Publicaciones · Metri-K',
+    leader: 'Departamento de Publicaciones · Compilatio & Metri-K',
   },
   {
     icon: '🧾', title: 'Informe de Pagos APC', aiType: 'apc',
@@ -48,8 +50,8 @@ const REPORTS = [
     leader: 'PhD. Nataly Galán · MSc. Jorge Navarro · Esp. Heidy Borja',
   },
   {
-    icon: '💰', title: 'Informe Financiero', aiType: 'finances',
-    desc: 'Balance de gastos por categoría, tendencia presupuestal, ejecución y cumplimiento de metas.',
+    icon: '💰', title: 'Informe Financiero y Ejecución Presupuestal (DataWave)', aiType: 'finances',
+    desc: 'Ejecución presupuestal oficial del Centro de Costo 340201008 (Publicaciones, Funcionamiento y Personal), curva mensual Ene–Nov, 200 órdenes de compra (2021–2026) y proveedores.',
     gradient: 'linear-gradient(135deg, #E65100, #FB8C00)',
   },
   {
@@ -103,6 +105,77 @@ export default function ReportsPage() {
       </div>
 
       <div className="page-content">
+        {/* Centro Ejecutivo Fase 5: Informes Oficiales 1-Clic, Simulador APC+ENAGO y Predictor 5 Revistas */}
+        <ExecutiveIntelligenceCenter />
+
+        {/* Featured Editorial Bulletin 2026 Card */}
+        <div style={{
+          background: 'linear-gradient(135deg, #032912 0%, #064E24 55%, #006D77 100%)',
+          borderRadius: '16px',
+          padding: '22px 28px',
+          marginBottom: '20px',
+          border: '1px solid rgba(212,175,55,0.45)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '18px',
+          color: '#FFFFFF',
+          boxShadow: '0 10px 28px -8px rgba(6, 78, 36, 0.35)',
+        }}>
+          <div style={{ maxWidth: '680px' }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', background: 'rgba(255,255,255,0.14)', padding: '4px 12px', borderRadius: '20px', fontSize: '10.5px', fontWeight: 800, color: '#FDE68A', letterSpacing: '0.8px', textTransform: 'uppercase', marginBottom: '8px' }}>
+              <BookOpen size={13} /> EDICIÓN ESPECIAL · AÑO 1 · N.º 1 · 8 PÁGINAS DIAGRAMADAS
+            </div>
+            <h3 style={{ fontSize: '20px', fontWeight: 800, margin: 0, color: '#FFFFFF' }}>
+              Boletín de Gestión Editorial y Ciencia al Alcance de Todos · Balance 2026
+            </h3>
+            <p style={{ fontSize: '12.5px', color: 'rgba(255,255,255,0.86)', margin: '6px 0 0', lineHeight: 1.5 }}>
+              Pieza editorial oficial en formato revista US Letter (8 páginas): libros y FILSAI San Andrés, récord de 269 artículos en Scopus, 87 apoyos APC ($684,3M COP), 126 auditorías Compilatio, traducciones ENAGO, Escuela de Editores, Jornadas, Mentorías y finanzas DataWave.
+            </p>
+          </div>
+
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+            <Link
+              href="/boletin"
+              style={{
+                padding: '10px 18px',
+                borderRadius: '10px',
+                background: '#FFFFFF',
+                color: '#064E24',
+                fontWeight: 800,
+                fontSize: '13px',
+                textDecoration: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                boxShadow: '0 4px 14px rgba(0,0,0,0.18)',
+              }}
+            >
+              <ExternalLink size={15} /> Abrir Visor Revista (3 Estilos)
+            </Link>
+            <a
+              href="/boletin/Boletin_Gestion_Editorial_Unisimon_2026.pdf"
+              download="Boletin_Gestion_Editorial_Unisimon_2026.pdf"
+              style={{
+                padding: '10px 16px',
+                borderRadius: '10px',
+                background: 'rgba(255,255,255,0.15)',
+                border: '1px solid rgba(255,255,255,0.32)',
+                color: '#FFFFFF',
+                fontWeight: 700,
+                fontSize: '12.5px',
+                textDecoration: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+              }}
+            >
+              <Download size={14} /> Descargar PDF (8 Págs.)
+            </a>
+          </div>
+        </div>
+
         {/* AI Banner */}
         <div style={{
           background: 'linear-gradient(135deg, #0D1F0D 0%, #1B5E20 50%, #2E7D32 100%)',
