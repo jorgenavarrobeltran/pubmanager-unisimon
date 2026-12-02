@@ -11,6 +11,31 @@ import { loadArticlesStore } from '@/lib/articlesCloudStore';
 import { computeSlaAnalytics, type SlaPolicyRow } from '@/lib/slaAndEvaluationEngine';
 import { fetchAllPgRows } from '@/lib/docentesRelationalEngine';
 import { getOrComputeServerCache } from '@/lib/fastModuleCache';
+import { roleHasModuleAccess } from '@/lib/roleAccessMatrix';
+
+const MODULE_NAV_ENTRIES: Array<{ module: string; title: string; subtitle: string; href: string; keywords: string }> = [
+  { module: 'mi-panel', title: 'Mi Panel 360°', subtitle: 'Producción científica e indicadores personalizados', href: '/mi-panel', keywords: 'mi panel 360 perfil produccion' },
+  { module: 'dashboard', title: 'Dashboard Institucional', subtitle: 'Centro de comando ejecutivo del Departamento de Publicaciones', href: '/', keywords: 'dashboard inicio resumen kpis' },
+  { module: 'planner', title: 'Planificador Editorial', subtitle: 'Tablero operativo de tareas y entregas', href: '/planner', keywords: 'planificador tareas kanban agenda' },
+  { module: 'articulos', title: 'Expedientes de Artículos', subtitle: 'Trazabilidad de manuscritos, cotizaciones INQ/UNISIL y apoyos APC', href: '/articulos', keywords: 'expedientes articulos manuscritos trazabilidad' },
+  { module: 'similitud', title: 'Similitud Compilatio', subtitle: 'Revisiones antiplagio e integridad académica (≤20%)', href: '/similitud', keywords: 'similitud compilatio antiplagio ithenticate' },
+  { module: 'traducciones', title: 'Traducciones ENAGO', subtitle: 'Paquete prepagado, cotizaciones INQ y órdenes UNISIL', href: '/traducciones', keywords: 'traducciones enago inq unisil ingles' },
+  { module: 'apc', title: 'Pagos APC', subtitle: 'Financiación de artículos aceptados y control presupuestal', href: '/apc', keywords: 'pagos apc facturas revistas desembolsos' },
+  { module: 'scopus', title: 'Producción Scopus', subtitle: 'Catálogo institucional AF-ID y métricas bibliométricas', href: '/scopus', keywords: 'scopus elsevier catalogo afid citas' },
+  { module: 'books', title: 'Libros Sello Editorial', subtitle: 'Catálogo de libros y capítulos Unisimón', href: '/books', keywords: 'libros capitulos isbn bonga sello editorial' },
+  { module: 'journals', title: 'Revistas Científicas', subtitle: 'Gestión OJS de revistas institucionales', href: '/journals', keywords: 'revistas ojs issn publindex' },
+  { module: 'mentorias', title: 'Mentorías Científicas', subtitle: 'Acompañamiento a investigadores y grupos Scienti', href: '/mentorias', keywords: 'mentorias acompañamiento grupos scienti' },
+  { module: 'jornadas', title: 'Jornadas de Capacitación', subtitle: 'Sesiones de formación docente y asistencia', href: '/jornadas', keywords: 'jornadas capacitacion formacion talleres' },
+  { module: 'editors-school', title: 'Escuela de Editores', subtitle: 'Semillero y formación editorial', href: '/editors-school', keywords: 'escuela editores pec semillero' },
+  { module: 'aprobaciones', title: 'Aprobaciones y VoBo', subtitle: 'Bandeja rápida de visto bueno y firmas', href: '/aprobaciones', keywords: 'aprobaciones vobo firmas direccion' },
+  { module: 'certificates', title: 'Gestión de Certificados', subtitle: 'Expedición y control de certificados y avales', href: '/certificates', keywords: 'certificados avales minciencias' },
+  { module: 'finances', title: 'Finanzas y Compras DataWave', subtitle: 'Órdenes de compra y conciliación presupuestal', href: '/finances', keywords: 'finanzas datawave compras presupuesto' },
+  { module: 'team', title: 'Equipo y Rendimiento', subtitle: 'Indicadores SLA y gestión del equipo editorial', href: '/team', keywords: 'equipo rendimiento sla personal' },
+  { module: 'policies', title: 'Políticas y Lineamientos', subtitle: 'Normatividad editorial vigente', href: '/policies', keywords: 'politicas lineamientos reglamentos' },
+  { module: 'docentes', title: 'Docentes 360° (Gastos)', subtitle: 'Directorio e inversión histórica por investigador', href: '/docentes', keywords: 'docentes 360 investigadores directorio gastos' },
+  { module: 'reports', title: 'Informes', subtitle: 'Generador de informes asistidos por IA y analítica', href: '/reports', keywords: 'informes reportes ia estadisticas' },
+  { module: 'settings', title: 'Configuración', subtitle: 'Parámetros generales del sistema', href: '/settings', keywords: 'configuracion ajustes sistema' },
+];
 
 export async function GET(req: NextRequest) {
   try {
@@ -19,20 +44,34 @@ export async function GET(req: NextRequest) {
 
     const admin = caller.admin;
     const callerRole = caller.role;
+    const callerEmail = caller.email;
     const isSupervisor = callerRole === 'admin' || callerRole === 'director';
     const isStaff = callerRole !== 'investigador' && callerRole !== 'decano_facultad';
-    const canSeeBooks = ['admin', 'director', 'editor_libros', 'editor_revista', 'coord_libros', 'asistente', 'apoyo_aliado'].includes(callerRole);
-    const canSeeJournals = ['admin', 'director', 'editor_libros', 'editor_revista', 'editor_jefe', 'asistente', 'apoyo_aliado'].includes(callerRole);
-    const canSeeFinances = callerRole === 'admin';
+
+    const canSeeBooks = roleHasModuleAccess(callerRole, 'books', callerEmail);
+    const canSeeJournals = roleHasModuleAccess(callerRole, 'journals', callerEmail);
+    const canSeeDocentes = roleHasModuleAccess(callerRole, 'docentes', callerEmail);
+    const canSeeScopus = roleHasModuleAccess(callerRole, 'scopus', callerEmail);
+    const canSeeApc = roleHasModuleAccess(callerRole, 'apc', callerEmail);
+    const canSeeTraducciones = roleHasModuleAccess(callerRole, 'traducciones', callerEmail);
+    const canSeeArticulos = roleHasModuleAccess(callerRole, 'articulos', callerEmail);
+    const canSeeSimilitud = roleHasModuleAccess(callerRole, 'similitud', callerEmail);
+    const canSeeCertificates = roleHasModuleAccess(callerRole, 'certificates', callerEmail);
+    const canSeeFinances = roleHasModuleAccess(callerRole, 'finances', callerEmail);
 
     const url = new URL(req.url);
     const qRaw = (url.searchParams.get('q') || '').trim();
 
     /* ========================================================================
-     * MODO A: BUSCADOR UNIVERSAL OMNIBOX (Ctrl + K)
+     * MODO A: BUSCADOR UNIVERSAL OMNIBOX (Ctrl + K) — ACOTADO A MÓDULOS CON ACCESO
      * ======================================================================== */
     if (qRaw.length >= 2) {
       const qSafe = qRaw.replace(/[%_]/g, '');
+      const qNorm = qSafe
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+
       const results: Array<{
         id: string;
         category: string;
@@ -40,60 +79,163 @@ export async function GET(req: NextRequest) {
         subtitle: string;
         href: string;
         badge?: string;
+        module: string;
       }> = [];
 
-      const [booksRes, journalsRes, researchersRes, scopusInstRes, apcRes, transRes, poRes] = await Promise.all([
-        canSeeBooks
-          ? admin
-              .from('v_books_catalog')
-              .select('id, title, isbn_print, isbn_digital, year_published, purchase_order_number')
-              .or(`title.ilike.%${qSafe}%,isbn_print.ilike.%${qSafe}%,isbn_digital.ilike.%${qSafe}%,purchase_order_number.ilike.%${qSafe}%`)
-              .limit(6)
-          : Promise.resolve({ data: [] }),
-        canSeeJournals
-          ? admin
-              .from('journals')
-              .select('id, name, issn_online, h_index')
-              .or(`name.ilike.%${qSafe}%,issn_online.ilike.%${qSafe}%`)
-              .limit(4)
-          : Promise.resolve({ data: [] }),
-        isSupervisor || callerRole === 'coord_proyectos'
-          ? admin
-              .from('researchers')
-              .select('id, doc_id, name, faculty')
-              .or(`name.ilike.%${qSafe}%,doc_id.ilike.%${qSafe}%`)
-              .limit(6)
-          : Promise.resolve({ data: [] }),
-        isStaff
-          ? admin
-              .from('scopus_institutional_publications')
-              .select('eid, title, authors_summary, journal_name, pub_year, scimago_quartile')
-              .or(`title.ilike.%${qSafe}%,authors_summary.ilike.%${qSafe}%,doi.ilike.%${qSafe}%,eid.ilike.%${qSafe}%`)
-              .order('pub_year', { ascending: false })
-              .limit(6)
-          : Promise.resolve({ data: [] }),
-        isSupervisor || callerRole === 'coord_proyectos'
-          ? admin
-              .from('apc_payments')
-              .select('id, articulo, investigador, revista, year, cuartil')
-              .or(`articulo.ilike.%${qSafe}%,investigador.ilike.%${qSafe}%,revista.ilike.%${qSafe}%`)
-              .limit(5)
-          : Promise.resolve({ data: [] }),
-        isSupervisor || callerRole === 'coord_proyectos'
-          ? admin
-              .from('translation_orders')
-              .select('id, assignment_number, manuscript_title, investigador_estandarizado, year')
-              .or(`assignment_number.ilike.%${qSafe}%,manuscript_title.ilike.%${qSafe}%,investigador_estandarizado.ilike.%${qSafe}%`)
-              .limit(5)
-          : Promise.resolve({ data: [] }),
-        isSupervisor
-          ? admin
-              .from('finance_purchase_orders')
-              .select('id, po_number, order_description, provider_name, amount')
-              .or(`po_number.ilike.%${qSafe}%,order_description.ilike.%${qSafe}%,provider_name.ilike.%${qSafe}%`)
-              .limit(5)
-          : Promise.resolve({ data: [] }),
-      ]);
+      // 1. Coincidencias directas de navegación únicamente sobre módulos permitidos al usuario
+      for (const nav of MODULE_NAV_ENTRIES) {
+        if (!roleHasModuleAccess(callerRole, nav.module, callerEmail)) continue;
+        const hay = `${nav.title} ${nav.subtitle} ${nav.keywords}`
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase();
+        if (hay.includes(qNorm)) {
+          results.push({
+            id: `nav_${nav.module}`,
+            category: 'Módulo Habilitado',
+            title: nav.title,
+            subtitle: nav.subtitle,
+            href: nav.href,
+            badge: 'Ir a Módulo',
+            module: nav.module,
+          });
+        }
+      }
+
+      // 2. Consultas en PostgreSQL estrictamente para las tablas de módulos a los que el usuario tiene acceso
+      const [booksRes, journalsRes, researchersRes, scopusInstRes, apcRes, transRes, poRes, certsRes, articlesStore, compStore] =
+        await Promise.all([
+          canSeeBooks
+            ? admin
+                .from('v_books_catalog')
+                .select('id, title, isbn_print, isbn_digital, year_published, purchase_order_number')
+                .or(
+                  canSeeFinances
+                    ? `title.ilike.%${qSafe}%,isbn_print.ilike.%${qSafe}%,isbn_digital.ilike.%${qSafe}%,purchase_order_number.ilike.%${qSafe}%`
+                    : `title.ilike.%${qSafe}%,isbn_print.ilike.%${qSafe}%,isbn_digital.ilike.%${qSafe}%`
+                )
+                .limit(5)
+            : Promise.resolve({ data: [] }),
+          canSeeJournals
+            ? (() => {
+                let jq = admin
+                  .from('journals')
+                  .select('id, name, issn_online, h_index')
+                  .or(`name.ilike.%${qSafe}%,issn_online.ilike.%${qSafe}%`);
+                if (callerRole === 'editor_jefe' && caller.journalId) {
+                  jq = jq.eq('id', caller.journalId);
+                }
+                return jq.limit(4);
+              })()
+            : Promise.resolve({ data: [] }),
+          canSeeDocentes
+            ? admin
+                .from('researchers')
+                .select('id, doc_id, name, faculty')
+                .or(`name.ilike.%${qSafe}%,doc_id.ilike.%${qSafe}%`)
+                .limit(5)
+            : Promise.resolve({ data: [] }),
+          canSeeScopus
+            ? admin
+                .from('scopus_institutional_publications')
+                .select('eid, title, authors_summary, journal_name, pub_year, scimago_quartile')
+                .or(`title.ilike.%${qSafe}%,authors_summary.ilike.%${qSafe}%,doi.ilike.%${qSafe}%,eid.ilike.%${qSafe}%`)
+                .order('pub_year', { ascending: false })
+                .limit(5)
+            : Promise.resolve({ data: [] }),
+          canSeeApc
+            ? admin
+                .from('apc_payments')
+                .select('id, articulo, investigador, revista, year, cuartil')
+                .or(`articulo.ilike.%${qSafe}%,investigador.ilike.%${qSafe}%,revista.ilike.%${qSafe}%`)
+                .limit(5)
+            : Promise.resolve({ data: [] }),
+          canSeeTraducciones
+            ? admin
+                .from('translation_orders')
+                .select('id, assignment_number, inquiry_number, manuscript_title, investigador_estandarizado, year')
+                .or(
+                  `assignment_number.ilike.%${qSafe}%,inquiry_number.ilike.%${qSafe}%,manuscript_title.ilike.%${qSafe}%,investigador_estandarizado.ilike.%${qSafe}%`
+                )
+                .limit(5)
+            : Promise.resolve({ data: [] }),
+          canSeeFinances
+            ? admin
+                .from('finance_purchase_orders')
+                .select('id, po_number, order_description, provider_name, amount')
+                .or(`po_number.ilike.%${qSafe}%,order_description.ilike.%${qSafe}%,provider_name.ilike.%${qSafe}%`)
+                .limit(5)
+            : Promise.resolve({ data: [] }),
+          canSeeCertificates
+            ? admin
+                .from('certificates')
+                .select('id, consecutive_number, recipient_name, recipient_cedula, title_reference, status')
+                .or(`recipient_name.ilike.%${qSafe}%,recipient_cedula.ilike.%${qSafe}%,title_reference.ilike.%${qSafe}%`)
+                .order('consecutive_number', { ascending: false })
+                .limit(5)
+            : Promise.resolve({ data: [] }),
+          canSeeArticulos ? loadArticlesStore().catch(() => ({ articles: [] })) : Promise.resolve({ articles: [] }),
+          canSeeSimilitud ? loadCompilatioStore().catch(() => ({ records: [] })) : Promise.resolve({ records: [] }),
+        ]);
+
+      if (canSeeArticulos && Array.isArray(articlesStore.articles)) {
+        const matchedArticles = articlesStore.articles
+          .filter((a: any) => {
+            const hay = [
+              a.articleCode,
+              a.title,
+              a.authorName,
+              a.docId,
+              a.journalName,
+              a.translationService?.inquiryCode,
+              a.translationService?.unisilCode,
+              a.apcService?.invoiceNumber,
+            ]
+              .filter(Boolean)
+              .join(' ')
+              .normalize('NFD')
+              .replace(/[\u0300-\u036f]/g, '')
+              .toLowerCase();
+            return hay.includes(qNorm);
+          })
+          .slice(0, 6);
+
+        for (const a of matchedArticles) {
+          results.push({
+            id: `art_${a.id}`,
+            category: 'Expediente Artículo',
+            title: `${a.articleCode} — ${a.title}`,
+            subtitle: `${a.authorName} · ${a.journalName || 'Revista'} (${a.quartile || 'S/C'})`,
+            href: `/articulos?q=${encodeURIComponent(a.articleCode || a.title)}`,
+            badge: 'Expediente',
+            module: 'articulos',
+          });
+        }
+      }
+
+      if (canSeeSimilitud && Array.isArray(compStore.records)) {
+        const matchedSim = compStore.records
+          .filter((r: any) => {
+            const hay = `${r.title || r.manuscript_title || ''} ${r.author || r.author_name || ''} ${r.faculty || ''}`
+              .normalize('NFD')
+              .replace(/[\u0300-\u036f]/g, '')
+              .toLowerCase();
+            return hay.includes(qNorm);
+          })
+          .slice(0, 4);
+
+        for (const s of matchedSim) {
+          results.push({
+            id: `sim_${s.id || Math.random()}`,
+            category: 'Similitud Compilatio',
+            title: s.title || s.manuscript_title || 'Revisión Compilatio',
+            subtitle: `${s.author || s.author_name || ''} · Similitud: ${s.similarity ?? s.similarity_pct ?? '—'}%`,
+            href: `/similitud`,
+            badge: 'Similitud',
+            module: 'similitud',
+          });
+        }
+      }
 
       for (const b of booksRes.data || []) {
         results.push({
@@ -103,6 +245,7 @@ export async function GET(req: NextRequest) {
           subtitle: `ISBN: ${b.isbn_digital || b.isbn_print || 'S/I'} · Año ${b.year_published || '—'}${canSeeFinances && b.purchase_order_number ? ` · OC ${b.purchase_order_number}` : ''}`,
           href: `/books/${b.id}`,
           badge: 'Libro',
+          module: 'books',
         });
       }
 
@@ -114,6 +257,7 @@ export async function GET(req: NextRequest) {
           subtitle: `ISSN: ${j.issn_online || '—'} · Índice h: ${j.h_index || 0}`,
           href: `/journals/${j.id}`,
           badge: 'Revista',
+          module: 'journals',
         });
       }
 
@@ -123,8 +267,9 @@ export async function GET(req: NextRequest) {
           category: 'Docente Investigador',
           title: r.name,
           subtitle: `CC: ${r.doc_id || '—'} · ${r.faculty || ''}`,
-          href: `/mi-panel?viewType=docente&id=${encodeURIComponent(r.doc_id || r.id)}`,
+          href: callerRole === 'admin' ? `/mi-panel?viewType=docente&id=${encodeURIComponent(r.doc_id || r.id)}` : `/docentes`,
           badge: 'Docente 360°',
+          module: 'docentes',
         });
       }
 
@@ -136,6 +281,7 @@ export async function GET(req: NextRequest) {
           subtitle: `${s.journal_name || 'Scopus'} (${s.pub_year} · ${s.scimago_quartile || 'S/C'})`,
           href: `/scopus`,
           badge: 'Scopus AF-ID',
+          module: 'scopus',
         });
       }
 
@@ -147,6 +293,7 @@ export async function GET(req: NextRequest) {
           subtitle: `${a.investigador} · ${a.revista || ''} (${a.year} · ${a.cuartil || ''})`,
           href: `/apc`,
           badge: 'APC',
+          module: 'apc',
         });
       }
 
@@ -154,10 +301,23 @@ export async function GET(req: NextRequest) {
         results.push({
           id: `tr_${t.id}`,
           category: 'Traducción ENAGO',
-          title: `${t.assignment_number} — ${t.manuscript_title || 'Manuscrito'}`,
-          subtitle: `${t.investigador_estandarizado || ''} (${t.year || ''})`,
+          title: `${t.assignment_number || t.inquiry_number || 'ENAGO'} — ${t.manuscript_title || 'Manuscrito'}`,
+          subtitle: `${t.investigador_estandarizado || ''}${t.inquiry_number ? ` · ${t.inquiry_number}` : ''} (${t.year || ''})`,
           href: `/traducciones`,
           badge: 'ENAGO',
+          module: 'traducciones',
+        });
+      }
+
+      for (const c of certsRes.data || []) {
+        results.push({
+          id: `cert_${c.id}`,
+          category: 'Certificado / Aval',
+          title: `#${c.consecutive_number} — ${c.title_reference || c.recipient_name}`,
+          subtitle: `${c.recipient_name}${c.recipient_cedula ? ` (${c.recipient_cedula})` : ''} · ${c.status}`,
+          href: `/certificates`,
+          badge: 'Certificado',
+          module: 'certificates',
         });
       }
 
@@ -169,6 +329,7 @@ export async function GET(req: NextRequest) {
           subtitle: `${String(po.order_description || '').slice(0, 75)} ($${Number(po.amount || 0).toLocaleString('es-CO')})`,
           href: `/finances`,
           badge: 'DataWave',
+          module: 'finances',
         });
       }
 

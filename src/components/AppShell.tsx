@@ -146,6 +146,9 @@ function ProtectedLayout({ children }: { children: React.ReactNode }) {
     Boolean(profile.journal_id) &&
     journalSubId !== profile.journal_id;
 
+  const isJournalEvaluatorBlocked =
+    pathname.startsWith('/verificar-revista') && profile?.role === 'coord_proyectos';
+
   const isNatalyDirector = (profile?.email || '').toLowerCase().trim() === 'nataly.galan@unisimon.edu.co';
 
   // Allow any authenticated user to access /solicitar-certificado even if they also have /certificates,
@@ -159,7 +162,7 @@ function ProtectedLayout({ children }: { children: React.ReactNode }) {
           ? hasAccess(requiredModule)
           : true;
 
-  const isDenied = !effectiveAccess || isOtherJournalBlocked;
+  const isDenied = !effectiveAccess || isOtherJournalBlocked || isJournalEvaluatorBlocked;
 
   return (
     <div className="app-layout">

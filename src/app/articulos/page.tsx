@@ -112,12 +112,16 @@ export default function ArticulosTraceabilityPage() {
   // Consolidado Metri-K exclusivo para quienes tienen facultad a cargo, mentorías habilitadas o Jefatura (admin)
   const canSeeConsolidadoMetrik =
     role === 'admin' || hasAccess('mentorias') || Boolean(myAssignment);
+  const canSeeJournalEvaluator = role !== 'coord_proyectos';
 
   useEffect(() => {
     if (role === 'gestor_firmas') {
       setActiveTab('aprobaciones');
     }
     if (!canSeeConsolidadoMetrik && activeTab === 'metrik') {
+      setActiveTab('historico');
+    }
+    if (!canSeeJournalEvaluator && activeTab === 'verificador') {
       setActiveTab('historico');
     }
     if (role === 'editor_revista' || role === 'editor_libros') {
@@ -557,25 +561,27 @@ export default function ArticulosTraceabilityPage() {
         </div>
 
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
-          <Link
-            href="/solicitar"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '10px 14px',
-              borderRadius: '11px',
-              border: '1px solid rgba(255,255,255,0.32)',
-              background: 'rgba(255,255,255,0.14)',
-              color: 'white',
-              fontSize: '12.5px',
-              fontWeight: 700,
-              textDecoration: 'none',
-            }}
-            title="Abrir la Ventanilla de Servicios tal como la ven los docentes"
-          >
-            Ventanilla Docente <ExternalLink size={13} />
-          </Link>
+          {hasAccess('solicitar') && (
+            <Link
+              href="/solicitar"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '10px 14px',
+                borderRadius: '11px',
+                border: '1px solid rgba(255,255,255,0.32)',
+                background: 'rgba(255,255,255,0.14)',
+                color: 'white',
+                fontSize: '12.5px',
+                fontWeight: 700,
+                textDecoration: 'none',
+              }}
+              title="Abrir la Ventanilla de Servicios tal como la ven los docentes"
+            >
+              Ventanilla Docente <ExternalLink size={13} />
+            </Link>
+          )}
           <button
             type="button"
             onClick={() => setShowInternalCreateModal(true)}
@@ -625,7 +631,7 @@ export default function ArticulosTraceabilityPage() {
             { id: 'expedientes', label: `Ventanilla en Curso (${articles.length})`, icon: FileSearch },
             { id: 'aprobaciones', label: `Aprobaciones y Pagos (${approvalQueue.length})`, icon: CheckCircle2 },
             ...(canSeeConsolidadoMetrik ? [{ id: 'metrik', label: 'Consolidado Metri-K', icon: Award }] : []),
-            { id: 'verificador', label: 'Evaluador de Revistas', icon: ShieldCheck },
+            ...(canSeeJournalEvaluator ? [{ id: 'verificador', label: 'Evaluador de Revistas', icon: ShieldCheck }] : []),
           ].map((t) => {
             const Icon = t.icon;
             const active = activeTab === t.id;
@@ -1239,7 +1245,7 @@ export default function ArticulosTraceabilityPage() {
       )}
 
       {/* ==================== PESTAÑA 4: VERIFICADOR DE REVISTAS + MATRIZ LINEAMIENTO ==================== */}
-      {activeTab === 'verificador' && (
+      {canSeeJournalEvaluator && activeTab === 'verificador' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           <div style={{ background: 'white', borderRadius: '16px', border: '1px solid #E2E8F0', padding: '18px 20px' }}>
             <h3 style={{ margin: '0 0 10px', fontSize: '15px', fontWeight: 900, color: '#0F172A' }}>
@@ -1313,7 +1319,7 @@ export default function ArticulosTraceabilityPage() {
                 { id: 'traduccion', label: '🌐 2. Traducción ENAGO' },
                 { id: 'apc', label: '🧾 3. Pago APC' },
                 { id: 'metrik', label: '📢 4. Publicación / Metri-K' },
-                { id: 'revista', label: '🛡️ Test Revista (15 preg.)' },
+                ...(canSeeJournalEvaluator ? [{ id: 'revista', label: '🛡️ Test Revista (15 preg.)' }] : []),
                 { id: 'bitacora', label: `🕒 Bitácora (${selectedArticle.auditTrail.length})` },
               ].map((st) => (
                 <button

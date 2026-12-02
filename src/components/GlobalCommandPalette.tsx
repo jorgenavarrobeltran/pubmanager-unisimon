@@ -7,12 +7,47 @@ import { useAuth } from '@/contexts/AuthContext';
 
 export default function GlobalCommandPalette() {
   const router = useRouter();
-  const { hasAccess } = useAuth();
+  const { profile, hasAccess } = useAuth();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const isNatalyDirector = (profile?.email || '').toLowerCase().trim() === 'nataly.galan@unisimon.edu.co';
+  const canModule = (mod: string) => (mod === 'aprobaciones' && isNatalyDirector ? true : hasAccess(mod));
+
+  const enabledHints: string[] = [];
+  if (canModule('docentes')) enabledHints.push('cédula o docente');
+  if (canModule('articulos')) enabledHints.push('radicado o título de artículo');
+  if (canModule('traducciones')) enabledHints.push('código INQ / UNISIL');
+  if (canModule('apc')) enabledHints.push('pago APC');
+  if (canModule('similitud')) enabledHints.push('similitud Compilatio');
+  if (canModule('books')) enabledHints.push('libro o ISBN');
+  if (canModule('journals')) enabledHints.push('revista o ISSN');
+  if (canModule('scopus')) enabledHints.push('publicación Scopus');
+  if (canModule('certificates')) enabledHints.push('certificado');
+  if (canModule('finances')) enabledHints.push('OC DataWave');
+
+  const dynamicPlaceholder =
+    enabledHints.length > 0
+      ? `Buscar por ${enabledHints.slice(0, 4).join(', ')}...`
+      : 'Buscar en tus módulos habilitados...';
+
+  const enabledModuleBadges: Array<{ mod: string; label: string; href: string }> = [
+    { mod: 'mi-panel', label: '📊 Mi Panel 360°', href: '/mi-panel' },
+    { mod: 'aprobaciones', label: '✅ Aprobaciones / VoBo', href: '/aprobaciones' },
+    { mod: 'articulos', label: '📑 Expedientes Artículos', href: '/articulos' },
+    { mod: 'apc', label: '🧾 Pagos APC', href: '/apc' },
+    { mod: 'traducciones', label: '🌐 Traducciones ENAGO', href: '/traducciones' },
+    { mod: 'similitud', label: '🔍 Similitud Compilatio', href: '/similitud' },
+    { mod: 'books', label: '📚 Libros', href: '/books' },
+    { mod: 'journals', label: '📖 Revistas', href: '/journals' },
+    { mod: 'scopus', label: '🌍 Producción Scopus', href: '/scopus' },
+    { mod: 'docentes', label: '👥 Docentes 360°', href: '/docentes' },
+    { mod: 'reports', label: '📈 Informes', href: '/reports' },
+    { mod: 'planner', label: '📋 Planificador', href: '/planner' },
+  ].filter((m) => canModule(m.mod));
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -53,7 +88,10 @@ export default function GlobalCommandPalette() {
         const res = await fetch(`/api/command-center?q=${encodeURIComponent(q)}`, { cache: 'no-store' });
         if (res.ok) {
           const json = await res.json();
-          setResults(json.results || []);
+          const filtered = (json.results || []).filter((item: any) =>
+            item.module ? canModule(item.module) : true
+          );
+          setResults(filtered);
         }
       } finally {
         setLoading(false);
@@ -97,7 +135,7 @@ export default function GlobalCommandPalette() {
                 ref={inputRef}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Escribe cédula, nombre de docente, título de libro, ISBN, código UNISIL u OC DataWave..."
+                placeholder={dynamicPlaceholder}
                 style={{
                   flex: 1,
                   border: 'none',
@@ -120,16 +158,18 @@ export default function GlobalCommandPalette() {
               {query.trim().length < 2 ? (
                 <div style={{ padding: '18px 16px', textAlign: 'center', color: '#64748B', fontSize: '12.5px' }}>
                   <div>
-                    Busca instantáneamente entre los <strong>763 docentes</strong>, <strong>556 libros</strong>, <strong>5 revistas</strong>, pagos <strong>APC</strong>, órdenes <strong>ENAGO</strong> y compras <strong>DataWave</strong>.
+                    Busca instantáneamente únicamente dentro de <strong>tus módulos habilitados</strong>
+                    {enabledModuleBadges.length > 0
+                      ? ` (${enabledModuleBadges.map((m) => m.label.replace(/^[^\s]+\s/, '')).join(', ')})`
+                      : ''}
+                    .
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '12px' }}>
                     {[
-                      { label: '📷 Mi Perfil y Subir Foto', href: '/perfil', show: true },
-                      { label: '📊 Mi Panel 360°', href: '/mi-panel', show: hasAccess('mi-panel') },
-                      { label: '❓ Ayuda y Metodología', href: '/ayuda', show: true },
-                    ]
-                      .filter((q) => q.show)
-                      .map((quick) => (
+                      ...enabledModuleBadges.slice(0, 6).map((b) => ({ label: b.label, href: b.href })),
+                      { label: '📷 Mi Perfil y Foto', href: '/perfil' },
+                      { label: '❓ Ayuda y Metodología', href: '/ayuda' },
+                    ].map((quick) => (
                       <button
                         key={quick.href}
                         type="button"

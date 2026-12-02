@@ -295,7 +295,7 @@ export default function Sidebar() {
             }}
           >
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
-              <Search size={14} /> Buscar en todo...
+              <Search size={14} /> Buscar...
             </span>
             <kbd
               style={{
