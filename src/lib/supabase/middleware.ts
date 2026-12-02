@@ -72,6 +72,7 @@ export async function updateSession(request: NextRequest) {
 
   // If logged in and on login page, redirect to their personalized panel or dashboard
   const rolesWithoutGlobalDashboard = new Set([
+    'director',
     'investigador',
     'decano_facultad',
     'gestor_firmas',

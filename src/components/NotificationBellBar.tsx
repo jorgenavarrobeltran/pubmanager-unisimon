@@ -37,7 +37,7 @@ interface NotificationItem {
   created_at: string;
 }
 
-const APPROVAL_ROLES = new Set(['admin', 'director', 'gestor_firmas', 'coord_proyectos', 'editor_libros']);
+const APPROVAL_ROLES = new Set(['admin', 'gestor_firmas', 'coord_proyectos', 'editor_libros']);
 
 export default function NotificationBellBar() {
   const { profile, user, signOut } = useAuth();
