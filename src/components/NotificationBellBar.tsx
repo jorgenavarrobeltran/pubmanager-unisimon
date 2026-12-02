@@ -12,6 +12,7 @@ import {
   DollarSign,
   Sparkles,
   Clock,
+  HelpCircle,
   X,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
@@ -276,6 +277,28 @@ export default function NotificationBellBar() {
           )}
         </Link>
       )}
+
+      <Link
+        href="/ayuda"
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '6px',
+          padding: '6px 12px',
+          borderRadius: '999px',
+          background: '#FFFFFF',
+          border: '1px solid #CBD5E1',
+          color: '#0F172A',
+          fontSize: '12px',
+          fontWeight: 700,
+          textDecoration: 'none',
+          boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
+        }}
+        title="Centro de Ayuda, Metodología de Medición, Preguntas Frecuentes y Buzón de Retroalimentación"
+      >
+        <HelpCircle size={14} color="#09843B" />
+        Ayuda & FAQ
+      </Link>
 
       <div ref={dropdownRef} style={{ position: 'relative' }}>
         <button

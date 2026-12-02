@@ -29,6 +29,7 @@ import {
   UserCheck,
   Globe,
   Search,
+  HelpCircle,
   X,
   Check,
 } from 'lucide-react';
@@ -68,6 +69,7 @@ const iconMap: Record<string, React.ComponentType<{ size?: number }>> = {
   Sparkles,
   UserCheck,
   Globe,
+  HelpCircle,
 };
 
 // Menú explícito exclusivo para Docentes Investigadores (muestra TODOS los 7 servicios posibles con 1 clic)
@@ -85,6 +87,9 @@ const DOCENTE_NAV_ITEMS = [
   { key: 'doc-revista', label: 'Evaluar Revista', icon: 'ShieldCheck', href: '/solicitar?servicio=revista' },
   { key: 'doc-libro', label: 'Postular Libro / Cap.', icon: 'Library', href: '/solicitar?servicio=libro' },
   { key: 'doc-certificado', label: 'Solicitar Certificado', icon: 'Award', href: '/solicitar-certificado' },
+
+  { section: 'Soporte y Metodología' },
+  { key: 'doc-ayuda', label: 'Ayuda, Metodología y FAQ', icon: 'HelpCircle', href: '/ayuda' },
 ];
 
 // module key must match the key in AuthContext ACCESS_MATRIX
@@ -126,6 +131,7 @@ const NAV_ITEMS = [
   { key: 'docentes', label: 'Docentes 360° (Gastos)', icon: 'Users', href: '/docentes', module: 'docentes', badge: '360°' },
   { key: 'reports', label: 'Informes', icon: 'BarChart3', href: '/reports', module: 'reports' },
   { key: 'settings', label: 'Configuración', icon: 'Settings', href: '/settings', module: 'settings' },
+  { key: 'ayuda', label: 'Ayuda y Metodología', icon: 'HelpCircle', href: '/ayuda', alwaysVisible: true },
 ];
 
 const ROLE_LABELS: Record<string, string> = {
@@ -192,6 +198,9 @@ export default function Sidebar() {
           }
           if ('key' in item && item.key === 'solicitar-certificado' && hasAccess('certificates')) {
             return false;
+          }
+          if ('alwaysVisible' in item && item.alwaysVisible) {
+            return true;
           }
           if ('module' in item && item.module) {
             return hasAccess(item.module);
