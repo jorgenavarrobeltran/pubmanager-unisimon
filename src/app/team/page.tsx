@@ -44,7 +44,7 @@ import {
 } from 'lucide-react';
 
 type ActiveTab = 'rendimiento' | 'metas_sla' | 'facultades' | 'organigrama' | 'credenciales';
-type CohortFilter = 'operativo' | 'coeditores' | 'liderazgo' | 'directivos' | 'editores_jefe' | 'apoyo_aliado' | 'todos';
+type CohortFilter = 'operativo' | 'coeditores' | 'liderazgo' | 'directivos' | 'editores_jefe' | 'todos';
 
 const copShort = (n: number) => {
   if (!n) return '$0';
@@ -142,7 +142,6 @@ export default function TeamPerformancePage() {
       if (cohortFilter === 'liderazgo' && m.groupKind !== 'liderazgo_publicaciones') return false;
       if (cohortFilter === 'directivos' && m.groupKind !== 'directivo_institucional') return false;
       if (cohortFilter === 'editores_jefe' && m.groupKind !== 'editor_jefe_revista') return false;
-      if (cohortFilter === 'apoyo_aliado' && m.groupKind !== 'apoyo_aliado') return false;
       if (q) {
         const hay = `${m.canonicalName} ${m.positionTitle} ${m.assignedFaculty || ''} ${m.journalInfo?.name || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -669,8 +668,7 @@ export default function TeamPerformancePage() {
                     <option value="liderazgo">Jefatura, Proyectos y Firmas ({activeMembers.filter(m => m.groupKind === 'liderazgo_publicaciones').length})</option>
                     <option value="directivos">Directivos Institucionales ({activeMembers.filter(m => m.groupKind === 'directivo_institucional').length})</option>
                     <option value="editores_jefe">Editores en Jefe de Revistas ({activeMembers.filter(m => m.groupKind === 'editor_jefe_revista').length})</option>
-                    <option value="apoyo_aliado">Aliados Metri-K y Biblioteca ({activeMembers.filter(m => m.groupKind === 'apoyo_aliado').length})</option>
-                    <option value="todos">Todo el Equipo, Directivos y Aliados ({activeMembers.length})</option>
+                    <option value="todos">Todo el Equipo y Directivos ({activeMembers.length})</option>
                   </select>
                 </div>
               </div>
@@ -866,11 +864,9 @@ export default function TeamPerformancePage() {
                               </div>
                             ) : (
                               <span style={{ fontSize: '11px', color: '#64748B' }}>
-                                {m.groupKind === 'apoyo_aliado'
-                                  ? 'Apoyo Aliado (Metri-K / Biblio.)'
-                                  : m.groupKind === 'editor_jefe_revista'
-                                    ? 'Editor(a) en Jefe'
-                                    : 'Rol Directivo/Coord.'}
+                                {m.groupKind === 'editor_jefe_revista'
+                                  ? 'Editor(a) en Jefe'
+                                  : 'Rol Directivo/Coord.'}
                               </span>
                             )}
                           </td>
@@ -1013,9 +1009,9 @@ export default function TeamPerformancePage() {
               { title: 'Equipo Operativo: Coeditores de Revistas, Gestores por Facultad, Juan Fernando y Sharon', kind: 'equipo_operativo' },
               { title: 'Editores en Jefe de las 5 Revistas Científicas Institucionales', kind: 'editor_jefe_revista' },
               { title: 'Vicerrectoría y Dirección de Investigación', kind: 'directivo_institucional' },
-              { title: 'Equipo Aliado Transversal: Metri-K (Vicerrectoría) y Biblioteca', kind: 'apoyo_aliado' },
             ].map(sec => {
               const list = activeMembers.filter(m => m.groupKind === sec.kind);
+              if (list.length === 0) return null;
               return (
                 <div key={sec.kind}>
                   <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A', marginBottom: '12px', paddingBottom: '6px', borderBottom: '2px solid #E2E8F0' }}>
