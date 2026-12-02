@@ -1,7 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { elsevierFetchJson } from './liveDataEngine';
 
-export const UNISIMON_SCOPUS_AFID = '60105372';
+export const UNISIMON_SCOPUS_AFID = '60106970';
+export const UNISIMON_SCOPUS_AFIDS = ['60106970', '60112687', '60105372'];
 export const UNISIMON_OPENALEX_INST_ID = 'I4210132036';
 export const UNISIMON_ROR = 'https://ror.org/02njbw696';
 
@@ -67,6 +68,8 @@ export function isUnisimonColombiaAffiliationText(raw?: string | null): boolean 
     n.includes('universidad simon bolivar') ||
     n.includes('simon bolivar university') ||
     n.includes('unisimon') ||
+    n.includes('60106970') ||
+    n.includes('60112687') ||
     n.includes('60105372') ||
     (n.includes('ciencias de la vida') && n.includes('barranquilla')) ||
     n.includes('macondolab')
@@ -140,15 +143,32 @@ export function doesAuthorNameMatchResearcher(
   if (!candNorm) return false;
   const { firstTokens, lastTokens } = extractResearcherTokens(researcherName, legalName);
   const primaryLast = lastTokens[0];
-  if (!primaryLast || !candNorm.includes(primaryLast)) return false;
-
-  // Check either second surname match OR first name / first initial match
-  if (lastTokens[1] && candNorm.includes(lastTokens[1])) return true;
+  const secondLast = lastTokens[1];
   const firstMain = firstTokens[0];
-  if (!firstMain) return true;
-  if (candNorm.includes(firstMain)) return true;
   const candParts = candNorm.split(' ');
-  return candParts.some((p) => p.length === 1 && p === firstMain[0]);
+
+  if (primaryLast && candNorm.includes(primaryLast)) {
+    if (secondLast && candNorm.includes(secondLast)) return true;
+    if (!firstMain) return true;
+    if (candNorm.includes(firstMain)) return true;
+    return candParts.some((p) => p.length === 1 && p === firstMain[0]);
+  }
+
+  // Anglo-American parser fallback: second Hispanic surname used as sole surname (e.g. "Nataly Galan Freyle" -> "Freyle, N.G." / "NG Freyle" / "Nataly Freyle")
+  if (secondLast && secondLast.length >= 4 && candParts.includes(secondLast) && firstMain) {
+    if (candParts.includes(firstMain)) return true;
+    const expectedDoubleInit = `${firstMain[0]}${primaryLast ? primaryLast[0] : ''}`;
+    if (expectedDoubleInit.length === 2 && candParts.includes(expectedDoubleInit)) return true;
+    if (
+      primaryLast &&
+      candParts.some((p) => p === firstMain[0]) &&
+      candParts.some((p) => p === primaryLast[0])
+    ) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 function extractScholarUserId(scholarUrl?: string | null): string | null {
@@ -160,51 +180,60 @@ function extractScholarUserId(scholarUrl?: string | null): string | null {
 async function fetchScholarPublicTitlesSafe(scholarUrl?: string | null): Promise<Array<{ title: string; year: number | null }>> {
   const userId = extractScholarUserId(scholarUrl);
   if (!userId) return [];
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6500);
-    const res = await fetch(
-      `https://scholar.google.com/citations?user=${encodeURIComponent(userId)}&hl=es&cstart=0&pagesize=100`,
-      {
+  const seenTitles = new Set<string>();
+  const items: Array<{ title: string; year: number | null }> = [];
+
+  // Query sortby=pubdate FIRST (so newest 2026+ 0-citation works are always captured), then default citation order
+  const urls = [
+    `https://scholar.google.com/citations?user=${encodeURIComponent(userId)}&hl=es&view_op=list_works&sortby=pubdate&cstart=0&pagesize=100`,
+    `https://scholar.google.com/citations?user=${encodeURIComponent(userId)}&hl=es&cstart=0&pagesize=100`,
+  ];
+
+  for (const url of urls) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5500);
+      const res = await fetch(url, {
         headers: {
           'User-Agent': 'Mozilla/5.0 (compatible; PubManagerAcademicSync/1.0)',
           'Accept-Language': 'es-CO,es;q=0.9,en;q=0.8',
         },
         signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (!res.ok) break;
+      const html = await res.text();
+      // Strict behavioral guard: if Google presents any CAPTCHA or bot block, stop immediately and never bypass
+      if (/captcha|unusual traffic|recaptcha|g-recaptcha/i.test(html)) {
+        break;
       }
-    );
-    clearTimeout(timer);
-    if (!res.ok) return [];
-    const html = await res.text();
-    // Strict behavioral guard: if Google presents any CAPTCHA or bot block, stop immediately and never bypass
-    if (/captcha|unusual traffic|recaptcha|g-recaptcha/i.test(html)) {
-      return [];
-    }
-    const items: Array<{ title: string; year: number | null }> = [];
-    const rowRegex = /<tr class="gsc_a_tr">([\s\S]*?)<\/tr>/g;
-    let m: RegExpExecArray | null;
-    while ((m = rowRegex.exec(html)) !== null) {
-      const block = m[1];
-      const titleM = block.match(/class="gsc_a_at"[^>]*>([\s\S]*?)<\/a>/);
-      const yearM =
-        block.match(/class="gsc_a_h gsc_a_hc gs_ibl">(\d{4})<\/span>/) ||
-        block.match(/class="gsc_a_y"[^>]*><span[^>]*>(\d{4})<\/span>/);
-      if (titleM?.[1]) {
-        const cleanTitle = titleM[1]
-          .replace(/<[^>]+>/g, '')
-          .replace(/&#39;/g, "'")
-          .replace(/&amp;/g, '&')
-          .replace(/&quot;/g, '"')
-          .trim();
-        if (cleanTitle.length >= 8) {
-          items.push({ title: cleanTitle, year: yearM ? Number(yearM[1]) : null });
+      const rowRegex = /<tr class="gsc_a_tr">([\s\S]*?)<\/tr>/g;
+      let m: RegExpExecArray | null;
+      while ((m = rowRegex.exec(html)) !== null) {
+        const block = m[1];
+        const titleM = block.match(/class="gsc_a_at"[^>]*>([\s\S]*?)<\/a>/);
+        const yearM =
+          block.match(/class="gsc_a_h gsc_a_hc gs_ibl">(\d{4})<\/span>/) ||
+          block.match(/class="gsc_a_y"[^>]*><span[^>]*>(\d{4})<\/span>/);
+        if (titleM?.[1]) {
+          const cleanTitle = titleM[1]
+            .replace(/<[^>]+>/g, '')
+            .replace(/&#39;/g, "'")
+            .replace(/&amp;/g, '&')
+            .replace(/&quot;/g, '"')
+            .trim();
+          const normKey = normalizeTextPlain(cleanTitle);
+          if (cleanTitle.length >= 8 && normKey && !seenTitles.has(normKey)) {
+            seenTitles.add(normKey);
+            items.push({ title: cleanTitle, year: yearM ? Number(yearM[1]) : null });
+          }
         }
       }
+    } catch {
+      break;
     }
-    return items;
-  } catch {
-    return [];
   }
+  return items;
 }
 
 async function fetchJsonSafe(url: string, timeoutMs = 8000): Promise<any | null> {
@@ -391,8 +420,35 @@ export async function syncResearcherUnisimonProduction(params: {
   }
 
   // 4. Query Elsevier Scopus API:
+  //    (0) Direct Scopus Author Search by Hispanic surname variants + Unisimón AF-IDs (60106970 / 60112687) to catch split AU-IDs (e.g. second surname indexed as sole surname)
   //    (A) Direct query for known AU-IDs + ORCID strictly affiliated with Unisimón Colombia
   //    (B) DOI-Bridge query for all DOIs found in OpenAlex Unisimón to discover hidden Scopus EIDs & orphan AU-IDs!
+  const newlyDiscoveredScopusIds: string[] = [];
+  const scopusAfClause = `(AF-ID(60106970) OR AF-ID(60112687) OR (AFFIL("Universidad Simon Bolivar") AND AFFILCOUNTRY(Colombia)))`;
+
+  if (lastTokens.length > 0 && firstTokens[0]) {
+    const surnameClause = Array.from(new Set(lastTokens))
+      .map((ln) => `AUTHLASTNAME(${ln})`)
+      .join(' OR ');
+    const auSearchQuery = `(${surnameClause}) AND AUTHFIRST(${firstTokens[0]}) AND ${scopusAfClause}`;
+    const auSearchRes = await elsevierFetchJson(
+      `https://api.elsevier.com/content/search/author?query=${encodeURIComponent(auSearchQuery)}&count=20`
+    );
+    if (auSearchRes.ok) {
+      for (const cand of auSearchRes.data?.['search-results']?.entry || []) {
+        const auid = String(cand?.['dc:identifier'] || '').replace(/\D/g, '');
+        const pref = cand?.['preferred-name'] || {};
+        const fullPref = `${pref['given-name'] || ''} ${pref.surname || ''}`.trim();
+        if (auid.length >= 6 && doesAuthorNameMatchResearcher(fullPref, docente.name, docente.legal_name)) {
+          if (!knownScopusIds.has(auid)) {
+            knownScopusIds.add(auid);
+            newlyDiscoveredScopusIds.push(auid);
+          }
+        }
+      }
+    }
+  }
+
   const scopusEntriesByEid = new Map<string, any>();
 
   const idClauses: string[] = [];
@@ -400,7 +456,7 @@ export async function syncResearcherUnisimonProduction(params: {
   if (cleanOrcid) idClauses.push(`ORCID(${cleanOrcid})`);
 
   if (idClauses.length > 0) {
-    const scopusUsbQuery = `(${idClauses.join(' OR ')}) AND (AF-ID(${UNISIMON_SCOPUS_AFID}) OR (AFFIL("Universidad Simon Bolivar") AND AFFILCOUNTRY(Colombia)))`;
+    const scopusUsbQuery = `(${idClauses.join(' OR ')}) AND ${scopusAfClause}`;
     let start = 0;
     while (start < 100) {
       const res = await elsevierFetchJson(
@@ -431,8 +487,6 @@ export async function syncResearcherUnisimonProduction(params: {
         .filter((d): d is string => Boolean(d) && !seenScopusDois.has(d!))
     )
   );
-
-  const newlyDiscoveredScopusIds: string[] = [];
 
   for (let i = 0; i < candidateDois.length; i += 15) {
     const batch = candidateDois.slice(i, i + 15);
@@ -466,7 +520,7 @@ export async function syncResearcherUnisimonProduction(params: {
 
   // If we discovered brand-new Scopus AU-IDs via the DOI bridge, fetch any extra Unisimón Scopus papers under those new IDs!
   if (newlyDiscoveredScopusIds.length > 0) {
-    const extraQuery = `(${newlyDiscoveredScopusIds.map((id) => `AU-ID(${id})`).join(' OR ')}) AND (AF-ID(${UNISIMON_SCOPUS_AFID}) OR (AFFIL("Universidad Simon Bolivar") AND AFFILCOUNTRY(Colombia)))`;
+    const extraQuery = `(${newlyDiscoveredScopusIds.map((id) => `AU-ID(${id})`).join(' OR ')}) AND ${scopusAfClause}`;
     const extraRes = await elsevierFetchJson(
       `https://api.elsevier.com/content/search/scopus?query=${encodeURIComponent(extraQuery)}&count=25`
     );
@@ -641,6 +695,16 @@ export async function syncResearcherUnisimonProduction(params: {
     await admin
       .from('researcher_verified_works')
       .upsert(payload, { onConflict: 'doc_id,work_key' });
+
+    // Remove stale non_scopus_unisimon rows whose DOI has now graduated into scopus_unisimon
+    if (scopusDois.size > 0) {
+      await admin
+        .from('researcher_verified_works')
+        .delete()
+        .eq('doc_id', docId)
+        .eq('category', 'non_scopus_unisimon')
+        .in('doi', Array.from(scopusDois));
+    }
   }
 
   return {
@@ -755,9 +819,9 @@ export async function verifyAndIncludeWorkForResearcher(params: {
     const afName = String(af?.affilname || af?.['affiliation-name'] || '');
     const afCountry = String(af?.['affiliation-country'] || '');
     if (afName) detectedAffiliations.add(`${afName}${afCountry ? ` (${afCountry})` : ''}`);
-    if (afid === UNISIMON_SCOPUS_AFID || isUnisimonColombiaAffiliationText(`${afName} ${afCountry}`)) {
+    if (UNISIMON_SCOPUS_AFIDS.includes(afid) || isUnisimonColombiaAffiliationText(`${afName} ${afCountry}`)) {
       unisimonVerified = true;
-      affiliationEvidence = afid === UNISIMON_SCOPUS_AFID ? `Scopus AF-ID ${UNISIMON_SCOPUS_AFID} (Universidad Simón Bolívar)` : `Scopus Filiación: ${afName}`;
+      affiliationEvidence = UNISIMON_SCOPUS_AFIDS.includes(afid) ? `Scopus AF-ID ${afid} (Universidad Simón Bolívar)` : `Scopus Filiación: ${afName}`;
     }
   }
 
