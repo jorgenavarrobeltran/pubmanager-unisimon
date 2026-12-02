@@ -35,6 +35,7 @@ import {
   Sparkles,
   CheckCircle2,
   Library,
+  Calendar,
 } from 'lucide-react';
 
 const PAGE_SIZE = 20;
@@ -60,6 +61,138 @@ const fmtMillions = (n: number) => {
   return `$${Math.round(n / 1_000).toLocaleString('es-CO')}K`;
 };
 
+function extractItemYear(raw: unknown): string | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'number' && raw >= 1990 && raw <= 2100) return String(raw);
+  const m = String(raw).match(/(19\d{2}|20\d{2})/);
+  return m ? m[1] : null;
+}
+
+function projectDocenteToYear(d: any, yearFilter: string): any {
+  if (yearFilter === 'all') return d;
+
+  const apcItems = (d.apc?.items || []).filter((i: any) => extractItemYear(i.year) === yearFilter);
+  const apcPaidCOP = apcItems.filter((i: any) => !i.isProjected).reduce((s: number, i: any) => s + (Number(i.cop) || 0), 0);
+  const apcProjCOP = apcItems.filter((i: any) => i.isProjected).reduce((s: number, i: any) => s + (Number(i.cop) || 0), 0);
+  const apcTotalCOP = apcPaidCOP + apcProjCOP;
+  const apcScopusCount = apcItems.filter((i: any) => i.inScopus).length;
+  const apcCitations = apcItems.reduce((s: number, i: any) => s + (Number(i.citations) || 0), 0);
+  const apcQ1 = apcItems.filter((i: any) => i.quartile === 'Q1').length;
+  const apcQ2 = apcItems.filter((i: any) => i.quartile === 'Q2').length;
+
+  const transItems = (d.translations?.items || []).filter((i: any) => extractItemYear(i.year) === yearFilter);
+  const transWords = transItems.reduce((s: number, i: any) => s + (Number(i.words) || 0), 0);
+  const transUSD = Math.round(transItems.reduce((s: number, i: any) => s + (Number(i.usd) || 0), 0) * 100) / 100;
+  const transCOP = transItems.reduce((s: number, i: any) => s + (Number(i.cop) || 0), 0);
+
+  const bookItems = (d.books?.items || []).filter((i: any) => extractItemYear(i.year) === yearFilter);
+  const booksProRataCOP = bookItems.reduce((s: number, i: any) => s + (Number(i.proRataCostCOP) || 0), 0);
+  const booksTotalObrasCOP = bookItems.reduce((s: number, i: any) => s + (Number(i.totalBookCostCOP) || 0), 0);
+  const asAuthor = bookItems.filter((i: any) =>
+    Array.isArray(i.roles) ? i.roles.some((r: string) => /autor/i.test(r)) : true
+  ).length;
+  const asEditorCompiler = bookItems.filter(
+    (i: any) => Array.isArray(i.roles) && i.roles.some((r: string) => /editor|compilador/i.test(r))
+  ).length;
+
+  const artItems = (d.articulos?.items || []).filter((i: any) => extractItemYear(i.year) === yearFilter);
+  const simItems = (d.similitud?.items || []).filter((i: any) => extractItemYear(i.year) === yearFilter);
+  const simAvg =
+    simItems.length > 0
+      ? Math.round((simItems.reduce((s: number, x: any) => s + (Number(x.similarityPct) || 0), 0) / simItems.length) * 100) / 100
+      : null;
+  const mentItems = (d.mentorias?.items || []).filter((i: any) => extractItemYear(i.date) === yearFilter);
+  const certItems = (d.certificados?.items || []).filter((i: any) => extractItemYear(i.date) === yearFilter);
+  const jornItems = (d.jornadas?.items || []).filter((i: any) => extractItemYear(i.editionId) === yearFilter);
+
+  const activeModulesCount =
+    (apcItems.length > 0 ? 1 : 0) +
+    (transItems.length > 0 ? 1 : 0) +
+    (bookItems.length > 0 ? 1 : 0) +
+    (artItems.length > 0 ? 1 : 0) +
+    (simItems.length > 0 ? 1 : 0) +
+    (mentItems.length > 0 ? 1 : 0) +
+    (certItems.length > 0 ? 1 : 0) +
+    (jornItems.length > 0 ? 1 : 0);
+
+  const investmentCOP = apcTotalCOP + transCOP + booksProRataCOP;
+  const totalProducts = apcItems.length + transItems.length + bookItems.length;
+
+  return {
+    ...d,
+    apc: {
+      ...d.apc,
+      count: apcItems.length,
+      paidCOP: apcPaidCOP,
+      projectedCOP: apcProjCOP,
+      totalCOP: apcTotalCOP,
+      q1: apcQ1,
+      q2: apcQ2,
+      scopusCount: apcScopusCount,
+      citations: apcCitations,
+      items: apcItems,
+    },
+    translations: {
+      ...d.translations,
+      count: transItems.length,
+      words: transWords,
+      totalUSD: transUSD,
+      totalCOP: transCOP,
+      items: transItems,
+    },
+    books: {
+      ...d.books,
+      count: bookItems.length,
+      asAuthor,
+      asEditorCompiler,
+      proRataCostCOP: booksProRataCOP,
+      totalObrasCostCOP: booksTotalObrasCOP,
+      items: bookItems,
+    },
+    articulos: {
+      ...d.articulos,
+      count: artItems.length,
+      items: artItems,
+    },
+    similitud: {
+      ...d.similitud,
+      count: simItems.length,
+      avgSimilarityPct: simAvg,
+      items: simItems,
+    },
+    mentorias: {
+      ...d.mentorias,
+      count: mentItems.length,
+      items: mentItems,
+    },
+    certificados: {
+      ...d.certificados,
+      count: certItems.length,
+      items: certItems,
+    },
+    jornadas: {
+      ...d.jornadas,
+      count: jornItems.length,
+      certifiedCount: jornItems.filter((j: any) => j.certified).length,
+      items: jornItems,
+    },
+    totals: {
+      ...d.totals,
+      investmentCOP,
+      totalInvestmentCOP: investmentCOP,
+      apcCOP: apcTotalCOP,
+      translationsCOP: transCOP,
+      translationsUSD: transUSD,
+      booksProRataCOP,
+      booksTotalObrasCOP,
+      totalProducts,
+      scopusIndexedApc: apcScopusCount,
+      scopusCitationsApc: apcCitations,
+      activeModulesCount,
+    },
+  };
+}
+
 export default function Docentes360Page() {
   const [masterData, setMasterData] = useState<any>(() =>
     readInstantClientCache('docentes-360') || {
@@ -84,6 +217,7 @@ export default function Docentes360Page() {
 
   // Filters
   const [searchTerm, setSearchTerm] = useState('');
+  const [selectedYear, setSelectedYear] = useState('all');
   const [selectedFaculty, setSelectedFaculty] = useState('all');
   const [selectedCampus, setSelectedCampus] = useState('all');
   const [selectedService, setSelectedService] = useState('con_actividad');
@@ -112,10 +246,37 @@ export default function Docentes360Page() {
 
   const allDocentes: any[] = useMemo(() => masterData?.docentes || [], [masterData]);
 
+  const availableYears: string[] = useMemo(() => {
+    const yrs = new Set<string>(['2026', '2025', '2024', '2023']);
+    for (const d of allDocentes) {
+      for (const i of d.apc?.items || []) { const y = extractItemYear(i.year); if (y) yrs.add(y); }
+      for (const i of d.translations?.items || []) { const y = extractItemYear(i.year); if (y) yrs.add(y); }
+      for (const i of d.books?.items || []) { const y = extractItemYear(i.year); if (y) yrs.add(y); }
+      for (const i of d.articulos?.items || []) { const y = extractItemYear(i.year); if (y) yrs.add(y); }
+      for (const i of d.similitud?.items || []) { const y = extractItemYear(i.year); if (y) yrs.add(y); }
+      for (const i of d.mentorias?.items || []) { const y = extractItemYear(i.date); if (y) yrs.add(y); }
+      for (const i of d.certificados?.items || []) { const y = extractItemYear(i.date); if (y) yrs.add(y); }
+      for (const i of d.jornadas?.items || []) { const y = extractItemYear(i.editionId); if (y) yrs.add(y); }
+    }
+    return Array.from(yrs)
+      .filter((y) => Number(y) >= 2000 && Number(y) <= 2030)
+      .sort((a, b) => Number(b) - Number(a));
+  }, [allDocentes]);
+
+  const yearScopedDocentes: any[] = useMemo(
+    () => allDocentes.map((d) => projectDocenteToYear(d, selectedYear)),
+    [allDocentes, selectedYear]
+  );
+
+  const activeCountInYear = useMemo(
+    () => yearScopedDocentes.filter((d) => (d.totals?.activeModulesCount || 0) > 0).length,
+    [yearScopedDocentes]
+  );
+
   const filteredDocentes = useMemo(() => {
     const qTokens = normText(searchTerm).split(' ').filter(Boolean);
 
-    const filtered = allDocentes.filter(d => {
+    const filtered = yearScopedDocentes.filter(d => {
       if (selectedFaculty !== 'all' && d.faculty !== selectedFaculty) return false;
       if (selectedCampus !== 'all' && d.campus !== selectedCampus) return false;
 
@@ -158,11 +319,11 @@ export default function Docentes360Page() {
       if (sortBy === 'citas') return (b.apc?.citations || 0) - (a.apc?.citations || 0);
       return String(a.name || '').localeCompare(String(b.name || ''), 'es');
     });
-  }, [allDocentes, searchTerm, selectedFaculty, selectedCampus, selectedService, sortBy]);
+  }, [yearScopedDocentes, searchTerm, selectedFaculty, selectedCampus, selectedService, sortBy]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, selectedFaculty, selectedCampus, selectedService, sortBy]);
+  }, [searchTerm, selectedYear, selectedFaculty, selectedCampus, selectedService, sortBy]);
 
   const totalPages = Math.ceil(filteredDocentes.length / PAGE_SIZE) || 1;
   const paginatedDocentes = useMemo(() => {
@@ -355,49 +516,112 @@ export default function Docentes360Page() {
         </div>
       </div>
 
-      {/* ─── TOP ACTION BAR & TABS ─── */}
+      {/* ─── TOP ACTION BAR, TABS & GLOBAL YEAR FILTER ─── */}
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '14px', marginBottom: '20px' }}>
-        <div style={{ display: 'flex', background: 'var(--gray-100)', padding: '4px', borderRadius: '12px', gap: '4px' }}>
-          <button
-            type="button"
-            onClick={() => setActiveTab('directorio')}
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px' }}>
+          <div style={{ display: 'flex', background: 'var(--gray-100)', padding: '4px', borderRadius: '12px', gap: '4px' }}>
+            <button
+              type="button"
+              onClick={() => setActiveTab('directorio')}
+              style={{
+                padding: '8px 18px',
+                borderRadius: '9px',
+                border: 'none',
+                cursor: 'pointer',
+                fontSize: '13px',
+                fontWeight: 700,
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                background: activeTab === 'directorio' ? 'white' : 'transparent',
+                color: activeTab === 'directorio' ? '#09843B' : 'var(--gray-600)',
+                boxShadow: activeTab === 'directorio' ? '0 2px 8px rgba(0,0,0,0.08)' : 'none',
+              }}
+            >
+              <Users size={16} /> Directorio y Gastos por Docente ({filteredDocentes.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('analitica')}
+              style={{
+                padding: '8px 18px',
+                borderRadius: '9px',
+                border: 'none',
+                cursor: 'pointer',
+                fontSize: '13px',
+                fontWeight: 700,
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                background: activeTab === 'analitica' ? 'white' : 'transparent',
+                color: activeTab === 'analitica' ? '#09843B' : 'var(--gray-600)',
+                boxShadow: activeTab === 'analitica' ? '0 2px 8px rgba(0,0,0,0.08)' : 'none',
+              }}
+            >
+              <Building2 size={16} /> Analítica por Facultad y Top Inversión
+            </button>
+          </div>
+
+          {/* Selector Global de Año (aplica tanto al Directorio como a Analítica por Facultad) */}
+          <div
             style={{
-              padding: '8px 18px',
-              borderRadius: '9px',
-              border: 'none',
-              cursor: 'pointer',
-              fontSize: '13px',
-              fontWeight: 700,
-              display: 'flex',
+              display: 'inline-flex',
               alignItems: 'center',
-              gap: '8px',
-              background: activeTab === 'directorio' ? 'white' : 'transparent',
-              color: activeTab === 'directorio' ? '#09843B' : 'var(--gray-600)',
-              boxShadow: activeTab === 'directorio' ? '0 2px 8px rgba(0,0,0,0.08)' : 'none',
+              gap: '6px',
+              background: 'white',
+              padding: '5px 8px 5px 12px',
+              borderRadius: '12px',
+              border: selectedYear !== 'all' ? '1.5px solid #09843B' : '1px solid var(--gray-200)',
+              boxShadow: '0 2px 8px rgba(0,0,0,0.04)',
             }}
           >
-            <Users size={16} /> Directorio y Gastos por Docente ({filteredDocentes.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('analitica')}
-            style={{
-              padding: '8px 18px',
-              borderRadius: '9px',
-              border: 'none',
-              cursor: 'pointer',
-              fontSize: '13px',
-              fontWeight: 700,
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              background: activeTab === 'analitica' ? 'white' : 'transparent',
-              color: activeTab === 'analitica' ? '#09843B' : 'var(--gray-600)',
-              boxShadow: activeTab === 'analitica' ? '0 2px 8px rgba(0,0,0,0.08)' : 'none',
-            }}
-          >
-            <Building2 size={16} /> Analítica por Facultad y Top Inversión
-          </button>
+            <Calendar size={15} color="#09843B" />
+            <span style={{ fontSize: '12px', fontWeight: 800, color: '#334155' }}>Año:</span>
+            {(['all', '2026', '2025', '2024'] as const).map((yr) => {
+              const active = selectedYear === yr;
+              return (
+                <button
+                  key={yr}
+                  type="button"
+                  onClick={() => setSelectedYear(yr)}
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontSize: '12px',
+                    fontWeight: 800,
+                    background: active ? '#09843B' : '#F1F5F9',
+                    color: active ? 'white' : '#475569',
+                  }}
+                >
+                  {yr === 'all' ? 'Todos' : yr}
+                </button>
+              );
+            })}
+            <select
+              value={selectedYear}
+              onChange={(e) => setSelectedYear(e.target.value)}
+              aria-label="Seleccionar cualquier año"
+              style={{
+                padding: '4px 8px',
+                borderRadius: '8px',
+                border: '1px solid #CBD5E1',
+                fontSize: '12px',
+                fontWeight: 700,
+                color: '#0F172A',
+                background: '#F8FAFC',
+                cursor: 'pointer',
+              }}
+            >
+              <option value="all">Histórico completo</option>
+              {availableYears.map((y) => (
+                <option key={y} value={y}>
+                  Año {y}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         <button
@@ -406,7 +630,7 @@ export default function Docentes360Page() {
             exportDocentes360ToExcel(
               filteredDocentes,
               masterData?.summary,
-              `${selectedFaculty === 'all' ? 'Todas las Facultades' : selectedFaculty} | Servicio: ${selectedService}`
+              `Año: ${selectedYear === 'all' ? 'Histórico Completo' : selectedYear} | ${selectedFaculty === 'all' ? 'Todas las Facultades' : selectedFaculty} | Servicio: ${selectedService}`
             )
           }
           style={{
@@ -431,7 +655,7 @@ export default function Docentes360Page() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(225px, 1fr))', gap: '16px', marginBottom: '22px' }}>
         <div style={{ background: 'white', borderRadius: '16px', padding: '18px 20px', border: '1px solid var(--gray-200)', borderLeft: '4px solid #09843B' }}>
           <div style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--gray-500)', textTransform: 'uppercase' }}>
-            Inversión Nominal Acumulada
+            Inversión Nominal {selectedYear === 'all' ? 'Acumulada' : `(${selectedYear})`}
           </div>
           <div style={{ fontSize: '24px', fontWeight: 800, color: '#09843B', marginTop: '4px' }}>
             {fmtMillions(kpis.invTotal)} <span style={{ fontSize: '12px', fontWeight: 600 }}>COP</span>
@@ -443,7 +667,7 @@ export default function Docentes360Page() {
 
         <div style={{ background: 'white', borderRadius: '16px', padding: '18px 20px', border: '1px solid var(--gray-200)', borderLeft: '4px solid #0284C7' }}>
           <div style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--gray-500)', textTransform: 'uppercase' }}>
-            Pagos APC y Retorno Scopus
+            Pagos APC y Retorno Scopus {selectedYear !== 'all' ? `(${selectedYear})` : ''}
           </div>
           <div style={{ fontSize: '24px', fontWeight: 800, color: '#0284C7', marginTop: '4px' }}>
             {fmtMillions(kpis.apcCOP)} <span style={{ fontSize: '12px', fontWeight: 600 }}>({kpis.apcPapers} art.)</span>
@@ -455,7 +679,7 @@ export default function Docentes360Page() {
 
         <div style={{ background: 'white', borderRadius: '16px', padding: '18px 20px', border: '1px solid var(--gray-200)', borderLeft: '4px solid #4F46E5' }}>
           <div style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--gray-500)', textTransform: 'uppercase' }}>
-            Traducciones Nominales ENAGO
+            Traducciones ENAGO {selectedYear !== 'all' ? `(${selectedYear})` : 'Nominales'}
           </div>
           <div style={{ fontSize: '24px', fontWeight: 800, color: '#4F46E5', marginTop: '4px' }}>
             {fmtMillions(kpis.tradCOP)} <span style={{ fontSize: '12px', fontWeight: 600 }}>({kpis.translationsCount} ord.)</span>
@@ -467,7 +691,7 @@ export default function Docentes360Page() {
 
         <div style={{ background: 'white', borderRadius: '16px', padding: '18px 20px', border: '1px solid var(--gray-200)', borderLeft: '4px solid #D97706' }}>
           <div style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--gray-500)', textTransform: 'uppercase' }}>
-            Libros Unisimón y Acompañamiento
+            Libros Unisimón y Acompañamiento {selectedYear !== 'all' ? `(${selectedYear})` : ''}
           </div>
           <div style={{ fontSize: '24px', fontWeight: 800, color: '#D97706', marginTop: '4px' }}>
             {kpis.bookParticipations.toLocaleString('es-CO')} <span style={{ fontSize: '12px', fontWeight: 600 }}>autorías libros</span>
@@ -511,6 +735,17 @@ export default function Docentes360Page() {
             </div>
 
             <select
+              value={selectedYear}
+              onChange={e => setSelectedYear(e.target.value)}
+              style={{ padding: '8px 12px', borderRadius: '10px', border: selectedYear !== 'all' ? '1.5px solid #09843B' : '1px solid var(--gray-300)', fontSize: '13px', fontWeight: selectedYear !== 'all' ? 700 : 500, background: selectedYear !== 'all' ? '#ECFDF5' : 'white' }}
+            >
+              <option value="all">Todos los Años (Histórico)</option>
+              {availableYears.map(y => (
+                <option key={y} value={y}>Año {y}</option>
+              ))}
+            </select>
+
+            <select
               value={selectedFaculty}
               onChange={e => setSelectedFaculty(e.target.value)}
               style={{ padding: '8px 12px', borderRadius: '10px', border: '1px solid var(--gray-300)', fontSize: '13px', background: 'white' }}
@@ -536,7 +771,9 @@ export default function Docentes360Page() {
               onChange={e => setSelectedService(e.target.value)}
               style={{ padding: '8px 12px', borderRadius: '10px', border: '1px solid var(--gray-300)', fontSize: '13px', background: 'white' }}
             >
-              <option value="con_actividad">Con Producción / Servicios (602)</option>
+              <option value="con_actividad">
+                Con Producción / Servicios{selectedYear !== 'all' ? ` en ${selectedYear}` : ''} ({activeCountInYear})
+              </option>
               <option value="all">Directorio Completo ({allDocentes.length})</option>
               <option value="con_inversion">Con Gasto Financiero (&gt; $0 COP)</option>
               <option value="apc">Con Pagos APC</option>
@@ -759,11 +996,74 @@ export default function Docentes360Page() {
       {/* ─── TAB 2: FACULTY ANALYTICS & TOP 12 INVESTMENT PODIUM ─── */}
       {activeTab === 'analitica' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
+          {/* Barra de Filtros en Analítica por Facultad (Año, Sede y Servicio) */}
+          <div
+            style={{
+              background: 'white',
+              borderRadius: '16px',
+              border: '1px solid var(--gray-200)',
+              padding: '14px 20px',
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '12px',
+            }}
+          >
+            <div style={{ fontSize: '13px', fontWeight: 700, color: '#334155', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Calendar size={16} color="#09843B" />
+              <span>
+                Analítica consolidada:{' '}
+                <strong style={{ color: '#09843B' }}>
+                  {selectedYear === 'all' ? 'Histórico Acumulado (Todos los años)' : `Año ${selectedYear}`}
+                </strong>
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
+              <select
+                value={selectedYear}
+                onChange={(e) => setSelectedYear(e.target.value)}
+                style={{ padding: '7px 12px', borderRadius: '10px', border: selectedYear !== 'all' ? '1.5px solid #09843B' : '1px solid var(--gray-300)', fontSize: '12.5px', fontWeight: 700, background: selectedYear !== 'all' ? '#ECFDF5' : 'white' }}
+              >
+                <option value="all">Año: Todos (Histórico)</option>
+                {availableYears.map((y) => (
+                  <option key={y} value={y}>
+                    Año {y}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={selectedCampus}
+                onChange={(e) => setSelectedCampus(e.target.value)}
+                style={{ padding: '7px 12px', borderRadius: '10px', border: '1px solid var(--gray-300)', fontSize: '12.5px', background: 'white' }}
+              >
+                <option value="all">Ambas Sedes</option>
+                <option value="Barranquilla">Barranquilla</option>
+                <option value="Cúcuta">Cúcuta</option>
+              </select>
+
+              <select
+                value={selectedFaculty}
+                onChange={(e) => setSelectedFaculty(e.target.value)}
+                style={{ padding: '7px 12px', borderRadius: '10px', border: '1px solid var(--gray-300)', fontSize: '12.5px', background: 'white' }}
+              >
+                <option value="all">Todas las Facultades</option>
+                {OFFICIAL_FACULTIES.map((f) => (
+                  <option key={f} value={f}>
+                    {f}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(460px, 1fr))', gap: '20px' }}>
             {/* Stacked Investment by Official Faculty */}
             <div style={{ background: 'white', borderRadius: '18px', border: '1px solid var(--gray-200)', padding: '22px', minWidth: 0 }}>
               <h3 style={{ fontSize: '16px', fontWeight: 800, margin: '0 0 4px 0' }}>
-                Inversión Consolidada por Facultad / Departamento Oficial ($M COP)
+                Inversión Consolidada por Facultad / Depto. ($M COP {selectedYear === 'all' ? '— Histórico' : `— Año ${selectedYear}`})
               </h3>
               <p style={{ fontSize: '12.5px', color: 'var(--gray-500)', margin: '0 0 16px 0' }}>
                 Suma de Pagos APC, Traducciones ENAGO y Órdenes de Compra de Libros atribuida a docentes de cada unidad
@@ -830,7 +1130,7 @@ export default function Docentes360Page() {
           {/* Top 12 Consolidated Investment Cards */}
           <div style={{ background: 'white', borderRadius: '18px', border: '1px solid var(--gray-200)', padding: '24px' }}>
             <h3 style={{ fontSize: '17px', fontWeight: 800, margin: '0 0 4px 0' }}>
-              Top 12 Docentes por Inversión Institucional Acumulada (APC + Traducciones + Libros)
+              Top 12 Docentes por Inversión Institucional {selectedYear === 'all' ? 'Acumulada' : `en ${selectedYear}`} (APC + Traducciones + Libros)
             </h3>
             <p style={{ fontSize: '12.5px', color: 'var(--gray-500)', margin: '0 0 18px 0' }}>
               Haz clic en cualquier tarjeta para abrir el Expediente 360° completo del investigador
