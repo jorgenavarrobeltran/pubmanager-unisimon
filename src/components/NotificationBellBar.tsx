@@ -215,7 +215,7 @@ export default function NotificationBellBar() {
     >
       {canSeeTrm && trmToday && (
         <Link
-          href="/finances?tab=conciliacion"
+          href={profile.role === 'admin' ? '/finances?tab=conciliacion' : '/apc'}
           style={{
             display: 'inline-flex',
             alignItems: 'center',
@@ -229,7 +229,11 @@ export default function NotificationBellBar() {
             fontWeight: 700,
             textDecoration: 'none',
           }}
-          title="TRM Oficial Superintendencia Financiera de Colombia (Datos Abiertos) · Clic para Conciliación Contable"
+          title={
+            profile.role === 'admin'
+              ? 'TRM Oficial Superfinanciera · Clic para Conciliación Contable DataWave'
+              : 'TRM Oficial Superfinanciera · Clic para Simulador Cambiario APC'
+          }
         >
           <DollarSign size={13} />
           TRM Hoy: ${Math.round(trmToday.usdCop).toLocaleString('es-CO')} COP

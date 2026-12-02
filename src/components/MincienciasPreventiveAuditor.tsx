@@ -20,7 +20,7 @@ interface MincienciasPreventiveAuditorProps {
 
 export default function MincienciasPreventiveAuditor({ defaultKind = 'ALL' }: MincienciasPreventiveAuditorProps) {
   const { profile } = useAuth();
-  const canVerify = ['admin', 'director', 'editor_libros', 'coord_proyectos', 'apoyo_aliado'].includes(
+  const canVerify = ['admin', 'director', 'editor_libros', 'coord_proyectos', 'apoyo_metrik', 'apoyo_aliado'].includes(
     profile?.role || ''
   );
 

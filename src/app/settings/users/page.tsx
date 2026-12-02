@@ -11,17 +11,19 @@ import Link from 'next/link';
 import { PUBLICACIONES_TEAM_MASTER } from '@/lib/unisimonTeamMaster';
 
 const ROLE_OPTIONS = [
-  { value: 'admin', label: '🛡️ Administrador', desc: 'Control total de los módulos operativos, finanzas y usuarios' },
-  { value: 'director', label: '🏛️ Vista Ejecutiva (Directivos)', desc: 'Solo lectura en Dashboard limpio, APC, Traducciones, Mentorías, Informes, Equipo y Políticas' },
-  { value: 'decano_facultad', label: '🏛️ Decanatura / Dirección de Facultad', desc: 'Panel 360° de facultad con indicadores Scopus, APC, Traducciones e Informes de su facultad' },
-  { value: 'coord_proyectos', label: '📊 Coordinador de Proyectos', desc: 'Edición total en Pagos APC y Traducciones ENAGO; sin acceso a Revistas ni Libros' },
-  { value: 'gestor_firmas', label: '✍️ Gestión de Firmas (Vicerrectoría)', desc: 'Revisión de soportes, descarga de certificados proyectados y carga de documentos firmados por Vicerrectoría' },
-  { value: 'editor_libros', label: '📚 Gestora Editorial', desc: 'Edición en Libros, Certificados, su revista asignada, Mentorías y Planificador' },
-  { value: 'editor_revista', label: '📰 Coeditor(a) de Revista', desc: 'Edita únicamente su revista asignada, Mentorías y Planificador; lectura en Libros y Certificados' },
-  { value: 'editor_jefe', label: '🎓 Editor(a) en Jefe de Revista', desc: 'Vista enfocada exclusivamente en su propia revista asignada, Planificador y Políticas' },
+  { value: 'admin', label: '🛡️ Administrador (Jefatura)', desc: 'Control total de módulos operativos, Finanzas DataWave, Equipo SLA y Configuración' },
+  { value: 'director', label: '🏛️ Vista Ejecutiva (Vicerrectoría / Dirección)', desc: 'Menú ejecutivo limpio + Bandeja de Firmas/VoBo (sin Finanzas ni evaluación interna del equipo)' },
+  { value: 'decano_facultad', label: '🏛️ Decanatura / Dirección de Facultad', desc: 'Panel 360° exclusivo de su propia facultad asignada' },
+  { value: 'coord_proyectos', label: '📊 Coordinador de Proyectos', desc: 'Edición total en Pagos APC, Traducciones ENAGO y Bandeja 1-Clic (sin Finanzas)' },
+  { value: 'gestor_firmas', label: '✍️ Gestión de Firmas (Vicerrectoría)', desc: 'Bandeja 1-Clic, carga masiva de certificados firmados y consulta de Libros/Expedientes' },
+  { value: 'editor_libros', label: '📚 Gestora Editorial', desc: 'Libros, Certificados, su revista asignada, Expedientes y lectura en APC/Traducciones prefiltrados a su Facultad' },
+  { value: 'editor_revista', label: '📰 Coeditor(a) / Gestor(a) de Facultad', desc: 'Su revista asignada, Expedientes, Mentorías y lectura en APC/Traducciones prefiltrados a su Facultad' },
+  { value: 'admin_ojs', label: '🌐 Administradora OJS (5 Revistas)', desc: 'Edición técnica transversal de las 5 Revistas Científicas, Planificador, Similitud y Mentorías' },
+  { value: 'editor_jefe', label: '🎓 Editor(a) en Jefe de Revista', desc: 'Vista dual: gestión exclusiva de su propia revista + su panel y ventanilla como Docente Investigador' },
   { value: 'asistente', label: '🛠️ Apoyo Editorial', desc: 'Edición en Planificador, Similitud, Mentorías y Escuela; consulta en Revistas y Libros' },
-  { value: 'apoyo_aliado', label: '🤝 Apoyo Aliado (Metri-K / Biblioteca)', desc: 'Acceso consultivo de solo lectura a catálogo editorial, expedientes, Scopus e informes' },
-  { value: 'investigador', label: '🔬 Investigador(a) Docente', desc: 'Acceso personal a Ventanilla Docente (Similitud, Traducción, APC, Test de Revistas y Certificados)' },
+  { value: 'apoyo_metrik', label: '📈 Gestor Metri-K (Vicerrectoría)', desc: 'Consulta analítica transversal + Informes CNA/ODS y Auditor Preventivo Minciencias (sin Similitud)' },
+  { value: 'apoyo_biblioteca', label: '📖 Apoyo Biblioteca', desc: 'Consulta de Libros, Bonga, Revistas y Scopus publicados (sin acceso a manuscritos inéditos en trámite)' },
+  { value: 'investigador', label: '🔬 Investigador(a) Docente', desc: 'Acceso personal por Cédula a Mi Producción 360° y Ventanilla Docente de 7 servicios' },
 ];
 
 const ROLE_COLORS: Record<string, { bg: string; color: string }> = {
@@ -32,10 +34,13 @@ const ROLE_COLORS: Record<string, { bg: string; color: string }> = {
   gestor_firmas: { bg: '#FCE4EC', color: '#AD1457' },
   editor_libros: { bg: '#E0F2F1', color: '#00897B' },
   editor_revista: { bg: '#E3F2FD', color: '#1565C0' },
+  admin_ojs: { bg: '#E0F2FE', color: '#0284C7' },
   editor_jefe: { bg: '#E8F5E9', color: '#2E7D32' },
   coord_libros: { bg: '#FFF3E0', color: '#F57C00' },
   mentor: { bg: '#E1F5FE', color: '#0277BD' },
   asistente: { bg: '#ECEFF1', color: '#546E7A' },
+  apoyo_metrik: { bg: '#EEF2FF', color: '#4338CA' },
+  apoyo_biblioteca: { bg: '#F0FDFA', color: '#0F766E' },
   apoyo_aliado: { bg: '#F0F9FF', color: '#0369A1' },
   investigador: { bg: '#ECFDF5', color: '#09843B' },
 };

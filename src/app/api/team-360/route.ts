@@ -765,13 +765,13 @@ export async function GET(req: NextRequest) {
 
     let resolvedDocenteDetail: any = null;
     const callerProfile = profiles.find((p: any) => p.id === user.id);
+    const callerTeamCanonical = resolveCanonicalTeamMember(user.email);
     const callerAppRole =
+      callerTeamCanonical?.appRole ||
       user.user_metadata?.app_role ||
-      (user.email?.toLowerCase() === 'fernando.penaranda@unisimon.edu.co'
-        ? 'coord_proyectos'
-        : user.email?.toLowerCase() === 'lizyany.coronado@unisimon.edu.co'
-          ? 'gestor_firmas'
-          : callerProfile?.role || 'investigador');
+      callerProfile?.role ||
+      'investigador';
+    const isTeamAdmin = callerAppRole === 'admin';
     const isSupervisor = callerAppRole === 'admin' || callerAppRole === 'director';
 
     // Security Guard: non-supervisors can ONLY request their own docente/faculty/team scope
@@ -779,7 +779,7 @@ export async function GET(req: NextRequest) {
       isSupervisor && targetType === 'docente' && targetId
         ? targetId
         : callerAppRole === 'investigador' || callerAppRole === 'editor_jefe'
-          ? user.user_metadata?.doc_id || user.email
+          ? callerTeamCanonical?.cedula || user.user_metadata?.doc_id || user.email
           : null;
 
     if (requestedDocenteQuery) {
@@ -864,10 +864,12 @@ export async function GET(req: NextRequest) {
     const callerTeamMemberId = resolveCanonicalTeamMember(user.email)?.id || null;
     const callerFacultyName = user.user_metadata?.canonical_faculty || null;
 
-    // Enforce strict server-side data scoping by role
-    const scopedTeamMembers = isSupervisor
+    // Enforce strict server-side data scoping by role:
+    // - Evaluación individual del equipo editorial (teamMembers / SLA): 100% exclusiva de Jefatura (admin)
+    // - Supervisión de las 6 Facultades y 762 Docentes: admin y director
+    const scopedTeamMembers = isTeamAdmin
       ? enrichedMembers
-      : callerAppRole === 'investigador' || callerAppRole === 'decano_facultad'
+      : callerAppRole === 'investigador' || callerAppRole === 'decano_facultad' || callerAppRole === 'director'
         ? []
         : enrichedMembers.filter(m => m.id === callerTeamMemberId || m.email.toLowerCase() === (user.email || '').toLowerCase());
 
@@ -887,15 +889,15 @@ export async function GET(req: NextRequest) {
         id: user.id,
         email: user.email,
         appRole: callerAppRole,
-        docId: user.user_metadata?.doc_id || null,
+        docId: callerTeamCanonical?.cedula || user.user_metadata?.doc_id || null,
         canonicalFaculty: callerFacultyName,
         teamMemberId: callerTeamMemberId,
       },
-      groupMeans,
-      slaSummary: isSupervisor ? slaEngine.departmentSlaSummary : null,
+      groupMeans: isTeamAdmin || ['editor_revista', 'editor_libros', 'asistente', 'admin_ojs'].includes(callerAppRole) ? groupMeans : null,
+      slaSummary: isTeamAdmin ? slaEngine.departmentSlaSummary : null,
       slaPolicies: slaPoliciesDb || [],
-      roleProfiles: isSupervisor ? roleProfilesDb || [] : [],
-      historicalBaselines: isSupervisor ? baselinesDb || [] : [],
+      roleProfiles: isTeamAdmin ? roleProfilesDb || [] : [],
+      historicalBaselines: isTeamAdmin ? baselinesDb || [] : [],
       departmentYoY: isSupervisor ? departmentYoY : null,
       teamMembers: scopedTeamMembers,
       faculties360: scopedFaculties,

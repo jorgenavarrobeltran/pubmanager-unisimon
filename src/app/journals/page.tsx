@@ -27,7 +27,12 @@ function JournalsPageContent() {
   const [scholarMap, setScholarMap] = useState<Record<string, any>>({});
   const scimagoFileRef = useRef<HTMLInputElement | null>(null);
 
-  const canSyncJournals = profile?.role === 'admin' || profile?.role === 'director' || profile?.role === 'editor_revista' || profile?.role === 'editor_jefe';
+  const canSyncJournals =
+    profile?.role === 'admin' ||
+    profile?.role === 'admin_ojs' ||
+    profile?.role === 'director' ||
+    profile?.role === 'editor_revista' ||
+    profile?.role === 'editor_jefe';
 
   useEffect(() => {
     fetch('/api/live-sync?action=scimago-status', { cache: 'no-store' })

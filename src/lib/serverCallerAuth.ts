@@ -11,9 +11,12 @@ export type ServerRole =
   | 'editor_libros'
   | 'editor_revista'
   | 'editor_jefe'
+  | 'admin_ojs'
   | 'coord_libros'
   | 'mentor'
   | 'asistente'
+  | 'apoyo_metrik'
+  | 'apoyo_biblioteca'
   | 'apoyo_aliado'
   | 'investigador';
 
@@ -26,9 +29,12 @@ const VALID_ROLES = new Set<string>([
   'editor_libros',
   'editor_revista',
   'editor_jefe',
+  'admin_ojs',
   'coord_libros',
   'mentor',
   'asistente',
+  'apoyo_metrik',
+  'apoyo_biblioteca',
   'apoyo_aliado',
   'investigador',
 ]);
@@ -121,12 +127,12 @@ export async function resolveServerCaller(existingAdmin?: SupabaseClient): Promi
   let resolvedRole: ServerRole = 'investigador';
   if (email === 'jorge.navarro@unisimon.edu.co') {
     resolvedRole = 'admin';
-  } else if (metaRoleRaw && VALID_ROLES.has(metaRoleRaw)) {
-    resolvedRole = metaRoleRaw as ServerRole;
   } else if (teamMember?.appRole && VALID_ROLES.has(teamMember.appRole)) {
     resolvedRole = teamMember.appRole as ServerRole;
   } else if (facultyAccount) {
     resolvedRole = 'decano_facultad';
+  } else if (metaRoleRaw && VALID_ROLES.has(metaRoleRaw)) {
+    resolvedRole = metaRoleRaw as ServerRole;
   } else if (profile?.role && VALID_ROLES.has(profile.role)) {
     // Prevent accidental privilege escalation when a docente was saved with DB fallback role 'asistente'
     if (profile.role === 'asistente' && !teamMember) {

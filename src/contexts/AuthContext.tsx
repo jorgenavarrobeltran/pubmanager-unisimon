@@ -14,9 +14,12 @@ export type Role =
   | 'editor_libros'
   | 'editor_revista'
   | 'editor_jefe'
+  | 'admin_ojs'
   | 'coord_libros'
   | 'mentor'
   | 'asistente'
+  | 'apoyo_metrik'
+  | 'apoyo_biblioteca'
   | 'apoyo_aliado'
   | 'investigador';
 
@@ -40,17 +43,17 @@ export interface UserProfile {
 // - investigador (Docentes): únicamente Mi Panel 360°, Mis Artículos (solicitud de Similitud/Traducción/APC/Revista) y Solicitar Certificado.
 // - decano_facultad (6 Facultades): únicamente Mi Panel 360° (acotado estrictamente a su propia facultad).
 export const ACCESS_MATRIX: Record<Role, Record<string, 'full' | 'read' | false>> = {
-  // Jorge Armando Navarro Beltrán — Jefe del Departamento de Publicaciones
+  // Jorge Armando Navarro Beltrán — Jefe del Departamento de Publicaciones (ÚNICO con Finanzas, Equipo y Configuración)
   admin: {
     'mi-panel': 'full', solicitar: 'full', dashboard: 'full', scopus: 'full', articulos: 'full', similitud: 'full', planner: 'full', journals: 'full', books: 'full', finances: 'full',
     aprobaciones: 'full', certificates: 'full', 'solicitar-certificado': 'full', policies: 'full', 'editors-school': 'full', jornadas: 'full',
     reports: 'full', settings: 'full', team: 'full', mentorias: 'full', apc: 'full', traducciones: 'full', docentes: 'full',
   },
-  // Dr. Luis Ortiz (Vicerrector) y Dra. Nataly Galán (Directora de Investigación) — Supervisión Ejecutiva + Aprobaciones
+  // Dr. Luis Ortiz (Vicerrector) y Dra. Nataly Galán (Directora de Investigación) — Menú Ejecutivo Limpio + Aprobaciones (sin /team ni /finances)
   director: {
-    'mi-panel': 'full', solicitar: 'read', dashboard: 'read', scopus: 'read', articulos: 'full', similitud: 'read', planner: false, journals: 'read', books: 'read', finances: false,
-    aprobaciones: 'full', certificates: 'read', 'solicitar-certificado': false, policies: 'read', 'editors-school': 'read', jornadas: 'read',
-    reports: 'read', settings: false, team: 'read', mentorias: 'read', apc: 'read', traducciones: 'read', docentes: 'read',
+    'mi-panel': 'full', solicitar: 'read', dashboard: 'read', scopus: 'read', articulos: 'full', similitud: false, planner: false, journals: 'read', books: 'read', finances: false,
+    aprobaciones: 'full', certificates: 'read', 'solicitar-certificado': false, policies: 'read', 'editors-school': false, jornadas: false,
+    reports: 'read', settings: false, team: false, mentorias: false, apc: 'read', traducciones: 'read', docentes: 'read',
   },
   // Decanatura / Dirección de las 6 Facultades y Departamento Oficiales (ve únicamente su facultad en Mi Panel 360°)
   decano_facultad: {
@@ -58,7 +61,7 @@ export const ACCESS_MATRIX: Record<Role, Record<string, 'full' | 'read' | false>
     aprobaciones: false, certificates: false, 'solicitar-certificado': false, policies: false, 'editors-school': false, jornadas: false,
     reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false,
   },
-  // Fernando Alberto Peñaranda — Coordinador de Proyectos (APC, Traducciones ENAGO y Control de Gasto por Docente)
+  // Fernando Alberto Peñaranda — Coordinador de Proyectos (APC, Traducciones ENAGO y Control de Gasto por Docente; Finanzas exclusivo de Jefatura)
   coord_proyectos: {
     'mi-panel': 'full', solicitar: 'read', dashboard: 'read', scopus: 'full', articulos: 'full', similitud: 'read', planner: 'full', journals: false, books: false, finances: false,
     aprobaciones: 'full', certificates: false, 'solicitar-certificado': 'read', policies: 'read', 'editors-school': false, jornadas: false,
@@ -66,39 +69,57 @@ export const ACCESS_MATRIX: Record<Role, Record<string, 'full' | 'read' | false>
   },
   // Lizyany Coronado Martínez — Gestión de Firmas y Autorizaciones Vicerrectoría
   gestor_firmas: {
-    'mi-panel': 'full', solicitar: 'read', dashboard: false, scopus: false, articulos: 'read', similitud: false, planner: false, journals: false, books: false, finances: false,
+    'mi-panel': 'full', solicitar: 'read', dashboard: false, scopus: false, articulos: 'read', similitud: false, planner: false, journals: false, books: 'read', finances: false,
     aprobaciones: 'full', certificates: 'full', 'solicitar-certificado': 'read', policies: 'read', 'editors-school': false, jornadas: false,
     reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false,
   },
-  // Yessica del Carmen Muñoz Reyes — Gestora Editorial (Libros + Certificados + Revista Desarrollo Gerencial + Facultad Admón)
+  // Yessica del Carmen Muñoz Reyes — Gestora Editorial (Libros + Certificados + Revista Desarrollo Gerencial + Facultad Admón + consulta APC/Traducciones)
   editor_libros: {
     'mi-panel': 'full', solicitar: 'full', dashboard: 'read', scopus: 'read', articulos: 'full', similitud: 'full', planner: 'full', journals: 'full', books: 'full', finances: false,
     aprobaciones: 'full', certificates: 'full', 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'full', jornadas: 'full',
-    reports: false, settings: false, team: false, mentorias: 'full', apc: false, traducciones: false, docentes: false,
+    reports: false, settings: false, team: false, mentorias: 'full', apc: 'read', traducciones: 'read', docentes: false,
   },
-  // Alejandro, Heidy, Jair, Wendy, Danilo y Sede Cúcuta — Coeditores de Revista y Gestores por Facultad
+  // Alejandro, Heidy, Jair, Wendy, Danilo y Sede Cúcuta — Coeditores de Revista y Gestores por Facultad (+ APC y Traducciones en lectura)
   editor_revista: {
+    'mi-panel': 'full', solicitar: 'full', dashboard: 'read', scopus: 'read', articulos: 'full', similitud: 'full', planner: 'full', journals: 'full', books: 'read', finances: false,
+    aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'full', jornadas: 'full',
+    reports: false, settings: false, team: false, mentorias: 'full', apc: 'read', traducciones: 'read', docentes: false,
+  },
+  // Sharon Andrea Benítez Ayala — Administradora OJS Transversal (edición de las 5 Revistas Científicas + apoyo editorial)
+  admin_ojs: {
     'mi-panel': 'full', solicitar: 'full', dashboard: 'read', scopus: 'read', articulos: 'full', similitud: 'full', planner: 'full', journals: 'full', books: 'read', finances: false,
     aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'full', jornadas: 'full',
     reports: false, settings: false, team: false, mentorias: 'full', apc: false, traducciones: false, docentes: false,
   },
-  // Ronald Prieto, Yurley Hernández, Paola Sánchez, Sandra Díaz, Wilmar Pineda — Editores en Jefe (su propia revista + servicios como docente)
+  // Ronald Prieto, Yurley Hernández, Paola Sánchez, Sandra Díaz, Wilmar Pineda — Editores en Jefe (su propia revista + doble vista como Docente Investigador)
   editor_jefe: {
     'mi-panel': 'full', solicitar: 'full', dashboard: false, scopus: 'read', articulos: false, similitud: false, planner: 'full', journals: 'full', books: false, finances: false,
     aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'read', jornadas: false,
     reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false,
   },
-  // Juan Fernando Piñerez y Sharon Benítez — Apoyo Editorial Operativo Interno
+  // Juan Fernando Piñerez — Líder Transversal de Similitud Compilatio y Divulgación
   asistente: {
     'mi-panel': 'full', solicitar: 'full', dashboard: 'read', scopus: 'read', articulos: 'full', similitud: 'full', planner: 'full', journals: 'read', books: 'read', finances: false,
     aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'full', jornadas: 'full',
     reports: false, settings: false, team: false, mentorias: 'full', apc: false, traducciones: false, docentes: false,
   },
-  // Equipo Aliado Transversal: Metri-K (Vicerrectoría) y Biblioteca — Consulta analítica/bibliográfica sin borrado operativo
-  apoyo_aliado: {
-    'mi-panel': 'full', solicitar: 'read', dashboard: 'read', scopus: 'read', articulos: 'read', similitud: 'read', planner: 'full', journals: 'read', books: 'read', finances: false,
+  // Juan Manuel Arenas Perdomo — Gestor Metri-K (Vicerrectoría): consulta analítica + Informes CNA/ODS/Auditor Minciencias, sin manuscritos crudos de Similitud
+  apoyo_metrik: {
+    'mi-panel': 'full', solicitar: 'read', dashboard: 'read', scopus: 'read', articulos: 'read', similitud: false, planner: 'full', journals: 'read', books: 'read', finances: false,
     aprobaciones: false, certificates: false, 'solicitar-certificado': 'read', policies: 'read', 'editors-school': 'read', jornadas: 'read',
-    reports: false, settings: false, team: false, mentorias: 'read', apc: false, traducciones: false, docentes: false,
+    reports: 'read', settings: false, team: false, mentorias: 'read', apc: 'read', traducciones: 'read', docentes: false,
+  },
+  // Karen Barraza, Diego Navarro y Edgardo Maíz — Biblioteca: Libros, Bonga, Revistas y Scopus publicados (CERO manuscritos inéditos en Expedientes/Similitud)
+  apoyo_biblioteca: {
+    'mi-panel': 'full', solicitar: false, dashboard: 'read', scopus: 'read', articulos: false, similitud: false, planner: 'full', journals: 'read', books: 'read', finances: false,
+    aprobaciones: false, certificates: false, 'solicitar-certificado': 'read', policies: 'read', 'editors-school': false, jornadas: 'read',
+    reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false,
+  },
+  // Alias legado de respaldo (apunta al perfil más restrictivo de Biblioteca)
+  apoyo_aliado: {
+    'mi-panel': 'full', solicitar: false, dashboard: 'read', scopus: 'read', articulos: false, similitud: false, planner: 'full', journals: 'read', books: 'read', finances: false,
+    aprobaciones: false, certificates: false, 'solicitar-certificado': 'read', policies: 'read', 'editors-school': false, jornadas: 'read',
+    reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false,
   },
   // Perfiles auxiliares compatibles
   coord_libros: {
@@ -122,15 +143,18 @@ export const ACCESS_MATRIX: Record<Role, Record<string, 'full' | 'read' | false>
 
 export const ALLOWED_REPORTS_BY_ROLE: Record<Role, string[]> = {
   admin: ['articulos', 'apc', 'translations', 'jornadas', 'books', 'journals', 'mentoring', 'finances', 'certificates', 'team', 'editors_school', 'executive', 'custom'],
-  director: ['articulos', 'apc', 'translations', 'jornadas', 'mentoring', 'team', 'executive'],
+  director: ['articulos', 'apc', 'translations', 'books', 'journals', 'certificates', 'executive'],
   decano_facultad: ['articulos', 'apc', 'translations', 'jornadas', 'mentoring'],
   coord_proyectos: ['articulos', 'apc', 'translations'],
   gestor_firmas: ['certificates'],
   editor_libros: ['articulos', 'books', 'journals', 'jornadas', 'certificates', 'mentoring'],
   editor_revista: ['articulos', 'journals', 'jornadas', 'mentoring'],
+  admin_ojs: ['journals'],
   editor_jefe: ['journals'],
   asistente: ['articulos', 'journals', 'books', 'jornadas', 'mentoring'],
-  apoyo_aliado: ['articulos', 'journals', 'books', 'jornadas'],
+  apoyo_metrik: ['articulos', 'apc', 'translations', 'books', 'journals', 'mentoring'],
+  apoyo_biblioteca: ['books', 'journals'],
+  apoyo_aliado: ['books', 'journals'],
   coord_libros: ['books', 'jornadas', 'certificates'],
   mentor: ['mentoring'],
   investigador: [],
@@ -182,12 +206,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let effectiveRole: Role = 'investigador';
     if (cleanMail === 'jorge.navarro@unisimon.edu.co') {
       effectiveRole = 'admin';
-    } else if (metaRole && ACCESS_MATRIX[metaRole]) {
-      effectiveRole = metaRole;
     } else if (teamMatch?.appRole && ACCESS_MATRIX[teamMatch.appRole as Role]) {
       effectiveRole = teamMatch.appRole as Role;
     } else if (facMatch) {
       effectiveRole = 'decano_facultad';
+    } else if (metaRole && ACCESS_MATRIX[metaRole]) {
+      effectiveRole = metaRole;
     } else if (data.role && ACCESS_MATRIX[data.role as Role]) {
       effectiveRole = data.role === 'asistente' && !teamMatch ? 'investigador' : (data.role as Role);
     }
@@ -267,7 +291,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const canEditJournal = useCallback((journalId: string): boolean => {
     if (!profile || profile.active === false) return false;
-    if (profile.role === 'admin') return true;
+    if (profile.role === 'admin' || profile.role === 'admin_ojs') return true;
     if (
       (profile.role === 'editor_revista' || profile.role === 'editor_libros' || profile.role === 'editor_jefe') &&
       profile.journal_id === journalId

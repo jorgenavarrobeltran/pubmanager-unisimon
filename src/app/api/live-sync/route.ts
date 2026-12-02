@@ -145,6 +145,7 @@ export async function POST(req: NextRequest) {
       }
       const allowedSyncRoles = new Set([
         'admin',
+        'admin_ojs',
         'director',
         'coord_proyectos',
         'editor_libros',
@@ -152,6 +153,7 @@ export async function POST(req: NextRequest) {
         'coord_libros',
         'asistente',
         'editor_jefe',
+        'apoyo_metrik',
       ]);
       if (!allowedSyncRoles.has(caller.role)) {
         return NextResponse.json(

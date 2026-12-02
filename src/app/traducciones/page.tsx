@@ -91,7 +91,7 @@ function Badge({ status }: { status: string }) {
 
 /* ---------- Page ---------- */
 export default function TraduccionesPage() {
-  const { accessLevel } = useAuth();
+  const { accessLevel, profile } = useAuth();
   const canEdit = accessLevel('traducciones') === 'full';
   const supabase = useMemo(() => createClient(), []);
 
@@ -108,6 +108,16 @@ export default function TraduccionesPage() {
   const [selectedRequester, setSelectedRequester] = useState('all');
   const [selectedFaculty, setSelectedFaculty] = useState('all');
   const [selectedQuartile, setSelectedQuartile] = useState('all');
+
+  useEffect(() => {
+    if (
+      (profile?.role === 'editor_revista' || profile?.role === 'editor_libros') &&
+      profile?.canonical_faculty
+    ) {
+      setSelectedFaculty(profile.canonical_faculty);
+      setActiveTab('tabla');
+    }
+  }, [profile?.role, profile?.canonical_faculty]);
   const [searchTerm, setSearchTerm] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [ledgerScope, setLedgerScope] = useState<'paquete' | 'todo'>('paquete');

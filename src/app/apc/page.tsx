@@ -367,6 +367,15 @@ export default function APCPage() {
     loadSupabaseData();
   }, [loadSupabaseData]);
 
+  useEffect(() => {
+    if (
+      (profile?.role === 'editor_revista' || profile?.role === 'editor_libros') &&
+      profile?.canonical_faculty
+    ) {
+      setSelectedFaculty(profile.canonical_faculty);
+    }
+  }, [profile?.role, profile?.canonical_faculty]);
+
   // Available unique years & faculties
   const availableYears = useMemo(() => {
     const set = new Set<number>();

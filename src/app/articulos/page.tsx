@@ -111,10 +111,13 @@ export default function ArticulosTraceabilityPage() {
     if (role === 'director' || role === 'gestor_firmas') {
       setActiveTab('aprobaciones');
     }
-    if (myAssignment && (role === 'editor_revista' || role === 'editor_libros')) {
-      setOnlyMyAssigned(true);
+    if (role === 'editor_revista' || role === 'editor_libros') {
+      if (myAssignment) setOnlyMyAssigned(true);
+      if (profile?.canonical_faculty) {
+        setFacultyFilter(profile.canonical_faculty);
+      }
     }
-  }, [role, myAssignment]);
+  }, [role, myAssignment, profile?.canonical_faculty]);
 
   const loadData = useCallback(async () => {
     setLoading(true);

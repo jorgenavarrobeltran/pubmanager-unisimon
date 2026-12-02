@@ -42,7 +42,9 @@ const fmtUSD = (n: number) =>
 function MiPanelInner() {
   const { profile } = useAuth();
   const searchParams = useSearchParams();
+  const isAdmin = profile?.role === 'admin';
   const isSupervisor = profile?.role === 'admin' || profile?.role === 'director';
+  const isEditorJefe = profile?.role === 'editor_jefe';
 
   const qpViewType = searchParams.get('viewType') as PanelMode | null;
   const qpId = searchParams.get('id');
@@ -68,7 +70,11 @@ function MiPanelInner() {
   // Determine default mode from logged-in user or URL params
   useEffect(() => {
     if (isSupervisor && qpViewType && ['docente', 'team', 'faculty'].includes(qpViewType)) {
-      setMode(qpViewType);
+      if (qpViewType === 'team' && !isAdmin) {
+        setMode('faculty');
+      } else {
+        setMode(qpViewType);
+      }
       if (qpId) setSelectedTargetId(qpId);
       return;
     }
@@ -76,14 +82,14 @@ function MiPanelInner() {
     if (profile.role === 'investigador') {
       setMode('docente');
       setSelectedTargetId(profile.doc_id || profile.email);
-    } else if (profile.role === 'decano_facultad') {
+    } else if (profile.role === 'decano_facultad' || profile.role === 'director') {
       setMode('faculty');
       setSelectedTargetId(profile.canonical_faculty || '');
     } else {
       setMode('team');
       setSelectedTargetId(profile.email);
     }
-  }, [profile, isSupervisor, qpViewType, qpId]);
+  }, [profile, isSupervisor, isAdmin, qpViewType, qpId]);
 
   const fetchPanelData = useCallback(async () => {
     const qs = new URLSearchParams();
@@ -387,7 +393,93 @@ function MiPanelInner() {
       </div>
 
       <div>
-        {/* Selector de Simulación Ejecutiva Homologado (Exclusivo Admin / Dirección) */}
+        {/* Selector Dual para Editores en Jefe: Mi Revista Científica ↔ Mi Producción como Docente Investigador */}
+        {isEditorJefe && (
+          <div
+            style={{
+              padding: '14px 18px',
+              marginBottom: '20px',
+              borderRadius: '16px',
+              background: 'white',
+              border: '1px solid #BBF7D0',
+              boxShadow: '0 4px 18px rgba(0,0,0,0.03)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '14px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <div>
+              <div style={{ fontSize: '12px', fontWeight: 800, color: '#065F46', textTransform: 'uppercase' }}>
+                Vista Dual · Editor(a) en Jefe & Docente Investigador
+              </div>
+              <div style={{ fontSize: '12px', color: '#64748B' }}>
+                Alterna entre los indicadores de tu revista científica y tu historial personal como investigador Unisimón.
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+              <div style={{ display: 'flex', background: 'var(--gray-100)', padding: '4px', borderRadius: '11px', gap: '4px' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('team');
+                    setSelectedTargetId(profile?.email || '');
+                  }}
+                  style={{
+                    padding: '7px 14px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontSize: '12.5px',
+                    fontWeight: mode === 'team' ? 800 : 600,
+                    background: mode === 'team' ? 'white' : 'transparent',
+                    color: mode === 'team' ? '#09843B' : 'var(--gray-600)',
+                    boxShadow: mode === 'team' ? '0 2px 6px rgba(0,0,0,0.07)' : 'none',
+                  }}
+                >
+                  📰 Gestión de Mi Revista
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('docente');
+                    setSelectedTargetId(profile?.doc_id || profile?.email || '');
+                  }}
+                  style={{
+                    padding: '7px 14px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontSize: '12.5px',
+                    fontWeight: mode === 'docente' ? 800 : 600,
+                    background: mode === 'docente' ? 'white' : 'transparent',
+                    color: mode === 'docente' ? '#09843B' : 'var(--gray-600)',
+                    boxShadow: mode === 'docente' ? '0 2px 6px rgba(0,0,0,0.07)' : 'none',
+                  }}
+                >
+                  🎓 Mi Producción como Docente
+                </button>
+              </div>
+              <Link
+                href="/solicitar"
+                style={{
+                  padding: '8px 14px',
+                  borderRadius: '9px',
+                  background: '#09843B',
+                  color: 'white',
+                  fontSize: '12.5px',
+                  fontWeight: 800,
+                  textDecoration: 'none',
+                }}
+              >
+                ⚡ Solicitar Apoyo Docente
+              </Link>
+            </div>
+          </div>
+        )}
+
+        {/* Selector de Simulación Ejecutiva Homologado (Equipo Pub. exclusivo de Jefatura; Facultades y Docentes para Jefatura y Dirección) */}
         {isSupervisor && (
           <div
             style={{
@@ -410,10 +502,12 @@ function MiPanelInner() {
               </div>
               <div>
                 <div style={{ fontSize: '12px', fontWeight: 800, color: '#065F46', textTransform: 'uppercase' }}>
-                  Simulador Ejecutivo de Paneles 360° (Jefatura / Dirección)
+                  {isAdmin ? 'Simulador Ejecutivo de Paneles 360° (Jefatura)' : 'Explorador Ejecutivo por Facultad y Docente'}
                 </div>
                 <div style={{ fontSize: '12px', color: '#64748B' }}>
-                  Inspecciona en vivo el panel exacto que ve cada integrante del equipo, facultad o docente investigador.
+                  {isAdmin
+                    ? 'Inspecciona en vivo el panel exacto que ve cada integrante del equipo, facultad o docente investigador.'
+                    : 'Consulta indicadores consolidados por Facultad oficial o ficha individual de investigadores.'}
                 </div>
               </div>
             </div>
@@ -421,7 +515,7 @@ function MiPanelInner() {
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
               <div style={{ display: 'flex', background: 'var(--gray-100)', padding: '4px', borderRadius: '11px', gap: '4px' }}>
                 {[
-                  { id: 'team' as const, label: 'Equipo Pub.' },
+                  ...(isAdmin ? [{ id: 'team' as const, label: 'Equipo Pub.' }] : []),
                   { id: 'faculty' as const, label: '6 Facultades' },
                   { id: 'docente' as const, label: '762 Docentes' },
                 ].map(b => {

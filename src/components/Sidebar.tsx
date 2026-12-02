@@ -98,6 +98,10 @@ const NAV_ITEMS = [
   { key: 'books', label: 'Libros', icon: 'Library', href: '/books', module: 'books' },
   { key: 'journals', label: 'Revistas', icon: 'BookOpen', href: '/journals', module: 'journals' },
 
+  { section: 'Servicios como Docente' },
+  { key: 'solicitar-jefe', label: 'Ventanilla Docente (7 Serv.)', icon: 'Sparkles', href: '/solicitar', module: 'solicitar', editorJefeOnly: true },
+  { key: 'tramites-jefe', label: 'Mis Solicitudes Docente', icon: 'ClipboardList', href: '/solicitar?servicio=mis-tramites', module: 'solicitar', editorJefeOnly: true },
+
   { section: 'Artículos y Apoyos' },
   { key: 'articulos', label: 'Expedientes Artículos', icon: 'GitBranch', href: '/articulos', module: 'articulos' },
   { key: 'similitud', label: 'Similitud Compilatio', icon: 'FileSearch', href: '/similitud', module: 'similitud' },
@@ -132,10 +136,14 @@ const ROLE_LABELS: Record<string, string> = {
   gestor_firmas: 'Firmas Vicerrectoría',
   editor_libros: 'Gestora Editorial',
   editor_revista: 'Coeditor(a) Revista',
+  admin_ojs: 'Admin. OJS (5 Revistas)',
   editor_jefe: 'Editor(a) en Jefe',
   coord_libros: 'Coord. de Libros',
   mentor: 'Mentor(a)',
   asistente: 'Apoyo Editorial',
+  apoyo_metrik: 'Gestor Metri-K',
+  apoyo_biblioteca: 'Apoyo Biblioteca',
+  apoyo_aliado: 'Equipo Aliado',
   investigador: 'Docente Investigador',
 };
 
@@ -147,10 +155,14 @@ const ROLE_COLORS: Record<string, string> = {
   gestor_firmas: '#AD1457',
   editor_libros: '#00897B',
   editor_revista: '#1565C0',
+  admin_ojs: '#0284C7',
   editor_jefe: '#2E7D32',
   coord_libros: '#F57C00',
   mentor: '#0277BD',
   asistente: '#546E7A',
+  apoyo_metrik: '#4F46E5',
+  apoyo_biblioteca: '#0F766E',
+  apoyo_aliado: '#475569',
   investigador: '#09843B',
 };
 
@@ -175,6 +187,9 @@ export default function Sidebar() {
       : NAV_ITEMS.filter(item => {
           if ('section' in item && !('key' in item)) return true;
           if (loading || !profile) return 'key' in item && item.key === 'mi-panel';
+          if ('editorJefeOnly' in item && item.editorJefeOnly && profile.role !== 'editor_jefe') {
+            return false;
+          }
           if ('key' in item && item.key === 'solicitar-certificado' && hasAccess('certificates')) {
             return false;
           }

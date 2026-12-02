@@ -41,7 +41,7 @@ export default function UnifiedArticleLifecycleExplorer({
   activeOperationalCount = 0,
   onOpenOperationalDrawer,
 }: UnifiedArticleLifecycleExplorerProps) {
-  const { hasAccess } = useAuth();
+  const { hasAccess, profile } = useAuth();
   const [search, setSearch] = useState(initialQuery);
   const [yearFilter, setYearFilter] = useState('ALL');
   const [facultyFilter, setFacultyFilter] = useState('ALL');
@@ -49,6 +49,16 @@ export default function UnifiedArticleLifecycleExplorer({
   const [quartileFilter, setQuartileFilter] = useState('ALL');
   const [page, setPage] = useState(1);
   const [selectedDossier, setSelectedDossier] = useState<any | null>(null);
+
+  // Prefiltrar automáticamente a la Facultad asignada para Coeditores / Gestores de Facultad
+  useEffect(() => {
+    if (
+      (profile?.role === 'editor_revista' || profile?.role === 'editor_libros') &&
+      profile?.canonical_faculty
+    ) {
+      setFacultyFilter(profile.canonical_faculty);
+    }
+  }, [profile?.role, profile?.canonical_faculty]);
 
   useEffect(() => {
     if (initialQuery && initialQuery.trim()) {
