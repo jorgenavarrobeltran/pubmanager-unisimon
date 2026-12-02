@@ -13,6 +13,11 @@ import {
   Sparkles,
   Clock,
   HelpCircle,
+  Camera,
+  User,
+  UserCheck,
+  LogOut,
+  ChevronDown,
   X,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
@@ -35,9 +40,10 @@ interface NotificationItem {
 const APPROVAL_ROLES = new Set(['admin', 'director', 'gestor_firmas', 'coord_proyectos', 'editor_libros']);
 
 export default function NotificationBellBar() {
-  const { profile, user } = useAuth();
+  const { profile, user, signOut } = useAuth();
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [filter, setFilter] = useState<'all' | 'unread' | 'sla'>('all');
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -45,6 +51,7 @@ export default function NotificationBellBar() {
   const [trmToday, setTrmToday] = useState<{ usdCop: number; vigenciaDesde?: string } | null>(null);
   const [sendingTest, setSendingTest] = useState(false);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
+  const profileMenuRef = useRef<HTMLDivElement | null>(null);
 
   const canUseApprovalsInbox = Boolean(profile?.role && APPROVAL_ROLES.has(profile.role));
   const canSeeTrm = Boolean(
@@ -139,10 +146,13 @@ export default function NotificationBellBar() {
       if (dropdownRef.current && !dropdownRef.current.contains(ev.target as Node)) {
         setOpen(false);
       }
+      if (profileMenuRef.current && !profileMenuRef.current.contains(ev.target as Node)) {
+        setProfileMenuOpen(false);
+      }
     };
-    if (open) document.addEventListener('mousedown', onDocClick);
+    if (open || profileMenuOpen) document.addEventListener('mousedown', onDocClick);
     return () => document.removeEventListener('mousedown', onDocClick);
-  }, [open]);
+  }, [open, profileMenuOpen]);
 
   const markRead = async (id: string) => {
     await fetch('/api/notifications', {
@@ -525,6 +535,218 @@ export default function NotificationBellBar() {
                   );
                 })
               )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Avatar y acceso directo a Mi Perfil / Subir Foto */}
+      <div ref={profileMenuRef} style={{ position: 'relative' }}>
+        <button
+          type="button"
+          onClick={() => {
+            setOpen(false);
+            setProfileMenuOpen((v) => !v);
+          }}
+          aria-label="Abrir menú de mi perfil"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '4px 10px 4px 4px',
+            borderRadius: '999px',
+            border: '1px solid #CBD5E1',
+            background: profileMenuOpen ? '#ECFDF5' : '#FFFFFF',
+            color: '#0F172A',
+            cursor: 'pointer',
+            boxShadow: '0 1px 3px rgba(15, 23, 42, 0.06)',
+          }}
+        >
+          {profile.avatar_url ? (
+            <img
+              src={profile.avatar_url}
+              alt={profile.full_name || 'Mi perfil'}
+              style={{
+                width: '28px',
+                height: '28px',
+                borderRadius: '50%',
+                objectFit: 'cover',
+                border: '1.5px solid #09843B',
+              }}
+            />
+          ) : (
+            <span
+              style={{
+                width: '28px',
+                height: '28px',
+                borderRadius: '50%',
+                background: 'linear-gradient(135deg, #04391B 0%, #09843B 100%)',
+                color: '#FFFFFF',
+                fontSize: '11.5px',
+                fontWeight: 800,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              {(profile.full_name || profile.email || 'US')
+                .split(/\s+/)
+                .filter(Boolean)
+                .slice(0, 2)
+                .map((w) => w[0]?.toUpperCase() || '')
+                .join('')}
+            </span>
+          )}
+          <span style={{ fontSize: '12px', fontWeight: 800, maxWidth: '120px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {(profile.full_name || 'Mi Perfil').split(' ')[0]}
+          </span>
+          <ChevronDown size={13} color="#64748B" />
+        </button>
+
+        {profileMenuOpen && (
+          <div
+            style={{
+              position: 'absolute',
+              right: 0,
+              top: 'calc(100% + 8px)',
+              width: '275px',
+              background: '#FFFFFF',
+              borderRadius: '16px',
+              border: '1px solid #CBD5E1',
+              boxShadow: '0 20px 45px -12px rgba(15, 23, 42, 0.25)',
+              overflow: 'hidden',
+              zIndex: 85,
+            }}
+          >
+            <div style={{ padding: '14px 15px', background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', display: 'flex', alignItems: 'center', gap: '10px' }}>
+              {profile.avatar_url ? (
+                <img
+                  src={profile.avatar_url}
+                  alt={profile.full_name || 'Mi foto'}
+                  style={{ width: '42px', height: '42px', borderRadius: '12px', objectFit: 'cover', border: '1.5px solid #09843B', flexShrink: 0 }}
+                />
+              ) : (
+                <div
+                  style={{
+                    width: '42px',
+                    height: '42px',
+                    borderRadius: '12px',
+                    background: 'linear-gradient(135deg, #04391B 0%, #09843B 100%)',
+                    color: 'white',
+                    fontWeight: 800,
+                    fontSize: '14px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  {(profile.full_name || profile.email || 'US').slice(0, 2).toUpperCase()}
+                </div>
+              )}
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ fontSize: '13px', fontWeight: 800, color: '#0F172A', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {profile.full_name || 'Usuario Institucional'}
+                </div>
+                <div style={{ fontSize: '11px', color: '#64748B', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {profile.email?.endsWith('@docentes.unisimon.local') ? `Doc: ${profile.doc_id || ''}` : profile.email}
+                </div>
+              </div>
+            </div>
+
+            <div style={{ padding: '6px' }}>
+              <Link
+                href="/perfil"
+                onClick={() => setProfileMenuOpen(false)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '9px',
+                  padding: '9px 11px',
+                  borderRadius: '10px',
+                  color: '#0F172A',
+                  fontSize: '12.5px',
+                  fontWeight: 800,
+                  textDecoration: 'none',
+                }}
+                onMouseEnter={(e) => (e.currentTarget.style.background = '#ECFDF5')}
+                onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+              >
+                <Camera size={15} color="#09843B" />
+                <span>Mi Perfil y Subir Foto</span>
+              </Link>
+
+              <Link
+                href="/mi-panel"
+                onClick={() => setProfileMenuOpen(false)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '9px',
+                  padding: '9px 11px',
+                  borderRadius: '10px',
+                  color: '#334155',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  textDecoration: 'none',
+                }}
+                onMouseEnter={(e) => (e.currentTarget.style.background = '#F8FAFC')}
+                onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+              >
+                <UserCheck size={15} color="#0284C7" />
+                <span>Mi Panel 360°</span>
+              </Link>
+
+              <Link
+                href="/ayuda"
+                onClick={() => setProfileMenuOpen(false)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '9px',
+                  padding: '9px 11px',
+                  borderRadius: '10px',
+                  color: '#334155',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  textDecoration: 'none',
+                }}
+                onMouseEnter={(e) => (e.currentTarget.style.background = '#F8FAFC')}
+                onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+              >
+                <HelpCircle size={15} color="#7C3AED" />
+                <span>Ayuda, Metodología y FAQ</span>
+              </Link>
+
+              <div style={{ height: '1px', background: '#E2E8F0', margin: '5px 4px' }} />
+
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileMenuOpen(false);
+                  signOut();
+                }}
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '9px',
+                  padding: '9px 11px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  background: 'transparent',
+                  color: '#DC2626',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                }}
+                onMouseEnter={(e) => (e.currentTarget.style.background = '#FEF2F2')}
+                onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+              >
+                <LogOut size={15} />
+                <span>Cerrar sesión</span>
+              </button>
             </div>
           </div>
         )}

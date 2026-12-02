@@ -30,6 +30,8 @@ import {
   Globe,
   Search,
   HelpCircle,
+  Camera,
+  User,
   X,
   Check,
 } from 'lucide-react';
@@ -70,12 +72,14 @@ const iconMap: Record<string, React.ComponentType<{ size?: number }>> = {
   UserCheck,
   Globe,
   HelpCircle,
+  User,
 };
 
 // Menú explícito exclusivo para Docentes Investigadores (muestra TODOS los 7 servicios posibles con 1 clic)
 const DOCENTE_NAV_ITEMS = [
   { section: 'Mi Espacio Docente' },
   { key: 'doc-panel', label: 'Mi Producción 360°', icon: 'UserCheck', href: '/mi-panel', badge: '360°' },
+  { key: 'doc-perfil', label: 'Mi Perfil y Foto', icon: 'User', href: '/perfil' },
   { key: 'doc-tramites', label: 'Mis Solicitudes en Curso', icon: 'ClipboardList', href: '/solicitar?servicio=mis-tramites' },
 
   { section: 'Solicitar Servicios' },
@@ -131,6 +135,7 @@ const NAV_ITEMS = [
   { key: 'docentes', label: 'Docentes 360° (Gastos)', icon: 'Users', href: '/docentes', module: 'docentes', badge: '360°' },
   { key: 'reports', label: 'Informes', icon: 'BarChart3', href: '/reports', module: 'reports' },
   { key: 'settings', label: 'Configuración', icon: 'Settings', href: '/settings', module: 'settings' },
+  { key: 'perfil', label: 'Mi Perfil y Foto', icon: 'User', href: '/perfil', alwaysVisible: true },
   { key: 'ayuda', label: 'Ayuda y Metodología', icon: 'HelpCircle', href: '/ayuda', alwaysVisible: true },
 ];
 
@@ -354,16 +359,28 @@ export default function Sidebar() {
             onMouseEnter={e => (e.currentTarget.style.background = 'rgba(255, 255, 255, 0.08)')}
             onMouseLeave={e => { if (!showUserMenu) e.currentTarget.style.background = 'transparent'; }}
           >
-            <div style={{
-              width: '34px', height: '34px', borderRadius: '10px',
-              background: profile
-                ? `linear-gradient(135deg, ${ROLE_COLORS[profile.role] || '#78909C'}, ${ROLE_COLORS[profile.role] || '#78909C'}aa)`
-                : 'linear-gradient(135deg, #09843B, #0aa64d)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              color: 'white', fontSize: '14px', fontWeight: 700, flexShrink: 0,
-            }}>
-              {(profile?.full_name || profile?.email || user?.email || '?').substring(0, 2).toUpperCase()}
-            </div>
+            {profile?.avatar_url ? (
+              <img
+                src={profile.avatar_url}
+                alt={profile.full_name || 'Mi foto'}
+                style={{
+                  width: '34px', height: '34px', borderRadius: '10px',
+                  objectFit: 'cover', flexShrink: 0,
+                  border: '1.5px solid rgba(134, 239, 172, 0.85)',
+                }}
+              />
+            ) : (
+              <div style={{
+                width: '34px', height: '34px', borderRadius: '10px',
+                background: profile
+                  ? `linear-gradient(135deg, ${ROLE_COLORS[profile.role] || '#78909C'}, ${ROLE_COLORS[profile.role] || '#78909C'}aa)`
+                  : 'linear-gradient(135deg, #09843B, #0aa64d)',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                color: 'white', fontSize: '14px', fontWeight: 700, flexShrink: 0,
+              }}>
+                {(profile?.full_name || profile?.email || user?.email || '?').substring(0, 2).toUpperCase()}
+              </div>
+            )}
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: '13px', fontWeight: 600, color: 'rgba(255, 255, 255, 0.92)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {profile?.full_name || user?.email?.split('@')[0] || 'Usuario'}
@@ -395,6 +412,21 @@ export default function Sidebar() {
                   {profile?.email || user?.email || ''}
                 </div>
               </div>
+              <Link
+                href="/perfil"
+                onClick={() => setShowUserMenu(false)}
+                style={{
+                  width: '100%', display: 'flex', alignItems: 'center', gap: '8px',
+                  padding: '10px 14px', background: 'none',
+                  borderBottom: '1px solid var(--gray-50)',
+                  cursor: 'pointer', fontSize: '13px', fontWeight: 700,
+                  color: '#065F46', textDecoration: 'none', transition: 'background 0.15s',
+                }}
+                onMouseEnter={e => (e.currentTarget.style.background = '#ECFDF5')}
+                onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
+              >
+                <Camera size={16} color="#09843B" /> Mi Perfil y Subir Foto
+              </Link>
               <button
                 onClick={() => {
                   setShowUserMenu(false);

@@ -116,8 +116,38 @@ export default function GlobalCommandPalette() {
 
             <div style={{ maxHeight: '410px', overflowY: 'auto', padding: '8px' }}>
               {query.trim().length < 2 ? (
-                <div style={{ padding: '22px 16px', textAlign: 'center', color: '#64748B', fontSize: '12.5px' }}>
-                  Busca instantáneamente entre los <strong>763 docentes</strong>, <strong>556 libros</strong>, <strong>5 revistas</strong>, pagos <strong>APC</strong>, órdenes <strong>ENAGO</strong> y compras <strong>DataWave</strong>.
+                <div style={{ padding: '18px 16px', textAlign: 'center', color: '#64748B', fontSize: '12.5px' }}>
+                  <div>
+                    Busca instantáneamente entre los <strong>763 docentes</strong>, <strong>556 libros</strong>, <strong>5 revistas</strong>, pagos <strong>APC</strong>, órdenes <strong>ENAGO</strong> y compras <strong>DataWave</strong>.
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '12px' }}>
+                    {[
+                      { label: '📷 Mi Perfil y Subir Foto', href: '/perfil' },
+                      { label: '📊 Mi Panel 360°', href: '/mi-panel' },
+                      { label: '❓ Ayuda y Metodología', href: '/ayuda' },
+                    ].map((quick) => (
+                      <button
+                        key={quick.href}
+                        type="button"
+                        onClick={() => {
+                          setOpen(false);
+                          router.push(quick.href);
+                        }}
+                        style={{
+                          padding: '6px 12px',
+                          borderRadius: '999px',
+                          border: '1px solid #CBD5E1',
+                          background: '#F8FAFC',
+                          color: '#0F172A',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {quick.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               ) : loading ? (
                 <div style={{ padding: '22px', textAlign: 'center', color: '#64748B', fontSize: '13px' }}>

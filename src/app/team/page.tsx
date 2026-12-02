@@ -706,8 +706,42 @@ export default function TeamPerformancePage() {
                           onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
                         >
                           <td style={{ padding: '11px 10px' }}>
-                            <div style={{ fontWeight: 800, color: '#0F172A' }}>{m.canonicalName}</div>
-                            <div style={{ fontSize: '11px', color: '#64748B' }}>{m.positionTitle}</div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                              {m.avatarUrl ? (
+                                <img
+                                  src={m.avatarUrl}
+                                  alt={m.canonicalName}
+                                  style={{ width: '34px', height: '34px', borderRadius: '10px', objectFit: 'cover', border: '1.5px solid #09843B', flexShrink: 0 }}
+                                />
+                              ) : (
+                                <div
+                                  style={{
+                                    width: '34px',
+                                    height: '34px',
+                                    borderRadius: '10px',
+                                    background: 'linear-gradient(135deg, #04391B 0%, #09843B 100%)',
+                                    color: 'white',
+                                    fontSize: '11.5px',
+                                    fontWeight: 800,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  {String(m.canonicalName || 'US')
+                                    .split(/\s+/)
+                                    .filter(Boolean)
+                                    .slice(0, 2)
+                                    .map((w: string) => w[0]?.toUpperCase() || '')
+                                    .join('')}
+                                </div>
+                              )}
+                              <div>
+                                <div style={{ fontWeight: 800, color: '#0F172A' }}>{m.canonicalName}</div>
+                                <div style={{ fontSize: '11px', color: '#64748B' }}>{m.positionTitle}</div>
+                              </div>
+                            </div>
                           </td>
                           <td style={{ padding: '11px 10px' }}>
                             {m.journalInfo ? (
@@ -1273,15 +1307,70 @@ export default function TeamPerformancePage() {
             style={{ width: '100%', maxWidth: '860px', maxHeight: '90vh', overflowY: 'auto', padding: '26px 28px' }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', marginBottom: '18px' }}>
-              <div>
-                <span style={{ fontSize: '11px', fontWeight: 800, color: '#09843B', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                  Expediente de Rendimiento Individual 360°
-                </span>
-                <h2 style={{ margin: '4px 0 2px', fontSize: '21px', fontWeight: 800, color: '#0F172A' }}>
-                  {selectedMember.canonicalName}
-                </h2>
-                <div style={{ fontSize: '13px', color: '#475569' }}>
-                  {selectedMember.positionTitle} · <code>{selectedMember.email}</code>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                {selectedMember.avatarUrl ? (
+                  <img
+                    src={selectedMember.avatarUrl}
+                    alt={selectedMember.canonicalName}
+                    style={{ width: '54px', height: '54px', borderRadius: '16px', objectFit: 'cover', border: '2px solid #09843B', flexShrink: 0 }}
+                  />
+                ) : (
+                  <div
+                    style={{
+                      width: '54px',
+                      height: '54px',
+                      borderRadius: '16px',
+                      background: 'linear-gradient(135deg, #04391B 0%, #09843B 100%)',
+                      color: 'white',
+                      fontSize: '18px',
+                      fontWeight: 900,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {String(selectedMember.canonicalName || 'US')
+                      .split(/\s+/)
+                      .filter(Boolean)
+                      .slice(0, 2)
+                      .map((w: string) => w[0]?.toUpperCase() || '')
+                      .join('')}
+                  </div>
+                )}
+                <div>
+                  <span style={{ fontSize: '11px', fontWeight: 800, color: '#09843B', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                    Expediente de Rendimiento Individual 360°
+                  </span>
+                  <h2 style={{ margin: '4px 0 2px', fontSize: '21px', fontWeight: 800, color: '#0F172A' }}>
+                    {selectedMember.canonicalName}
+                  </h2>
+                  <div style={{ fontSize: '13px', color: '#475569' }}>
+                    {selectedMember.positionTitle} · <code>{selectedMember.email}</code>
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '7px', marginTop: '6px' }}>
+                    <span
+                      style={{
+                        padding: '2px 9px',
+                        borderRadius: '999px',
+                        fontSize: '11px',
+                        fontWeight: 800,
+                        background: selectedMember.adheredToPublications ? '#ECFDF5' : '#EFF6FF',
+                        color: selectedMember.adheredToPublications ? '#065F46' : '#1E40AF',
+                        border: `1px solid ${selectedMember.adheredToPublications ? '#A7F3D0' : '#BFDBFE'}`,
+                      }}
+                    >
+                      {selectedMember.adheredToPublications
+                        ? '✓ Adscrito(a) al Dpto. de Publicaciones'
+                        : `Unidad Aliada: ${selectedMember.administrativeUnit || 'Externa'}`}
+                    </span>
+                    {selectedMember.phone && (
+                      <span style={{ padding: '2px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: 700, background: '#F8FAFC', border: '1px solid #CBD5E1', color: '#0F172A' }}>
+                        📞 {selectedMember.phone}
+                        {selectedMember.officeExtension ? ` · Ext. ${selectedMember.officeExtension}` : ''}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
               <button

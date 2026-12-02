@@ -33,6 +33,14 @@ export interface UserProfile {
   active: boolean;
   doc_id?: string | null;
   canonical_faculty?: string | null;
+  job_title?: string | null;
+  phone?: string | null;
+  orcid?: string | null;
+  scopus_author_id?: string | null;
+  cvlac_url?: string | null;
+  google_scholar_url?: string | null;
+  bio?: string | null;
+  notify_email?: boolean;
 }
 
 // Module access matrix: role -> modules -> 'full' | 'read' | false

@@ -140,7 +140,7 @@ export async function GET(req: NextRequest) {
           baselinesDb,
           ojsIssueStatsRes,
         ] = await Promise.all([
-          admin.from('user_profiles').select('id, email, full_name, role, journal_id, avatar_url, active'),
+          admin.from('user_profiles').select('id, email, full_name, role, journal_id, avatar_url, active, phone, office_extension, adhered_to_publications, administrative_unit, editorial_specialties, bio'),
           admin.from('journals').select('id, name, type, issn_print, issn_online, editor_name, editor_email, h_index, status'),
           admin.from('journal_indexations').select('journal_id, indexer, category, year').in('indexer', ['scopus', 'publindex']).order('year', { ascending: false }),
           admin.from('journal_articles').select('id, journal_id, title, submission_date, last_modified, status, created_at'),
@@ -505,6 +505,19 @@ export async function GET(req: NextRequest) {
         ...member,
         profileId: dbProf?.id || null,
         avatarUrl: dbProf?.avatar_url || member.photoUrl || null,
+        phone: dbProf?.phone || null,
+        officeExtension: dbProf?.office_extension || null,
+        adheredToPublications:
+          typeof dbProf?.adhered_to_publications === 'boolean'
+            ? dbProf.adhered_to_publications
+            : member.groupKind === 'liderazgo_publicaciones' || member.groupKind === 'equipo_operativo',
+        administrativeUnit:
+          dbProf?.administrative_unit ||
+          (member.groupKind === 'liderazgo_publicaciones' || member.groupKind === 'equipo_operativo'
+            ? 'Departamento de Publicaciones'
+            : null),
+        editorialSpecialties: Array.isArray(dbProf?.editorial_specialties) ? dbProf.editorial_specialties : [],
+        bio: dbProf?.bio || null,
         cedula: effectiveCedula,
         journalInfo,
         mentoring: {

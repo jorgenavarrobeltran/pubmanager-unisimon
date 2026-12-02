@@ -30,6 +30,7 @@ import {
   Clock,
   Target,
   Download,
+  Camera,
 } from 'lucide-react';
 
 type PanelMode = 'docente' | 'team' | 'faculty';
@@ -367,28 +368,65 @@ function MiPanelInner() {
             >
               📋 Mis Solicitudes en Curso
             </Link>
+            <Link
+              href="/perfil"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '10px 15px',
+                borderRadius: '11px',
+                background: 'rgba(255,255,255,0.2)',
+                border: '1px solid rgba(255,255,255,0.38)',
+                color: 'white',
+                fontWeight: 800,
+                fontSize: '13px',
+                textDecoration: 'none',
+              }}
+            >
+              <Camera size={15} /> Mi Perfil y Foto
+            </Link>
           </div>
         ) : (
-          <div
-            style={{
-              zIndex: 1,
-              background: 'rgba(255, 255, 255, 0.14)',
-              backdropFilter: 'blur(12px)',
-              border: '1px solid rgba(255, 255, 255, 0.28)',
-              borderRadius: '16px',
-              padding: '15px 20px',
-              minWidth: '295px',
-            }}
-          >
-            <div style={{ fontSize: '10.5px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.8px', color: '#A7F3D0', marginBottom: '5px' }}>
-              VISTA ACTIVA
+          <div style={{ zIndex: 1, display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'flex-end' }}>
+            <div
+              style={{
+                background: 'rgba(255, 255, 255, 0.14)',
+                backdropFilter: 'blur(12px)',
+                border: '1px solid rgba(255, 255, 255, 0.28)',
+                borderRadius: '16px',
+                padding: '15px 20px',
+                minWidth: '295px',
+              }}
+            >
+              <div style={{ fontSize: '10.5px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.8px', color: '#A7F3D0', marginBottom: '5px' }}>
+                VISTA ACTIVA
+              </div>
+              <div style={{ fontSize: '14.5px', fontWeight: 800, color: '#FFFFFF' }}>
+                {mode === 'faculty' ? activeFaculty?.facultyName || 'Facultad Oficial' : activeTeamMember?.canonicalName || 'Equipo Editorial'}
+              </div>
+              <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.85)', marginTop: '3px' }}>
+                {mode === 'faculty' ? `Gestor(a): ${activeFaculty?.assignedProfessionalName || '—'}` : activeTeamMember?.positionTitle || 'Departamento de Publicaciones'}
+              </div>
             </div>
-            <div style={{ fontSize: '14.5px', fontWeight: 800, color: '#FFFFFF' }}>
-              {mode === 'faculty' ? activeFaculty?.facultyName || 'Facultad Oficial' : activeTeamMember?.canonicalName || 'Equipo Editorial'}
-            </div>
-            <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.85)', marginTop: '3px' }}>
-              {mode === 'faculty' ? `Gestor(a): ${activeFaculty?.assignedProfessionalName || '—'}` : activeTeamMember?.positionTitle || 'Departamento de Publicaciones'}
-            </div>
+            <Link
+              href="/perfil"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '7px 14px',
+                borderRadius: '999px',
+                background: 'rgba(255,255,255,0.95)',
+                color: '#065F46',
+                fontWeight: 800,
+                fontSize: '12px',
+                textDecoration: 'none',
+                boxShadow: '0 4px 12px rgba(0,0,0,0.12)',
+              }}
+            >
+              <Camera size={14} /> Editar Mi Perfil y Subir Foto
+            </Link>
           </div>
         )}
       </div>
@@ -623,26 +661,72 @@ function MiPanelInner() {
                 {/* Docente Hero Banner */}
                 <div className="card" style={{ padding: '22px 24px', borderLeft: '5px solid #09843B' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>
-                    <div>
-                      <span style={{ fontSize: '11px', fontWeight: 800, color: '#09843B', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                        Expediente Académico y Editorial Unificado — Universidad Simón Bolívar
-                      </span>
-                      <h3 style={{ margin: '4px 0', fontSize: '22px', fontWeight: 900, color: '#0F172A' }}>{docDetail.name}</h3>
-                      <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', fontSize: '12.5px', color: '#475569', marginTop: '6px' }}>
-                        <span>🪪 Cédula: <strong>{docDetail.docId || 'N/D'}</strong></span>
-                        <span>🏛️ Facultad: <strong>{docDetail.faculty}</strong></span>
-                        {docDetail.mincienciasCategory && <span>🏅 Categoría: <strong>{docDetail.mincienciasCategory}</strong></span>}
-                        {docDetail.scopusAuthorId && (
-                          <a
-                            href={`https://www.scopus.com/authid/detail.uri?authorId=${docDetail.scopusAuthorId}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            style={{ color: '#0284C7', fontWeight: 800, textDecoration: 'none' }}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                      {(() => {
+                        const isSelfDoc =
+                          profile?.role === 'investigador' ||
+                          (profile?.doc_id && docDetail.docId && String(profile.doc_id) === String(docDetail.docId));
+                        const photoSrc = isSelfDoc ? profile?.avatar_url : null;
+                        const docInitials = String(docDetail.name || 'DI')
+                          .split(/\s+/)
+                          .filter(Boolean)
+                          .slice(0, 2)
+                          .map((w: string) => w[0]?.toUpperCase() || '')
+                          .join('');
+                        const avatarBox = photoSrc ? (
+                          <img
+                            src={photoSrc}
+                            alt={docDetail.name}
+                            style={{ width: '56px', height: '56px', borderRadius: '16px', objectFit: 'cover', border: '2px solid #09843B', flexShrink: 0 }}
+                          />
+                        ) : (
+                          <div
+                            style={{
+                              width: '56px',
+                              height: '56px',
+                              borderRadius: '16px',
+                              background: 'linear-gradient(135deg, #04391B 0%, #09843B 100%)',
+                              color: 'white',
+                              fontWeight: 900,
+                              fontSize: '18px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              flexShrink: 0,
+                            }}
                           >
-                            Scopus AU-ID: {docDetail.scopusAuthorId} ↗
-                          </a>
-                        )}
-                        {docDetail.orcid && <span>ORCID: <code>{docDetail.orcid}</code></span>}
+                            {docInitials}
+                          </div>
+                        );
+                        return isSelfDoc ? (
+                          <Link href="/perfil" title="Haz clic para subir tu foto o actualizar tu perfil" style={{ textDecoration: 'none' }}>
+                            {avatarBox}
+                          </Link>
+                        ) : (
+                          avatarBox
+                        );
+                      })()}
+                      <div>
+                        <span style={{ fontSize: '11px', fontWeight: 800, color: '#09843B', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                          Expediente Académico y Editorial Unificado — Universidad Simón Bolívar
+                        </span>
+                        <h3 style={{ margin: '4px 0', fontSize: '22px', fontWeight: 900, color: '#0F172A' }}>{docDetail.name}</h3>
+                        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', fontSize: '12.5px', color: '#475569', marginTop: '6px' }}>
+                          <span>🪪 Cédula: <strong>{docDetail.docId || 'N/D'}</strong></span>
+                          <span>🏛️ Facultad: <strong>{docDetail.faculty}</strong></span>
+                          {docDetail.mincienciasCategory && <span>🏅 Categoría: <strong>{docDetail.mincienciasCategory}</strong></span>}
+                          {docDetail.scopusAuthorId && (
+                            <a
+                              href={`https://www.scopus.com/authid/detail.uri?authorId=${docDetail.scopusAuthorId}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              style={{ color: '#0284C7', fontWeight: 800, textDecoration: 'none' }}
+                            >
+                              Scopus AU-ID: {docDetail.scopusAuthorId} ↗
+                            </a>
+                          )}
+                          {docDetail.orcid && <span>ORCID: <code>{docDetail.orcid}</code></span>}
+                        </div>
                       </div>
                     </div>
 
@@ -1062,15 +1146,69 @@ function MiPanelInner() {
           <div style={{ display: 'grid', gap: '20px' }}>
             <div className="card" style={{ padding: '22px 24px', borderLeft: '5px solid #1D4ED8' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>
-                <div>
-                  <span style={{ fontSize: '11px', fontWeight: 800, color: '#1D4ED8', textTransform: 'uppercase' }}>
-                    Panel Operativo del Equipo de Publicaciones
-                  </span>
-                  <h3 style={{ margin: '4px 0', fontSize: '22px', fontWeight: 900, color: '#0F172A' }}>
-                    {activeTeamMember.canonicalName}
-                  </h3>
-                  <div style={{ fontSize: '13px', color: '#475569' }}>
-                    {activeTeamMember.positionTitle} · <code>{activeTeamMember.email}</code>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                  {(() => {
+                    const isSelfTeam =
+                      profile?.email &&
+                      activeTeamMember.email &&
+                      profile.email.toLowerCase() === activeTeamMember.email.toLowerCase();
+                    const photoSrc = (isSelfTeam && profile?.avatar_url) || activeTeamMember.avatarUrl || null;
+                    const initials = String(activeTeamMember.canonicalName || 'US')
+                      .split(/\s+/)
+                      .filter(Boolean)
+                      .slice(0, 2)
+                      .map((w: string) => w[0]?.toUpperCase() || '')
+                      .join('');
+                    const avatarNode = photoSrc ? (
+                      <img
+                        src={photoSrc}
+                        alt={activeTeamMember.canonicalName}
+                        style={{
+                          width: '56px',
+                          height: '56px',
+                          borderRadius: '16px',
+                          objectFit: 'cover',
+                          border: '2px solid #1D4ED8',
+                          flexShrink: 0,
+                        }}
+                      />
+                    ) : (
+                      <div
+                        style={{
+                          width: '56px',
+                          height: '56px',
+                          borderRadius: '16px',
+                          background: 'linear-gradient(135deg, #1E3A8A 0%, #2563EB 100%)',
+                          color: 'white',
+                          fontWeight: 900,
+                          fontSize: '18px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0,
+                        }}
+                      >
+                        {initials}
+                      </div>
+                    );
+                    return isSelfTeam ? (
+                      <Link href="/perfil" title="Haz clic para cambiar tu foto de perfil" style={{ position: 'relative', textDecoration: 'none' }}>
+                        {avatarNode}
+                      </Link>
+                    ) : (
+                      avatarNode
+                    );
+                  })()}
+                  <div>
+                    <span style={{ fontSize: '11px', fontWeight: 800, color: '#1D4ED8', textTransform: 'uppercase' }}>
+                      Panel Operativo del Equipo de Publicaciones
+                    </span>
+                    <h3 style={{ margin: '4px 0', fontSize: '22px', fontWeight: 900, color: '#0F172A' }}>
+                      {activeTeamMember.canonicalName}
+                    </h3>
+                    <div style={{ fontSize: '13px', color: '#475569' }}>
+                      {activeTeamMember.positionTitle} · <code>{activeTeamMember.email}</code>
+                    </div>
                   </div>
                 </div>
 
