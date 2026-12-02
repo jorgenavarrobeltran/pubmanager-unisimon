@@ -1,8 +1,7 @@
 import fs from 'fs';
 import path from 'path';
-import { getArticlesServiceClient, ARTICLES_BUCKET } from './articlesCloudStore';
-
-export const SCIMAGO_CLOUD_PATH = 'state/scimago_master_index.json';
+import { getArticlesServiceClient } from './articlesCloudStore';
+import { fetchAllPgRows } from './docentesRelationalEngine';
 
 export interface ScimagoCategoryQuartile {
   name: string;
@@ -215,15 +214,75 @@ function buildMemoryIndex(payload: ScimagoCloudPayload): ScimagoMemoryIndex {
 
 export async function saveScimagoCloudPayload(payload: ScimagoCloudPayload): Promise<void> {
   const admin = getArticlesServiceClient();
-  const buf = Buffer.from(JSON.stringify(payload), 'utf8');
-  const { error } = await admin.storage.from(ARTICLES_BUCKET).upload(SCIMAGO_CLOUD_PATH, buf, {
-    contentType: 'application/json',
-    upsert: true,
-  });
-  if (error) {
-    throw new Error(`Error guardando índice SCImago en Supabase Storage: ${error.message}`);
+  const bySid = new Map<string, any>();
+  for (let idx = 0; idx < payload.records.length; idx++) {
+    const r = payload.records[idx];
+    const sid = String(r.sid || `sjr-${idx + 1}`);
+    bySid.set(sid, {
+      source_id: sid,
+      global_rank: r.r != null ? Number(r.r) : null,
+      title: String(r.t || 'Untitled'),
+      issns: Array.isArray(r.i) ? r.i : [],
+      publisher: r.p || null,
+      open_access: Boolean(r.oa),
+      open_access_diamond: Boolean(r.oad),
+      sjr: r.sjr != null ? Number(r.sjr) : null,
+      best_quartile: r.q || 'S/C',
+      h_index: Number(r.h || 0),
+      total_docs_year: Number(r.d1 || 0),
+      total_docs_3years: Number(r.d3 || 0),
+      cites_per_doc_2y: r.c2 != null ? Number(r.c2) : null,
+      country: r.co || null,
+      coverage: r.cov || null,
+      categories: Array.isArray(r.cats) ? r.cats : [],
+      year: Number(payload.year),
+    });
   }
+  const allRows = Array.from(bySid.values());
+  const batchSize = 500;
+  for (let i = 0; i < allRows.length; i += batchSize * 4) {
+    const chunks: any[][] = [];
+    for (let k = 0; k < 4 && i + k * batchSize < allRows.length; k++) {
+      chunks.push(allRows.slice(i + k * batchSize, i + (k + 1) * batchSize));
+    }
+    await Promise.all(
+      chunks.map(async (chunk) => {
+        const { error } = await admin.from('scimago_journals').upsert(chunk, { onConflict: 'source_id' });
+        if (error) throw new Error(`Error guardando tabla scimago_journals: ${error.message}`);
+      })
+    );
+  }
+  await admin.from('scimago_sync_meta').upsert(
+    {
+      id: 'current',
+      year: Number(payload.year),
+      total_journals: allRows.length,
+      updated_at: payload.updatedAt || new Date().toISOString(),
+    },
+    { onConflict: 'id' }
+  );
   globalThis.__scimagoMemIndex = buildMemoryIndex(payload);
+}
+
+function mapPgRowToScimagoRecord(r: any): ScimagoJournalRecord {
+  return {
+    sid: r.source_id,
+    r: Number(r.global_rank || 0),
+    t: r.title,
+    i: Array.isArray(r.issns) ? r.issns : [],
+    p: r.publisher || '',
+    oa: Boolean(r.open_access),
+    oad: Boolean(r.open_access_diamond),
+    sjr: r.sjr != null ? Number(r.sjr) : null,
+    q: (r.best_quartile as any) || 'S/C',
+    h: Number(r.h_index || 0),
+    d1: Number(r.total_docs_year || 0),
+    d3: Number(r.total_docs_3years || 0),
+    c2: r.cites_per_doc_2y != null ? Number(r.cites_per_doc_2y) : null,
+    co: r.country || '',
+    cov: r.coverage || '',
+    cats: Array.isArray(r.categories) ? r.categories : [],
+  };
 }
 
 export async function getScimagoMemoryIndex(): Promise<ScimagoMemoryIndex | null> {
@@ -231,13 +290,19 @@ export async function getScimagoMemoryIndex(): Promise<ScimagoMemoryIndex | null
     return globalThis.__scimagoMemIndex;
   }
 
-  // 1. Try downloading from Supabase Cloud Storage
+  // 1. Load from PostgreSQL tables (`scimago_sync_meta` + `scimago_journals`)
   try {
     const admin = getArticlesServiceClient();
-    const { data: blob, error } = await admin.storage.from(ARTICLES_BUCKET).download(SCIMAGO_CLOUD_PATH);
-    if (!error && blob) {
-      const payload = JSON.parse(await blob.text()) as ScimagoCloudPayload;
-      if (payload && Array.isArray(payload.records) && payload.records.length > 0) {
+    const { data: meta } = await admin.from('scimago_sync_meta').select('*').eq('id', 'current').maybeSingle();
+    if (meta && Number(meta.total_journals) > 0) {
+      const rows = await fetchAllPgRows<any>(admin, 'scimago_journals', '*');
+      if (rows.length > 0) {
+        const payload: ScimagoCloudPayload = {
+          year: Number(meta.year),
+          updatedAt: meta.updated_at,
+          totalJournals: rows.length,
+          records: rows.map(mapPgRowToScimagoRecord),
+        };
         globalThis.__scimagoMemIndex = buildMemoryIndex(payload);
         return globalThis.__scimagoMemIndex;
       }
@@ -246,7 +311,7 @@ export async function getScimagoMemoryIndex(): Promise<ScimagoMemoryIndex | null
     // Fallback to local CSV if present
   }
 
-  // 2. Fallback: parse local scimagojr *.csv in workspace root and upload to cloud automatically!
+  // 2. Fallback: parse local scimagojr *.csv in workspace root and persist to PostgreSQL
   try {
     const rootDir = process.cwd();
     const files = fs
@@ -273,21 +338,51 @@ export async function lookupJournalInScimago(params: {
   issns?: Array<string | null | undefined>;
   title?: string | null;
 }): Promise<{ year: number; record: ScimagoJournalRecord } | null> {
-  const idx = await getScimagoMemoryIndex();
-  if (!idx) return null;
+  if (globalThis.__scimagoMemIndex) {
+    const idx = globalThis.__scimagoMemIndex;
+    for (const raw of params.issns || []) {
+      if (!raw) continue;
+      const clean = normalizeIssnCompact(raw);
+      if (clean.length === 8 && idx.byIssn.has(clean)) {
+        return { year: idx.year, record: idx.byIssn.get(clean)! };
+      }
+    }
+    if (params.title) {
+      const tKey = normalizeTitleKey(params.title);
+      if (tKey && idx.byTitle.has(tKey)) {
+        return { year: idx.year, record: idx.byTitle.get(tKey)! };
+      }
+    }
+    return null;
+  }
 
-  for (const raw of params.issns || []) {
-    if (!raw) continue;
-    const clean = normalizeIssnCompact(raw);
-    if (clean.length === 8 && idx.byIssn.has(clean)) {
-      return { year: idx.year, record: idx.byIssn.get(clean)! };
+  // Fast indexed PostgreSQL lookup (< 5ms via GIN index on issns / B-tree on lower(title)) without hydrating 32k rows!
+  const admin = getArticlesServiceClient();
+  const cleanIssns = (params.issns || [])
+    .map((x) => (x ? normalizeIssnCompact(x) : ''))
+    .filter((x) => x.length === 8);
+
+  if (cleanIssns.length > 0) {
+    const { data: hit } = await admin
+      .from('scimago_journals')
+      .select('*')
+      .overlaps('issns', cleanIssns)
+      .limit(1)
+      .maybeSingle();
+    if (hit) {
+      return { year: Number(hit.year || 2025), record: mapPgRowToScimagoRecord(hit) };
     }
   }
 
-  if (params.title) {
-    const tKey = normalizeTitleKey(params.title);
-    if (tKey && idx.byTitle.has(tKey)) {
-      return { year: idx.year, record: idx.byTitle.get(tKey)! };
+  if (params.title && params.title.trim()) {
+    const { data: hitTitle } = await admin
+      .from('scimago_journals')
+      .select('*')
+      .ilike('title', params.title.trim())
+      .limit(1)
+      .maybeSingle();
+    if (hitTitle) {
+      return { year: Number(hitTitle.year || 2025), record: mapPgRowToScimagoRecord(hitTitle) };
     }
   }
 
@@ -314,7 +409,25 @@ export interface ScimagoFreshnessStatus {
  * Además, si Scopus API ya reporta un año SJR mayor (detectedSjrYearInScopus > loadedYear), dispara alerta inmediata.
  */
 export async function evaluateScimagoFreshness(detectedSjrYearInScopus?: number | null): Promise<ScimagoFreshnessStatus> {
-  const idx = await getScimagoMemoryIndex();
+  const admin = getArticlesServiceClient();
+  let metaInfo: { year: number; totalJournals: number; updatedAt: string | null } | null = null;
+  if (globalThis.__scimagoMemIndex) {
+    metaInfo = {
+      year: globalThis.__scimagoMemIndex.year,
+      totalJournals: globalThis.__scimagoMemIndex.totalJournals,
+      updatedAt: globalThis.__scimagoMemIndex.updatedAt,
+    };
+  } else {
+    const { data: meta } = await admin.from('scimago_sync_meta').select('*').eq('id', 'current').maybeSingle();
+    if (meta && Number(meta.total_journals) > 0) {
+      metaInfo = {
+        year: Number(meta.year),
+        totalJournals: Number(meta.total_journals),
+        updatedAt: meta.updated_at || null,
+      };
+    }
+  }
+  const idx = metaInfo;
   const now = new Date();
   const currentYear = now.getFullYear();
   const currentMonth = now.getMonth(); // 0 = Enero, 3 = Abril, 4 = Mayo

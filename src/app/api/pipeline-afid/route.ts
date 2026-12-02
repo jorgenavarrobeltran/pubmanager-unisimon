@@ -1,10 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { fetchAllPgRows, getRelationalAdminClient } from '@/lib/docentesRelationalEngine';
 import { elsevierFetchJson } from '@/lib/liveDataEngine';
 import { OFFICIAL_UNISIMON_FACULTIES } from '@/lib/unisimonFaculties';
+import { resolveServerCaller } from '@/lib/serverCallerAuth';
+import { getOrComputeServerCache, invalidateServerCache } from '@/lib/fastModuleCache';
 
-const EDIT_ROLES = new Set(['admin', 'coord_proyectos', 'editor_libros', 'editor_revista', 'asistente']);
+const READ_ROLES = new Set([
+  'admin',
+  'director',
+  'coord_proyectos',
+  'editor_libros',
+  'editor_revista',
+  'coord_libros',
+  'asistente',
+  'apoyo_aliado',
+  'decano_facultad',
+]);
+const EDIT_ROLES = new Set(['admin', 'coord_proyectos', 'editor_libros', 'editor_revista', 'coord_libros', 'asistente']);
 
 function isExcludedApc(status?: string | null): boolean {
   if (!status) return false;
@@ -18,38 +30,31 @@ function isExcludedApc(status?: string | null): boolean {
   );
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    const serverSupabase = await createServerSupabaseClient();
-    const {
-      data: { user },
-    } = await serverSupabase.auth.getUser();
-    if (!user) {
+    const caller = await resolveServerCaller();
+    if (!caller) {
       return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
     }
+    if (!caller.active) {
+      return NextResponse.json({ error: 'Cuenta inactiva' }, { status: 403 });
+    }
 
-    const admin = getRelationalAdminClient();
-    const { data: profile } = await admin
-      .from('user_profiles')
-      .select('role, app_role, canonical_faculty, active')
-      .eq('id', user.id)
-      .maybeSingle();
+    const effectiveRole = caller.role;
 
-    const effectiveRole =
-      user.email === 'jorge.navarro@unisimon.edu.co'
-        ? 'admin'
-        : profile?.app_role || (user.user_metadata?.app_role as string) || profile?.role || 'investigador';
-
-    if (effectiveRole === 'investigador') {
+    if (!READ_ROLES.has(effectiveRole)) {
       return NextResponse.json({ error: 'Acceso restringido al equipo editorial y directivo.' }, { status: 403 });
     }
 
-    const facultyScope =
-      effectiveRole === 'decano_facultad'
-        ? profile?.canonical_faculty || (user.user_metadata?.canonical_faculty as string) || null
-        : null;
+    const admin = getRelationalAdminClient();
+    const facultyScope = effectiveRole === 'decano_facultad' ? caller.canonicalFaculty : null;
+    const forceRefresh = new URL(req.url).searchParams.get('refresh') === '1';
 
-    const [dossiersAll, recoveriesAll, apcAll, staffRows] = await Promise.all([
+    const cachedData = await getOrComputeServerCache(
+      'pipeline-afid',
+      facultyScope || 'ALL',
+      async () => {
+        const [dossiersAll, recoveriesAll, apcAll, staffRows] = await Promise.all([
       fetchAllPgRows<any>(
         admin,
         'manuscript_dossiers',
@@ -165,36 +170,43 @@ export async function GET() {
       };
     });
 
-    return NextResponse.json({
-      updatedAt: new Date().toISOString(),
-      canEdit: EDIT_ROLES.has(effectiveRole),
-      funnel: {
-        totalUnifiedDossiers: dossiers.length,
-        withSimilarity,
-        withTranslation,
-        withApc,
-        multiServiceCount: multiService.length,
-        inScopusCount: inScopusDossiers.length,
-        inScopusWithAfidCount: inScopusWithAfid.length,
-        apcToScopusConversionPct:
-          withApc > 0 ? Math.round((inScopusDossiers.length / withApc) * 1000) / 10 : 0,
-        q1q2PublishedCount: q1q2Published,
-        q1q2SharePct:
-          inScopusDossiers.length > 0 ? Math.round((q1q2Published / inScopusDossiers.length) * 1000) / 10 : 0,
-        pendingScopusCount: pendingScopusWatchlist.length,
-        pendingScopusCOP: pendingScopusWatchlist.reduce((s, p) => s + p.paidCOP, 0),
-        missingAfidActiveCount: activeMissingAfid.length,
-        recoveredAfidCount: recoveredAfid.length,
-        atRiskCOP: activeMissingAfid.reduce((s, r) => s + r.paid_cop, 0),
-        atRiskCitations: activeMissingAfid.reduce((s, r) => s + r.citations, 0),
+        return {
+          updatedAt: new Date().toISOString(),
+          funnel: {
+            totalUnifiedDossiers: dossiers.length,
+            withSimilarity,
+            withTranslation,
+            withApc,
+            multiServiceCount: multiService.length,
+            inScopusCount: inScopusDossiers.length,
+            inScopusWithAfidCount: inScopusWithAfid.length,
+            apcToScopusConversionPct:
+              withApc > 0 ? Math.round((inScopusDossiers.length / withApc) * 1000) / 10 : 0,
+            q1q2PublishedCount: q1q2Published,
+            q1q2SharePct:
+              inScopusDossiers.length > 0 ? Math.round((q1q2Published / inScopusDossiers.length) * 1000) / 10 : 0,
+            pendingScopusCount: pendingScopusWatchlist.length,
+            pendingScopusCOP: pendingScopusWatchlist.reduce((s, p) => s + p.paidCOP, 0),
+            missingAfidActiveCount: activeMissingAfid.length,
+            recoveredAfidCount: recoveredAfid.length,
+            atRiskCOP: activeMissingAfid.reduce((s, r) => s + r.paid_cop, 0),
+            atRiskCitations: activeMissingAfid.reduce((s, r) => s + r.citations, 0),
+          },
+          byFaculty,
+          byYear,
+          multiServiceItems: multiService
+            .sort((a, b) => (b.year || 0) - (a.year || 0) || Number(b.apc_cost_cop || 0) - Number(a.apc_cost_cop || 0))
+            .slice(0, 60),
+          afidRecoveries: recoveries,
+          pendingScopusWatchlist: pendingScopusWatchlist.slice(0, 100),
+        };
       },
-      byFaculty,
-      byYear,
-      multiServiceItems: multiService
-        .sort((a, b) => (b.year || 0) - (a.year || 0) || Number(b.apc_cost_cop || 0) - Number(a.apc_cost_cop || 0))
-        .slice(0, 60),
-      afidRecoveries: recoveries,
-      pendingScopusWatchlist: pendingScopusWatchlist.slice(0, 100),
+      { forceRefresh }
+    );
+
+    return NextResponse.json({
+      canEdit: EDIT_ROLES.has(effectiveRole),
+      ...cachedData,
     });
   } catch (err: any) {
     console.error('[GET /api/pipeline-afid] Error:', err);
@@ -207,23 +219,13 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const serverSupabase = await createServerSupabaseClient();
-    const {
-      data: { user },
-    } = await serverSupabase.auth.getUser();
-    if (!user) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+    const caller = await resolveServerCaller();
+    if (!caller) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+    if (!caller.active) return NextResponse.json({ error: 'Cuenta inactiva' }, { status: 403 });
 
     const admin = getRelationalAdminClient();
-    const { data: profile } = await admin
-      .from('user_profiles')
-      .select('role, app_role, active')
-      .eq('id', user.id)
-      .maybeSingle();
-
-    const effectiveRole =
-      user.email === 'jorge.navarro@unisimon.edu.co'
-        ? 'admin'
-        : profile?.app_role || (user.user_metadata?.app_role as string) || profile?.role || '';
+    const user = { id: caller.user.id, email: caller.email };
+    const effectiveRole = caller.role;
 
     if (!EDIT_ROLES.has(effectiveRole)) {
       return NextResponse.json({ error: 'Sin permisos para modificar casos de recuperación AF-ID.' }, { status: 403 });
@@ -363,6 +365,7 @@ export async function POST(req: NextRequest) {
             .eq('id', rec.manuscript_id);
         }
 
+        invalidateServerCache(['pipeline-afid', 'command-center', 'team-360-core']);
         return NextResponse.json({
           ok: true,
           verifiedInScopus: true,

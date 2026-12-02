@@ -5,7 +5,7 @@ import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   Plus, X, Calendar, User, Flag, MessageSquare, Send, Trash2,
-  LayoutGrid, List, ChevronRight, Clock, CheckCircle2, AlertTriangle,
+  LayoutGrid, List, ChevronRight, Clock, CheckCircle2, AlertTriangle, ClipboardList,
 } from 'lucide-react';
 
 // ─── Constants ───
@@ -217,9 +217,15 @@ export default function PlannerPage() {
 
   const getUserAvatar = (id: string | null) => users.find(u => u.id === id);
 
+  const parseLocalDay = (d: string) =>
+    /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(`${d}T12:00:00`) : new Date(d);
+
   const isOverdue = (t: Task) => {
     if (!t.due_date || t.status === 'completada') return false;
-    return new Date(t.due_date) < new Date();
+    const endOfDueDay = /^\d{4}-\d{2}-\d{2}$/.test(t.due_date)
+      ? new Date(`${t.due_date}T23:59:59`)
+      : new Date(t.due_date);
+    return endOfDueDay < new Date();
   };
 
   const getStatusCol = (status: string) => STATUS_COLS.find(s => s.key === status) || STATUS_COLS[0];
@@ -230,84 +236,229 @@ export default function PlannerPage() {
     </div>
   );
 
-  const overdueCount = tasks.filter(t => isOverdue(t)).length;
-  const pendingCount = tasks.filter(t => t.status === 'pendiente').length;
-  const inProgressCount = tasks.filter(t => t.status === 'en_progreso').length;
+  const hasPlannerFilters = Boolean(filterUser || filterPriority || filterCategory);
+  const overdueCount = filteredTasks.filter(t => isOverdue(t)).length;
+  const pendingCount = filteredTasks.filter(t => t.status === 'pendiente').length;
+  const inProgressCount = filteredTasks.filter(t => t.status === 'en_progreso').length;
+  const reviewCount = filteredTasks.filter(t => t.status === 'revision').length;
+  const completedCount = filteredTasks.filter(t => t.status === 'completada').length;
 
   return (
-    <>
-      {/* Header */}
-      <div className="page-header">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
-          <div>
-            <h2>Planificador de Actividades</h2>
-            <p>{tasks.length} tareas · {pendingCount} pendientes · {inProgressCount} en progreso
-              {overdueCount > 0 && <span style={{ color: '#E53935', fontWeight: 600 }}> · ⚠ {overdueCount} vencidas</span>}
-            </p>
+    <div className="page-container">
+      {/* ─── BANNER HERO INSTITUCIONAL ESMERALDA UNISIMÓN ─── */}
+      <div
+        style={{
+          background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
+          borderRadius: '20px',
+          padding: '28px 32px',
+          color: 'white',
+          marginBottom: '22px',
+          boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '24px',
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+      >
+        <div style={{ position: 'absolute', right: '-35px', top: '-40px', opacity: 0.09, pointerEvents: 'none' }}>
+          <ClipboardList size={265} />
+        </div>
+
+        <div style={{ zIndex: 1, maxWidth: '650px' }}>
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              background: 'rgba(255,255,255,0.16)',
+              backdropFilter: 'blur(8px)',
+              padding: '5px 14px',
+              borderRadius: '30px',
+              fontSize: '11.5px',
+              fontWeight: 700,
+              letterSpacing: '0.5px',
+              marginBottom: '12px',
+              border: '1px solid rgba(255,255,255,0.26)',
+            }}
+          >
+            <ClipboardList size={14} /> GESTIÓN OPERATIVA Y CRONOGRAMAS · TABLERO COLABORATIVO
           </div>
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-            {/* View toggle */}
-            <div style={{
-              display: 'flex', background: 'var(--gray-100)', borderRadius: 'var(--radius-md)',
-              padding: '3px', gap: '2px',
-            }}>
-              <button
-                onClick={() => setViewMode('kanban')}
-                style={{
-                  padding: '6px 12px', borderRadius: 'var(--radius-sm)', border: 'none', cursor: 'pointer',
-                  background: viewMode === 'kanban' ? 'white' : 'transparent',
-                  color: viewMode === 'kanban' ? 'var(--gray-900)' : 'var(--gray-500)',
-                  boxShadow: viewMode === 'kanban' ? 'var(--shadow-sm)' : 'none',
-                  fontSize: '13px', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '4px',
-                }}
-              ><LayoutGrid size={14} /> Kanban</button>
-              <button
-                onClick={() => setViewMode('list')}
-                style={{
-                  padding: '6px 12px', borderRadius: 'var(--radius-sm)', border: 'none', cursor: 'pointer',
-                  background: viewMode === 'list' ? 'white' : 'transparent',
-                  color: viewMode === 'list' ? 'var(--gray-900)' : 'var(--gray-500)',
-                  boxShadow: viewMode === 'list' ? 'var(--shadow-sm)' : 'none',
-                  fontSize: '13px', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '4px',
-                }}
-              ><List size={14} /> Lista</button>
-            </div>
-            {!isReadOnly && (
-              <button className="btn btn-primary" onClick={openNew}><Plus size={16} /> Nueva Tarea</button>
-            )}
+          <h1 style={{ fontSize: '29px', fontWeight: 800, margin: '0 0 8px 0', lineHeight: 1.2, letterSpacing: '-0.4px' }}>
+            Planificador de Actividades Editoriales
+          </h1>
+          <p style={{ fontSize: '13.5px', color: 'rgba(255,255,255,0.9)', margin: 0, lineHeight: 1.55 }}>
+            Tablero Kanban y lista operativa para asignar, priorizar y dar seguimiento a entregables de revistas OJS, libros del Sello Editorial y tareas transversales del equipo.
+          </p>
+        </div>
+
+        {/* Tarjeta Resumen Operativo */}
+        <div
+          style={{
+            zIndex: 1,
+            background: 'rgba(255, 255, 255, 0.14)',
+            backdropFilter: 'blur(12px)',
+            border: '1px solid rgba(255, 255, 255, 0.28)',
+            borderRadius: '16px',
+            padding: '16px 20px',
+            minWidth: '295px',
+          }}
+        >
+          <div style={{ fontSize: '10.5px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.8px', color: '#A7F3D0', marginBottom: '6px' }}>
+            ESTADO DEL CRONOGRAMA
+          </div>
+          <div style={{ fontSize: '15px', fontWeight: 800, color: '#FFFFFF' }}>
+            {completedCount} de {filteredTasks.length} tareas completadas
+          </div>
+          <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.86)', marginTop: '3px' }}>
+            {inProgressCount} en curso · {reviewCount} en revisión
+          </div>
+          <div style={{ fontSize: '11px', color: overdueCount > 0 ? '#FDE68A' : 'rgba(255,255,255,0.75)', marginTop: '8px', paddingTop: '8px', borderTop: '1px solid rgba(255,255,255,0.18)', fontWeight: 700 }}>
+            {overdueCount > 0 ? `⚠️ ${overdueCount} actividades con fecha vencida` : '✓ Sin actividades vencidas'}
           </div>
         </div>
       </div>
 
-      <div className="page-content">
-        {/* Filters */}
-      <div style={{ display: 'flex', gap: '10px', marginBottom: '20px', flexWrap: 'wrap' }}>
-        <select value={filterUser} onChange={e => setFilterUser(e.target.value)}
-          style={{ padding: '6px 10px', borderRadius: 'var(--radius-md)', border: '1px solid var(--gray-200)',
-            fontSize: '13px', background: 'white' }}>
-          <option value="">Todos los miembros</option>
-          {users.map(u => <option key={u.id} value={u.id}>{u.full_name || u.email}</option>)}
-        </select>
-        <select value={filterPriority} onChange={e => setFilterPriority(e.target.value)}
-          style={{ padding: '6px 10px', borderRadius: 'var(--radius-md)', border: '1px solid var(--gray-200)',
-            fontSize: '13px', background: 'white' }}>
-          <option value="">Todas las prioridades</option>
-          {PRIORITY_OPTIONS.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
-        </select>
-        <select value={filterCategory} onChange={e => setFilterCategory(e.target.value)}
-          style={{ padding: '6px 10px', borderRadius: 'var(--radius-md)', border: '1px solid var(--gray-200)',
-            fontSize: '13px', background: 'white' }}>
-          <option value="">Todas las categorías</option>
-          {CATEGORY_OPTIONS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
-        </select>
-        {(filterUser || filterPriority || filterCategory) && (
-          <button onClick={() => { setFilterUser(''); setFilterPriority(''); setFilterCategory(''); }}
-            style={{ padding: '6px 10px', fontSize: '12px', border: 'none', background: 'var(--gray-100)',
-              borderRadius: 'var(--radius-md)', cursor: 'pointer', color: 'var(--gray-600)' }}>
-            ✕ Limpiar filtros
-          </button>
-        )}
+      {/* ─── PESTAÑAS SEGMENTADAS (KANBAN / LISTA) + FILTROS + NUEVA TAREA ─── */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '14px', marginBottom: '18px' }}>
+        <div style={{ display: 'flex', background: 'var(--gray-100)', padding: '4px', borderRadius: '12px', gap: '4px' }}>
+          {[
+            { id: 'kanban' as const, label: 'Tablero Kanban', icon: LayoutGrid },
+            { id: 'list' as const, label: `Lista Detallada (${filteredTasks.length})`, icon: List },
+          ].map((v) => {
+            const Icon = v.icon;
+            const active = viewMode === v.id;
+            return (
+              <button
+                key={v.id}
+                type="button"
+                onClick={() => setViewMode(v.id)}
+                style={{
+                  padding: '8.5px 16px',
+                  borderRadius: '9px',
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: '13px',
+                  fontWeight: active ? 700 : 600,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '7px',
+                  background: active ? 'white' : 'transparent',
+                  color: active ? '#09843B' : 'var(--gray-600)',
+                  boxShadow: active ? '0 2px 8px rgba(0,0,0,0.08)' : 'none',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <Icon size={15} /> {v.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+          <select value={filterUser} onChange={e => setFilterUser(e.target.value)}
+            style={{ padding: '8px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '12.5px', fontWeight: 600, background: 'white', color: '#334155' }}>
+            <option value="">Todos los integrantes</option>
+            {users.map(u => <option key={u.id} value={u.id}>{u.full_name || u.email}</option>)}
+          </select>
+          <select value={filterPriority} onChange={e => setFilterPriority(e.target.value)}
+            style={{ padding: '8px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '12.5px', fontWeight: 600, background: 'white', color: '#334155' }}>
+            <option value="">Todas las prioridades</option>
+            {PRIORITY_OPTIONS.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
+          </select>
+          <select value={filterCategory} onChange={e => setFilterCategory(e.target.value)}
+            style={{ padding: '8px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '12.5px', fontWeight: 600, background: 'white', color: '#334155' }}>
+            <option value="">Todas las categorías</option>
+            {CATEGORY_OPTIONS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+          </select>
+          {(filterUser || filterPriority || filterCategory) && (
+            <button onClick={() => { setFilterUser(''); setFilterPriority(''); setFilterCategory(''); }}
+              style={{ padding: '7px 12px', fontSize: '12px', fontWeight: 800, border: '1px solid #FECACA', background: '#FEF2F2', borderRadius: '999px', cursor: 'pointer', color: '#B91C1C' }}>
+              ✕ Limpiar
+            </button>
+          )}
+          {!isReadOnly && (
+            <button
+              type="button"
+              onClick={openNew}
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: '6px',
+                padding: '9px 15px', borderRadius: '10px', border: 'none',
+                background: '#09843B', color: 'white', fontSize: '13px', fontWeight: 700,
+                cursor: 'pointer', boxShadow: '0 4px 12px rgba(9,132,59,0.22)',
+              }}
+            >
+              <Plus size={16} /> Nueva Tarea
+            </button>
+          )}
+        </div>
       </div>
+
+      {/* ─── FRANJA EJECUTIVA DE 4 KPIs DEL PLANIFICADOR ─── */}
+      <div
+        style={{
+          background: 'white',
+          borderRadius: '18px',
+          border: '1px solid var(--gray-200)',
+          padding: '20px 24px',
+          marginBottom: '20px',
+          boxShadow: '0 4px 20px rgba(0,0,0,0.035)',
+        }}
+      >
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}>
+          <div style={{ padding: '14px 16px', background: '#F8FAFC', borderRadius: '12px', borderLeft: '4px solid #0F172A' }}>
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+              {hasPlannerFilters ? 'Actividades Filtradas' : 'Total Actividades'}
+            </div>
+            <div style={{ fontSize: '26px', fontWeight: 900, color: '#0F172A', marginTop: '4px', lineHeight: 1.1 }}>
+              {filteredTasks.length}
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '5px', fontWeight: 600 }}>
+              {hasPlannerFilters ? `de ${tasks.length} totales · ${pendingCount} pend.` : `${pendingCount} pendientes por iniciar`}
+            </div>
+          </div>
+
+          <div style={{ padding: '14px 16px', background: '#ECFEFF', borderRadius: '12px', borderLeft: '4px solid #0891B2' }}>
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#0E7490', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+              En Progreso & Revisión
+            </div>
+            <div style={{ fontSize: '26px', fontWeight: 900, color: '#0E7490', marginTop: '4px', lineHeight: 1.1 }}>
+              {inProgressCount + reviewCount}
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#155E75', marginTop: '5px', fontWeight: 600 }}>
+              {inProgressCount} en ejecución · {reviewCount} en revisión
+            </div>
+          </div>
+
+          <div style={{ padding: '14px 16px', background: '#F0FDF4', borderRadius: '12px', borderLeft: '4px solid #09843B' }}>
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#166534', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+              Completadas
+            </div>
+            <div style={{ fontSize: '26px', fontWeight: 900, color: '#09843B', marginTop: '4px', lineHeight: 1.1 }}>
+              {completedCount}
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#166534', marginTop: '5px', fontWeight: 600 }}>
+              {filteredTasks.length > 0 ? Math.round((completedCount / filteredTasks.length) * 100) : 0}% de avance
+            </div>
+          </div>
+
+          <div style={{ padding: '14px 16px', background: overdueCount > 0 ? '#FEF2F2' : '#EEF2FF', borderRadius: '12px', borderLeft: `4px solid ${overdueCount > 0 ? '#DC2626' : '#4F46E5'}` }}>
+            <div style={{ fontSize: '11px', fontWeight: 700, color: overdueCount > 0 ? '#991B1B' : '#3730A3', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+              Alertas de Vencimiento
+            </div>
+            <div style={{ fontSize: '26px', fontWeight: 900, color: overdueCount > 0 ? '#DC2626' : '#4338CA', marginTop: '4px', lineHeight: 1.1 }}>
+              {overdueCount}
+            </div>
+            <div style={{ fontSize: '11.5px', color: overdueCount > 0 ? '#991B1B' : '#4338CA', marginTop: '5px', fontWeight: 600 }}>
+              {overdueCount > 0 ? 'Requieren atención prioritaria' : 'Cronograma al día'}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div>
 
       {/* Content */}
       <div style={{ display: 'flex', gap: '20px' }}>
@@ -412,7 +563,7 @@ export default function PlannerPage() {
                             color: isOverdue(t) ? '#E53935' : 'var(--gray-500)',
                             fontWeight: isOverdue(t) ? 600 : 400,
                           }}>
-                            {t.due_date ? new Date(t.due_date).toLocaleDateString('es-CO') : '—'}
+                            {t.due_date ? parseLocalDay(t.due_date).toLocaleDateString('es-CO') : '—'}
                           </td>
                           <td style={{ fontSize: '12px' }}>
                             {CATEGORY_OPTIONS.find(c => c.value === t.category)?.label}
@@ -486,7 +637,7 @@ export default function PlannerPage() {
               <DetailRow icon={<Flag size={13} />} label="Prioridad"
                 value={PRIORITY_OPTIONS.find(p => p.value === selectedTask.priority)?.label || ''} />
               <DetailRow icon={<Calendar size={13} />} label="Fecha límite"
-                value={selectedTask.due_date ? new Date(selectedTask.due_date).toLocaleDateString('es-CO') : 'Sin fecha'}
+                value={selectedTask.due_date ? parseLocalDay(selectedTask.due_date).toLocaleDateString('es-CO') : 'Sin fecha'}
                 valueColor={isOverdue(selectedTask) ? '#E53935' : undefined} />
               <DetailRow icon={<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/></svg>}
                 label="Categoría" value={CATEGORY_OPTIONS.find(c => c.value === selectedTask.category)?.label || ''} />
@@ -624,7 +775,7 @@ export default function PlannerPage() {
         </div>
       )}
       </div>
-    </>
+    </div>
   );
 }
 
@@ -694,7 +845,7 @@ function TaskCard({ task, users, isOverdue, isSelected, onClick, onMove, statusC
             color: isOverdue ? '#E53935' : 'var(--gray-500)',
             fontWeight: isOverdue ? 600 : 400,
           }}>
-            {new Date(task.due_date).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' })}
+            {(/^\d{4}-\d{2}-\d{2}$/.test(task.due_date) ? new Date(`${task.due_date}T12:00:00`) : new Date(task.due_date)).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' })}
           </span>
         )}
       </div>

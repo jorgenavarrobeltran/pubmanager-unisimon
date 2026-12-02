@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { exportDocentes360ToExcel } from '@/lib/docentesExcelGenerator';
 import { OFFICIAL_UNISIMON_FACULTIES } from '@/lib/unisimonFaculties';
+import { readInstantClientCache, writeInstantClientCache } from '@/lib/clientFastCache';
 import {
   BarChart,
   Bar,
@@ -60,23 +61,25 @@ const fmtMillions = (n: number) => {
 };
 
 export default function Docentes360Page() {
-  const [masterData, setMasterData] = useState<any>({
-    officialFaculties: OFFICIAL_UNISIMON_FACULTIES,
-    summary: {
-      totalDocentes: 0,
-      withCedula: 0,
-      withEmail: 0,
-      withOrcid: 0,
-      withScopusAuId: 0,
-      activeWithServices: 0,
-      totalInvestmentCOP: 0,
-      totalApcCOP: 0,
-      totalTranslationsCOP: 0,
-      totalTranslationsUSD: 0,
-      totalBooksProRataCOP: 0,
-    },
-    docentes: [],
-  });
+  const [masterData, setMasterData] = useState<any>(() =>
+    readInstantClientCache('docentes-360') || {
+      officialFaculties: OFFICIAL_UNISIMON_FACULTIES,
+      summary: {
+        totalDocentes: 0,
+        withCedula: 0,
+        withEmail: 0,
+        withOrcid: 0,
+        withScopusAuId: 0,
+        activeWithServices: 0,
+        totalInvestmentCOP: 0,
+        totalApcCOP: 0,
+        totalTranslationsCOP: 0,
+        totalTranslationsUSD: 0,
+        totalBooksProRataCOP: 0,
+      },
+      docentes: [],
+    }
+  );
   const [activeTab, setActiveTab] = useState<'directorio' | 'analitica'>('directorio');
 
   // Filters
@@ -92,10 +95,15 @@ export default function Docentes360Page() {
   const [modalSection, setModalSection] = useState<'resumen' | 'apc' | 'traducciones' | 'libros' | 'acompanamiento'>('resumen');
 
   useEffect(() => {
+    const cached = readInstantClientCache('docentes-360');
+    if (cached && Array.isArray(cached.docentes) && cached.docentes.length > 0) {
+      setMasterData(cached);
+    }
     fetch('/api/docentes', { cache: 'no-store' })
       .then(res => (res.ok ? res.json() : null))
       .then(json => {
         if (json && Array.isArray(json.docentes) && json.docentes.length > 0) {
+          writeInstantClientCache('docentes-360', json);
           setMasterData(json);
         }
       })
@@ -238,7 +246,7 @@ export default function Docentes360Page() {
       };
     }
 
-    for (const d of allDocentes) {
+    for (const d of filteredDocentes) {
       const f = d.faculty;
       if (!map[f]) continue;
       map[f].docentes++;
@@ -259,13 +267,13 @@ export default function Docentes360Page() {
         totalM: Number(item.totalM.toFixed(1)),
       }))
       .sort((a, b) => b.totalM - a.totalM);
-  }, [allDocentes]);
+  }, [filteredDocentes]);
 
   const top12Investment = useMemo(() => {
-    return [...allDocentes]
+    return [...filteredDocentes]
       .sort((a, b) => (b.totals?.investmentCOP || 0) - (a.totals?.investmentCOP || 0))
       .slice(0, 12);
-  }, [allDocentes]);
+  }, [filteredDocentes]);
 
   const openDocenteModal = (docente: any) => {
     setSelectedDocente(docente);
@@ -273,11 +281,11 @@ export default function Docentes360Page() {
   };
 
   return (
-    <div className="page-content" style={{ color: 'var(--text-primary)' }}>
+    <div className="page-container" style={{ color: 'var(--text-primary)' }}>
       {/* ─── HERO BANNER ─── */}
       <div
         style={{
-          background: 'linear-gradient(135deg, #064E24 0%, #09843B 55%, #0E7490 100%)',
+          background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
           borderRadius: '20px',
           padding: '28px 32px',
           color: 'white',
@@ -761,7 +769,7 @@ export default function Docentes360Page() {
                 Suma de Pagos APC, Traducciones ENAGO y Órdenes de Compra de Libros atribuida a docentes de cada unidad
               </p>
               <div style={{ height: '310px', width: '100%', minWidth: 0 }}>
-                <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                <ResponsiveContainer width="100%" height="100%" minWidth={0} initialDimension={{ width: 520, height: 260 }}>
                   <BarChart data={facultyAnalytics} layout="vertical" margin={{ top: 5, right: 24, left: 20, bottom: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#F1F5F9" />
                     <XAxis type="number" fontSize={11} unit="M" stroke="#64748B" />

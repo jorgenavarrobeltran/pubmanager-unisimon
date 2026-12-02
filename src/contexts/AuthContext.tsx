@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, useCallback, useRef, type ReactNode } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { resolveCanonicalTeamMember, resolveFacultyAccount } from '@/lib/unisimonTeamMaster';
 import type { User } from '@supabase/supabase-js';
 
 export type Role =
@@ -16,6 +17,7 @@ export type Role =
   | 'coord_libros'
   | 'mentor'
   | 'asistente'
+  | 'apoyo_aliado'
   | 'investigador';
 
 export interface UserProfile {
@@ -40,74 +42,80 @@ export interface UserProfile {
 export const ACCESS_MATRIX: Record<Role, Record<string, 'full' | 'read' | false>> = {
   // Jorge Armando Navarro Beltrán — Jefe del Departamento de Publicaciones
   admin: {
-    'mi-panel': 'full', solicitar: 'full', dashboard: 'full', articulos: 'full', similitud: 'full', planner: 'full', journals: 'full', books: 'full', finances: 'full',
-    certificates: 'full', 'solicitar-certificado': 'full', policies: 'full', 'editors-school': 'full', jornadas: 'full',
+    'mi-panel': 'full', solicitar: 'full', dashboard: 'full', scopus: 'full', articulos: 'full', similitud: 'full', planner: 'full', journals: 'full', books: 'full', finances: 'full',
+    aprobaciones: 'full', certificates: 'full', 'solicitar-certificado': 'full', policies: 'full', 'editors-school': 'full', jornadas: 'full',
     reports: 'full', settings: 'full', team: 'full', mentorias: 'full', apc: 'full', traducciones: 'full', docentes: 'full',
   },
   // Dr. Luis Ortiz (Vicerrector) y Dra. Nataly Galán (Directora de Investigación) — Supervisión Ejecutiva + Aprobaciones
   director: {
-    'mi-panel': 'full', solicitar: 'read', dashboard: 'read', articulos: 'full', similitud: 'read', planner: false, journals: 'read', books: 'read', finances: false,
-    certificates: 'read', 'solicitar-certificado': false, policies: 'read', 'editors-school': 'read', jornadas: 'read',
+    'mi-panel': 'full', solicitar: 'read', dashboard: 'read', scopus: 'read', articulos: 'full', similitud: 'read', planner: false, journals: 'read', books: 'read', finances: false,
+    aprobaciones: 'full', certificates: 'read', 'solicitar-certificado': false, policies: 'read', 'editors-school': 'read', jornadas: 'read',
     reports: 'read', settings: false, team: 'read', mentorias: 'read', apc: 'read', traducciones: 'read', docentes: 'read',
   },
   // Decanatura / Dirección de las 6 Facultades y Departamento Oficiales (ve únicamente su facultad en Mi Panel 360°)
   decano_facultad: {
-    'mi-panel': 'full', solicitar: false, dashboard: false, articulos: false, similitud: false, planner: false, journals: false, books: false, finances: false,
-    certificates: false, 'solicitar-certificado': false, policies: false, 'editors-school': false, jornadas: false,
+    'mi-panel': 'full', solicitar: false, dashboard: false, scopus: false, articulos: false, similitud: false, planner: false, journals: false, books: false, finances: false,
+    aprobaciones: false, certificates: false, 'solicitar-certificado': false, policies: false, 'editors-school': false, jornadas: false,
     reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false,
   },
   // Fernando Alberto Peñaranda — Coordinador de Proyectos (APC, Traducciones ENAGO y Control de Gasto por Docente)
   coord_proyectos: {
-    'mi-panel': 'full', solicitar: false, dashboard: 'read', articulos: 'full', similitud: 'read', planner: 'full', journals: false, books: false, finances: false,
-    certificates: false, 'solicitar-certificado': false, policies: 'read', 'editors-school': false, jornadas: false,
+    'mi-panel': 'full', solicitar: 'read', dashboard: 'read', scopus: 'full', articulos: 'full', similitud: 'read', planner: 'full', journals: false, books: false, finances: false,
+    aprobaciones: 'full', certificates: false, 'solicitar-certificado': 'read', policies: 'read', 'editors-school': false, jornadas: false,
     reports: 'read', settings: false, team: false, mentorias: false, apc: 'full', traducciones: 'full', docentes: 'read',
   },
   // Lizyany Coronado Martínez — Gestión de Firmas y Autorizaciones Vicerrectoría
   gestor_firmas: {
-    'mi-panel': 'full', solicitar: false, dashboard: false, articulos: 'read', similitud: false, planner: false, journals: false, books: false, finances: false,
-    certificates: 'full', 'solicitar-certificado': false, policies: 'read', 'editors-school': false, jornadas: false,
+    'mi-panel': 'full', solicitar: 'read', dashboard: false, scopus: false, articulos: 'read', similitud: false, planner: false, journals: false, books: false, finances: false,
+    aprobaciones: 'full', certificates: 'full', 'solicitar-certificado': 'read', policies: 'read', 'editors-school': false, jornadas: false,
     reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false,
   },
   // Yessica del Carmen Muñoz Reyes — Gestora Editorial (Libros + Certificados + Revista Desarrollo Gerencial + Facultad Admón)
   editor_libros: {
-    'mi-panel': 'full', solicitar: false, dashboard: 'read', articulos: 'full', similitud: 'full', planner: 'full', journals: 'full', books: 'full', finances: false,
-    certificates: 'full', 'solicitar-certificado': false, policies: 'read', 'editors-school': 'full', jornadas: 'full',
+    'mi-panel': 'full', solicitar: 'full', dashboard: 'read', scopus: 'read', articulos: 'full', similitud: 'full', planner: 'full', journals: 'full', books: 'full', finances: false,
+    aprobaciones: 'full', certificates: 'full', 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'full', jornadas: 'full',
     reports: false, settings: false, team: false, mentorias: 'full', apc: false, traducciones: false, docentes: false,
   },
   // Alejandro, Heidy, Jair, Wendy, Danilo y Sede Cúcuta — Coeditores de Revista y Gestores por Facultad
   editor_revista: {
-    'mi-panel': 'full', solicitar: false, dashboard: 'read', articulos: 'full', similitud: 'full', planner: 'full', journals: 'full', books: 'read', finances: false,
-    certificates: false, 'solicitar-certificado': false, policies: 'read', 'editors-school': 'full', jornadas: 'full',
+    'mi-panel': 'full', solicitar: 'full', dashboard: 'read', scopus: 'read', articulos: 'full', similitud: 'full', planner: 'full', journals: 'full', books: 'read', finances: false,
+    aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'full', jornadas: 'full',
     reports: false, settings: false, team: false, mentorias: 'full', apc: false, traducciones: false, docentes: false,
   },
   // Ronald Prieto, Yurley Hernández, Paola Sánchez, Sandra Díaz, Wilmar Pineda — Editores en Jefe (su propia revista + servicios como docente)
   editor_jefe: {
-    'mi-panel': 'full', solicitar: 'full', dashboard: false, articulos: false, similitud: false, planner: 'full', journals: 'full', books: false, finances: false,
-    certificates: false, 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'read', jornadas: false,
+    'mi-panel': 'full', solicitar: 'full', dashboard: false, scopus: 'read', articulos: false, similitud: false, planner: 'full', journals: 'full', books: false, finances: false,
+    aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'read', jornadas: false,
     reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false,
   },
-  // Juan Fernando Piñerez y Sharon Benítez — Apoyo Editorial Transversal (Similitud, OJS, Mentorías, Escuela, Jornadas)
+  // Juan Fernando Piñerez y Sharon Benítez — Apoyo Editorial Operativo Interno
   asistente: {
-    'mi-panel': 'full', solicitar: false, dashboard: 'read', articulos: 'full', similitud: 'full', planner: 'full', journals: 'read', books: 'read', finances: false,
-    certificates: false, 'solicitar-certificado': false, policies: 'read', 'editors-school': 'full', jornadas: 'full',
+    'mi-panel': 'full', solicitar: 'full', dashboard: 'read', scopus: 'read', articulos: 'full', similitud: 'full', planner: 'full', journals: 'read', books: 'read', finances: false,
+    aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'full', jornadas: 'full',
     reports: false, settings: false, team: false, mentorias: 'full', apc: false, traducciones: false, docentes: false,
+  },
+  // Equipo Aliado Transversal: Metri-K (Vicerrectoría) y Biblioteca — Consulta analítica/bibliográfica sin borrado operativo
+  apoyo_aliado: {
+    'mi-panel': 'full', solicitar: 'read', dashboard: 'read', scopus: 'read', articulos: 'read', similitud: 'read', planner: 'full', journals: 'read', books: 'read', finances: false,
+    aprobaciones: false, certificates: false, 'solicitar-certificado': 'read', policies: 'read', 'editors-school': 'read', jornadas: 'read',
+    reports: false, settings: false, team: false, mentorias: 'read', apc: false, traducciones: false, docentes: false,
   },
   // Perfiles auxiliares compatibles
   coord_libros: {
-    'mi-panel': 'full', solicitar: false, dashboard: 'read', articulos: 'read', similitud: 'read', planner: 'full', journals: false, books: 'full', finances: false,
-    certificates: 'full', 'solicitar-certificado': false, policies: 'read', 'editors-school': false, jornadas: 'read',
+    'mi-panel': 'full', solicitar: 'full', dashboard: 'read', scopus: 'read', articulos: 'read', similitud: 'read', planner: 'full', journals: false, books: 'full', finances: false,
+    aprobaciones: false, certificates: 'full', 'solicitar-certificado': 'full', policies: 'read', 'editors-school': false, jornadas: 'read',
     reports: false, settings: false, team: false, mentorias: 'full', apc: false, traducciones: false, docentes: false,
   },
   mentor: {
-    'mi-panel': 'full', solicitar: false, dashboard: false, articulos: 'read', similitud: false, planner: false, journals: false, books: false, finances: false,
-    certificates: false, 'solicitar-certificado': false, policies: false, 'editors-school': false, jornadas: false,
+    'mi-panel': 'full', solicitar: false, dashboard: false, scopus: false, articulos: 'read', similitud: false, planner: false, journals: false, books: false, finances: false,
+    aprobaciones: false, certificates: false, 'solicitar-certificado': false, policies: false, 'editors-school': false, jornadas: false,
     reports: false, settings: false, team: false, mentorias: 'full', apc: false, traducciones: false, docentes: false,
   },
   // Investigador Docente con cuenta por Cédula (Marbel Gravini y los 762 docentes):
   // Ve su Panel 360° y la Ventanilla Única con TODOS los 7 servicios (NUNCA ve módulos administrativos internos).
   investigador: {
-    'mi-panel': 'full', solicitar: 'full', dashboard: false, articulos: 'full', similitud: false, planner: false, journals: false, books: false, finances: false,
-    certificates: false, 'solicitar-certificado': 'full', policies: false, 'editors-school': false, jornadas: false,
+    'mi-panel': 'full', solicitar: 'full', dashboard: false, scopus: false, articulos: false, similitud: false, planner: false, journals: false, books: false, finances: false,
+    aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: false, 'editors-school': false, jornadas: false,
     reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false,
   },
 };
@@ -122,6 +130,7 @@ export const ALLOWED_REPORTS_BY_ROLE: Record<Role, string[]> = {
   editor_revista: ['articulos', 'journals', 'jornadas', 'mentoring'],
   editor_jefe: ['journals'],
   asistente: ['articulos', 'journals', 'books', 'jornadas', 'mentoring'],
+  apoyo_aliado: ['articulos', 'journals', 'books', 'jornadas'],
   coord_libros: ['books', 'jornadas', 'certificates'],
   mentor: ['mentoring'],
   investigador: [],
@@ -166,20 +175,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setProfile(null);
       return;
     }
-    const metaRole = authUser?.user_metadata?.app_role as Role | undefined;
+    const metaRole = (authUser?.user_metadata?.app_role || authUser?.app_metadata?.app_role) as Role | undefined;
     const cleanMail = data.email?.toLowerCase()?.trim();
-    const effectiveRole: Role = metaRole && ACCESS_MATRIX[metaRole]
-      ? metaRole
-      : cleanMail === 'fernando.penaranda@unisimon.edu.co'
-        ? 'coord_proyectos'
-        : cleanMail === 'lizyany.coronado@unisimon.edu.co'
-          ? 'gestor_firmas'
-          : (data.role as Role);
+    const teamMatch = cleanMail ? resolveCanonicalTeamMember(cleanMail) : null;
+    const facMatch = cleanMail ? resolveFacultyAccount(cleanMail) : null;
+    let effectiveRole: Role = 'investigador';
+    if (cleanMail === 'jorge.navarro@unisimon.edu.co') {
+      effectiveRole = 'admin';
+    } else if (metaRole && ACCESS_MATRIX[metaRole]) {
+      effectiveRole = metaRole;
+    } else if (teamMatch?.appRole && ACCESS_MATRIX[teamMatch.appRole as Role]) {
+      effectiveRole = teamMatch.appRole as Role;
+    } else if (facMatch) {
+      effectiveRole = 'decano_facultad';
+    } else if (data.role && ACCESS_MATRIX[data.role as Role]) {
+      effectiveRole = data.role === 'asistente' && !teamMatch ? 'investigador' : (data.role as Role);
+    }
     setProfile({
       ...(data as UserProfile),
       role: effectiveRole,
-      doc_id: authUser?.user_metadata?.doc_id || null,
-      canonical_faculty: authUser?.user_metadata?.canonical_faculty || null,
+      doc_id: authUser?.user_metadata?.doc_id || teamMatch?.cedula || null,
+      canonical_faculty: authUser?.user_metadata?.canonical_faculty || facMatch?.facultyName || teamMatch?.assignedFaculty || null,
     });
   }, [supabase]);
 
@@ -187,24 +203,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (user) await fetchProfile(user.id, user);
   }, [user, fetchProfile]);
 
+  const lastLoadedUserIdRef = useRef<string | null>(null);
+
   useEffect(() => {
     let mounted = true;
     const init = async () => {
-      const { data: { user: u } } = await supabase.auth.getUser();
-      if (!mounted) return;
-      setUser(u);
-      if (u) await fetchProfile(u.id, u);
-      setLoading(false);
+      try {
+        const { data: { user: u } } = await supabase.auth.getUser();
+        if (!mounted) return;
+        setUser(u);
+        if (u) {
+          lastLoadedUserIdRef.current = u.id;
+          await fetchProfile(u.id, u);
+        }
+      } catch {
+        if (!mounted) return;
+        setUser(null);
+      } finally {
+        if (mounted) setLoading(false);
+      }
     };
     init();
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event: any, session: any) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event: string, session: any) => {
       if (!mounted) return;
+      // Avoid duplicate profile fetch & re-render cascade on INITIAL_SESSION right after init()
+      if (event === 'INITIAL_SESSION' && lastLoadedUserIdRef.current) {
+        return;
+      }
       const u = session?.user ?? null;
       setUser(u);
       if (u) {
+        if (event === 'TOKEN_REFRESHED' && lastLoadedUserIdRef.current === u.id) {
+          return;
+        }
+        lastLoadedUserIdRef.current = u.id;
         await fetchProfile(u.id, u);
       } else {
+        lastLoadedUserIdRef.current = null;
         setProfile(null);
       }
       setLoading(false);

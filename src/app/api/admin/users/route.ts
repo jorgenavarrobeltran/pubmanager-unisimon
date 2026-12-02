@@ -1,39 +1,20 @@
 import { NextRequest } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
+import { PUBLICACIONES_TEAM_MASTER } from '@/lib/unisimonTeamMaster';
+import { listAllAuthUsers, resolveServerCaller, toDbSafeProfileRole } from '@/lib/serverCallerAuth';
 
-const OFFICIAL_TEAM_ROSTER = [
-  // Dirección y Supervisión Ejecutiva
-  { email: 'luis.ortizo@unisimon.edu.co', full_name: 'Dr. Luis Eduardo Ortiz Ospino', role: 'director', journal_name: null },
-  { email: 'nataly.galan@unisimon.edu.co', full_name: 'Dra. Nataly Julieth Galán Freyle', role: 'director', journal_name: null },
-  { email: 'lizyany.coronado@unisimon.edu.co', full_name: 'Lizyany Coronado Martínez', role: 'gestor_firmas', journal_name: null },
-  // Coordinación de Proyectos (APC y Traducciones)
-  { email: 'fernando.penaranda@unisimon.edu.co', full_name: 'Fernando Alberto Peñaranda', role: 'coord_proyectos', journal_name: null },
-  // Equipo Departamento de Publicaciones
-  { email: 'yessica.munoz@unisimon.edu.co', full_name: 'Yessica del Carmen Muñoz Reyes', role: 'editor_libros', journal_name: 'Desarrollo Gerencial' },
-  { email: 'alejandro.corrales@unisimon.edu.co', full_name: 'Alejandro Corrales Barrera', role: 'editor_revista', journal_name: 'Investigación e Innovación en Ingenierías' },
-  { email: 'heidy.borja@unisimon.edu.co', full_name: 'Heidy Milena Borja Vargas', role: 'editor_revista', journal_name: 'Psicogente' },
-  { email: 'jair.padillag@unisimon.edu.co', full_name: 'Jair Antonio Padilla García', role: 'editor_revista', journal_name: 'Educación y Humanismo' },
-  { email: 'wendy.almendrales@unisimon.edu.co', full_name: 'Wendy Johana Almendrales Escobar', role: 'editor_revista', journal_name: 'Justicia' },
-  { email: 'danilo.valenzuela@unisimon.edu.co', full_name: 'Danilo Valenzuela Luna', role: 'editor_revista', journal_name: null },
-  { email: 'investigacioncucuta@unisimon.edu.co', full_name: 'Coordinación Investigación Sede Cúcuta', role: 'editor_revista', journal_name: null },
-  { email: 'sharon.benitez@unisimon.edu.co', full_name: 'Sharon Andrea Benítez Ayala', role: 'asistente', journal_name: null },
-  { email: 'juan.pinerez@unisimon.edu.co', full_name: 'Juan Fernando Piñerez Pérez', role: 'asistente', journal_name: null },
-  // Editores en Jefe de las 5 Revistas Científicas
-  { email: 'ronald.prieto@unisimon.edu.co', full_name: 'Ronald Prieto Pulido', role: 'editor_jefe', journal_name: 'Desarrollo Gerencial' },
-  { email: 'yurley.hernandez@unisimon.edu.co', full_name: 'Yurley Karime Hernández Peña', role: 'editor_jefe', journal_name: 'Educación y Humanismo' },
-  { email: 'paola.sanchezs@unisimon.edu.co', full_name: 'Paola Sánchez Sánchez', role: 'editor_jefe', journal_name: 'Investigación e Innovación en Ingenierías' },
-  { email: 'sandra.diaz@unisimon.edu.co', full_name: 'Sandra Viviana Díaz Rincón', role: 'editor_jefe', journal_name: 'Justicia' },
-  { email: 'wilmar.pineda@unisimon.edu.co', full_name: 'Wilmar Pineda', role: 'editor_jefe', journal_name: 'Psicogente' },
-];
-
-const DB_ALLOWED_ROLES = new Set(['admin', 'director', 'editor_revista', 'editor_libros', 'coord_libros', 'asistente']);
+const OFFICIAL_TEAM_ROSTER = PUBLICACIONES_TEAM_MASTER.filter(
+  (m) => m.active && m.appRole !== 'admin'
+).map((m) => ({
+  email: m.email,
+  full_name: m.canonicalName,
+  role: m.appRole,
+  journal_name: m.journalName,
+}));
 
 function toDbSafeRole(role: string): string {
-  if (DB_ALLOWED_ROLES.has(role)) return role;
-  if (role === 'coord_proyectos') return 'coord_libros';
-  if (role === 'editor_jefe') return 'editor_revista';
-  return 'asistente';
+  return toDbSafeProfileRole(role);
 }
 
 function getStatelessAnonClient() {
@@ -55,20 +36,16 @@ function getServiceAdminClient() {
 }
 
 async function verifyAdminCaller() {
-  const supabase = await createServerSupabaseClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { error: Response.json({ error: 'No autenticado' }, { status: 401 }), supabase: null };
+  const caller = await resolveServerCaller();
+  if (!caller) {
+    return { error: Response.json({ error: 'No autenticado' }, { status: 401 }), supabase: null };
+  }
 
-  const { data: profile } = await supabase
-    .from('user_profiles')
-    .select('id, role, active')
-    .eq('id', user.id)
-    .single();
-
-  if (!profile || profile.active === false || profile.role !== 'admin') {
+  if (!caller.active || caller.role !== 'admin') {
     return { error: Response.json({ error: 'Solo los administradores pueden gestionar usuarios' }, { status: 403 }), supabase: null };
   }
-  return { error: null, supabase, adminUser: user };
+  const supabase = await createServerSupabaseClient();
+  return { error: null, supabase, adminUser: caller };
 }
 
 export async function GET() {
@@ -78,8 +55,8 @@ export async function GET() {
   const adminClient = getServiceAdminClient();
   const roleOverrides: Record<string, string> = {};
   if (adminClient) {
-    const { data: listData } = await adminClient.auth.admin.listUsers({ page: 1, perPage: 200 });
-    (listData?.users || []).forEach((u: any) => {
+    const allUsers = await listAllAuthUsers(adminClient);
+    allUsers.forEach((u: any) => {
       if (u.user_metadata?.app_role) {
         roleOverrides[u.id] = u.user_metadata.app_role;
       }
@@ -155,14 +132,19 @@ async function createOrSyncSingleUser(params: {
 
       if (createErr) {
         // Check if user already exists in auth.users without profile row
-        const { data: listData } = await adminClient.auth.admin.listUsers({ page: 1, perPage: 200 });
-        const existingAuth = listData?.users?.find((u: any) => u.email?.toLowerCase() === cleanEmail);
+        const allUsers = await listAllAuthUsers(adminClient);
+        const existingAuth = allUsers.find((u: any) => u.email?.toLowerCase() === cleanEmail);
         if (existingAuth) {
           targetUserId = existingAuth.id;
           await adminClient.auth.admin.updateUserById(existingAuth.id, {
             password,
             email_confirm: true,
-            user_metadata: { full_name: full_name || '', role: dbSafeRole, app_role: role },
+            user_metadata: {
+              ...(existingAuth.user_metadata || {}),
+              full_name: full_name || '',
+              role: dbSafeRole,
+              app_role: role,
+            },
           });
           passwordApplied = true;
         } else {
@@ -377,7 +359,9 @@ export async function PATCH(req: NextRequest) {
   if (adminClient && (role !== undefined || full_name !== undefined || (password && password.trim().length > 0))) {
     const authPatch: Record<string, any> = {};
     if (role !== undefined || full_name !== undefined) {
+      const { data: existingInfo } = await adminClient.auth.admin.getUserById(id);
       authPatch.user_metadata = {
+        ...(existingInfo?.user?.user_metadata || {}),
         ...(full_name !== undefined ? { full_name: full_name?.trim() || '' } : {}),
         ...(role !== undefined ? { role: toDbSafeRole(role), app_role: role } : {}),
       };

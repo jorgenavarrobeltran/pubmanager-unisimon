@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerSupabaseClient } from '@/lib/supabase/server';
+import { resolveServerCaller, type ServerRole } from '@/lib/serverCallerAuth';
 import {
   loadApcCloudStore,
   saveApcCloudStore,
@@ -13,9 +13,37 @@ import {
   saveFinancesDatawaveStore,
 } from '@/lib/liveDataEngine';
 
+const READ_ROLES_BY_MODULE: Record<string, Set<ServerRole>> = {
+  apc: new Set(['admin', 'director', 'coord_proyectos']),
+  traducciones: new Set(['admin', 'director', 'coord_proyectos']),
+  'editors-school': new Set(['admin', 'director', 'editor_libros', 'editor_revista', 'editor_jefe', 'asistente', 'apoyo_aliado']),
+  compilatio: new Set(['admin', 'director', 'coord_proyectos', 'editor_libros', 'editor_revista', 'coord_libros', 'asistente', 'apoyo_aliado']),
+  'finances-datawave': new Set(['admin', 'director']),
+};
+
+const WRITE_ROLES_BY_MODULE: Record<string, Set<ServerRole>> = {
+  apc: new Set(['admin', 'coord_proyectos']),
+  traducciones: new Set(['admin', 'coord_proyectos']),
+  'editors-school': new Set(['admin', 'editor_libros', 'editor_revista', 'asistente']),
+  compilatio: new Set(['admin', 'editor_libros', 'editor_revista', 'asistente']),
+  'finances-datawave': new Set(['admin']),
+};
+
 export async function GET(req: NextRequest) {
   try {
+    const caller = await resolveServerCaller();
+    if (!caller) {
+      return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+    }
+
     const moduleName = new URL(req.url).searchParams.get('module') || 'apc';
+    const allowedRead = READ_ROLES_BY_MODULE[moduleName];
+    if (!allowedRead) {
+      return NextResponse.json({ error: `Módulo desconocido: ${moduleName}` }, { status: 400 });
+    }
+    if (!allowedRead.has(caller.role)) {
+      return NextResponse.json({ error: 'No tienes permisos para consultar este módulo.' }, { status: 403 });
+    }
 
     if (moduleName === 'apc') {
       const store = await loadApcCloudStore();
@@ -47,17 +75,21 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const supabase = await createServerSupabaseClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) {
+    const caller = await resolveServerCaller();
+    if (!caller) {
       return NextResponse.json({ error: 'Sesión requerida para guardar cambios en la nube.' }, { status: 401 });
     }
 
     const body = await req.json();
     const moduleName = body.module;
-    const updatedBy = user.email || user.id;
+    const allowedWrite = WRITE_ROLES_BY_MODULE[moduleName];
+    if (!allowedWrite) {
+      return NextResponse.json({ error: `Módulo desconocido: ${moduleName}` }, { status: 400 });
+    }
+    if (!allowedWrite.has(caller.role)) {
+      return NextResponse.json({ error: 'No tienes permisos de escritura en este módulo.' }, { status: 403 });
+    }
+    const updatedBy = caller.email || caller.user.id;
 
     if (moduleName === 'apc') {
       const current = await loadApcCloudStore();

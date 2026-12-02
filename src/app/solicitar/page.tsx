@@ -3,7 +3,9 @@
 import { useState, useEffect, useCallback, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { useAuth } from '@/contexts/AuthContext';
 import JournalPredatoryChecker from '@/components/JournalPredatoryChecker';
+import ReadAndPublishAdvisor from '@/components/ReadAndPublishAdvisor';
 import type { QuartileType, ScientificArticle } from '@/lib/articlesTypesAndConstants';
 import {
   FileSearch,
@@ -21,6 +23,7 @@ import {
   ArrowRight,
   Clock,
   Mail,
+  BookOpen,
 } from 'lucide-react';
 
 type ServiceKey =
@@ -30,6 +33,7 @@ type ServiceKey =
   | 'publicacion'
   | 'mentoria'
   | 'revista'
+  | 'libro'
   | 'mis-tramites';
 
 const SERVICE_CARDS: Array<{
@@ -44,7 +48,7 @@ const SERVICE_CARDS: Array<{
   {
     key: 'similitud',
     title: '1. Revisión de Similitud',
-    subtitle: 'Compilatio / iThenticate (meta ≤ 20%)',
+    subtitle: 'Compilatio Magister+ (meta ≤ 20%)',
     color: '#1D4ED8',
     bg: '#EFF6FF',
     border: '#BFDBFE',
@@ -95,21 +99,31 @@ const SERVICE_CARDS: Array<{
     border: '#FDE68A',
     icon: ShieldCheck,
   },
+  {
+    key: 'libro',
+    title: '7. Postular Libro / Cap.',
+    subtitle: 'Sello Editorial Unisimón (Flujo OMP)',
+    color: '#065F46',
+    bg: '#F0FDF4',
+    border: '#86EFAC',
+    icon: BookOpen,
+  },
 ];
 
 function SolicitarServiciosInner() {
+  const { hasAccess } = useAuth();
   const searchParams = useSearchParams();
   const initialParam = (searchParams.get('servicio') || 'similitud') as ServiceKey;
 
   const [activeService, setActiveService] = useState<ServiceKey>(
-    ['similitud', 'traduccion', 'apc', 'publicacion', 'mentoria', 'revista', 'mis-tramites'].includes(initialParam)
+    ['similitud', 'traduccion', 'apc', 'publicacion', 'mentoria', 'revista', 'libro', 'mis-tramites'].includes(initialParam)
       ? initialParam
       : 'similitud'
   );
 
   useEffect(() => {
     const p = searchParams.get('servicio') as ServiceKey | null;
-    if (p && ['similitud', 'traduccion', 'apc', 'publicacion', 'mentoria', 'revista', 'mis-tramites'].includes(p)) {
+    if (p && ['similitud', 'traduccion', 'apc', 'publicacion', 'mentoria', 'revista', 'libro', 'mis-tramites'].includes(p)) {
       setActiveService(p);
       setSuccessMsg(null);
       setErrorMsg(null);
@@ -121,6 +135,13 @@ function SolicitarServiciosInner() {
   const [articles, setArticles] = useState<ScientificArticle[]>([]);
   const [mentoringList, setMentoringList] = useState<any[]>([]);
   const [certificatesList, setCertificatesList] = useState<any[]>([]);
+  const [bookSubmissionsList, setBookSubmissionsList] = useState<any[]>([]);
+  const [bookSubType, setBookSubType] = useState('libro_investigacion');
+  const [bookTitle, setBookTitle] = useState('');
+  const [bookProject, setBookProject] = useState('');
+  const [bookSynopsis, setBookSynopsis] = useState('');
+  const [bookCoauthors, setBookCoauthors] = useState('');
+  const [bookPages, setBookPages] = useState('160');
 
   // Link to existing article vs create new
   const [articleMode, setArticleMode] = useState<'new' | 'existing'>('new');
@@ -176,6 +197,7 @@ function SolicitarServiciosInner() {
         setArticles(data.articles || []);
         setMentoringList(data.mentoring || []);
         setCertificatesList(data.certificates || []);
+        setBookSubmissionsList(data.bookSubmissions || []);
         if ((data.articles || []).length > 0 && !selectedArticleId) {
           setSelectedArticleId(data.articles[0].id);
         }
@@ -433,6 +455,49 @@ function SolicitarServiciosInner() {
     }
   };
 
+  const handleSubmitBookProposal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!docente || !bookTitle.trim()) return;
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setSubmitting(true);
+    try {
+      const res = await fetch('/api/docente-services', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'submit_book_proposal',
+          docId: docente.docId,
+          researcherName: docente.name,
+          researcherEmail: docente.email,
+          faculty: docente.faculty,
+          researchGroup: docente.groupName || docente.groupCode,
+          projectName: bookProject,
+          submissionType: bookSubType,
+          proposedTitle: bookTitle,
+          synopsis: bookSynopsis,
+          coauthors: bookCoauthors,
+          estimatedPages: bookPages,
+          manuscriptUrl: uploadedFiles.book_manuscript?.url || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || 'No se pudo radicar la postulación editorial.');
+        return;
+      }
+      setSuccessMsg(
+        `¡Obra postulada exitosamente con código ${data.submission.submission_code}! Recibida en la Bandeja OMP de Ediciones Universidad Simón Bolívar (Yessica Muñoz Reyes).`
+      );
+      setBookTitle('');
+      setBookSynopsis('');
+      setBookCoauthors('');
+      await loadWorkspace();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const inputStyle: React.CSSProperties = {
     width: '100%',
     padding: '10px 12px',
@@ -454,41 +519,67 @@ function SolicitarServiciosInner() {
   }
 
   return (
-    <>
-      <div className="page-header">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>
-          <div>
-            <h2 style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Sparkles size={24} color="var(--primary)" />
-              Solicitar Servicios Editoriales — Departamento de Publicaciones
-            </h2>
-            <p>
-              Ventanilla única autenticada para investigadores Unisimón: Similitud, Traducción ENAGO, Pago APC, Notificación de Publicaciones, Mentorías, Evaluación de Revistas y Certificados Minciencias.
-            </p>
+    <div className="page-container">
+      {/* BANNER INSTITUCIONAL UNIFICADO ESMERALDA UNISIMÓN */}
+      <div
+        style={{
+          background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
+          borderRadius: '20px',
+          padding: '28px 32px',
+          color: 'white',
+          marginBottom: '22px',
+          boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: '20px',
+          flexWrap: 'wrap',
+        }}
+      >
+        <div style={{ maxWidth: '680px' }}>
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '7px',
+              padding: '5px 13px',
+              borderRadius: '99px',
+              background: 'rgba(255,255,255,0.16)',
+              border: '1px solid rgba(255,255,255,0.26)',
+              fontSize: '11.5px',
+              fontWeight: 700,
+              marginBottom: '10px',
+            }}
+          >
+            <Sparkles size={13} /> VENTANILLA ÚNICA DEL INVESTIGADOR · UNISIMÓN
           </div>
-
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              onClick={() => setActiveService('mis-tramites')}
-              style={{
-                padding: '9px 15px',
-                borderRadius: '10px',
-                border: '1.5px solid #09843B',
-                background: activeService === 'mis-tramites' ? '#09843B' : '#F0FDF4',
-                color: activeService === 'mis-tramites' ? 'white' : '#09843B',
-                fontSize: '12.5px',
-                fontWeight: 800,
-                cursor: 'pointer',
-              }}
-            >
-              📋 Mis Solicitudes en Curso ({articles.length + mentoringList.length + certificatesList.length})
-            </button>
-          </div>
+          <h1 style={{ margin: '0 0 8px', fontSize: '28px', fontWeight: 800, lineHeight: 1.2 }}>
+            Solicitar Servicios Editoriales
+          </h1>
+          <p style={{ margin: 0, fontSize: '13.5px', color: 'rgba(255,255,255,0.9)', lineHeight: 1.55 }}>
+            Autogestión en línea con tus datos institucionales precargados: Similitud Compilatio, Traducción ENAGO, Pago APC, Reporte de Publicación, Mentoría, Evaluación de Revista, Libros y Certificados.
+          </p>
         </div>
+
+        <button
+          type="button"
+          onClick={() => setActiveService('mis-tramites')}
+          style={{
+            padding: '11px 18px',
+            borderRadius: '12px',
+            border: activeService === 'mis-tramites' ? '2px solid white' : '1px solid rgba(255,255,255,0.35)',
+            background: activeService === 'mis-tramites' ? 'white' : 'rgba(255,255,255,0.16)',
+            color: activeService === 'mis-tramites' ? '#064E24' : 'white',
+            fontSize: '13px',
+            fontWeight: 800,
+            cursor: 'pointer',
+          }}
+        >
+          Mis Solicitudes en Curso ({articles.length + mentoringList.length + certificatesList.length + bookSubmissionsList.length})
+        </button>
       </div>
 
-      <div className="page-content">
+      <div>
         {/* Verified Researcher Identity Strip */}
         {docente && (
           <div
@@ -604,7 +695,7 @@ function SolicitarServiciosInner() {
               <Award size={18} />
             </div>
             <div>
-              <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#0F172A' }}>7. Certificados y Avales ↗</div>
+              <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#0F172A' }}>8. Certificados y Avales ↗</div>
               <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px', lineHeight: 1.3 }}>
                 Libros, Capítulos, Pares y Divulgación Minciencias
               </div>
@@ -846,6 +937,11 @@ function SolicitarServiciosInner() {
 
               {activeService === 'apc' && (
                 <div style={{ display: 'grid', gap: '14px', padding: '16px', borderRadius: '12px', background: '#ECFDF5', border: '1px solid #A7F3D0' }}>
+                  <ReadAndPublishAdvisor
+                    mode="inline_alert"
+                    journalQuery={issn || journalName}
+                    publisherQuery={publisher}
+                  />
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
                     <div>
                       <label style={{ fontSize: '12px', fontWeight: 800, color: '#065F46', display: 'block', marginBottom: '5px' }}>
@@ -1091,6 +1187,97 @@ function SolicitarServiciosInner() {
         )}
 
         {/* ================================================================ */}
+        {/* SERVICE 7: POSTULAR LIBRO O CAPÍTULO AL SELLO EDITORIAL (OMP)    */}
+        {/* ================================================================ */}
+        {activeService === 'libro' && (
+          <div className="card" style={{ padding: '24px 26px', borderTop: '4px solid #09843B' }}>
+            <h3 style={{ margin: '0 0 6px', fontSize: '18px', fontWeight: 900, color: '#0F172A' }}>
+              📚 Postular Libro o Capítulo al Sello Ediciones Universidad Simón Bolívar (Flujo OMP)
+            </h3>
+            <p style={{ margin: '0 0 18px', fontSize: '13px', color: '#64748B' }}>
+              Radica tu manuscrito para revisión de similitud Compilatio (≤ 20%), Comité Editorial, evaluación doble ciego por mínimo 2 pares externos y publicación con ISBN, DOI Crossref y metadatos ONIX 3.0 / DOAB.
+            </p>
+
+            <form onSubmit={handleSubmitBookProposal} style={{ display: 'grid', gap: '15px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '14px' }}>
+                <div>
+                  <label style={{ fontSize: '12px', fontWeight: 800, color: '#334155', display: 'block', marginBottom: '5px' }}>
+                    Modalidad de Obra *
+                  </label>
+                  <select value={bookSubType} onChange={(e) => setBookSubType(e.target.value)} style={inputStyle}>
+                    <option value="libro_investigacion">Libro Resultado de Investigación (Minciencias)</option>
+                    <option value="libro_compilatorio">Libro Compilatorio de Investigación (por capítulos)</option>
+                    <option value="libro_formacion">Libro de Formación / Texto Académico</option>
+                    <option value="memorias">Memorias de Evento Científico con ISBN</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ fontSize: '12px', fontWeight: 800, color: '#334155', display: 'block', marginBottom: '5px' }}>
+                    Proyecto de Investigación Vinculado (Minciencias) *
+                  </label>
+                  <input required value={bookProject} onChange={(e) => setBookProject(e.target.value)} placeholder="Nombre o código SIIU del proyecto..." style={inputStyle} />
+                </div>
+                <div>
+                  <label style={{ fontSize: '12px', fontWeight: 800, color: '#334155', display: 'block', marginBottom: '5px' }}>
+                    Extensión estimada (páginas)
+                  </label>
+                  <input type="number" value={bookPages} onChange={(e) => setBookPages(e.target.value)} style={inputStyle} />
+                </div>
+              </div>
+
+              <div>
+                <label style={{ fontSize: '12px', fontWeight: 800, color: '#334155', display: 'block', marginBottom: '5px' }}>
+                  Título Propuesto de la Obra *
+                </label>
+                <input required value={bookTitle} onChange={(e) => setBookTitle(e.target.value)} placeholder="Ingresa el título completo del libro..." style={inputStyle} />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '14px' }}>
+                <div>
+                  <label style={{ fontSize: '12px', fontWeight: 800, color: '#334155', display: 'block', marginBottom: '5px' }}>
+                    Sinopsis Académica Preliminar (Metadatos ONIX) *
+                  </label>
+                  <textarea required rows={3} value={bookSynopsis} onChange={(e) => setBookSynopsis(e.target.value)} placeholder="Resumen del aporte científico, metodología y público objetivo..." style={inputStyle} />
+                </div>
+                <div>
+                  <label style={{ fontSize: '12px', fontWeight: 800, color: '#334155', display: 'block', marginBottom: '5px' }}>
+                    Coautores / Compiladores (Nombre, Cédula e Institución)
+                  </label>
+                  <textarea rows={3} value={bookCoauthors} onChange={(e) => setBookCoauthors(e.target.value)} placeholder="Lista de coautores internos o externos..." style={inputStyle} />
+                </div>
+              </div>
+
+              <div>
+                <label style={{ fontSize: '12px', fontWeight: 800, color: '#334155', display: 'block', marginBottom: '5px' }}>
+                  Manuscrito Completo en Word (.docx) o PDF (opcional al radicar)
+                </label>
+                <input type="file" accept=".docx,.doc,.pdf" onChange={(e) => e.target.files?.[0] && handleUploadFile('book_manuscript', e.target.files[0])} />
+                {uploadedFiles.book_manuscript && (
+                  <div style={{ fontSize: '11.5px', color: '#15803D', fontWeight: 700, marginTop: '4px' }}>
+                    ✓ Adjunto cargado: {uploadedFiles.book_manuscript.fileName}
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <button
+                  type="submit"
+                  disabled={submitting || Boolean(uploadingKey)}
+                  style={{
+                    display: 'inline-flex', alignItems: 'center', gap: '8px',
+                    padding: '12px 24px', borderRadius: '11px', border: 'none',
+                    background: 'linear-gradient(135deg, #064E24, #09843B)', color: 'white',
+                    fontSize: '14px', fontWeight: 800, cursor: 'pointer',
+                  }}
+                >
+                  {submitting ? 'Radicando Obra...' : 'Postular Obra al Sello Editorial'} <ArrowRight size={16} />
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
+        {/* ================================================================ */}
         {/* BANDEJA CONSOLIDADA: MIS TRÁMITES EN CURSO                       */}
         {/* ================================================================ */}
         {activeService === 'mis-tramites' && (
@@ -1113,9 +1300,23 @@ function SolicitarServiciosInner() {
                           Similitud: <strong>{a.similarityService.status}</strong> · Traducción: <strong>{a.translationService.status}</strong> · APC: <strong>{a.apcService.status}</strong> · Publicación: <strong>{a.publicationReport.status}</strong>
                         </div>
                       </div>
-                      <Link href="/articulos" style={{ fontSize: '12px', fontWeight: 800, color: '#09843B', textDecoration: 'none' }}>
-                        Ver detalle completo →
-                      </Link>
+                      {hasAccess('articulos') ? (
+                        <Link href="/articulos" style={{ fontSize: '12px', fontWeight: 800, color: '#09843B', textDecoration: 'none' }}>
+                          Ver detalle completo →
+                        </Link>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setArticleMode('existing');
+                            setSelectedArticleId(a.id);
+                            setActiveService('similitud');
+                          }}
+                          style={{ fontSize: '12px', fontWeight: 800, color: '#09843B', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
+                        >
+                          Gestionar expediente →
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1138,6 +1339,33 @@ function SolicitarServiciosInner() {
                       </div>
                       <span style={{ padding: '3px 10px', borderRadius: '999px', background: '#EDE9FE', color: '#5B21B6', fontSize: '11px', fontWeight: 800 }}>
                         {m.action}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="card" style={{ padding: '20px 22px' }}>
+              <h3 style={{ margin: '0 0 12px', fontSize: '16px', fontWeight: 800 }}>
+                📚 Mis Postulaciones de Libros — Sello Editorial OMP ({bookSubmissionsList.length})
+              </h3>
+              {bookSubmissionsList.length === 0 ? (
+                <div style={{ color: '#64748B', fontSize: '13px' }}>No tienes postulaciones de libros activas.</div>
+              ) : (
+                <div style={{ display: 'grid', gap: '8px' }}>
+                  {bookSubmissionsList.map((b: any) => (
+                    <div key={b.id} style={{ padding: '12px 14px', borderRadius: '10px', border: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                      <div>
+                        <div style={{ fontWeight: 800, fontSize: '13px', color: '#0F172A' }}>
+                          <code>{b.submission_code}</code> — {b.proposed_title}
+                        </div>
+                        <div style={{ fontSize: '11.5px', color: '#64748B' }}>
+                          Modalidad: {b.submission_type} {b.project_name ? `· Proyecto: ${b.project_name}` : ''}
+                        </div>
+                      </div>
+                      <span style={{ padding: '3px 10px', borderRadius: '999px', background: '#DCFCE7', color: '#15803D', fontSize: '11px', fontWeight: 800 }}>
+                        {b.status}
                       </span>
                     </div>
                   ))}
@@ -1177,7 +1405,7 @@ function SolicitarServiciosInner() {
           </div>
         )}
       </div>
-    </>
+    </div>
   );
 }
 

@@ -1,7 +1,6 @@
-import { getArticlesServiceClient, ARTICLES_BUCKET } from './articlesCloudStore';
+import { getArticlesServiceClient } from './articlesCloudStore';
 
-export const GOOGLE_SCHOLAR_STORE_PATH = 'state/google_scholar_journals.json';
-const CACHE_TTL_MS = 12 * 60 * 60 * 1000; // 12 horas de caché automática para cuidar límites de Google Scholar
+const CACHE_TTL_MS = 12 * 60 * 60 * 1000; // 12 horas de caché automática en PostgreSQL para cuidar límites de Google Scholar
 
 /**
  * Mapeo institucional oficial de los perfiles de Google Scholar Citations
@@ -70,29 +69,80 @@ export function buildCanonicalScholarUrl(scholarUserId: string): string {
 }
 
 /**
- * Lee el snapshot cacheado en Supabase Storage (`articles_files/state/google_scholar_journals.json`).
+ * Lee las métricas de Google Scholar desde las tablas PostgreSQL (`journal_scholar_metrics` + `journal_scholar_sync_meta`).
  */
 export async function loadGoogleScholarCloudStore(): Promise<GoogleScholarStorePayload | null> {
   const admin = getArticlesServiceClient();
-  const { data: blob, error } = await admin.storage.from(ARTICLES_BUCKET).download(GOOGLE_SCHOLAR_STORE_PATH);
-  if (error || !blob) return null;
-  try {
-    const parsed = JSON.parse(await blob.text());
-    if (parsed && typeof parsed === 'object' && parsed.journals) {
-      return parsed as GoogleScholarStorePayload;
-    }
-  } catch {
-    // ignore malformed json
+  const [{ data: meta }, { data: rows, error }] = await Promise.all([
+    admin.from('journal_scholar_sync_meta').select('*').eq('id', 'current').maybeSingle(),
+    admin.from('journal_scholar_metrics').select('*'),
+  ]);
+  if (error || !rows || rows.length === 0) return null;
+
+  const journals: Record<string, GoogleScholarJournalMetrics> = {};
+  let latestUpdated = meta?.updated_at || new Date(0).toISOString();
+  for (const r of rows) {
+    if (r.updated_at && r.updated_at > latestUpdated) latestUpdated = r.updated_at;
+    journals[r.journal_id] = {
+      journalId: r.journal_id,
+      journalName: r.journal_name || '',
+      scholarUserId: r.scholar_user_id || '',
+      scholarUrl: r.scholar_url || '',
+      profileName: r.profile_name || null,
+      sinceLabel: r.since_label || 'Desde 2021',
+      citationsTotal: Number(r.citations_total || 0),
+      citationsRecent: Number(r.citations_recent || 0),
+      hIndexTotal: Number(r.h_index_total || 0),
+      hIndexRecent: Number(r.h_index_recent || 0),
+      i10Total: Number(r.i10_total || 0),
+      i10Recent: Number(r.i10_recent || 0),
+      yearlyCitations: Array.isArray(r.yearly_citations) ? r.yearly_citations : [],
+      provider: (r.provider as any) || 'direct_public_profile',
+      updatedAt: r.updated_at || latestUpdated,
+    };
   }
-  return null;
+
+  return {
+    updatedAt: latestUpdated,
+    providerMode: (meta?.provider_mode as any) || 'direct_public_profile',
+    gatedCount: Number(meta?.gated_count || 0),
+    note: meta?.note || undefined,
+    journals,
+  };
 }
 
 async function saveGoogleScholarCloudStore(payload: GoogleScholarStorePayload): Promise<void> {
   const admin = getArticlesServiceClient();
-  await admin.storage.from(ARTICLES_BUCKET).upload(
-    GOOGLE_SCHOLAR_STORE_PATH,
-    Buffer.from(JSON.stringify(payload, null, 2), 'utf8'),
-    { contentType: 'application/json', upsert: true }
+  const nowIso = payload.updatedAt || new Date().toISOString();
+  const rows = Object.values(payload.journals || {}).map((m) => ({
+    journal_id: m.journalId,
+    journal_name: m.journalName || null,
+    scholar_user_id: m.scholarUserId || null,
+    scholar_url: m.scholarUrl || null,
+    profile_name: m.profileName || null,
+    since_label: m.sinceLabel || 'Desde 2021',
+    citations_total: Number(m.citationsTotal || 0),
+    citations_recent: Number(m.citationsRecent || 0),
+    h_index_total: Number(m.hIndexTotal || 0),
+    h_index_recent: Number(m.hIndexRecent || 0),
+    i10_total: Number(m.i10Total || 0),
+    i10_recent: Number(m.i10Recent || 0),
+    yearly_citations: Array.isArray(m.yearlyCitations) ? m.yearlyCitations : [],
+    provider: m.provider || 'direct_public_profile',
+    updated_at: m.updatedAt || nowIso,
+  }));
+  if (rows.length > 0) {
+    await admin.from('journal_scholar_metrics').upsert(rows, { onConflict: 'journal_id' });
+  }
+  await admin.from('journal_scholar_sync_meta').upsert(
+    {
+      id: 'current',
+      provider_mode: payload.providerMode,
+      gated_count: Number(payload.gatedCount || 0),
+      note: payload.note || null,
+      updated_at: nowIso,
+    },
+    { onConflict: 'id' }
   );
 }
 

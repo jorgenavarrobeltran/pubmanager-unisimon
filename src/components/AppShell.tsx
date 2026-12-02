@@ -1,15 +1,20 @@
 'use client';
 
+import { useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ShieldAlert, LogOut } from 'lucide-react';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import Sidebar from '@/components/Sidebar';
 import AIChatWidget from '@/components/AIChatWidget';
+import GlobalCommandPalette from '@/components/GlobalCommandPalette';
+import NotificationBellBar from '@/components/NotificationBellBar';
+import { fetchAndCacheJson, readInstantClientCache } from '@/lib/clientFastCache';
 
 function resolveModuleFromPath(pathname: string): string | null {
   if (pathname === '/') return 'dashboard';
   if (pathname.startsWith('/mi-panel')) return 'mi-panel';
+  if (pathname.startsWith('/scopus')) return 'scopus';
   if (pathname.startsWith('/articulos')) return 'articulos';
   if (pathname.startsWith('/portal-investigador')) return 'articulos';
   if (pathname.startsWith('/verificar-revista')) return 'articulos';
@@ -25,6 +30,7 @@ function resolveModuleFromPath(pathname: string): string | null {
   if (pathname.startsWith('/team')) return 'team';
   if (pathname.startsWith('/docentes')) return 'docentes';
   if (pathname.startsWith('/finances')) return 'finances';
+  if (pathname.startsWith('/aprobaciones')) return 'aprobaciones';
   if (pathname.startsWith('/certificates')) return 'certificates';
   if (pathname.startsWith('/solicitar-certificado')) return 'solicitar-certificado';
   if (pathname.startsWith('/solicitar')) return 'solicitar';
@@ -38,6 +44,41 @@ function resolveModuleFromPath(pathname: string): string | null {
 function ProtectedLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { user, profile, loading, hasAccess, signOut } = useAuth();
+
+  // Idle background warmup of PostgreSQL SWR caches for heavy modules so navigation opens in 0 ms
+  useEffect(() => {
+    if (loading || !profile || !user || profile.active === false) return;
+    const uid = profile.id || user.id;
+    const timer = setTimeout(() => {
+      const warmQueue: Array<[string, string]> = [];
+      if (hasAccess('dashboard') && !readInstantClientCache(`command-center:${uid}`)) {
+        warmQueue.push([`command-center:${uid}`, '/api/command-center']);
+      }
+      if ((hasAccess('team') || hasAccess('mi-panel')) && profile.role !== 'investigador' && !readInstantClientCache(`team-360:main:${uid}`)) {
+        warmQueue.push([`team-360:main:${uid}`, '/api/team-360']);
+      }
+      if (hasAccess('docentes') && !readInstantClientCache('docentes-360')) {
+        warmQueue.push(['docentes-360', '/api/docentes']);
+      }
+      if (hasAccess('scopus') && !readInstantClientCache('scopus-catalog')) {
+        warmQueue.push(['scopus-catalog', '/api/scopus-catalog']);
+      }
+      if (hasAccess('reports') && !readInstantClientCache(`exec-intel:${uid}`)) {
+        warmQueue.push([`exec-intel:${uid}`, '/api/executive-intelligence']);
+      }
+      if (hasAccess('editors-school') && !readInstantClientCache('cloud-store:editors-school')) {
+        warmQueue.push(['cloud-store:editors-school', '/api/cloud-store?module=editors-school']);
+      }
+
+      (async () => {
+        for (const [key, url] of warmQueue) {
+          await fetchAndCacheJson(key, url).catch(() => null);
+        }
+      })();
+    }, 650);
+
+    return () => clearTimeout(timer);
+  }, [loading, profile, user, hasAccess]);
 
   // Only external QR verification (/verificar/[code]) renders standalone when unauthenticated
   const isPublicQrVerify = pathname === '/verificar' || pathname.startsWith('/verificar/');
@@ -111,6 +152,7 @@ function ProtectedLayout({ children }: { children: React.ReactNode }) {
     <div className="app-layout">
       <Sidebar />
       <main className="main-content">
+        <NotificationBellBar />
         {isDenied ? (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '75vh', padding: '24px' }}>
             <div className="card" style={{ maxWidth: '460px', width: '100%', textAlign: 'center', padding: '36px 28px' }}>
@@ -130,6 +172,7 @@ function ProtectedLayout({ children }: { children: React.ReactNode }) {
           children
         )}
       </main>
+      <GlobalCommandPalette />
       {profile?.role === 'admin' && <AIChatWidget />}
     </div>
   );

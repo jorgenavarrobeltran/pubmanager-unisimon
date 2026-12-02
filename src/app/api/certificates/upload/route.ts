@@ -1,6 +1,8 @@
 import { NextRequest } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
+import { emitInstitutionalNotification } from '@/lib/notificationsEngine';
+import { invalidateServerCache } from '@/lib/fastModuleCache';
 
 const ALLOWED_CERT_UPLOAD_ROLES = new Set([
   'admin',
@@ -78,7 +80,7 @@ export async function POST(request: NextRequest) {
     if (certId) {
       const { data: existing } = await adminSupabase
         .from('certificates')
-        .select('generated_data, status')
+        .select('generated_data, status, consecutive_number, recipient_name, requester_email, title_reference')
         .eq('id', certId)
         .single();
 
@@ -105,6 +107,19 @@ export async function POST(request: NextRequest) {
         if (updErr) {
           return Response.json({ error: `Error actualizando estado del certificado: ${updErr.message}` }, { status: 500 });
         }
+        invalidateServerCache();
+        await emitInstitutionalNotification({
+          recipientEmail: existing?.requester_email || null,
+          recipientRole: 'editor_libros',
+          category: 'certificados',
+          severity: 'success',
+          title: `📜 Certificado Firmado Disponible (#${existing?.consecutive_number || ''})`,
+          message: `El certificado de "${existing?.title_reference || existing?.recipient_name || 'Obra Unisimón'}" fue firmado por Vicerrectoría y ya puede descargarse con código QR.`,
+          actionUrl: '/solicitar-certificado',
+          entityCode: `CERT-${existing?.consecutive_number || certId.slice(0, 6)}`,
+          actorName: user.email || 'Vicerrectoría de Investigación',
+          actorEmail: user.email || null,
+        });
       } else if (uploadKind === 'projected') {
         const updatedGd = {
           ...currentGd,

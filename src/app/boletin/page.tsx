@@ -1,7 +1,5 @@
-'use client';
+import { redirect } from 'next/navigation';
 
-import BoletinEditorial2026 from '@/components/BoletinEditorial2026';
-
-export default function BoletinPage() {
-  return <BoletinEditorial2026 />;
+export default function BoletinRedirectPage() {
+  redirect('/reports?tab=boletin_vice');
 }

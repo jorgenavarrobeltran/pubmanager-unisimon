@@ -1,8 +1,6 @@
 import https from 'https';
-import { getArticlesServiceClient, ARTICLES_BUCKET } from './articlesCloudStore';
+import { getArticlesServiceClient } from './articlesCloudStore';
 
-const OJS_EDITORIAL_STATS_PATH = 'state/ojs_editorial_stats.json';
-const SCIENTI_GROUPS_META_PATH = 'state/scienti_groups_metadata.json';
 const SCIENTI_UNISIMON_URL =
   'https://scienti.minciencias.gov.co/ciencia-war/busquedaGrupoXInstitucionGrupos.do?codInst=603&sglPais=&sgDepartamento=&maxRows=100&grupos_tr_=true&grupos_p_=1&grupos_mr_=100';
 
@@ -86,13 +84,29 @@ async function fetchOjsApi(slug: string, endpoint: string, queryParams = ''): Pr
 
 export async function loadOjsEditorialStatsStore(): Promise<Record<string, OjsEditorialStatsRecord>> {
   const admin = getArticlesServiceClient();
-  const { data: blob, error } = await admin.storage.from(ARTICLES_BUCKET).download(OJS_EDITORIAL_STATS_PATH);
-  if (error || !blob) return {};
-  try {
-    return JSON.parse(await blob.text()) || {};
-  } catch {
-    return {};
+  const { data: rows, error } = await admin.from('journal_ojs_editorial_stats').select('*');
+  if (error || !rows) return {};
+  const out: Record<string, OjsEditorialStatsRecord> = {};
+  for (const r of rows) {
+    out[r.journal_id] = {
+      journalId: r.journal_id,
+      journalName: r.journal_name || '',
+      slug: r.slug || '',
+      syncedAt: r.synced_at,
+      totalSubmissionsInOjs: Number(r.total_submissions_in_ojs || 0),
+      submissionsReceived: Number(r.submissions_received || 0),
+      submissionsAccepted: Number(r.submissions_accepted || 0),
+      submissionsDeclined: Number(r.submissions_declined || 0),
+      submissionsDeclinedDeskReject: Number(r.submissions_declined_desk_reject || 0),
+      submissionsDeclinedPostReview: Number(r.submissions_declined_post_review || 0),
+      submissionsPublished: Number(r.submissions_published || 0),
+      submissionsInProgress: Number(r.submissions_in_progress || 0),
+      acceptanceRatePct: Number(r.acceptance_rate_pct || 0),
+      rejectionRatePct: Number(r.rejection_rate_pct || 0),
+      daysToDecision: r.days_to_decision != null ? Number(r.days_to_decision) : null,
+    };
   }
+  return out;
 }
 
 /**
@@ -310,11 +324,26 @@ export async function syncAllOjsJournalsViaRestApi(submissionsLimit = 100, views
     });
   }
 
-  await admin.storage.from(ARTICLES_BUCKET).upload(
-    OJS_EDITORIAL_STATS_PATH,
-    Buffer.from(JSON.stringify(statsStore, null, 2), 'utf8'),
-    { contentType: 'application/json', upsert: true }
-  );
+  const ojsRows = Object.values(statsStore).map((r) => ({
+    journal_id: r.journalId,
+    journal_name: r.journalName || null,
+    slug: r.slug || null,
+    total_submissions_in_ojs: Number(r.totalSubmissionsInOjs || 0),
+    submissions_received: Number(r.submissionsReceived || 0),
+    submissions_accepted: Number(r.submissionsAccepted || 0),
+    submissions_declined: Number(r.submissionsDeclined || 0),
+    submissions_declined_desk_reject: Number(r.submissionsDeclinedDeskReject || 0),
+    submissions_declined_post_review: Number(r.submissionsDeclinedPostReview || 0),
+    submissions_published: Number(r.submissionsPublished || 0),
+    submissions_in_progress: Number(r.submissionsInProgress || 0),
+    acceptance_rate_pct: Number(r.acceptanceRatePct || 0),
+    rejection_rate_pct: Number(r.rejectionRatePct || 0),
+    days_to_decision: r.daysToDecision != null ? Number(r.daysToDecision) : null,
+    synced_at: r.syncedAt || new Date().toISOString(),
+  }));
+  if (ojsRows.length > 0) {
+    await admin.from('journal_ojs_editorial_stats').upsert(ojsRows, { onConflict: 'journal_id' });
+  }
 
   return {
     enabled: true,
@@ -370,13 +399,20 @@ function toTitleCaseName(raw: string): string {
 
 export async function loadScientiGroupsMetaStore(): Promise<Record<string, ScientiGroupMeta>> {
   const admin = getArticlesServiceClient();
-  const { data: blob, error } = await admin.storage.from(ARTICLES_BUCKET).download(SCIENTI_GROUPS_META_PATH);
-  if (error || !blob) return {};
-  try {
-    return JSON.parse(await blob.text()) || {};
-  } catch {
-    return {};
+  const { data: rows, error } = await admin.from('scienti_groups_directory').select('*');
+  if (error || !rows) return {};
+  const out: Record<string, ScientiGroupMeta> = {};
+  for (const g of rows) {
+    out[g.code] = {
+      code: g.code,
+      name: g.name,
+      leaderName: g.leader_name || '',
+      category: g.category || '',
+      convocatoria: g.convocatoria || '',
+      gruplacUrl: g.gruplac_url || null,
+    };
   }
+  return out;
 }
 
 export async function syncScientiGroupsLive() {
@@ -452,11 +488,18 @@ export async function syncScientiGroupsLive() {
     }
   }
 
-  await admin.storage.from(ARTICLES_BUCKET).upload(
-    SCIENTI_GROUPS_META_PATH,
-    Buffer.from(JSON.stringify(metaMap, null, 2), 'utf8'),
-    { contentType: 'application/json', upsert: true }
-  );
+  const scientiRows = Object.values(metaMap).map((g) => ({
+    code: g.code,
+    name: g.name,
+    leader_name: g.leaderName || null,
+    category: g.category || null,
+    convocatoria: g.convocatoria || null,
+    gruplac_url: g.gruplacUrl || null,
+    synced_at: new Date().toISOString(),
+  }));
+  if (scientiRows.length > 0) {
+    await admin.from('scienti_groups_directory').upsert(scientiRows, { onConflict: 'code' });
+  }
 
   return {
     syncedAt: new Date().toISOString(),

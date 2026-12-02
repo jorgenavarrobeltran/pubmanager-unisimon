@@ -12,7 +12,7 @@ import {
   TrendingUp, BookOpen, X, Loader2, Sparkles, UserCheck, Video,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import initialSeed from '@/lib/editors-school-initial-data.json';
+import { readInstantClientCache, writeInstantClientCache, invalidateInstantClientCache } from '@/lib/clientFastCache';
 
 interface SchoolSession {
   id: string;
@@ -98,11 +98,17 @@ const PAGE_SIZE = 15;
 
 export default function EditorsSchoolPage() {
   const { isReadOnly } = useAuth();
-  const canEdit = !isReadOnly('editors_school');
+  const canEdit = !isReadOnly('editors-school');
 
-  const [editions, setEditions] = useState<SchoolCohort[]>((initialSeed.editions as unknown) as SchoolCohort[]);
-  const [facultyTeam, setFacultyTeam] = useState<FacultyMember[]>((initialSeed.facultyTeam as unknown) as FacultyMember[]);
-  const [programMeta, setProgramMeta] = useState<any>(initialSeed.programMetadata || {});
+  const cachedSchool = useMemo(() => readInstantClientCache<any>('cloud-store:editors-school'), []);
+  const [editions, setEditions] = useState<SchoolCohort[]>(() =>
+    cachedSchool?.editions?.length
+      ? [...cachedSchool.editions].sort((a: SchoolCohort, b: SchoolCohort) => b.cohortNumber - a.cohortNumber)
+      : []
+  );
+  const [facultyTeam, setFacultyTeam] = useState<FacultyMember[]>(() => cachedSchool?.facultyTeam || []);
+  const [programMeta, setProgramMeta] = useState<any>(() => cachedSchool?.programMetadata || {});
+  const [loadingSchool, setLoadingSchool] = useState<boolean>(() => !cachedSchool?.editions?.length);
   const [selectedCohortId, setSelectedCohortId] = useState<string>('ALL');
   const [activeTab, setActiveTab] = useState<'metricas' | 'agenda' | 'participantes' | 'brochure'>('metricas');
   const [showHistoricalCompare, setShowHistoricalCompare] = useState(true);
@@ -164,23 +170,27 @@ export default function EditorsSchoolPage() {
     enPasantia: true,
   });
 
-  // Hydrate from Supabase Cloud Store (falls back seamlessly to initialSeed if cloud has older flat structure)
+  // Hydrate 100% from PostgreSQL via /api/cloud-store?module=editors-school (with instant SWR client cache)
   useEffect(() => {
     fetch('/api/cloud-store?module=editors-school', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (data && Array.isArray(data.editions) && data.editions.length > 0) {
-          const sorted = [...data.editions].sort((a: SchoolCohort, b: SchoolCohort) => b.cohortNumber - a.cohortNumber);
-          setEditions(sorted);
-        }
-        if (data && Array.isArray(data.facultyTeam) && data.facultyTeam.length > 0) {
-          setFacultyTeam(data.facultyTeam);
-        }
-        if (data && data.programMetadata) {
-          setProgramMeta(data.programMetadata);
+        if (data) {
+          writeInstantClientCache('cloud-store:editors-school', data);
+          if (Array.isArray(data.editions) && data.editions.length > 0) {
+            const sorted = [...data.editions].sort((a: SchoolCohort, b: SchoolCohort) => b.cohortNumber - a.cohortNumber);
+            setEditions(sorted);
+          }
+          if (Array.isArray(data.facultyTeam) && data.facultyTeam.length > 0) {
+            setFacultyTeam(data.facultyTeam);
+          }
+          if (data.programMetadata) {
+            setProgramMeta(data.programMetadata);
+          }
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setLoadingSchool(false));
   }, []);
 
   const persistEditions = useCallback(
@@ -216,9 +226,13 @@ export default function EditorsSchoolPage() {
             sessions: flatSessions,
           }),
         });
-        if (res.ok && msg) {
-          setStatusBanner(msg);
-          setTimeout(() => setStatusBanner(''), 4000);
+        if (res.ok) {
+          invalidateInstantClientCache('cloud-store:editors-school');
+          invalidateInstantClientCache('team-360');
+          if (msg) {
+            setStatusBanner(msg);
+            setTimeout(() => setStatusBanner(''), 4000);
+          }
         }
       } finally {
         setSavingCloud(false);
@@ -230,7 +244,7 @@ export default function EditorsSchoolPage() {
   const isAllCohorts = selectedCohortId === 'ALL';
 
   const currentCohort = useMemo<SchoolCohort>(() => {
-    if (selectedCohortId !== 'ALL') {
+    if (selectedCohortId !== 'ALL' && editions.length > 0) {
       return editions.find((e) => e.id === selectedCohortId) || editions[0];
     }
     const sorted = [...editions].sort((a, b) => b.cohortNumber - a.cohortNumber);
@@ -303,15 +317,55 @@ export default function EditorsSchoolPage() {
     return { enrolledStudents, guestProfessors, certified, inPractice, historyChart };
   }, [editions]);
 
-  // Selected cohort analytics
+  const hasParticipantFilters = Boolean(
+    partSearch.trim() ||
+    facFilter !== 'all' ||
+    progFilter !== 'all' ||
+    sedeFilter !== 'all' ||
+    stateFilter !== 'all'
+  );
+
+  // Filtered participants (computed BEFORE analytics so KPIs & charts react to Faculty, Program, Sede, State & Search!)
+  const filteredParticipants = useMemo(() => {
+    if (!currentCohort) return [];
+    const q = partSearch.toLowerCase().trim();
+    return currentCohort.participants.filter((p) => {
+      const pc = p as SchoolParticipantWithCohort;
+      const matchQ =
+        !q ||
+        p.nombre.toLowerCase().includes(q) ||
+        p.documento.toLowerCase().includes(q) ||
+        p.correo.toLowerCase().includes(q) ||
+        p.programa.toLowerCase().includes(q) ||
+        (pc.cohortLabel && pc.cohortLabel.toLowerCase().includes(q)) ||
+        (pc.cohortPeriod && pc.cohortPeriod.toLowerCase().includes(q));
+      const matchFac = facFilter === 'all' || p.facultad === facFilter;
+      const matchProg = progFilter === 'all' || p.programa === progFilter;
+      const matchSede = sedeFilter === 'all' || p.sede === sedeFilter;
+      const matchState =
+        stateFilter === 'all' ||
+        (stateFilter === 'certificado' && p.certificado) ||
+        (stateFilter === 'pasantia' && p.enPasantia && !p.rol.toLowerCase().includes('profesor')) ||
+        (stateFilter === 'docente' && p.rol.toLowerCase().includes('profesor'));
+      return matchQ && matchFac && matchProg && matchSede && matchState;
+    });
+  }, [currentCohort, partSearch, facFilter, progFilter, sedeFilter, stateFilter]);
+
+  // Selected cohort analytics (reactive to both cohort AND participant filters)
   const analytics = useMemo(() => {
     if (!currentCohort) return null;
-    const parts = currentCohort.participants || [];
+    const parts = hasParticipantFilters ? filteredParticipants : (currentCohort.participants || []);
     const studentsOnly = parts.filter((p) => !p.rol.toLowerCase().includes('profesor'));
     const guestsOnly = parts.filter((p) => p.rol.toLowerCase().includes('profesor'));
-    const certifiedCount = currentCohort.officialCertifiedCount || parts.filter((p) => p.certificado).length;
-    const inPracticeCount = currentCohort.inPracticeCount || parts.filter((p) => p.enPasantia && !p.rol.toLowerCase().includes('profesor')).length;
-    const enrolledBase = currentCohort.officialEnrolledCount || studentsOnly.length;
+    const certifiedCount = hasParticipantFilters
+      ? parts.filter((p) => p.certificado).length
+      : (currentCohort.officialCertifiedCount || parts.filter((p) => p.certificado).length);
+    const inPracticeCount = hasParticipantFilters
+      ? parts.filter((p) => p.enPasantia && !p.rol.toLowerCase().includes('profesor')).length
+      : (currentCohort.inPracticeCount || parts.filter((p) => p.enPasantia && !p.rol.toLowerCase().includes('profesor')).length);
+    const enrolledBase = hasParticipantFilters
+      ? studentsOnly.length
+      : (currentCohort.officialEnrolledCount || studentsOnly.length);
     const certRate = enrolledBase > 0 ? Number(((certifiedCount / enrolledBase) * 100).toFixed(1)) : 0;
 
     // Programs breakdown
@@ -379,7 +433,7 @@ export default function EditorsSchoolPage() {
     return {
       totalList: parts.length,
       enrolledBase,
-      guestsCount: guestsOnly.length || currentCohort.guestProfessorsCount || 0,
+      guestsCount: hasParticipantFilters ? guestsOnly.length : (guestsOnly.length || currentCohort.guestProfessorsCount || 0),
       certifiedCount,
       inPracticeCount,
       certRate,
@@ -393,33 +447,7 @@ export default function EditorsSchoolPage() {
       completedSessions,
       theoreticalSessionsTotal,
     };
-  }, [currentCohort]);
-
-  // Filtered participants
-  const filteredParticipants = useMemo(() => {
-    if (!currentCohort) return [];
-    const q = partSearch.toLowerCase().trim();
-    return currentCohort.participants.filter((p) => {
-      const pc = p as SchoolParticipantWithCohort;
-      const matchQ =
-        !q ||
-        p.nombre.toLowerCase().includes(q) ||
-        p.documento.toLowerCase().includes(q) ||
-        p.correo.toLowerCase().includes(q) ||
-        p.programa.toLowerCase().includes(q) ||
-        (pc.cohortLabel && pc.cohortLabel.toLowerCase().includes(q)) ||
-        (pc.cohortPeriod && pc.cohortPeriod.toLowerCase().includes(q));
-      const matchFac = facFilter === 'all' || p.facultad === facFilter;
-      const matchProg = progFilter === 'all' || p.programa === progFilter;
-      const matchSede = sedeFilter === 'all' || p.sede === sedeFilter;
-      const matchState =
-        stateFilter === 'all' ||
-        (stateFilter === 'certificado' && p.certificado) ||
-        (stateFilter === 'pasantia' && p.enPasantia && !p.rol.toLowerCase().includes('profesor')) ||
-        (stateFilter === 'docente' && p.rol.toLowerCase().includes('profesor'));
-      return matchQ && matchFac && matchProg && matchSede && matchState;
-    });
-  }, [currentCohort, partSearch, facFilter, progFilter, sedeFilter, stateFilter]);
+  }, [currentCohort, filteredParticipants, hasParticipantFilters]);
 
   const totalPages = Math.max(1, Math.ceil(filteredParticipants.length / PAGE_SIZE));
   const pagedParticipants = filteredParticipants.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -615,66 +643,226 @@ export default function EditorsSchoolPage() {
   };
 
   return (
-    <>
-      <div className="page-header">
-        <div className="flex items-center justify-between" style={{ flexWrap: 'wrap', gap: '14px' }}>
-          <div>
-            <h2 style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <GraduationCap size={27} color="var(--primary)" />
-              Escuela de Editoras y Editores
-            </h2>
-            <p>
-              «Donde el saber también se edita» · Formación editorial, Pasantía Editorial Científica (PEC — SI2), agenda y trazabilidad de cohortes
-            </p>
+    <div className="page-container">
+      {/* ─── BANNER HERO INSTITUCIONAL ESMERALDA UNISIMÓN ─── */}
+      <div
+        style={{
+          background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
+          borderRadius: '20px',
+          padding: '28px 32px',
+          color: 'white',
+          marginBottom: '22px',
+          boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '24px',
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+      >
+        {/* Franja cromática oficial de 5 lomos de la Escuela */}
+        <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: '5px', display: 'flex' }}>
+          {SPINE_BAR.map((c, idx) => (
+            <div key={idx} style={{ flex: 1, background: c }} />
+          ))}
+        </div>
+
+        <div style={{ position: 'absolute', right: '-35px', top: '-40px', opacity: 0.09, pointerEvents: 'none' }}>
+          <GraduationCap size={265} />
+        </div>
+
+        <div style={{ zIndex: 1, maxWidth: '660px' }}>
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              background: 'rgba(255,255,255,0.16)',
+              backdropFilter: 'blur(8px)',
+              padding: '5px 14px',
+              borderRadius: '30px',
+              fontSize: '11.5px',
+              fontWeight: 700,
+              letterSpacing: '0.5px',
+              marginBottom: '12px',
+              border: '1px solid rgba(255,255,255,0.26)',
+            }}
+          >
+            <GraduationCap size={14} /> PASANTÍA EDITORIAL CIENTÍFICA (PEC — SI2) · {currentCohort.cohortLabel.toUpperCase()} ({currentCohort.period})
           </div>
+          <h1 style={{ fontSize: '29px', fontWeight: 800, margin: '0 0 8px 0', lineHeight: 1.2, letterSpacing: '-0.4px' }}>
+            Escuela de Editoras y Editores
+          </h1>
+          <p style={{ fontSize: '13.5px', color: 'rgba(255,255,255,0.92)', margin: 0, lineHeight: 1.55 }}>
+            «Donde el saber también se edita» · {currentCohort.datesLabel} · Intensidad: {currentCohort.totalHours} h ({currentCohort.theoreticalHours} h teóricas + {currentCohort.practicalHours} h prácticas en revistas científicas USB · {currentCohort.elitePoints} pts Semillero Élite).
+          </p>
+        </div>
 
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-            <button
-              type="button"
-              onClick={() => setShowHistoricalCompare(!showHistoricalCompare)}
-              style={{
-                display: 'inline-flex', alignItems: 'center', gap: '6px',
-                padding: '9px 14px', borderRadius: '10px',
-                border: showHistoricalCompare ? '1.5px solid #09843B' : '1px solid #CBD5E1',
-                background: showHistoricalCompare ? '#ECFDF5' : 'white',
-                color: showHistoricalCompare ? '#065F46' : '#334155',
-                fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
-              }}
-            >
-              <TrendingUp size={15} /> Comparativo Cohortes ({editions.length})
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleExportExcel(true)}
-              style={{
-                display: 'inline-flex', alignItems: 'center', gap: '6px',
-                padding: '9px 14px', borderRadius: '10px',
-                border: '1px solid #CBD5E1', background: 'white', color: '#1E293B',
-                fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
-              }}
-            >
-              <Download size={15} /> Consolidado Excel (2024–2026)
-            </button>
-
-            {canEdit && (
-              <button
-                type="button"
-                onClick={() => {
-                  setNewCohortForm((prev) => ({ ...prev, cohortNumber: nextCohortNum }));
-                  setShowNewCohortModal(true);
+        {/* Tarjeta Dirección Académica */}
+        <div
+          style={{
+            zIndex: 1,
+            background: 'rgba(255, 255, 255, 0.14)',
+            backdropFilter: 'blur(12px)',
+            border: '1px solid rgba(255, 255, 255, 0.28)',
+            borderRadius: '16px',
+            padding: '16px 20px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '15px',
+            minWidth: '320px',
+          }}
+        >
+          <div
+            style={{
+              width: '48px',
+              height: '48px',
+              borderRadius: '12px',
+              background: '#FFFFFF',
+              color: '#09843B',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontWeight: 800,
+              fontSize: '17px',
+              boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+              flexShrink: 0,
+            }}
+          >
+            JN
+          </div>
+          <div style={{ flex: 1 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '2px' }}>
+              <span
+                style={{
+                  fontSize: '10px',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.8px',
+                  background: '#09843B',
+                  color: 'white',
+                  padding: '2px 8px',
+                  borderRadius: '12px',
+                  fontWeight: 700,
                 }}
-                className="btn btn-primary"
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
               >
-                <Plus size={16} /> Nueva Cohorte
-              </button>
-            )}
+                DIRECCIÓN ACADÉMICA
+              </span>
+            </div>
+            <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#FFFFFF' }}>
+              Jorge Armando Navarro Beltrán
+            </div>
+            <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.86)' }}>
+              {facultyTeam.length} Docentes Formadores USB · {currentCohort.status}
+            </div>
+            <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.72)', marginTop: '2px' }}>
+              {editions.length} cohortes · {globalTotals.enrolledStudents} semilleros formados
+            </div>
           </div>
         </div>
       </div>
 
-      <div className="page-content">
+      {/* ─── PESTAÑAS SEGMENTADAS + ACCIONES OPERATIVAS ─── */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '14px', marginBottom: '16px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', background: 'var(--gray-100)', padding: '4px', borderRadius: '12px', gap: '4px' }}>
+          {[
+            { id: 'metricas', label: 'Métricas e Impacto' },
+            { id: 'agenda', label: `Agenda (${facultyTeam.length} docentes)` },
+            { id: 'participantes', label: `Semilleros (${currentCohort.participants.length})` },
+            { id: 'brochure', label: 'Brochure & PEC (SI2)' },
+          ].map((t) => {
+            const active = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id as any)}
+                style={{
+                  padding: '8.5px 15px',
+                  borderRadius: '9px',
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: '13px',
+                  fontWeight: active ? 700 : 600,
+                  background: active ? 'white' : 'transparent',
+                  color: active ? '#09843B' : 'var(--gray-600)',
+                  boxShadow: active ? '0 2px 8px rgba(0,0,0,0.08)' : 'none',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <button
+            type="button"
+            onClick={() => setShowHistoricalCompare(!showHistoricalCompare)}
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: '6px',
+              padding: '8.5px 13px', borderRadius: '10px',
+              border: showHistoricalCompare ? '1.5px solid #09843B' : '1px solid #CBD5E1',
+              background: showHistoricalCompare ? '#ECFDF5' : 'white',
+              color: showHistoricalCompare ? '#065F46' : '#0F172A',
+              fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
+            }}
+          >
+            <TrendingUp size={15} color="#09843B" /> Comparativo ({editions.length})
+          </button>
+
+          {currentCohort.brochureUrl && (
+            <a
+              href={currentCohort.brochureUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: '6px',
+                padding: '8.5px 13px', borderRadius: '10px', border: '1px solid #CBD5E1',
+                background: 'white', color: '#0F172A', textDecoration: 'none',
+                fontSize: '12.5px', fontWeight: 700,
+              }}
+            >
+              <FileText size={15} color="#475569" /> Brochure PDF
+            </a>
+          )}
+
+          <button
+            type="button"
+            onClick={() => handleExportExcel(false)}
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: '6px',
+              padding: '8.5px 13px', borderRadius: '10px',
+              border: '1px solid #CBD5E1', background: 'white', color: '#0F172A',
+              fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
+            }}
+          >
+            <Download size={15} color="#059669" /> Excel ({currentCohort.participants.length})
+          </button>
+
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => {
+                setNewCohortForm((prev) => ({ ...prev, cohortNumber: nextCohortNum }));
+                setShowNewCohortModal(true);
+              }}
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: '6px',
+                padding: '9px 15px', borderRadius: '10px', border: 'none',
+                background: '#09843B', color: 'white', fontSize: '13px', fontWeight: 700,
+                cursor: 'pointer', boxShadow: '0 4px 12px rgba(9,132,59,0.22)',
+              }}
+            >
+              <Plus size={16} /> Nueva Cohorte
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div>
         {statusBanner && (
           <div style={{
             marginBottom: '16px', padding: '12px 18px', borderRadius: '12px',
@@ -685,28 +873,24 @@ export default function EditorsSchoolPage() {
           </div>
         )}
 
-        {/* Cohort Selector Pills */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '18px' }}>
-          <span style={{ fontSize: '12px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase' }}>
-            Vista de métricas:
-          </span>
+        {/* Píldoras de Cohorte Homologadas */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap', marginBottom: '18px' }}>
           <button
             type="button"
             onClick={() => setSelectedCohortId('ALL')}
             style={{
-              padding: '8px 16px', borderRadius: '999px', cursor: 'pointer',
-              border: isAllCohorts ? '2px solid #052B38' : '1.5px solid #CBD5E1',
-              background: isAllCohorts ? 'linear-gradient(135deg, #052B38 0%, #09843B 100%)' : 'white',
-              color: isAllCohorts ? 'white' : '#1E293B',
-              fontWeight: 800, fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '7px',
-              boxShadow: isAllCohorts ? '0 4px 12px rgba(9, 132, 59, 0.25)' : 'none',
+              padding: '6.5px 14px', borderRadius: '999px', cursor: 'pointer',
+              border: isAllCohorts ? '1.5px solid #09843B' : '1px solid #CBD5E1',
+              background: isAllCohorts ? '#ECFDF5' : 'white',
+              color: isAllCohorts ? '#065F46' : '#475569',
+              fontWeight: isAllCohorts ? 800 : 600, fontSize: '12.5px', display: 'inline-flex', alignItems: 'center', gap: '7px',
             }}
           >
-            <span>🌎 Todas las Cohortes · Histórico (2024–2026)</span>
+            <span>Histórico Completo (2024–2026)</span>
             <span style={{
-              padding: '1px 8px', borderRadius: '999px', fontSize: '10.5px',
-              background: isAllCohorts ? 'rgba(255,255,255,0.22)' : '#F1F5F9',
-              color: isAllCohorts ? 'white' : '#475569',
+              padding: '1px 7px', borderRadius: '999px', fontSize: '10.5px',
+              background: isAllCohorts ? '#D1FAE5' : '#F1F5F9',
+              color: isAllCohorts ? '#065F46' : '#475569',
             }}>
               {globalTotals.enrolledStudents + globalTotals.guestProfessors} int.
             </span>
@@ -720,18 +904,18 @@ export default function EditorsSchoolPage() {
                 type="button"
                 onClick={() => setSelectedCohortId(ed.id)}
                 style={{
-                  padding: '8px 16px', borderRadius: '999px', cursor: 'pointer',
-                  border: active ? '2px solid #09843B' : '1.5px solid #CBD5E1',
-                  background: active ? '#09843B' : 'white',
-                  color: active ? 'white' : '#1E293B',
-                  fontWeight: 800, fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '7px',
+                  padding: '6.5px 14px', borderRadius: '999px', cursor: 'pointer',
+                  border: active ? '1.5px solid #09843B' : '1px solid #CBD5E1',
+                  background: active ? '#ECFDF5' : 'white',
+                  color: active ? '#065F46' : '#475569',
+                  fontWeight: active ? 800 : 600, fontSize: '12.5px', display: 'inline-flex', alignItems: 'center', gap: '7px',
                 }}
               >
                 <span>{ed.cohortLabel} · {ed.period}</span>
                 <span style={{
-                  padding: '1px 8px', borderRadius: '999px', fontSize: '10.5px',
-                  background: active ? 'rgba(255,255,255,0.22)' : '#F1F5F9',
-                  color: active ? 'white' : '#475569',
+                  padding: '1px 7px', borderRadius: '999px', fontSize: '10.5px',
+                  background: active ? '#D1FAE5' : '#F1F5F9',
+                  color: active ? '#065F46' : '#475569',
                 }}>
                   {badgeCount} int.
                 </span>
@@ -747,7 +931,7 @@ export default function EditorsSchoolPage() {
 
         {/* Multi-Cohort Historical Summary Table */}
         {showHistoricalCompare && (
-          <div className="card mb-6" style={{ padding: '20px 24px', borderLeft: '4px solid #09843B' }}>
+          <div className="card mb-6" style={{ padding: '20px 24px', borderLeft: '4px solid #09843B', borderRadius: '16px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
               <div>
                 <h3 style={{ margin: 0, fontSize: '15.5px', fontWeight: 800, color: '#064E24' }}>
@@ -850,107 +1034,101 @@ export default function EditorsSchoolPage() {
           </div>
         )}
 
-        {/* Selected Cohort Hero Banner */}
-        <div style={{
-          borderRadius: '18px',
-          background: 'linear-gradient(135deg, #052B38 0%, #0A4A44 52%, #09843B 100%)',
-          color: 'white', padding: '24px 28px', marginBottom: '22px',
-          boxShadow: '0 14px 34px rgba(5, 43, 56, 0.2)',
-          position: 'relative', overflow: 'hidden',
-        }}>
-          {/* Brand Book 5-spine color bar */}
-          <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: '6px', display: 'flex' }}>
-            {SPINE_BAR.map((c, idx) => (
-              <div key={idx} style={{ flex: 1, background: c }} />
-            ))}
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>
-            <div style={{ flex: 1, minWidth: '280px' }}>
-              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '8px' }}>
-                <span style={{
-                  padding: '3px 11px', borderRadius: '999px', background: 'rgba(255,255,255,0.18)',
-                  fontSize: '11.5px', fontWeight: 800,
-                }}>
-                  {currentCohort.cohortLabel} · Periodo {currentCohort.period}
-                </span>
-                <span style={{
-                  padding: '3px 11px', borderRadius: '999px', background: '#77BC6E', color: '#052E16',
-                  fontSize: '11.5px', fontWeight: 800,
-                }}>
-                  {currentCohort.status}
-                </span>
-                <span style={{ fontSize: '12px', opacity: 0.92 }}>
-                  📅 {currentCohort.datesLabel} · ⏰ {currentCohort.scheduleLabel}
-                </span>
+        {/* ─── FRANJA EJECUTIVA DE 6 KPIs DE ESCUELA DE EDITORES ─── */}
+        <div
+          style={{
+            background: 'white',
+            borderRadius: '18px',
+            border: '1px solid var(--gray-200)',
+            padding: '20px 24px',
+            marginBottom: '20px',
+            boxShadow: '0 4px 20px rgba(0,0,0,0.035)',
+          }}
+        >
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: '13px' }}>
+            <div style={{ padding: '14px 15px', background: '#F8FAFC', borderRadius: '12px', borderLeft: '4px solid #0F172A' }}>
+              <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                {isAllCohorts ? 'Total Inscritos' : `Inscritos ${currentCohort.cohortLabel}`}
               </div>
-
-              <h3 style={{ margin: '0 0 5px', fontSize: '21px', fontWeight: 900, color: 'white' }}>
-                {currentCohort.title}
-              </h3>
-              <div style={{ fontSize: '13.5px', color: '#CCFBF1', fontWeight: 600, marginBottom: '8px' }}>
-                {currentCohort.subtitle} · Intensidad: {currentCohort.totalHours} h ({currentCohort.theoreticalHours} h teóricas + {currentCohort.practicalHours} h prácticas en revistas USB)
+              <div style={{ fontSize: '24px', fontWeight: 900, color: '#0F172A', marginTop: '4px', lineHeight: 1.1 }}>
+                {analytics.enrolledBase}
+                {analytics.guestsCount > 0 ? ` + ${analytics.guestsCount}` : ''}
               </div>
-              <div style={{ fontSize: '12px', color: '#E2E8F0', opacity: 0.92 }}>
-                <strong>Reconocimiento SI2:</strong> Otorga <strong>{currentCohort.elitePoints} puntos</strong> hacia <em>Semillero de Investigación Élite</em> + Constancia como <em>Gestor(a) de Procesos Editoriales</em>
+              <div style={{ fontSize: '11px', color: '#475569', marginTop: '5px', fontWeight: 600 }}>
+                {isAllCohorts
+                  ? `${analytics.enrolledBase} semilleros + ${analytics.guestsCount} docentes`
+                  : `Histórico 3 cohortes: ${globalTotals.enrolledStudents}`}
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              {currentCohort.brochureUrl && (
-                <a
-                  href={currentCohort.brochureUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{
-                    display: 'inline-flex', alignItems: 'center', gap: '6px',
-                    padding: '10px 15px', borderRadius: '10px', background: 'rgba(255,255,255,0.15)',
-                    border: '1px solid rgba(255,255,255,0.3)', color: 'white', textDecoration: 'none',
-                    fontSize: '12.5px', fontWeight: 700,
-                  }}
-                >
-                  <FileText size={15} /> Ver Brochure Oficial PDF
-                </a>
-              )}
-              <button
-                type="button"
-                onClick={() => handleExportExcel(false)}
-                style={{
-                  display: 'inline-flex', alignItems: 'center', gap: '6px',
-                  padding: '10px 16px', borderRadius: '10px', border: 'none',
-                  background: '#F6B221', color: '#1E293B', fontSize: '12.5px', fontWeight: 800, cursor: 'pointer',
-                }}
-              >
-                <Download size={15} /> Exportar {currentCohort.cohortLabel} ({currentCohort.participants.length})
-              </button>
+            <div style={{ padding: '14px 15px', background: '#F0FDF4', borderRadius: '12px', borderLeft: '4px solid #09843B' }}>
+              <div style={{ fontSize: '11px', fontWeight: 700, color: '#166534', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                {isAllCohorts ? 'Certificados + PEC' : analytics.inPracticeCount > 0 ? 'Avance a PEC' : 'Certificados'}
+              </div>
+              <div style={{ fontSize: '24px', fontWeight: 900, color: '#09843B', marginTop: '4px', lineHeight: 1.1 }}>
+                {isAllCohorts
+                  ? `${analytics.certifiedCount} + ${analytics.inPracticeCount}`
+                  : analytics.inPracticeCount > 0
+                    ? `${analytics.inPracticeCount} / ${analytics.enrolledBase}`
+                    : analytics.certifiedCount}
+              </div>
+              <div style={{ fontSize: '11px', color: '#166534', marginTop: '5px', fontWeight: 600 }}>
+                {isAllCohorts
+                  ? `${analytics.certifiedCount} cert. · ${analytics.inPracticeCount} en PEC`
+                  : analytics.inPracticeCount > 0
+                    ? 'PEC feb.–may. 2027'
+                    : `${analytics.certRate}% de aprobación`}
+              </div>
+            </div>
+
+            <div style={{ padding: '14px 15px', background: '#FFFBEB', borderRadius: '12px', borderLeft: '4px solid #D97706' }}>
+              <div style={{ fontSize: '11px', fontWeight: 700, color: '#92400E', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                {isAllCohorts ? 'Intensidad Acumulada' : 'Intensidad Formativa'}
+              </div>
+              <div style={{ fontSize: '24px', fontWeight: 900, color: '#B45309', marginTop: '4px', lineHeight: 1.1 }}>
+                {currentCohort.totalHours} h
+              </div>
+              <div style={{ fontSize: '11px', color: '#92400E', marginTop: '5px', fontWeight: 600 }}>
+                {currentCohort.theoreticalHours} h teóricas + {currentCohort.practicalHours} h prácticas
+              </div>
+            </div>
+
+            <div style={{ padding: '14px 15px', background: '#ECFEFF', borderRadius: '12px', borderLeft: '4px solid #0891B2' }}>
+              <div style={{ fontSize: '11px', fontWeight: 700, color: '#0E7490', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                Diversidad Disciplinar
+              </div>
+              <div style={{ fontSize: '24px', fontWeight: 900, color: '#0E7490', marginTop: '4px', lineHeight: 1.1 }}>
+                {analytics.programData.length} Prog.
+              </div>
+              <div style={{ fontSize: '11px', color: '#155E75', marginTop: '5px', fontWeight: 600 }}>
+                {analytics.facultyData.length} facultades · {analytics.sedeData.map((s) => s.name).join(' y ')}
+              </div>
+            </div>
+
+            <div style={{ padding: '14px 15px', background: '#EEF2FF', borderRadius: '12px', borderLeft: '4px solid #4F46E5' }}>
+              <div style={{ fontSize: '11px', fontWeight: 700, color: '#3730A3', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                {analytics.avgGpa ? 'Promedio PPA Semilleros' : 'Cuerpo Docente USB'}
+              </div>
+              <div style={{ fontSize: '24px', fontWeight: 900, color: '#4338CA', marginTop: '4px', lineHeight: 1.1 }}>
+                {analytics.avgGpa ? `${analytics.avgGpa} / 5.0` : `${facultyTeam.length} Doc.`}
+              </div>
+              <div style={{ fontSize: '11px', color: '#4338CA', marginTop: '5px', fontWeight: 600 }}>
+                {facultyTeam.length} formadores del Dpto. Publicaciones
+              </div>
+            </div>
+
+            <div style={{ padding: '14px 15px', background: '#FFF7ED', borderRadius: '12px', borderLeft: '4px solid #EA580C' }}>
+              <div style={{ fontSize: '11px', fontWeight: 700, color: '#9A3412', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                Incentivo Semillero Élite
+              </div>
+              <div style={{ fontSize: '24px', fontWeight: 900, color: '#C2410C', marginTop: '4px', lineHeight: 1.1 }}>
+                {currentCohort.elitePoints} pts
+              </div>
+              <div style={{ fontSize: '11px', color: '#9A3412', marginTop: '5px', fontWeight: 600 }}>
+                50 % puntaje Élite · Becas hasta 50 %
+              </div>
             </div>
           </div>
-        </div>
-
-        {/* Workspace Navigation Tabs */}
-        <div style={{
-          display: 'flex', gap: '8px', marginBottom: '22px', borderBottom: '2px solid #E2E8F0', paddingBottom: '10px', flexWrap: 'wrap',
-        }}>
-          {[
-            { id: 'metricas', label: '📈 Métricas e Impacto' },
-            { id: 'agenda', label: `🗓️ Agenda y Cuerpo Docente (14 sesiones · ${facultyTeam.length} docentes)` },
-            { id: 'participantes', label: `👥 Semilleros, Inscritos y Certificación (${currentCohort.participants.length})` },
-            { id: 'brochure', label: '📘 Brochure Oficial y Lineamiento PEC (SI2)' },
-          ].map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setActiveTab(t.id as any)}
-              style={{
-                padding: '9px 16px', borderRadius: '10px', border: 'none', cursor: 'pointer',
-                fontWeight: 800, fontSize: '13px',
-                background: activeTab === t.id ? 'var(--primary)' : 'white',
-                color: activeTab === t.id ? 'white' : '#475569',
-              }}
-            >
-              {t.label}
-            </button>
-          ))}
         </div>
 
         {/* ================================================================ */}
@@ -958,119 +1136,6 @@ export default function EditorsSchoolPage() {
         {/* ================================================================ */}
         {activeTab === 'metricas' && (
           <div style={{ display: 'grid', gap: '20px' }}>
-            {/* 6 Executive KPIs */}
-            <div className="stats-grid">
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#EFF6FF' }}>
-                  <Users size={23} color="#2563EB" />
-                </div>
-                <div className="stat-info">
-                  <h4>{isAllCohorts ? 'Total Histórico Inscritos' : `Inscritos en ${currentCohort.cohortLabel}`}</h4>
-                  <div className="stat-value">
-                    {analytics.enrolledBase}
-                    {analytics.guestsCount > 0 ? ` + ${analytics.guestsCount}` : ''}
-                  </div>
-                  <div className="stat-subtitle">
-                    {isAllCohorts
-                      ? `${analytics.enrolledBase} estudiantes (${editions.length} cohortes) + ${analytics.guestsCount} docentes invitados`
-                      : analytics.guestsCount > 0
-                      ? `${analytics.enrolledBase} semilleros SI2 + ${analytics.guestsCount} docentes invitados`
-                      : `Histórico 3 cohortes: ${globalTotals.enrolledStudents} inscritos`}
-                  </div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#DCFCE7' }}>
-                  <Award size={23} color="#09843B" />
-                </div>
-                <div className="stat-info">
-                  <h4>
-                    {isAllCohorts
-                      ? 'Certificados + En Pasantía'
-                      : analytics.inPracticeCount > 0
-                      ? 'Avance a Pasantía PEC'
-                      : 'Gestores Certificados'}
-                  </h4>
-                  <div className="stat-value">
-                    {isAllCohorts
-                      ? `${analytics.certifiedCount} + ${analytics.inPracticeCount}`
-                      : analytics.inPracticeCount > 0
-                      ? `${analytics.inPracticeCount} / ${analytics.enrolledBase}`
-                      : analytics.certifiedCount}
-                  </div>
-                  <div className="stat-subtitle">
-                    {isAllCohorts
-                      ? `${analytics.certifiedCount} certificados (C1–C2) · ${analytics.inPracticeCount} en PEC (C3)`
-                      : analytics.inPracticeCount > 0
-                      ? '100 % cerró ciclo teórico · PEC feb.–may. 2027'
-                      : `${analytics.certRate}% de aprobación (mín. 80 % + práctica)`}
-                  </div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#FEF3C7' }}>
-                  <BookOpen size={23} color="#D97706" />
-                </div>
-                <div className="stat-info">
-                  <h4>{isAllCohorts ? 'Intensidad Acumulada' : 'Intensidad Formativa'}</h4>
-                  <div className="stat-value">{currentCohort.totalHours} h</div>
-                  <div className="stat-subtitle">
-                    {isAllCohorts
-                      ? `58 h por cohorte (${currentCohort.theoreticalHours} h teóricas + ${currentCohort.practicalHours} h prácticas)`
-                      : `${currentCohort.theoreticalHours} h teóricas (14 sesiones) + ${currentCohort.practicalHours} h prácticas`}
-                  </div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#E0F2FE' }}>
-                  <Building2 size={23} color="#0284C7" />
-                </div>
-                <div className="stat-info">
-                  <h4>Diversidad Disciplinar</h4>
-                  <div className="stat-value">{analytics.programData.length} Prog.</div>
-                  <div className="stat-subtitle">
-                    {analytics.facultyData.length} áreas/facultades · {analytics.sedeData.map((s) => s.name).join(' y ')}
-                  </div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#F3E8FF' }}>
-                  <Star size={23} color="#7C3AED" />
-                </div>
-                <div className="stat-info">
-                  <h4>{isAllCohorts ? 'Cuerpo Docente y PPA' : analytics.avgGpa ? 'Promedio Académico (PPA)' : 'Cuerpo Docente USB'}</h4>
-                  <div className="stat-value">
-                    {isAllCohorts
-                      ? `${facultyTeam.length} Doc. · ${analytics.avgGpa || '4.40'}`
-                      : analytics.avgGpa
-                      ? `${analytics.avgGpa} / 5.0`
-                      : `${facultyTeam.length} Doc.`}
-                  </div>
-                  <div className="stat-subtitle">
-                    {isAllCohorts
-                      ? `Formadores Publicaciones USB · PPA C3: ${analytics.avgGpa || '4.40'} / 5.0`
-                      : analytics.avgGpa
-                      ? 'Excelencia académica en semilleros seleccionados'
-                      : 'Editores ejecutivos y profesionales de Publicaciones'}
-                  </div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#FCE7F3' }}>
-                  <Sparkles size={23} color="#DB2777" />
-                </div>
-                <div className="stat-info">
-                  <h4>Incentivo Semillero Élite</h4>
-                  <div className="stat-value">{currentCohort.elitePoints} pts</div>
-                  <div className="stat-subtitle">50 % del puntaje mínimo Élite · Becas hasta 50 %</div>
-                </div>
-              </div>
-            </div>
 
             {/* Row 1 Charts: Historical Cohort BarChart + Programs Breakdown */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '18px' }}>
@@ -1082,7 +1147,7 @@ export default function EditorsSchoolPage() {
                   Comparativo entre las 3 cohortes: inscritos totales, certificados emitidos y semilleros en pasantía PEC
                 </p>
                 <div style={{ width: '100%', height: Math.max(270, analytics.programData.length * 24) }}>
-                  <ResponsiveContainer>
+                  <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
                     <BarChart data={globalTotals.historyChart} margin={{ top: 10, right: 16, left: 0, bottom: 5 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                       <XAxis dataKey="cohorte" fontSize={11.5} />
@@ -1105,7 +1170,7 @@ export default function EditorsSchoolPage() {
                   Alcance interdisciplinar {isAllCohorts ? 'acumulado en las 3 cohortes' : 'de la cohorte seleccionada'} ({analytics.programData.length} programas vinculados)
                 </p>
                 <div style={{ width: '100%', height: Math.max(270, analytics.programData.length * 24) }}>
-                  <ResponsiveContainer>
+                  <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
                     <BarChart data={analytics.programData} layout="vertical" margin={{ left: 16, right: 20 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                       <XAxis type="number" allowDecimals={false} fontSize={11} />
@@ -1125,7 +1190,7 @@ export default function EditorsSchoolPage() {
                   Composición por Género, Sede y Nivel ({isAllCohorts ? 'Histórico 2024–2026' : currentCohort.cohortLabel})
                 </h4>
                 <div style={{ width: '100%', height: 195 }}>
-                  <ResponsiveContainer>
+                  <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
                     <PieChart>
                       <Pie
                         data={analytics.genderData}
@@ -1783,7 +1848,7 @@ export default function EditorsSchoolPage() {
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }
 

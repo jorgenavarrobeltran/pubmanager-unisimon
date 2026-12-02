@@ -438,7 +438,7 @@ Universidad Simón Bolívar`;
                 Articulación interanual entre Traducciones ENAGO, Pagos APC e Indexación Efectiva en Scopus.
               </p>
               <div style={{ width: '100%', height: 270 }}>
-                <ResponsiveContainer>
+                <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
                   <BarChart data={data?.byYear || []}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                     <XAxis dataKey="year" tick={{ fontSize: 12 }} />

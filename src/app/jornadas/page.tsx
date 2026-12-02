@@ -143,22 +143,61 @@ export default function JornadasCapacitacionPage() {
     setPage(1);
   }, [partSearch, sedeFilter, facFilter, rolFilter, certFilter, selectedEditionId]);
 
-  // Derived analytics for selected edition
+  const hasParticipantFilters = Boolean(
+    partSearch.trim() ||
+    sedeFilter !== 'all' ||
+    facFilter !== 'all' ||
+    rolFilter !== 'all' ||
+    certFilter !== 'all'
+  );
+
+  // Filtered participants for table & reactive KPIs
+  const filteredParticipants = useMemo(() => {
+    if (!currentEdition) return [];
+    const q = partSearch.toLowerCase().trim();
+    return currentEdition.participants.filter(p => {
+      const matchQ =
+        !q ||
+        p.nombre.toLowerCase().includes(q) ||
+        p.documento.toLowerCase().includes(q) ||
+        p.correo.toLowerCase().includes(q) ||
+        p.grupo.toLowerCase().includes(q);
+      const matchSede = sedeFilter === 'all' || p.sede === sedeFilter;
+      const matchFac = facFilter === 'all' || shortFac(p.facultad) === facFilter;
+      const matchRol = rolFilter === 'all' || p.rol === rolFilter;
+      const matchCert =
+        certFilter === 'all' ||
+        (certFilter === 'si' && p.cumpleCertificacion) ||
+        (certFilter === 'no' && !p.cumpleCertificacion);
+      return matchQ && matchSede && matchFac && matchRol && matchCert;
+    });
+  }, [currentEdition, partSearch, sedeFilter, facFilter, rolFilter, certFilter]);
+
+  // Derived analytics for selected edition (reactive to Faculty, Sede, Role, Cert & Search filters)
   const analytics = useMemo(() => {
     if (!currentEdition) return null;
-    const parts = currentEdition.participants || [];
+    const parts = hasParticipantFilters ? filteredParticipants : (currentEdition.participants || []);
     const total = parts.length;
     const certificables = parts.filter(p => p.cumpleCertificacion).length;
     const certRate = total > 0 ? Number(((certificables / total) * 100).toFixed(1)) : 0;
 
-    // Funnel data
     const sc = currentEdition.summaryCounts;
+    const dia1Count = hasParticipantFilters ? parts.filter(p => p.asistenciaDia1).length : (sc.asistenciaDia1 || parts.filter(p => p.asistenciaDia1).length);
+    const dia2Count = hasParticipantFilters ? parts.filter(p => p.asistenciaDia2).length : (sc.asistenciaDia2 || parts.filter(p => p.asistenciaDia2).length);
+    const asistEfectivos = hasParticipantFilters ? parts.filter(p => p.asistenciaDia1 || p.asistenciaDia2).length : (sc.asistentesEfectivos || parts.filter(p => p.asistenciaDia1 || p.asistenciaDia2).length);
+    const evaluadosCount = hasParticipantFilters ? parts.filter(p => p.evaluacionCompletada).length : (sc.evaluados || parts.filter(p => p.evaluacionCompletada).length);
+    const preinscritosCount = hasParticipantFilters ? parts.filter(p => p.preinscrito !== false).length : (sc.preinscritos || total);
+    const scoredParts = parts.filter(p => typeof p.puntajeEvaluacion === 'number' && p.puntajeEvaluacion > 0);
+    const promEval = hasParticipantFilters
+      ? (scoredParts.length > 0 ? Number((scoredParts.reduce((s, p) => s + (p.puntajeEvaluacion || 0), 0) / scoredParts.length).toFixed(1)) : sc.promedioEvaluacion)
+      : sc.promedioEvaluacion;
+
     const funnelData = [
-      { etapa: 'Preinscritos', cantidad: sc.preinscritos || total, fill: '#64748B' },
-      { etapa: 'Asistentes Totales', cantidad: sc.asistentesEfectivos || parts.filter(p => p.asistenciaDia1 || p.asistenciaDia2).length, fill: '#2563EB' },
-      { etapa: 'Asistencia Día 1', cantidad: sc.asistenciaDia1 || parts.filter(p => p.asistenciaDia1).length, fill: '#0891B2' },
-      { etapa: 'Asistencia Día 2', cantidad: sc.asistenciaDia2 || parts.filter(p => p.asistenciaDia2).length, fill: '#7C3AED' },
-      { etapa: 'Evaluación Aprobada', cantidad: sc.evaluados || parts.filter(p => p.evaluacionCompletada).length, fill: '#D97706' },
+      { etapa: 'Preinscritos', cantidad: preinscritosCount, fill: '#64748B' },
+      { etapa: 'Asistentes Totales', cantidad: asistEfectivos, fill: '#2563EB' },
+      { etapa: 'Asistencia Día 1', cantidad: dia1Count, fill: '#0891B2' },
+      { etapa: 'Asistencia Día 2', cantidad: dia2Count, fill: '#7C3AED' },
+      { etapa: 'Evaluación Aprobada', cantidad: evaluadosCount, fill: '#D97706' },
       { etapa: 'Certificados (≥80%)', cantidad: certificables, fill: '#09843B' },
     ];
 
@@ -211,6 +250,12 @@ export default function JornadasCapacitacionPage() {
       total,
       certificables,
       certRate,
+      preinscritosCount,
+      asistEfectivos,
+      dia1Count,
+      dia2Count,
+      evaluadosCount,
+      promEval,
       funnelData,
       facultyData,
       sedeData,
@@ -218,29 +263,7 @@ export default function JornadasCapacitacionPage() {
       topGroups,
       uniqueGroupsCount,
     };
-  }, [currentEdition]);
-
-  // Filtered participants for table
-  const filteredParticipants = useMemo(() => {
-    if (!currentEdition) return [];
-    const q = partSearch.toLowerCase().trim();
-    return currentEdition.participants.filter(p => {
-      const matchQ =
-        !q ||
-        p.nombre.toLowerCase().includes(q) ||
-        p.documento.toLowerCase().includes(q) ||
-        p.correo.toLowerCase().includes(q) ||
-        p.grupo.toLowerCase().includes(q);
-      const matchSede = sedeFilter === 'all' || p.sede === sedeFilter;
-      const matchFac = facFilter === 'all' || shortFac(p.facultad) === facFilter;
-      const matchRol = rolFilter === 'all' || p.rol === rolFilter;
-      const matchCert =
-        certFilter === 'all' ||
-        (certFilter === 'si' && p.cumpleCertificacion) ||
-        (certFilter === 'no' && !p.cumpleCertificacion);
-      return matchQ && matchSede && matchFac && matchRol && matchCert;
-    });
-  }, [currentEdition, partSearch, sedeFilter, facFilter, rolFilter, certFilter]);
+  }, [currentEdition, filteredParticipants, hasParticipantFilters]);
 
   const totalPages = Math.max(1, Math.ceil(filteredParticipants.length / PAGE_SIZE));
   const pagedParticipants = filteredParticipants.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -447,60 +470,228 @@ export default function JornadasCapacitacionPage() {
   };
 
   return (
-    <>
-      <div className="page-header">
-        <div className="flex items-center justify-between" style={{ flexWrap: 'wrap', gap: '14px' }}>
-          <div>
-            <h2 style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Presentation size={26} color="var(--primary)" />
-              Jornadas de Capacitación Docente e Investigativa
-            </h2>
-            <p>
-              Repositorio histórico, analítica de participación, evaluación de ponencias y planeación de futuras ediciones — Departamento de Publicaciones
-            </p>
+    <div className="page-container">
+      {/* ─── BANNER HERO INSTITUCIONAL ESMERALDA UNISIMÓN ─── */}
+      <div
+        style={{
+          background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
+          borderRadius: '20px',
+          padding: '28px 32px',
+          color: 'white',
+          marginBottom: '22px',
+          boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '24px',
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+      >
+        <div style={{ position: 'absolute', right: '-35px', top: '-40px', opacity: 0.09, pointerEvents: 'none' }}>
+          <Presentation size={265} />
+        </div>
+
+        <div style={{ zIndex: 1, maxWidth: '660px' }}>
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              background: 'rgba(255,255,255,0.16)',
+              backdropFilter: 'blur(8px)',
+              padding: '5px 14px',
+              borderRadius: '30px',
+              fontSize: '11.5px',
+              fontWeight: 700,
+              letterSpacing: '0.5px',
+              marginBottom: '12px',
+              border: '1px solid rgba(255,255,255,0.26)',
+            }}
+          >
+            <Presentation size={14} /> FORMACIÓN DOCENTE E INVESTIGATIVA · {currentEdition.editionLabel.toUpperCase()} ({currentEdition.year})
           </div>
+          <h1 style={{ fontSize: '28px', fontWeight: 800, margin: '0 0 8px 0', lineHeight: 1.2, letterSpacing: '-0.4px' }}>
+            Jornadas de Capacitación Docente e Investigativa
+          </h1>
+          <p style={{ fontSize: '13.5px', color: 'rgba(255,255,255,0.92)', margin: 0, lineHeight: 1.55 }}>
+            <strong>{currentEdition.title}</strong> · {currentEdition.datesLabel} · {currentEdition.scheduleLabel} · Intensidad: {currentEdition.totalHours}h (mín. {currentEdition.minHoursRequired}h / {currentEdition.minAttendancePct}% para certificar).
+          </p>
+        </div>
 
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-            {editions.length > 1 && (
-              <button
-                type="button"
-                onClick={() => setShowHistoricalCompare(!showHistoricalCompare)}
+        {/* Tarjeta Coordinación de Jornadas */}
+        <div
+          style={{
+            zIndex: 1,
+            background: 'rgba(255, 255, 255, 0.14)',
+            backdropFilter: 'blur(12px)',
+            border: '1px solid rgba(255, 255, 255, 0.28)',
+            borderRadius: '16px',
+            padding: '16px 20px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '15px',
+            minWidth: '320px',
+          }}
+        >
+          <div
+            style={{
+              width: '48px',
+              height: '48px',
+              borderRadius: '12px',
+              background: '#FFFFFF',
+              color: '#09843B',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontWeight: 800,
+              fontSize: '17px',
+              boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+              flexShrink: 0,
+            }}
+          >
+            HB
+          </div>
+          <div style={{ flex: 1 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '2px' }}>
+              <span
                 style={{
-                  display: 'inline-flex', alignItems: 'center', gap: '6px',
-                  padding: '9px 14px', borderRadius: '10px',
-                  border: showHistoricalCompare ? '1.5px solid #7C3AED' : '1px solid #CBD5E1',
-                  background: showHistoricalCompare ? '#F5F3FF' : 'white',
-                  color: showHistoricalCompare ? '#6D28D9' : '#334155',
-                  fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
+                  fontSize: '10px',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.8px',
+                  background: '#09843B',
+                  color: 'white',
+                  padding: '2px 8px',
+                  borderRadius: '12px',
+                  fontWeight: 700,
                 }}
               >
-                <TrendingUp size={15} /> Comparativo Ediciones ({editions.length})
-              </button>
-            )}
-
-            {canEdit && (
-              <button
-                type="button"
-                onClick={() => {
-                  setNewEdForm(prev => ({
-                    ...prev,
-                    editionNumber: nextEdNum,
-                    year: new Date().getFullYear() + 1,
-                    title: `${nextEdNum}.ª Jornada de Fortalecimiento de la Investigación y Divulgación Científica`,
-                  }));
-                  setShowNewEditionModal(true);
-                }}
-                className="btn btn-primary"
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-              >
-                <Plus size={16} /> Nueva Edición / Jornada
-              </button>
-            )}
+                COORDINACIÓN DE JORNADAS
+              </span>
+            </div>
+            <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#FFFFFF' }}>
+              Heidy Milena Borja Vargas
+            </div>
+            <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.86)' }}>
+              Coordinadora de Jornadas · {currentEdition.status}
+            </div>
+            <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.72)', marginTop: '2px' }}>
+              heidy.borja@unisimon.edu.co
+            </div>
           </div>
         </div>
       </div>
 
-      <div className="page-content">
+      {/* ─── PESTAÑAS SEGMENTADAS + ACCIONES OPERATIVAS ─── */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '14px', marginBottom: '16px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', background: 'var(--gray-100)', padding: '4px', borderRadius: '12px', gap: '4px' }}>
+          {[
+            { id: 'metricas', label: 'Métricas e Impacto' },
+            { id: 'agenda', label: `Agenda (${currentEdition.sessions.filter(s => s.type === 'ponencia').length})` },
+            { id: 'participantes', label: `Participantes (${analytics.total})` },
+            { id: 'encuesta', label: `Satisfacción (${sc.encuestasRespondidas || 0})` },
+            { id: 'archivos', label: 'Afiche y Memorias' },
+          ].map(t => {
+            const active = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id as any)}
+                style={{
+                  padding: '8.5px 15px',
+                  borderRadius: '9px',
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: '13px',
+                  fontWeight: active ? 700 : 600,
+                  background: active ? 'white' : 'transparent',
+                  color: active ? '#09843B' : 'var(--gray-600)',
+                  boxShadow: active ? '0 2px 8px rgba(0,0,0,0.08)' : 'none',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          {editions.length > 1 && (
+            <button
+              type="button"
+              onClick={() => setShowHistoricalCompare(!showHistoricalCompare)}
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: '6px',
+                padding: '8.5px 13px', borderRadius: '10px',
+                border: showHistoricalCompare ? '1.5px solid #09843B' : '1px solid #CBD5E1',
+                background: showHistoricalCompare ? '#ECFDF5' : 'white',
+                color: showHistoricalCompare ? '#065F46' : '#0F172A',
+                fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
+              }}
+            >
+              <TrendingUp size={15} color="#09843B" /> Comparativo ({editions.length})
+            </button>
+          )}
+
+          {currentEdition.agendaPdfUrl && (
+            <a
+              href={currentEdition.agendaPdfUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: '6px',
+                padding: '8.5px 13px', borderRadius: '10px', border: '1px solid #CBD5E1',
+                background: 'white', color: '#0F172A', textDecoration: 'none',
+                fontSize: '12.5px', fontWeight: 700,
+              }}
+            >
+              <FileText size={15} color="#475569" /> Programación PDF
+            </a>
+          )}
+
+          {currentEdition.participants.length > 0 && (
+            <button
+              type="button"
+              onClick={() => exportJornadaReportExcel(currentEdition, true)}
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: '6px',
+                padding: '8.5px 13px', borderRadius: '10px', border: '1px solid #CBD5E1',
+                background: 'white', color: '#0F172A', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
+              }}
+            >
+              <Download size={15} color="#059669" /> Certificables ({analytics.certificables})
+            </button>
+          )}
+
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => {
+                setNewEdForm(prev => ({
+                  ...prev,
+                  editionNumber: nextEdNum,
+                  year: new Date().getFullYear() + 1,
+                  title: `${nextEdNum}.ª Jornada de Fortalecimiento de la Investigación y Divulgación Científica`,
+                }));
+                setShowNewEditionModal(true);
+              }}
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: '6px',
+                padding: '9px 15px', borderRadius: '10px', border: 'none',
+                background: '#09843B', color: 'white', fontSize: '13px', fontWeight: 700,
+                cursor: 'pointer', boxShadow: '0 4px 12px rgba(9,132,59,0.22)',
+              }}
+            >
+              <Plus size={16} /> Nueva Edición
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div>
         {statusBanner && (
           <div style={{
             marginBottom: '16px', padding: '12px 18px', borderRadius: '12px',
@@ -511,13 +702,8 @@ export default function JornadasCapacitacionPage() {
           </div>
         )}
 
-        {/* Edition Selector Pills */}
-        <div style={{
-          display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '18px',
-        }}>
-          <span style={{ fontSize: '12px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase' }}>
-            Ediciones registradas:
-          </span>
+        {/* Píldoras de Edición Homologadas */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap', marginBottom: '18px' }}>
           {editions.map(ed => {
             const active = ed.id === currentEdition.id;
             return (
@@ -526,18 +712,18 @@ export default function JornadasCapacitacionPage() {
                 type="button"
                 onClick={() => setSelectedEditionId(ed.id)}
                 style={{
-                  padding: '8px 16px', borderRadius: '999px', cursor: 'pointer',
-                  border: active ? '2px solid #09843B' : '1.5px solid #CBD5E1',
-                  background: active ? '#09843B' : 'white',
-                  color: active ? 'white' : '#1E293B',
-                  fontWeight: 800, fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '7px',
+                  padding: '6.5px 14px', borderRadius: '999px', cursor: 'pointer',
+                  border: active ? '1.5px solid #09843B' : '1px solid #CBD5E1',
+                  background: active ? '#ECFDF5' : 'white',
+                  color: active ? '#065F46' : '#475569',
+                  fontWeight: active ? 800 : 600, fontSize: '12.5px', display: 'inline-flex', alignItems: 'center', gap: '7px',
                 }}
               >
                 <span>{ed.editionLabel} · {ed.year}</span>
                 <span style={{
                   padding: '1px 7px', borderRadius: '999px', fontSize: '10.5px',
-                  background: active ? 'rgba(255,255,255,0.22)' : '#F1F5F9',
-                  color: active ? 'white' : '#475569',
+                  background: active ? '#D1FAE5' : '#F1F5F9',
+                  color: active ? '#065F46' : '#475569',
                 }}>
                   {ed.participants.length} part.
                 </span>
@@ -553,8 +739,8 @@ export default function JornadasCapacitacionPage() {
 
         {/* Multi-Edition Historical Comparison Table */}
         {showHistoricalCompare && editions.length > 1 && (
-          <div className="card mb-6" style={{ padding: '20px 24px', borderLeft: '4px solid #7C3AED' }}>
-            <h3 style={{ margin: '0 0 12px', fontSize: '15.5px', fontWeight: 800, color: '#4C1D95' }}>
+          <div className="card mb-6" style={{ padding: '20px 24px', borderLeft: '4px solid #09843B', borderRadius: '16px' }}>
+            <h3 style={{ margin: '0 0 12px', fontSize: '15.5px', fontWeight: 800, color: '#065F46' }}>
               📊 Evolución Histórica entre Ediciones de la Jornada
             </h3>
             <div style={{ overflowX: 'auto' }}>
@@ -583,7 +769,7 @@ export default function JornadasCapacitacionPage() {
                       <td style={{ padding: '10px 12px', textAlign: 'center', fontWeight: 700 }}>
                         {ed.summaryCounts.promedioEvaluacion || '—'} / {ed.summaryCounts.escalaEvaluacion || 20}
                       </td>
-                      <td style={{ padding: '10px 12px', textAlign: 'center', color: '#7C3AED', fontWeight: 800 }}>
+                      <td style={{ padding: '10px 12px', textAlign: 'center', color: '#09843B', fontWeight: 800 }}>
                         {ed.summaryCounts.satisfaccionGeneralPct ? `${ed.summaryCounts.satisfaccionGeneralPct}%` : '—'}
                       </td>
                     </tr>
@@ -594,103 +780,92 @@ export default function JornadasCapacitacionPage() {
           </div>
         )}
 
-        {/* Selected Edition Hero Card */}
-        <div style={{
-          borderRadius: '18px',
-          background: 'linear-gradient(135deg, #2E1065 0%, #4C1D95 55%, #1E1B4B 100%)',
-          color: 'white', padding: '24px 28px', marginBottom: '22px',
-          boxShadow: '0 14px 34px rgba(46, 16, 101, 0.22)',
-          display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '20px', flexWrap: 'wrap',
-        }}>
-          <div style={{ flex: 1, minWidth: '280px' }}>
-            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '8px' }}>
-              <span style={{
-                padding: '3px 11px', borderRadius: '999px', background: 'rgba(255,255,255,0.18)',
-                fontSize: '11.5px', fontWeight: 800,
-              }}>
-                {currentEdition.editionLabel} · {currentEdition.year}
-              </span>
-              <span style={{
-                padding: '3px 11px', borderRadius: '999px', background: '#22C55E', color: '#052E16',
-                fontSize: '11.5px', fontWeight: 800,
-              }}>
-                {currentEdition.status}
-              </span>
-              <span style={{ fontSize: '12px', opacity: 0.9 }}>
-                📅 {currentEdition.datesLabel} · ⏰ {currentEdition.scheduleLabel} · 💻 {currentEdition.modality}
-              </span>
-            </div>
-
-            <h3 style={{ margin: '0 0 4px', fontSize: '21px', fontWeight: 900, color: 'white' }}>
-              {currentEdition.title}
-            </h3>
-            {currentEdition.subtitle && (
-              <div style={{ fontSize: '14px', color: '#DDD6FE', fontWeight: 600, marginBottom: '8px' }}>
-                {currentEdition.subtitle} · Intensidad: {currentEdition.totalHours} horas (mínimo {currentEdition.minHoursRequired}h / {currentEdition.minAttendancePct}% para certificar)
+        {/* ─── FRANJA EJECUTIVA DE 6 KPIs DE LA JORNADA ─── */}
+        <div
+          style={{
+            background: 'white',
+            borderRadius: '18px',
+            border: '1px solid var(--gray-200)',
+            padding: '20px 24px',
+            marginBottom: '20px',
+            boxShadow: '0 4px 20px rgba(0,0,0,0.035)',
+          }}
+        >
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: '13px' }}>
+            <div style={{ padding: '14px 15px', background: '#F8FAFC', borderRadius: '12px', borderLeft: '4px solid #0F172A' }}>
+              <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                {hasParticipantFilters ? 'Participantes Filtrados' : 'Participantes Únicos'}
               </div>
-            )}
-            <div style={{ fontSize: '12px', color: '#E2E8F0', opacity: 0.92 }}>
-              <strong>Coordinación:</strong> {currentEdition.coordinators.join(' · ')}
+              <div style={{ fontSize: '24px', fontWeight: 900, color: '#0F172A', marginTop: '4px', lineHeight: 1.1 }}>
+                {analytics.total}
+              </div>
+              <div style={{ fontSize: '11px', color: '#475569', marginTop: '5px', fontWeight: 600 }}>
+                {analytics.preinscritosCount} preinscritos · {analytics.asistEfectivos} en sala
+              </div>
+            </div>
+
+            <div style={{ padding: '14px 15px', background: '#F0FDF4', borderRadius: '12px', borderLeft: '4px solid #09843B' }}>
+              <div style={{ fontSize: '11px', fontWeight: 700, color: '#166534', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                Cumplen Certificación
+              </div>
+              <div style={{ fontSize: '24px', fontWeight: 900, color: '#09843B', marginTop: '4px', lineHeight: 1.1 }}>
+                {analytics.certificables}{' '}
+                <span style={{ fontSize: '13px', fontWeight: 800, color: '#15803D' }}>({analytics.certRate}%)</span>
+              </div>
+              <div style={{ fontSize: '11px', color: '#166534', marginTop: '5px', fontWeight: 600 }}>
+                Mín. {currentEdition.minHoursRequired}h de {currentEdition.totalHours}h
+              </div>
+            </div>
+
+            <div style={{ padding: '14px 15px', background: '#FFFBEB', borderRadius: '12px', borderLeft: '4px solid #D97706' }}>
+              <div style={{ fontSize: '11px', fontWeight: 700, color: '#92400E', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                Promedio Evaluación
+              </div>
+              <div style={{ fontSize: '24px', fontWeight: 900, color: '#B45309', marginTop: '4px', lineHeight: 1.1 }}>
+                {analytics.promEval || '—'}{' '}
+                <span style={{ fontSize: '12.5px', color: '#92400E' }}>/ {sc.escalaEvaluacion || 20}</span>
+              </div>
+              <div style={{ fontSize: '11px', color: '#92400E', marginTop: '5px', fontWeight: 600 }}>
+                {analytics.evaluadosCount} evaluaciones calificadas
+              </div>
+            </div>
+
+            <div style={{ padding: '14px 15px', background: '#EEF2FF', borderRadius: '12px', borderLeft: '4px solid #4F46E5' }}>
+              <div style={{ fontSize: '11px', fontWeight: 700, color: '#3730A3', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                Satisfacción General
+              </div>
+              <div style={{ fontSize: '24px', fontWeight: 900, color: '#4338CA', marginTop: '4px', lineHeight: 1.1 }}>
+                {sc.satisfaccionGeneralPct ? `${sc.satisfaccionGeneralPct}%` : '—'}
+              </div>
+              <div style={{ fontSize: '11px', color: '#4338CA', marginTop: '5px', fontWeight: 600 }}>
+                {sc.encuestasRespondidas} encuestas anónimas
+              </div>
+            </div>
+
+            <div style={{ padding: '14px 15px', background: '#ECFEFF', borderRadius: '12px', borderLeft: '4px solid #0891B2' }}>
+              <div style={{ fontSize: '11px', fontWeight: 700, color: '#0E7490', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                Retención por Sesión
+              </div>
+              <div style={{ fontSize: '24px', fontWeight: 900, color: '#0E7490', marginTop: '4px', lineHeight: 1.1 }}>
+                {analytics.dia1Count} → {analytics.dia2Count}
+              </div>
+              <div style={{ fontSize: '11px', color: '#155E75', marginTop: '5px', fontWeight: 600 }}>
+                Sostenimiento {analytics.dia1Count ? Math.round((analytics.dia2Count / analytics.dia1Count) * 100) : 0}%
+              </div>
+            </div>
+
+            <div style={{ padding: '14px 15px', background: '#FFF7ED', borderRadius: '12px', borderLeft: '4px solid #EA580C' }}>
+              <div style={{ fontSize: '11px', fontWeight: 700, color: '#9A3412', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                Cobertura Académica
+              </div>
+              <div style={{ fontSize: '24px', fontWeight: 900, color: '#C2410C', marginTop: '4px', lineHeight: 1.1 }}>
+                {analytics.facultyData.length} Fac.
+              </div>
+              <div style={{ fontSize: '11px', color: '#9A3412', marginTop: '5px', fontWeight: 600 }}>
+                {analytics.uniqueGroupsCount} grupos · {analytics.sedeData.length} sedes
+              </div>
             </div>
           </div>
-
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            {currentEdition.agendaPdfUrl && (
-              <a
-                href={currentEdition.agendaPdfUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{
-                  display: 'inline-flex', alignItems: 'center', gap: '6px',
-                  padding: '10px 15px', borderRadius: '10px', background: 'rgba(255,255,255,0.15)',
-                  border: '1px solid rgba(255,255,255,0.3)', color: 'white', textDecoration: 'none',
-                  fontSize: '12.5px', fontWeight: 700,
-                }}
-              >
-                <FileText size={15} /> Ver Programación PDF
-              </a>
-            )}
-            {currentEdition.participants.length > 0 && (
-              <button
-                type="button"
-                onClick={() => exportJornadaReportExcel(currentEdition, true)}
-                style={{
-                  display: 'inline-flex', alignItems: 'center', gap: '6px',
-                  padding: '10px 16px', borderRadius: '10px', border: 'none',
-                  background: '#22C55E', color: '#052E16', fontSize: '12.5px', fontWeight: 800, cursor: 'pointer',
-                }}
-              >
-                <Download size={15} /> Exportar Certificables ({analytics.certificables})
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Workspace Navigation Tabs */}
-        <div style={{
-          display: 'flex', gap: '8px', marginBottom: '22px', borderBottom: '2px solid #E2E8F0', paddingBottom: '10px', flexWrap: 'wrap',
-        }}>
-          {[
-            { id: 'metricas', label: '📈 Métricas e Impacto' },
-            { id: 'agenda', label: `🗓️ Agenda y Ponentes (${currentEdition.sessions.filter(s => s.type === 'ponencia').length})` },
-            { id: 'participantes', label: `👥 Participantes y Certificación (${analytics.total})` },
-            { id: 'encuesta', label: `⭐ Satisfacción y Temas Futuros (${sc.encuestasRespondidas || 0})` },
-            { id: 'archivos', label: '🖼️ Afiche Oficial y Memorias' },
-          ].map(t => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setActiveTab(t.id as any)}
-              style={{
-                padding: '9px 16px', borderRadius: '10px', border: 'none', cursor: 'pointer',
-                fontWeight: 800, fontSize: '13px',
-                background: activeTab === t.id ? 'var(--primary)' : 'white',
-                color: activeTab === t.id ? 'white' : '#475569',
-              }}
-            >
-              {t.label}
-            </button>
-          ))}
         </div>
 
         {/* ================================================================ */}
@@ -698,74 +873,6 @@ export default function JornadasCapacitacionPage() {
         {/* ================================================================ */}
         {activeTab === 'metricas' && (
           <div style={{ display: 'grid', gap: '20px' }}>
-            {/* 6 Executive KPIs */}
-            <div className="stats-grid">
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#EFF6FF' }}>
-                  <Users size={23} color="#2563EB" />
-                </div>
-                <div className="stat-info">
-                  <h4>Participantes Únicos</h4>
-                  <div className="stat-value">{analytics.total}</div>
-                  <div className="stat-subtitle">{sc.preinscritos} preinscritos · {sc.asistentesEfectivos} en sala</div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#DCFCE7' }}>
-                  <Award size={23} color="#09843B" />
-                </div>
-                <div className="stat-info">
-                  <h4>Cumplen Certificación</h4>
-                  <div className="stat-value">{analytics.certificables}</div>
-                  <div className="stat-subtitle">{analytics.certRate}% aprobó (mín. {currentEdition.minHoursRequired}h de {currentEdition.totalHours}h)</div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#FEF3C7' }}>
-                  <BookOpen size={23} color="#D97706" />
-                </div>
-                <div className="stat-info">
-                  <h4>Promedio Evaluación</h4>
-                  <div className="stat-value">{sc.promedioEvaluacion || '—'} <span style={{ fontSize: '14px', color: '#64748B' }}>/ {sc.escalaEvaluacion || 20}</span></div>
-                  <div className="stat-subtitle">{sc.evaluados} evaluaciones calificadas</div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#F3E8FF' }}>
-                  <Star size={23} color="#7C3AED" />
-                </div>
-                <div className="stat-info">
-                  <h4>Satisfacción General</h4>
-                  <div className="stat-value">{sc.satisfaccionGeneralPct ? `${sc.satisfaccionGeneralPct}%` : '—'}</div>
-                  <div className="stat-subtitle">{sc.encuestasRespondidas} encuestas respondidas</div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#E0F2FE' }}>
-                  <Calendar size={23} color="#0284C7" />
-                </div>
-                <div className="stat-info">
-                  <h4>Retención por Sesión</h4>
-                  <div className="stat-value">{sc.asistenciaDia1} → {sc.asistenciaDia2}</div>
-                  <div className="stat-subtitle">Día 1 vs. Día 2 (sostenimiento {sc.asistenciaDia1 ? Math.round((sc.asistenciaDia2 / sc.asistenciaDia1) * 100) : 0}%)</div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#FCE7F3' }}>
-                  <Building2 size={23} color="#DB2777" />
-                </div>
-                <div className="stat-info">
-                  <h4>Cobertura Institucional</h4>
-                  <div className="stat-value">{analytics.facultyData.length} Fac.</div>
-                  <div className="stat-subtitle">{analytics.uniqueGroupsCount} grupos de investigación · {analytics.sedeData.length} sedes</div>
-                </div>
-              </div>
-            </div>
 
             {analytics.total === 0 ? (
               <div className="card" style={{ padding: '44px 24px', textAlign: 'center' }}>
@@ -787,7 +894,7 @@ export default function JornadasCapacitacionPage() {
                       Trazabilidad desde preinscripción hasta cumplimiento del mínimo de {currentEdition.minHoursRequired} horas
                     </p>
                     <div style={{ width: '100%', height: 270 }}>
-                      <ResponsiveContainer>
+                      <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
                         <BarChart data={analytics.funnelData} layout="vertical" margin={{ left: 20, right: 24 }}>
                           <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                           <XAxis type="number" fontSize={11} />
@@ -811,7 +918,7 @@ export default function JornadasCapacitacionPage() {
                       Comparativo de asistencia consolidada frente a investigadores certificados
                     </p>
                     <div style={{ width: '100%', height: 300 }}>
-                      <ResponsiveContainer>
+                      <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
                         <BarChart data={analytics.facultyData} layout="vertical" margin={{ left: 10, right: 20 }}>
                           <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                           <XAxis type="number" fontSize={11} />
@@ -833,7 +940,7 @@ export default function JornadasCapacitacionPage() {
                       Distribución por Sede y Rol Institucional
                     </h4>
                     <div style={{ width: '100%', height: 190 }}>
-                      <ResponsiveContainer>
+                      <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
                         <PieChart>
                           <Pie
                             data={analytics.sedeData}
@@ -1607,6 +1714,6 @@ export default function JornadasCapacitacionPage() {
           </form>
         </div>
       )}
-    </>
+    </div>
   );
 }

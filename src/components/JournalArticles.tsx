@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useMemo } from 'react';
+import { Fragment, useEffect, useState, useMemo } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { FileText, Users, Eye, CheckCircle, XCircle, Clock, Search, ChevronDown, ChevronUp, Calendar, BookOpen } from 'lucide-react';
 
@@ -565,8 +565,8 @@ export default function JournalArticles({ journalId }: { journalId: string }) {
               const reviews = articleReviews[a.id] || [];
               const cfg = STATUS_CONFIG[a.status] || { color: 'var(--gray-400)' };
               return (
-                <>
-                  <tr key={a.id} style={{ cursor: 'pointer', borderBottom: isExpanded ? 'none' : undefined }}
+                <Fragment key={a.id}>
+                  <tr style={{ cursor: 'pointer', borderBottom: isExpanded ? 'none' : undefined }}
                     onClick={() => loadArticleDetails(a.id, a.ojs_id)}
                   >
                     <td style={{ maxWidth: '400px' }}>
@@ -607,7 +607,7 @@ export default function JournalArticles({ journalId }: { journalId: string }) {
                     </td>
                   </tr>
                   {isExpanded && (
-                    <tr key={`${a.id}-details`}>
+                    <tr>
                       <td colSpan={6} style={{ background: 'var(--gray-50)', padding: '16px 20px' }}>
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
                           <div>
@@ -665,7 +665,7 @@ export default function JournalArticles({ journalId }: { journalId: string }) {
                       </td>
                     </tr>
                   )}
-                </>
+                </Fragment>
               );
             })}
           </tbody>

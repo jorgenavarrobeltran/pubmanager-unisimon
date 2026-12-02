@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useMemo, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import Link from 'next/link';
+import { readInstantClientCache, writeInstantClientCache } from '@/lib/clientFastCache';
 import {
   UserCheck,
   GraduationCap,
@@ -50,8 +51,9 @@ function MiPanelInner() {
   const [selectedTargetId, setSelectedTargetId] = useState<string>('');
   const [docenteSearch, setDocenteSearch] = useState('');
   const [selectedYear, setSelectedYear] = useState<string>('all');
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const baseTeamCacheKey = `team-360:main:${profile?.id || 'anon'}`;
+  const [data, setData] = useState<any>(() => readInstantClientCache(baseTeamCacheKey));
+  const [loading, setLoading] = useState<boolean>(() => !readInstantClientCache(baseTeamCacheKey));
 
   // Scopus publications state for Docente
   const [scopusData, setScopusData] = useState<{
@@ -84,22 +86,36 @@ function MiPanelInner() {
   }, [profile, isSupervisor, qpViewType, qpId]);
 
   const fetchPanelData = useCallback(async () => {
-    setLoading(true);
+    const qs = new URLSearchParams();
+    const isDocenteQuery = Boolean(mode === 'docente' && selectedTargetId);
+    if (isDocenteQuery) {
+      qs.set('targetType', 'docente');
+      qs.set('targetId', selectedTargetId);
+    }
+    const cacheKey = isDocenteQuery
+      ? `team-360:docente:${selectedTargetId}`
+      : `team-360:main:${profile?.id || 'anon'}`;
+
+    const cached = readInstantClientCache(cacheKey);
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
     try {
-      const qs = new URLSearchParams();
-      if (mode === 'docente' && selectedTargetId) {
-        qs.set('targetType', 'docente');
-        qs.set('targetId', selectedTargetId);
-      }
-      const res = await fetch(`/api/team-360?${qs.toString()}`, { cache: 'no-store' });
+      const qStr = qs.toString();
+      const res = await fetch(`/api/team-360${qStr ? `?${qStr}` : ''}`, { cache: 'no-store' });
       if (res.ok) {
         const json = await res.json();
+        writeInstantClientCache(cacheKey, json);
         setData(json);
       }
     } finally {
       setLoading(false);
     }
-  }, [mode, selectedTargetId]);
+  }, [mode, selectedTargetId, profile?.id]);
 
   const fetchScopusPublications = useCallback(
     async (docTarget?: string, forceRefresh = false) => {
@@ -258,46 +274,129 @@ function MiPanelInner() {
   const gm = data?.groupMeans;
 
   return (
-    <>
-      <div className="page-header">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>
-          <div>
-            <h2 style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <UserCheck size={25} color="var(--primary)" />
-              Mi Panel 360° — Producción Científica, Servicios y Rendimiento
-            </h2>
-            <p>
-              {mode === 'docente'
-                ? 'Historial oficial en Scopus, servicios financiados por la Universidad Simón Bolívar y acceso directo a solicitudes.'
-                : mode === 'faculty'
-                  ? 'Consolidado ejecutivo exclusivo de tu Facultad / Departamento.'
-                  : 'Panel operativo personal de gestión editorial, revistas y comparación frente a la media del equipo.'}
-            </p>
-          </div>
-
-          {mode === 'docente' && (
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              <Link href="/solicitar?servicio=similitud" className="btn btn-primary btn-sm">
-                ⚡ Ventanilla de los 7 Servicios
-              </Link>
-              <Link href="/solicitar?servicio=mis-tramites" className="btn btn-secondary btn-sm">
-                📋 Mis Solicitudes en Curso
-              </Link>
-            </div>
-          )}
+    <div className="page-container">
+      {/* ─── BANNER HERO INSTITUCIONAL ESMERALDA UNISIMÓN ─── */}
+      <div
+        style={{
+          background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
+          borderRadius: '20px',
+          padding: '28px 32px',
+          color: 'white',
+          marginBottom: '20px',
+          boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '24px',
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+      >
+        <div style={{ position: 'absolute', right: '-35px', top: '-40px', opacity: 0.09, pointerEvents: 'none' }}>
+          <UserCheck size={265} />
         </div>
+
+        <div style={{ zIndex: 1, maxWidth: '650px' }}>
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              background: 'rgba(255,255,255,0.16)',
+              backdropFilter: 'blur(8px)',
+              padding: '5px 14px',
+              borderRadius: '30px',
+              fontSize: '11.5px',
+              fontWeight: 700,
+              letterSpacing: '0.5px',
+              marginBottom: '12px',
+              border: '1px solid rgba(255,255,255,0.26)',
+            }}
+          >
+            <UserCheck size={14} /> ESPACIO PERSONALIZADO 360° · UNIVERSIDAD SIMÓN BOLÍVAR
+          </div>
+          <h1 style={{ fontSize: '29px', fontWeight: 800, margin: '0 0 8px 0', lineHeight: 1.2, letterSpacing: '-0.4px' }}>
+            Mi Panel 360° — Producción, Servicios y Rendimiento
+          </h1>
+          <p style={{ fontSize: '13.5px', color: 'rgba(255,255,255,0.9)', margin: 0, lineHeight: 1.55 }}>
+            {mode === 'docente'
+              ? 'Historial científico oficial en Scopus, apoyos financieros recibidos en la Universidad Simón Bolívar y acceso directo a solicitudes.'
+              : mode === 'faculty'
+                ? 'Consolidado ejecutivo exclusivo de tu Facultad o Departamento académico.'
+                : 'Panel operativo personal de gestión editorial, revistas OJS y comparación frente a la media del equipo.'}
+          </p>
+        </div>
+
+        {mode === 'docente' ? (
+          <div style={{ zIndex: 1, display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <Link
+              href="/solicitar?servicio=similitud"
+              style={{
+                padding: '10px 16px',
+                borderRadius: '11px',
+                background: 'white',
+                color: '#065F46',
+                fontWeight: 800,
+                fontSize: '13px',
+                textDecoration: 'none',
+                boxShadow: '0 4px 14px rgba(0,0,0,0.12)',
+              }}
+            >
+              ⚡ Ventanilla de 7 Servicios
+            </Link>
+            <Link
+              href="/solicitar?servicio=mis-tramites"
+              style={{
+                padding: '10px 15px',
+                borderRadius: '11px',
+                background: 'rgba(255,255,255,0.16)',
+                border: '1px solid rgba(255,255,255,0.32)',
+                color: 'white',
+                fontWeight: 700,
+                fontSize: '13px',
+                textDecoration: 'none',
+              }}
+            >
+              📋 Mis Solicitudes en Curso
+            </Link>
+          </div>
+        ) : (
+          <div
+            style={{
+              zIndex: 1,
+              background: 'rgba(255, 255, 255, 0.14)',
+              backdropFilter: 'blur(12px)',
+              border: '1px solid rgba(255, 255, 255, 0.28)',
+              borderRadius: '16px',
+              padding: '15px 20px',
+              minWidth: '295px',
+            }}
+          >
+            <div style={{ fontSize: '10.5px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.8px', color: '#A7F3D0', marginBottom: '5px' }}>
+              VISTA ACTIVA
+            </div>
+            <div style={{ fontSize: '14.5px', fontWeight: 800, color: '#FFFFFF' }}>
+              {mode === 'faculty' ? activeFaculty?.facultyName || 'Facultad Oficial' : activeTeamMember?.canonicalName || 'Equipo Editorial'}
+            </div>
+            <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.85)', marginTop: '3px' }}>
+              {mode === 'faculty' ? `Gestor(a): ${activeFaculty?.assignedProfessionalName || '—'}` : activeTeamMember?.positionTitle || 'Departamento de Publicaciones'}
+            </div>
+          </div>
+        )}
       </div>
 
-      <div className="page-content">
-        {/* Supervisor Live Preview Switcher (ONLY for Admin and Director) */}
+      <div>
+        {/* Selector de Simulación Ejecutiva Homologado (Exclusivo Admin / Dirección) */}
         {isSupervisor && (
           <div
-            className="card"
             style={{
               padding: '14px 18px',
               marginBottom: '20px',
-              background: 'linear-gradient(135deg, #0F172A, #1E293B)',
-              color: 'white',
+              borderRadius: '16px',
+              background: 'white',
+              border: '1px solid var(--gray-200)',
+              boxShadow: '0 4px 18px rgba(0,0,0,0.03)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
@@ -306,55 +405,63 @@ function MiPanelInner() {
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Eye size={18} color="#4ADE80" />
+              <div style={{ width: '36px', height: '36px', borderRadius: '10px', background: '#ECFDF5', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <Eye size={18} color="#09843B" />
+              </div>
               <div>
-                <div style={{ fontSize: '12px', fontWeight: 800, color: '#86EFAC', textTransform: 'uppercase' }}>
-                  Modo Vista Previa Ejecutiva (Exclusivo Jefatura / Dirección)
+                <div style={{ fontSize: '12px', fontWeight: 800, color: '#065F46', textTransform: 'uppercase' }}>
+                  Simulador Ejecutivo de Paneles 360° (Jefatura / Dirección)
                 </div>
-                <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.75)' }}>
-                  Inspecciona en vivo el panel exacto que ve cada Docente, cada Integrante del Equipo o cada Facultad.
+                <div style={{ fontSize: '12px', color: '#64748B' }}>
+                  Inspecciona en vivo el panel exacto que ve cada integrante del equipo, facultad o docente investigador.
                 </div>
               </div>
             </div>
 
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-              {[
-                { id: 'team' as const, label: '👥 Equipo Pub.' },
-                { id: 'faculty' as const, label: '🏛️ 6 Facultades' },
-                { id: 'docente' as const, label: '🎓 762 Docentes' },
-              ].map(b => (
-                <button
-                  key={b.id}
-                  type="button"
-                  onClick={() => {
-                    setMode(b.id);
-                    if (b.id === 'team') setSelectedTargetId(data?.teamMembers?.[3]?.id || '');
-                    if (b.id === 'faculty') setSelectedTargetId(data?.faculties360?.[3]?.id || '');
-                    if (b.id === 'docente') {
-                      const firstWithInv = (data?.docentesDirectoryCompact || []).find((d: any) => d.totalInvestmentCOP > 0);
-                      setSelectedTargetId(firstWithInv?.docId || firstWithInv?.id || '');
-                    }
-                  }}
-                  style={{
-                    padding: '7px 12px',
-                    borderRadius: '8px',
-                    border: 'none',
-                    cursor: 'pointer',
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    background: mode === b.id ? '#09843B' : 'rgba(255,255,255,0.12)',
-                    color: 'white',
-                  }}
-                >
-                  {b.label}
-                </button>
-              ))}
+              <div style={{ display: 'flex', background: 'var(--gray-100)', padding: '4px', borderRadius: '11px', gap: '4px' }}>
+                {[
+                  { id: 'team' as const, label: 'Equipo Pub.' },
+                  { id: 'faculty' as const, label: '6 Facultades' },
+                  { id: 'docente' as const, label: '762 Docentes' },
+                ].map(b => {
+                  const active = mode === b.id;
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => {
+                        setMode(b.id);
+                        if (b.id === 'team') setSelectedTargetId(data?.teamMembers?.[3]?.id || '');
+                        if (b.id === 'faculty') setSelectedTargetId(data?.faculties360?.[3]?.id || '');
+                        if (b.id === 'docente') {
+                          const firstWithInv = (data?.docentesDirectoryCompact || []).find((d: any) => d.totalInvestmentCOP > 0);
+                          setSelectedTargetId(firstWithInv?.docId || firstWithInv?.id || '');
+                        }
+                      }}
+                      style={{
+                        padding: '7px 13px',
+                        borderRadius: '8px',
+                        border: 'none',
+                        cursor: 'pointer',
+                        fontSize: '12.5px',
+                        fontWeight: active ? 700 : 600,
+                        background: active ? 'white' : 'transparent',
+                        color: active ? '#09843B' : 'var(--gray-600)',
+                        boxShadow: active ? '0 2px 6px rgba(0,0,0,0.07)' : 'none',
+                      }}
+                    >
+                      {b.label}
+                    </button>
+                  );
+                })}
+              </div>
 
               {mode === 'team' && (
                 <select
                   value={activeTeamMember?.id || ''}
                   onChange={e => setSelectedTargetId(e.target.value)}
-                  style={{ padding: '7px 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 700, color: '#0F172A' }}
+                  style={{ padding: '7.5px 12px', borderRadius: '9px', border: '1px solid #CBD5E1', fontSize: '12.5px', fontWeight: 700, color: '#0F172A', background: 'white' }}
                 >
                   {(data?.teamMembers || [])
                     .filter((m: any) => m.active)
@@ -370,7 +477,7 @@ function MiPanelInner() {
                 <select
                   value={activeFaculty?.id || ''}
                   onChange={e => setSelectedTargetId(e.target.value)}
-                  style={{ padding: '7px 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 700, color: '#0F172A' }}
+                  style={{ padding: '7.5px 12px', borderRadius: '9px', border: '1px solid #CBD5E1', fontSize: '12.5px', fontWeight: 700, color: '#0F172A', background: 'white' }}
                 >
                   {(data?.faculties360 || []).map((f: any) => (
                     <option key={f.id} value={f.id}>
@@ -381,18 +488,18 @@ function MiPanelInner() {
               )}
 
               {mode === 'docente' && (
-                <div style={{ display: 'flex', gap: '6px' }}>
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                   <input
                     type="text"
                     value={docenteSearch}
                     onChange={e => setDocenteSearch(e.target.value)}
                     placeholder="Filtrar nombre o cédula..."
-                    style={{ padding: '7px 10px', borderRadius: '8px', border: 'none', fontSize: '12px', width: '165px', color: '#0F172A' }}
+                    style={{ padding: '7.5px 11px', borderRadius: '9px', border: '1px solid #CBD5E1', fontSize: '12.5px', width: '175px', color: '#0F172A' }}
                   />
                   <select
                     value={selectedTargetId}
                     onChange={e => setSelectedTargetId(e.target.value)}
-                    style={{ padding: '7px 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 700, color: '#0F172A', maxWidth: '250px' }}
+                    style={{ padding: '7.5px 11px', borderRadius: '9px', border: '1px solid #CBD5E1', fontSize: '12.5px', fontWeight: 700, color: '#0F172A', maxWidth: '250px', background: 'white' }}
                   >
                     {filteredDocenteOptions.map((d: any) => (
                       <option key={d.id} value={d.docId || d.id}>
@@ -523,6 +630,7 @@ function MiPanelInner() {
                       { label: 'Notificar Publicación', sub: 'Reporte DOI / Metri-K', href: '/solicitar?servicio=publicacion', bg: '#F0FDFA', border: '#99F6E4', color: '#0F766E', Icon: Megaphone },
                       { label: 'Agendar Mentoría', sub: 'Asesoría con tu gestor(a)', href: '/solicitar?servicio=mentoria', bg: '#F5F3FF', border: '#DDD6FE', color: '#7C3AED', Icon: Handshake },
                       { label: 'Evaluar Revista', sub: 'Test Anti-Depredadoras', href: '/solicitar?servicio=revista', bg: '#FFFBEB', border: '#FDE68A', color: '#B45309', Icon: ShieldCheck },
+                      { label: 'Postular Libro / Cap.', sub: 'Sello Editorial (OMP)', href: '/solicitar?servicio=libro', bg: '#F0FDF4', border: '#86EFAC', color: '#065F46', Icon: BookOpen },
                       { label: 'Solicitar Certificado', sub: 'Avales y Libros Minciencias', href: '/solicitar-certificado', bg: '#FDF2F8', border: '#FBCFE8', color: '#9D174D', Icon: Award },
                     ].map(item => (
                       <Link
@@ -1349,7 +1457,7 @@ function MiPanelInner() {
           </div>
         )}
       </div>
-    </>
+    </div>
   );
 }
 

@@ -1,5 +1,6 @@
-import { getArticlesServiceClient, ARTICLES_BUCKET } from './articlesCloudStore';
+import { getArticlesServiceClient } from './articlesCloudStore';
 import { buildRelationalLookupMaps, cleanDigits, fetchAllPgRows } from './docentesRelationalEngine';
+import { getOrComputeServerCache, invalidateServerCache } from './fastModuleCache';
 import { normalizeUnisimonFaculty } from './unisimonFaculties';
 import {
   lookupJournalInScimago,
@@ -11,13 +12,16 @@ import {
 } from './scimagoEngine';
 import { syncAllOjsJournalsViaRestApi } from './ojsAndScientiEngines';
 import { syncGoogleScholarJournalsLive } from './googleScholarEngine';
-import fallbackScopusBenchmark from './scopus-benchmark.json';
-
-const SCOPUS_BENCHMARK_CACHE_PATH = 'state/scopus_live_benchmark.json';
-const EDITORS_SCHOOL_STORE_PATH = 'state/editors_school_store.json';
 
 const UNISIMON_AFIDS = ['60106970', '60112687'];
-const BENCHMARK_TTL_MS = 12 * 60 * 60 * 1000; // 12 horas de caché automático
+const BENCHMARK_TTL_MS = 12 * 60 * 60 * 1000; // 12 horas de vigencia automática en PostgreSQL
+
+const DEFAULT_SCOPUS_QUERY = '(AF-ID(60106970) OR AF-ID(60112687)) AND (DOCTYPE(ar) OR DOCTYPE(re))';
+const DEFAULT_SCOPUS_INSTITUTIONS = [
+  'Universidad Simón Bolívar — Barranquilla (AF-ID 60106970)',
+  'Universidad Simón Bolívar — Cúcuta (AF-ID 60112687)',
+];
+const DEFAULT_SCOPUS_DOCTYPES = ['Article (ar)', 'Review (re)'];
 
 let preferKeyOnlyInProcess = false;
 
@@ -108,116 +112,168 @@ export interface LiveScopusBenchmarkPayload {
 }
 
 export async function getLiveScopusBenchmark(forceRefresh = false): Promise<LiveScopusBenchmarkPayload> {
-  const admin = getArticlesServiceClient();
+  return getOrComputeServerCache(
+    'scopus-benchmark',
+    'current',
+    async () => {
+      const admin = getArticlesServiceClient();
+      const { data: pgCached } = await admin
+        .from('scopus_benchmark_cache')
+        .select('*')
+        .eq('id', 'current')
+        .maybeSingle();
 
-  if (!forceRefresh) {
-    const { data: cachedBlob, error } = await admin.storage.from(ARTICLES_BUCKET).download(SCOPUS_BENCHMARK_CACHE_PATH);
-    if (!error && cachedBlob) {
-      try {
-        const cached = JSON.parse(await cachedBlob.text()) as LiveScopusBenchmarkPayload;
-        const ageMs = Date.now() - new Date(cached.syncedAt || 0).getTime();
-        if (cached && cached.yearlyScopusTotals && ageMs < BENCHMARK_TTL_MS) {
-          return cached;
-        }
-      } catch {
-        // Ignore corrupt cache and refresh
-      }
-    }
-  }
-
-  const currentYear = new Date().getFullYear();
-  const years: number[] = [];
-  for (let y = 2020; y <= Math.max(2026, currentYear); y++) {
-    years.push(y);
-  }
-
-  const yearlyTotals: Record<string, number> = { ...(fallbackScopusBenchmark.yearlyScopusTotals as Record<string, number>) };
-  let anyLiveOk = false;
-  let detectedAuthMode = 'fallback';
-
-  // Fetch yearly counts in parallel from Elsevier Scopus Search API
-  await Promise.all(
-    years.map(async (yr) => {
-      const q = encodeURIComponent(`(AF-ID(60106970) OR AF-ID(60112687)) AND PUBYEAR = ${yr} AND (DOCTYPE(ar) OR DOCTYPE(re))`);
-      const res = await elsevierFetchJson(`https://api.elsevier.com/content/search/scopus?query=${q}&count=1`);
-      if (res.ok) {
-        const totalStr = res.data?.['search-results']?.['opensearch:totalResults'];
-        const parsed = parseInt(String(totalStr ?? ''), 10);
-        if (!isNaN(parsed)) {
-          yearlyTotals[String(yr)] = parsed;
-          anyLiveOk = true;
-          detectedAuthMode = res.authMode;
+      if (!forceRefresh && pgCached) {
+        const ageMs = Date.now() - new Date(pgCached.synced_at || 0).getTime();
+        if (
+          pgCached.yearly_totals &&
+          Array.isArray(pgCached.latest_articles) &&
+          pgCached.latest_articles.length > 0 &&
+          ageMs < BENCHMARK_TTL_MS
+        ) {
+          return {
+            query: pgCached.query || DEFAULT_SCOPUS_QUERY,
+            source: pgCached.source || 'PostgreSQL (Elsevier Scopus API)',
+            isLive: Boolean(pgCached.is_live),
+            authMode: pgCached.auth_mode || 'postgresql',
+            syncedAt: pgCached.synced_at,
+            institutions: Array.isArray(pgCached.institutions) ? pgCached.institutions : DEFAULT_SCOPUS_INSTITUTIONS,
+            documentTypes: Array.isArray(pgCached.document_types) ? pgCached.document_types : DEFAULT_SCOPUS_DOCTYPES,
+            yearlyScopusTotals: pgCached.yearly_totals as Record<string, number>,
+            totalScopus2020_2026: Number(pgCached.total_2020_2026 || 0),
+            totalAllActiveYears: Number(pgCached.total_all_years || 0),
+            latestArticles: pgCached.latest_articles as LiveScopusArticleSummary[],
+          };
         }
       }
-    })
-  );
 
-  // Fetch latest 20 published Unisimón articles in Scopus
-  const latestArticles: LiveScopusArticleSummary[] = [];
-  if (anyLiveOk) {
-    const qRecent = encodeURIComponent(
-      `(AF-ID(60106970) OR AF-ID(60112687)) AND PUBYEAR = ${currentYear} AND (DOCTYPE(ar) OR DOCTYPE(re))`
-    );
-    let recentRes = await elsevierFetchJson(
-      `https://api.elsevier.com/content/search/scopus?query=${qRecent}&count=20&sort=-coverDate`
-    );
-    if (!recentRes.ok) {
-      recentRes = await elsevierFetchJson(
-        `https://api.elsevier.com/content/search/scopus?query=${qRecent}&count=15`
+      const currentYear = new Date().getFullYear();
+      const years: number[] = [];
+      for (let y = 2020; y <= Math.max(2026, currentYear); y++) {
+        years.push(y);
+      }
+
+      const yearlyTotals: Record<string, number> = {
+        ...((pgCached?.yearly_totals as Record<string, number>) || {}),
+      };
+      let anyLiveOk = false;
+      let detectedAuthMode = 'postgresql';
+
+      // Fetch yearly counts in parallel from Elsevier Scopus Search API
+      await Promise.all(
+        years.map(async (yr) => {
+          const q = encodeURIComponent(`(AF-ID(60106970) OR AF-ID(60112687)) AND PUBYEAR = ${yr} AND (DOCTYPE(ar) OR DOCTYPE(re))`);
+          const res = await elsevierFetchJson(`https://api.elsevier.com/content/search/scopus?query=${q}&count=1`);
+          if (res.ok) {
+            const totalStr = res.data?.['search-results']?.['opensearch:totalResults'];
+            const parsed = parseInt(String(totalStr ?? ''), 10);
+            if (!isNaN(parsed)) {
+              yearlyTotals[String(yr)] = parsed;
+              anyLiveOk = true;
+              detectedAuthMode = res.authMode;
+            }
+          }
+        })
       );
-    }
-    const entries = recentRes.ok
-      ? recentRes.data?.['search-results']?.entry || []
-      : [];
-    for (const e of entries) {
-      if (!e || e.error) continue;
-      const cover = e['prism:coverDate'] || null;
-      const yr = cover ? parseInt(String(cover).slice(0, 4), 10) || currentYear : currentYear;
-      latestArticles.push({
-        eid: e.eid || '',
-        doi: e['prism:doi'] || null,
-        title: e['dc:title'] || 'Sin título',
-        journal: e['prism:publicationName'] || 'Revista indexada',
-        issn: e['prism:eIssn'] || e['prism:issn'] || null,
-        coverDate: cover,
-        year: yr,
-        citedByCount: parseInt(String(e['citedby-count'] || '0'), 10) || 0,
-        subtypeDescription: e.subtypeDescription || 'Article',
-        creator: e['dc:creator'] || null,
-        openAccess: String(e.openaccess) === '1' || e.openaccessFlag === true,
-      });
-    }
-  }
 
-  const total2020_2026 = [2020, 2021, 2022, 2023, 2024, 2025, 2026].reduce(
-    (sum, y) => sum + (Number(yearlyTotals[String(y)]) || 0),
-    0
+      // Fetch latest 20 published Unisimón articles in Scopus (2025-2026 sorted by coverDate desc)
+      let latestArticles: LiveScopusArticleSummary[] = [];
+      if (anyLiveOk) {
+        const qRecent = encodeURIComponent(
+          `(AF-ID(60106970) OR AF-ID(60112687)) AND PUBYEAR > ${currentYear - 2} AND (DOCTYPE(ar) OR DOCTYPE(re))`
+        );
+        let recentRes = await elsevierFetchJson(
+          `https://api.elsevier.com/content/search/scopus?query=${qRecent}&count=20&sort=-coverDate`
+        );
+        if (!recentRes.ok || !(recentRes.data?.['search-results']?.entry?.length > 0)) {
+          recentRes = await elsevierFetchJson(
+            `https://api.elsevier.com/content/search/scopus?query=${qRecent}&count=15`
+          );
+        }
+        const entries = recentRes.ok
+          ? recentRes.data?.['search-results']?.entry || []
+          : [];
+        for (const e of entries) {
+          if (!e || e.error) continue;
+          const cover = e['prism:coverDate'] || null;
+          const yr = cover ? parseInt(String(cover).slice(0, 4), 10) || currentYear : currentYear;
+          latestArticles.push({
+            eid: e.eid || '',
+            doi: e['prism:doi'] || null,
+            title: e['dc:title'] || 'Sin título',
+            journal: e['prism:publicationName'] || 'Revista indexada',
+            issn: e['prism:eIssn'] || e['prism:issn'] || null,
+            coverDate: cover,
+            year: yr,
+            citedByCount: parseInt(String(e['citedby-count'] || '0'), 10) || 0,
+            subtypeDescription: e.subtypeDescription || 'Article',
+            creator: e['dc:creator'] || null,
+            openAccess: String(e.openaccess) === '1' || e.openaccessFlag === true,
+          });
+        }
+      } else if (Array.isArray(pgCached?.latest_articles)) {
+        latestArticles = pgCached.latest_articles as LiveScopusArticleSummary[];
+      }
+
+      // If yearlyTotals was empty on offline fallback, compute directly from scopus_institutional_publications table!
+      if (Object.keys(yearlyTotals).length === 0) {
+        const { data: pubYears } = await admin
+          .from('scopus_institutional_publications')
+          .select('pub_year')
+          .gte('pub_year', 2020);
+        for (const row of pubYears || []) {
+          const k = String(row.pub_year);
+          yearlyTotals[k] = (yearlyTotals[k] || 0) + 1;
+        }
+      }
+
+      const total2020_2026 = [2020, 2021, 2022, 2023, 2024, 2025, 2026].reduce(
+        (sum, y) => sum + (Number(yearlyTotals[String(y)]) || 0),
+        0
+      );
+      const totalAllActiveYears = Object.values(yearlyTotals).reduce((sum, n) => sum + (Number(n) || 0), 0);
+      const nowIso = new Date().toISOString();
+
+      const payload: LiveScopusBenchmarkPayload = {
+        query: DEFAULT_SCOPUS_QUERY,
+        source: anyLiveOk
+          ? 'Elsevier Scopus API (Sincronizado en PostgreSQL)'
+          : pgCached?.source || 'PostgreSQL (Catálogo Institucional Scopus)',
+        isLive: anyLiveOk || Boolean(pgCached?.is_live),
+        authMode: detectedAuthMode,
+        syncedAt: anyLiveOk ? nowIso : pgCached?.synced_at || nowIso,
+        institutions: DEFAULT_SCOPUS_INSTITUTIONS,
+        documentTypes: DEFAULT_SCOPUS_DOCTYPES,
+        yearlyScopusTotals: yearlyTotals,
+        totalScopus2020_2026: total2020_2026,
+        totalAllActiveYears,
+        latestArticles,
+      };
+
+      if (anyLiveOk || !pgCached) {
+        await admin.from('scopus_benchmark_cache').upsert(
+          {
+            id: 'current',
+            query: payload.query,
+            source: payload.source,
+            is_live: payload.isLive,
+            auth_mode: payload.authMode,
+            institutions: payload.institutions,
+            document_types: payload.documentTypes,
+            yearly_totals: payload.yearlyScopusTotals,
+            total_2020_2026: payload.totalScopus2020_2026,
+            total_all_years: payload.totalAllActiveYears,
+            latest_articles: payload.latestArticles,
+            synced_at: payload.syncedAt,
+          },
+          { onConflict: 'id' }
+        );
+      }
+
+      return payload;
+    },
+    { freshMs: 5 * 60_000, maxStaleMs: 30 * 60_000, forceRefresh }
   );
-  const totalAllActiveYears = Object.values(yearlyTotals).reduce((sum, n) => sum + (Number(n) || 0), 0);
-
-  const payload: LiveScopusBenchmarkPayload = {
-    query: fallbackScopusBenchmark.query,
-    source: anyLiveOk ? 'Elsevier Scopus API (Sincronización Automática en Vivo)' : fallbackScopusBenchmark.source,
-    isLive: anyLiveOk,
-    authMode: detectedAuthMode,
-    syncedAt: new Date().toISOString(),
-    institutions: fallbackScopusBenchmark.institutions,
-    documentTypes: fallbackScopusBenchmark.documentTypes,
-    yearlyScopusTotals: yearlyTotals,
-    totalScopus2020_2026: total2020_2026,
-    totalAllActiveYears,
-    latestArticles,
-  };
-
-  if (anyLiveOk) {
-    await admin.storage.from(ARTICLES_BUCKET).upload(
-      SCOPUS_BENCHMARK_CACHE_PATH,
-      Buffer.from(JSON.stringify(payload, null, 2), 'utf8'),
-      { contentType: 'application/json', upsert: true }
-    );
-  }
-
-  return payload;
 }
 
 /* ============================================================================
@@ -1052,50 +1108,60 @@ export async function getScimagoStatusSummary() {
 }
 
 /* ============================================================================
- * 5. PERSISTENCIA RELACIONAL POSTGRESQL PARA APC, TRADUCCIONES, COMPILATIO Y DATAWAVE
+ * 5. PERSISTENCIA RELACIONAL 100% POSTGRESQL PARA APC, TRADUCCIONES, ESCUELA, COMPILATIO Y DATAWAVE
  * ============================================================================ */
-export async function loadApcCloudStore() {
-  const admin = getArticlesServiceClient();
-  const [paymentRows, budgetRows] = await Promise.all([
-    fetchAllPgRows<any>(admin, 'apc_payments', 'id, year, consecutive, facultad, cedula, investigador, payload, updated_at', {
-      column: 'year',
-      ascending: false,
-    }),
-    fetchAllPgRows<any>(admin, 'apc_budgets', 'year, allocated_budget, notes, updated_at', {
-      column: 'year',
-      ascending: true,
-    }),
-  ]);
+export async function loadApcCloudStore(forceRefresh = false) {
+  return getOrComputeServerCache(
+    'apc-store',
+    'all',
+    async () => {
+      const admin = getArticlesServiceClient();
+      const [paymentRows, budgetRows] = await Promise.all([
+        fetchAllPgRows<any>(admin, 'apc_payments', 'id, year, consecutive, facultad, cedula, investigador, sdg_goals, sdg_source, sdg_details, payload, updated_at', {
+          column: 'year',
+          ascending: false,
+        }),
+        fetchAllPgRows<any>(admin, 'apc_budgets', 'year, allocated_budget, notes, updated_at', {
+          column: 'year',
+          ascending: true,
+        }),
+      ]);
 
-  let latestUpdated = new Date(0).toISOString();
-  const payments = paymentRows.map((r) => {
-    if (r.updated_at && r.updated_at > latestUpdated) latestUpdated = r.updated_at;
-    const base = r.payload && typeof r.payload === 'object' ? r.payload : {};
-    return {
-      ...base,
-      id: r.id,
-      year: r.year,
-      consecutive: r.consecutive ?? base.consecutive,
-      investigador: r.investigador || base.investigador,
-      cedula: r.cedula || base.cedula || null,
-      facultad: normalizeUnisimonFaculty(r.facultad || base.facultad, base.programa_academico || '', {
-        fallback: r.facultad || base.facultad || 'Ciencias de la Salud',
-      }),
-    };
-  });
+      let latestUpdated = new Date(0).toISOString();
+      const payments = paymentRows.map((r) => {
+        if (r.updated_at && r.updated_at > latestUpdated) latestUpdated = r.updated_at;
+        const base = r.payload && typeof r.payload === 'object' ? r.payload : {};
+        return {
+          ...base,
+          id: r.id,
+          year: r.year,
+          consecutive: r.consecutive ?? base.consecutive,
+          investigador: r.investigador || base.investigador,
+          cedula: r.cedula || base.cedula || null,
+          sdg_goals: Array.isArray(r.sdg_goals) && r.sdg_goals.length > 0 ? r.sdg_goals : base.sdg_goals || [],
+          sdg_source: r.sdg_source || base.sdg_source || null,
+          sdg_details: Array.isArray(r.sdg_details) && r.sdg_details.length > 0 ? r.sdg_details : base.sdg_details || [],
+          facultad: normalizeUnisimonFaculty(r.facultad || base.facultad, base.programa_academico || '', {
+            fallback: r.facultad || base.facultad || 'Ciencias de la Salud',
+          }),
+        };
+      });
 
-  const budgets = budgetRows.map((b) => ({
-    year: Number(b.year),
-    allocated_budget: Number(b.allocated_budget || 0),
-    notes: b.notes || null,
-  }));
+      const budgets = budgetRows.map((b) => ({
+        year: Number(b.year),
+        allocated_budget: Number(b.allocated_budget || 0),
+        notes: b.notes || null,
+      }));
 
-  return {
-    updatedAt: latestUpdated > '1971' ? latestUpdated : new Date().toISOString(),
-    source: 'postgresql',
-    payments,
-    budgets,
-  };
+      return {
+        updatedAt: latestUpdated > '1971' ? latestUpdated : new Date().toISOString(),
+        source: 'postgresql',
+        payments,
+        budgets,
+      };
+    },
+    { forceRefresh }
+  );
 }
 
 export async function saveApcCloudStore(payload: { payments?: any[]; budgets?: any[]; updatedBy?: string }) {
@@ -1170,6 +1236,9 @@ export async function saveApcCloudStore(payload: { payments?: any[]; budgets?: a
         scopus_eid: p.scopus_eid || null,
         scopus_doi: p.scopus_doi || null,
         scopus_cited_by: Number(p.scopus_cited_by || 0),
+        sdg_goals: Array.isArray(p.sdg_goals) ? p.sdg_goals : [],
+        sdg_source: p.sdg_source || null,
+        sdg_details: Array.isArray(p.sdg_details) ? p.sdg_details : [],
         payload: cleanPayload,
         updated_by: updatedBy,
         updated_at: nowIso,
@@ -1182,52 +1251,60 @@ export async function saveApcCloudStore(payload: { payments?: any[]; budgets?: a
     }
   }
 
-  return loadApcCloudStore();
+  invalidateServerCache();
+  return loadApcCloudStore(true);
 }
 
-export async function loadTranslationsCloudStore() {
-  const admin = getArticlesServiceClient();
-  const [orderRows, depositRows] = await Promise.all([
-    fetchAllPgRows<any>(admin, 'translation_orders', 'id, assignment_number, facultad, requested_by, payload, updated_at', {
-      column: 'confirmed_on',
-      ascending: false,
-    }),
-    fetchAllPgRows<any>(admin, 'translation_deposits', 'id, deposit_date, amount_usd, withholding_tax_usd, received_usd, notes, payload, updated_at', {
-      column: 'deposit_date',
-      ascending: true,
-    }),
-  ]);
+export async function loadTranslationsCloudStore(forceRefresh = false) {
+  return getOrComputeServerCache(
+    'translations-store',
+    'all',
+    async () => {
+      const admin = getArticlesServiceClient();
+      const [orderRows, depositRows] = await Promise.all([
+        fetchAllPgRows<any>(admin, 'translation_orders', 'id, assignment_number, facultad, requested_by, payload, updated_at', {
+          column: 'confirmed_on',
+          ascending: false,
+        }),
+        fetchAllPgRows<any>(admin, 'translation_deposits', 'id, deposit_date, amount_usd, withholding_tax_usd, received_usd, notes, payload, updated_at', {
+          column: 'deposit_date',
+          ascending: true,
+        }),
+      ]);
 
-  let latestUpdated = new Date(0).toISOString();
-  const orders = orderRows.map((r) => {
-    if (r.updated_at && r.updated_at > latestUpdated) latestUpdated = r.updated_at;
-    const base = r.payload && typeof r.payload === 'object' ? r.payload : {};
-    const facRaw = r.facultad || base.facultad || null;
-    return {
-      ...base,
-      id: r.id,
-      assignment_number: r.assignment_number,
-      requested_by: r.requested_by || base.requested_by || null,
-      facultad: facRaw ? normalizeUnisimonFaculty(facRaw, '', { fallback: facRaw }) : null,
-    };
-  });
+      let latestUpdated = new Date(0).toISOString();
+      const orders = orderRows.map((r) => {
+        if (r.updated_at && r.updated_at > latestUpdated) latestUpdated = r.updated_at;
+        const base = r.payload && typeof r.payload === 'object' ? r.payload : {};
+        const facRaw = r.facultad || base.facultad || null;
+        return {
+          ...base,
+          id: r.id,
+          assignment_number: r.assignment_number,
+          requested_by: r.requested_by || base.requested_by || null,
+          facultad: facRaw ? normalizeUnisimonFaculty(facRaw, '', { fallback: facRaw }) : null,
+        };
+      });
 
-  const deposits = depositRows.map((d) => ({
-    ...(d.payload && typeof d.payload === 'object' ? d.payload : {}),
-    id: d.id,
-    deposit_date: d.deposit_date,
-    amount_usd: Number(d.amount_usd || 0),
-    withholding_tax_usd: Number(d.withholding_tax_usd || 0),
-    received_usd: Number(d.received_usd || 0),
-    notes: d.notes || null,
-  }));
+      const deposits = depositRows.map((d) => ({
+        ...(d.payload && typeof d.payload === 'object' ? d.payload : {}),
+        id: d.id,
+        deposit_date: d.deposit_date,
+        amount_usd: Number(d.amount_usd || 0),
+        withholding_tax_usd: Number(d.withholding_tax_usd || 0),
+        received_usd: Number(d.received_usd || 0),
+        notes: d.notes || null,
+      }));
 
-  return {
-    updatedAt: latestUpdated > '1971' ? latestUpdated : new Date().toISOString(),
-    source: 'postgresql',
-    orders,
-    deposits,
-  };
+      return {
+        updatedAt: latestUpdated > '1971' ? latestUpdated : new Date().toISOString(),
+        source: 'postgresql',
+        orders,
+        deposits,
+      };
+    },
+    { forceRefresh }
+  );
 }
 
 export async function saveTranslationsCloudStore(payload: { orders?: any[]; deposits?: any[]; updatedBy?: string }) {
@@ -1329,7 +1406,8 @@ export async function saveTranslationsCloudStore(payload: { orders?: any[]; depo
     }
   }
 
-  return loadTranslationsCloudStore();
+  invalidateServerCache();
+  return loadTranslationsCloudStore(true);
 }
 
 export interface EditorsSchoolSession {
@@ -1346,30 +1424,145 @@ export interface EditorsSchoolSession {
   createdAt: string;
 }
 
-export async function loadEditorsSchoolStore(): Promise<{
+export async function loadEditorsSchoolStore(forceRefresh = false): Promise<{
   updatedAt: string;
+  source: string;
   programMetadata?: any;
   facultyTeam?: any[];
   editions?: any[];
   sessions: EditorsSchoolSession[];
 }> {
-  const admin = getArticlesServiceClient();
-  const { data: blob, error } = await admin.storage.from(ARTICLES_BUCKET).download(EDITORS_SCHOOL_STORE_PATH);
-  if (!error && blob) {
-    try {
-      const parsed = JSON.parse(await blob.text());
-      if (parsed && (Array.isArray(parsed.sessions) || Array.isArray(parsed.editions))) {
-        return {
-          updatedAt: parsed.updatedAt || new Date().toISOString(),
-          programMetadata: parsed.programMetadata || null,
-          facultyTeam: Array.isArray(parsed.facultyTeam) ? parsed.facultyTeam : [],
-          editions: Array.isArray(parsed.editions) ? parsed.editions : [],
-          sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
-        };
+  return getOrComputeServerCache(
+    'editors-school-store',
+    'all',
+    async () => {
+      const admin = getArticlesServiceClient();
+      const [
+        { data: metaRow },
+        facultyRows,
+        cohortRows,
+        cohortSessionRows,
+        cohortPartRows,
+        genSessionRows,
+      ] = await Promise.all([
+        admin.from('editor_school_program_meta').select('*').eq('id', 'default').maybeSingle(),
+        fetchAllPgRows<any>(admin, 'editor_school_faculty_team', '*', { column: 'sort_order', ascending: true }),
+        fetchAllPgRows<any>(admin, 'editor_school_cohorts', '*', { column: 'cohort_number', ascending: true }),
+        fetchAllPgRows<any>(admin, 'editor_school_cohort_sessions', '*', { column: 'session_number', ascending: true }),
+        fetchAllPgRows<any>(admin, 'editor_school_cohort_participants', '*', { column: 'nombre', ascending: true }),
+        fetchAllPgRows<any>(admin, 'editor_school_general_sessions', '*', { column: 'session_date', ascending: false }),
+      ]);
+
+      const sesByCohort = new Map<string, any[]>();
+      for (const s of cohortSessionRows) {
+        const list = sesByCohort.get(s.cohort_id) || [];
+        list.push({
+          id: s.id,
+          number: s.session_number,
+          date: s.session_date || '',
+          dateLabel: s.date_label || '',
+          time: s.time_label || '',
+          hours: Number(s.hours || 2),
+          modality: s.modality || 'Virtual',
+          title: s.title || '',
+          speaker: s.speaker || '',
+          topics: s.topics || '',
+          status: s.status || 'Realizada',
+          recordingOrMaterialUrl: s.recording_url || null,
+          notes: s.notes || null,
+        });
+        sesByCohort.set(s.cohort_id, list);
       }
-    } catch { }
-  }
-  return { updatedAt: new Date().toISOString(), programMetadata: null, facultyTeam: [], editions: [], sessions: [] };
+
+      const partByCohort = new Map<string, any[]>();
+      for (const p of cohortPartRows) {
+        const list = partByCohort.get(p.cohort_id) || [];
+        list.push({
+          id: p.id,
+          documento: p.documento || '',
+          nombre: p.nombre,
+          correo: p.correo || '',
+          telefono: p.telefono || '',
+          edad: p.edad,
+          genero: p.genero || '',
+          nivel: p.nivel || '',
+          programa: p.programa || '',
+          facultad: p.facultad || '',
+          sede: p.sede || 'Barranquilla',
+          semestre: p.semestre,
+          promedio: p.promedio != null ? Number(p.promedio) : null,
+          rol: p.rol || 'Estudiante',
+          inscrito: Boolean(p.inscrito),
+          certificado: Boolean(p.certificado),
+          enPasantia: Boolean(p.en_pasantia),
+          estado: p.estado || '',
+        });
+        partByCohort.set(p.cohort_id, list);
+      }
+
+      const editions = cohortRows.map((c) => ({
+        id: c.id,
+        cohortNumber: Number(c.cohort_number),
+        cohortLabel: c.cohort_label,
+        period: c.period || '',
+        year: Number(c.year || 2026),
+        title: c.title || '',
+        subtitle: c.subtitle || '',
+        datesLabel: c.dates_label || '',
+        scheduleLabel: c.schedule_label || '',
+        modality: c.modality || '',
+        status: c.status || '',
+        totalHours: Number(c.total_hours || 0),
+        theoreticalHours: Number(c.theoretical_hours || 0),
+        practicalHours: Number(c.practical_hours || 0),
+        minAttendancePct: Number(c.min_attendance_pct || 80),
+        elitePoints: Number(c.elite_points || 0),
+        officialEnrolledCount: Number(c.official_enrolled_count || 0),
+        guestProfessorsCount: Number(c.guest_professors_count || 0),
+        officialCertifiedCount: Number(c.official_certified_count || 0),
+        inPracticeCount: Number(c.in_practice_count || 0),
+        brochureUrl: c.brochure_url || undefined,
+        coverUrl: c.cover_url || undefined,
+        description: c.description || '',
+        sessions: sesByCohort.get(c.id) || [],
+        participants: partByCohort.get(c.id) || [],
+      }));
+
+      const facultyTeam = facultyRows.map((f) => ({
+        id: f.id,
+        name: f.name,
+        role: f.role || '',
+        credentials: f.credentials || '',
+        bio: f.bio || '',
+        photoUrl: f.photo_url || '',
+        modules: Array.isArray(f.modules) ? f.modules : [],
+      }));
+
+      const sessions: EditorsSchoolSession[] = genSessionRows.map((g) => ({
+        id: g.id,
+        title: g.title,
+        speaker: g.speaker || '',
+        sessionDate: g.session_date || '',
+        modality: (g.modality as any) || 'Virtual',
+        targetAudience: g.target_audience || '',
+        attendeesCount: Number(g.attendees_count || 0),
+        status: (g.status as any) || 'Realizada',
+        recordingOrMaterialUrl: g.recording_url || null,
+        notes: g.notes || null,
+        createdAt: g.created_at || new Date().toISOString(),
+      }));
+
+      return {
+        updatedAt: metaRow?.updated_at || new Date().toISOString(),
+        source: 'postgresql',
+        programMetadata: metaRow?.metadata || null,
+        facultyTeam,
+        editions,
+        sessions,
+      };
+    },
+    { forceRefresh }
+  );
 }
 
 export async function saveEditorsSchoolStore(
@@ -1377,25 +1570,172 @@ export async function saveEditorsSchoolStore(
   updatedBy = 'system'
 ) {
   const admin = getArticlesServiceClient();
-  const current = await loadEditorsSchoolStore();
   const isArray = Array.isArray(sessionsOrPayload);
-  const next = {
-    updatedAt: new Date().toISOString(),
-    updatedBy,
-    programMetadata: (!isArray && sessionsOrPayload.programMetadata !== undefined) ? sessionsOrPayload.programMetadata : (current.programMetadata || null),
-    facultyTeam: (!isArray && Array.isArray(sessionsOrPayload.facultyTeam)) ? sessionsOrPayload.facultyTeam : (current.facultyTeam || []),
-    editions: (!isArray && Array.isArray(sessionsOrPayload.editions)) ? sessionsOrPayload.editions : (current.editions || []),
-    sessions: isArray ? sessionsOrPayload : (sessionsOrPayload.sessions ?? current.sessions),
-  };
-  await admin.storage.from(ARTICLES_BUCKET).upload(
-    EDITORS_SCHOOL_STORE_PATH,
-    Buffer.from(JSON.stringify(next, null, 2), 'utf8'),
-    { contentType: 'application/json', upsert: true }
-  );
-  return next;
+  const nowIso = new Date().toISOString();
+
+  if (!isArray && sessionsOrPayload.programMetadata !== undefined) {
+    await admin.from('editor_school_program_meta').upsert(
+      { id: 'default', metadata: sessionsOrPayload.programMetadata || {}, updated_by: updatedBy, updated_at: nowIso },
+      { onConflict: 'id' }
+    );
+  } else {
+    await admin.from('editor_school_program_meta').upsert(
+      { id: 'default', updated_by: updatedBy, updated_at: nowIso },
+      { onConflict: 'id' }
+    );
+  }
+
+  if (!isArray && Array.isArray(sessionsOrPayload.facultyTeam)) {
+    const fRows = sessionsOrPayload.facultyTeam.map((f, idx) => ({
+      id: String(f.id || `fac-school-${idx + 1}`),
+      name: String(f.name || ''),
+      role: f.role || null,
+      credentials: f.credentials || null,
+      bio: f.bio || null,
+      photo_url: f.photoUrl || null,
+      modules: Array.isArray(f.modules) ? f.modules : [],
+      sort_order: idx + 1,
+      updated_at: nowIso,
+    }));
+    if (fRows.length > 0) {
+      await admin.from('editor_school_faculty_team').upsert(fRows, { onConflict: 'id' });
+    }
+  }
+
+  if (!isArray && Array.isArray(sessionsOrPayload.editions)) {
+    const incomingCohortIds = new Set(sessionsOrPayload.editions.map((e, i) => String(e.id || `cohort-${e.cohortNumber || i + 1}`)));
+    const existingCohorts = await fetchAllPgRows<any>(admin, 'editor_school_cohorts', 'id');
+    const removedCohorts = existingCohorts.map((c) => c.id).filter((id) => !incomingCohortIds.has(id));
+    if (removedCohorts.length > 0) {
+      await admin.from('editor_school_cohorts').delete().in('id', removedCohorts);
+    }
+
+    for (const ed of sessionsOrPayload.editions) {
+      const cohortId = String(ed.id || `cohort-${ed.cohortNumber}`);
+      await admin.from('editor_school_cohorts').upsert(
+        {
+          id: cohortId,
+          cohort_number: Number(ed.cohortNumber || 1),
+          cohort_label: String(ed.cohortLabel || `Cohorte ${ed.cohortNumber}`),
+          period: ed.period || null,
+          year: Number(ed.year || 2026),
+          title: ed.title || null,
+          subtitle: ed.subtitle || null,
+          dates_label: ed.datesLabel || null,
+          schedule_label: ed.scheduleLabel || null,
+          modality: ed.modality || null,
+          status: ed.status || null,
+          total_hours: Number(ed.totalHours || 0),
+          theoretical_hours: Number(ed.theoreticalHours || 0),
+          practical_hours: Number(ed.practicalHours || 0),
+          min_attendance_pct: Number(ed.minAttendancePct || 80),
+          elite_points: Number(ed.elitePoints || 0),
+          official_enrolled_count: Number(ed.officialEnrolledCount || 0),
+          guest_professors_count: Number(ed.guestProfessorsCount || 0),
+          official_certified_count: Number(ed.officialCertifiedCount || 0),
+          in_practice_count: Number(ed.inPracticeCount || 0),
+          brochure_url: ed.brochureUrl || null,
+          cover_url: ed.coverUrl || null,
+          description: ed.description || null,
+          updated_at: nowIso,
+        },
+        { onConflict: 'id' }
+      );
+
+      if (Array.isArray(ed.sessions)) {
+        const sIds = new Set(ed.sessions.map((s: any, idx: number) => String(s.id || `${cohortId}-ses-${idx + 1}`)));
+        const { data: exS } = await admin.from('editor_school_cohort_sessions').select('id').eq('cohort_id', cohortId);
+        const remS = (exS || []).map((r: any) => r.id).filter((id: string) => !sIds.has(id));
+        if (remS.length > 0) await admin.from('editor_school_cohort_sessions').delete().in('id', remS);
+
+        const sRows = ed.sessions.map((s: any, idx: number) => ({
+          id: String(s.id || `${cohortId}-ses-${idx + 1}`),
+          cohort_id: cohortId,
+          session_number: s.number != null ? Number(s.number) : idx + 1,
+          session_date: s.date || null,
+          date_label: s.dateLabel || null,
+          time_label: s.time || null,
+          hours: Number(s.hours || 2),
+          modality: s.modality || 'Virtual',
+          title: s.title || '',
+          speaker: s.speaker || '',
+          topics: s.topics || '',
+          status: s.status || 'Programada',
+          recording_url: s.recordingOrMaterialUrl || null,
+          notes: s.notes || null,
+          updated_at: nowIso,
+        }));
+        if (sRows.length > 0) {
+          await admin.from('editor_school_cohort_sessions').upsert(sRows, { onConflict: 'id' });
+        }
+      }
+
+      if (Array.isArray(ed.participants)) {
+        const pIds = new Set(ed.participants.map((p: any, idx: number) => String(p.id || `${cohortId}-part-${idx + 1}`)));
+        const { data: exP } = await admin.from('editor_school_cohort_participants').select('id').eq('cohort_id', cohortId);
+        const remP = (exP || []).map((r: any) => r.id).filter((id: string) => !pIds.has(id));
+        if (remP.length > 0) await admin.from('editor_school_cohort_participants').delete().in('id', remP);
+
+        const pRows = ed.participants.map((p: any, idx: number) => ({
+          id: String(p.id || `${cohortId}-part-${idx + 1}`),
+          cohort_id: cohortId,
+          documento: p.documento ? String(p.documento) : null,
+          nombre: String(p.nombre || 'Participante'),
+          correo: p.correo || null,
+          telefono: p.telefono || null,
+          edad: p.edad != null ? Number(p.edad) : null,
+          genero: p.genero || null,
+          nivel: p.nivel || null,
+          programa: p.programa || null,
+          facultad: p.facultad || null,
+          sede: p.sede || 'Barranquilla',
+          semestre: p.semestre != null ? Number(p.semestre) : null,
+          promedio: p.promedio != null ? Number(p.promedio) : null,
+          rol: p.rol || 'Estudiante',
+          inscrito: p.inscrito !== false,
+          certificado: Boolean(p.certificado),
+          en_pasantia: Boolean(p.enPasantia),
+          estado: p.estado || null,
+          updated_at: nowIso,
+        }));
+        if (pRows.length > 0) {
+          await admin.from('editor_school_cohort_participants').upsert(pRows, { onConflict: 'id' });
+        }
+      }
+    }
+  }
+
+  const nextGenSessions = isArray ? sessionsOrPayload : sessionsOrPayload.sessions;
+  if (Array.isArray(nextGenSessions)) {
+    const gIds = new Set(nextGenSessions.map((s, idx) => String(s.id || `gen-ses-${idx + 1}`)));
+    const exG = await fetchAllPgRows<any>(admin, 'editor_school_general_sessions', 'id');
+    const remG = exG.map((r) => r.id).filter((id) => !gIds.has(id));
+    if (remG.length > 0) await admin.from('editor_school_general_sessions').delete().in('id', remG);
+
+    const gRows = nextGenSessions.map((s, idx) => ({
+      id: String(s.id || `gen-ses-${idx + 1}`),
+      title: String(s.title || 'Sesión'),
+      speaker: s.speaker || null,
+      session_date: s.sessionDate || null,
+      modality: s.modality || 'Virtual',
+      target_audience: s.targetAudience || null,
+      attendees_count: Number(s.attendeesCount || 0),
+      status: s.status || 'Realizada',
+      recording_url: s.recordingOrMaterialUrl || null,
+      notes: s.notes || null,
+      created_at: s.createdAt || nowIso,
+      updated_at: nowIso,
+    }));
+    if (gRows.length > 0) {
+      await admin.from('editor_school_general_sessions').upsert(gRows, { onConflict: 'id' });
+    }
+  }
+
+  invalidateServerCache();
+  return loadEditorsSchoolStore(true);
 }
 
-export async function loadCompilatioStore(): Promise<{
+export async function loadCompilatioStore(forceRefresh = false): Promise<{
   updatedAt: string;
   updatedBy?: string;
   software: string;
@@ -1404,31 +1744,38 @@ export async function loadCompilatioStore(): Promise<{
   improvementCases: any[];
   records: any[];
 }> {
-  const admin = getArticlesServiceClient();
-  const [{ data: meta }, recRows] = await Promise.all([
-    admin.from('similarity_metadata').select('*').eq('id', 'default').maybeSingle(),
-    fetchAllPgRows<any>(admin, 'similarity_reviews', 'id, faculty, reviewer_name, payload, updated_at'),
-  ]);
+  return getOrComputeServerCache(
+    'compilatio-store',
+    'all',
+    async () => {
+      const admin = getArticlesServiceClient();
+      const [{ data: meta }, recRows] = await Promise.all([
+        admin.from('similarity_metadata').select('*').eq('id', 'default').maybeSingle(),
+        fetchAllPgRows<any>(admin, 'similarity_reviews', 'id, faculty, reviewer_name, payload, updated_at'),
+      ]);
 
-  const records = recRows.map((r) => {
-    const base = r.payload && typeof r.payload === 'object' ? r.payload : {};
-    return {
-      ...base,
-      id: r.id,
-      faculty: r.faculty || base.faculty,
-      reviewerName: r.reviewer_name || base.reviewerName,
-    };
-  });
+      const records = recRows.map((r) => {
+        const base = r.payload && typeof r.payload === 'object' ? r.payload : {};
+        return {
+          ...base,
+          id: r.id,
+          faculty: r.faculty || base.faculty,
+          reviewerName: r.reviewer_name || base.reviewerName,
+        };
+      });
 
-  return {
-    updatedAt: meta?.updated_at || new Date().toISOString(),
-    updatedBy: meta?.updated_by || 'postgresql',
-    software: meta?.software || 'Compilatio Magister+',
-    thresholdSimilarityPct: Number(meta?.threshold_similarity_pct || 20),
-    collections: Array.isArray(meta?.collections) ? meta.collections : [],
-    improvementCases: Array.isArray(meta?.improvement_cases) ? meta.improvement_cases : [],
-    records,
-  };
+      return {
+        updatedAt: meta?.updated_at || new Date().toISOString(),
+        updatedBy: meta?.updated_by || 'postgresql',
+        software: meta?.software || 'Compilatio Magister+',
+        thresholdSimilarityPct: Number(meta?.threshold_similarity_pct || 20),
+        collections: Array.isArray(meta?.collections) ? meta.collections : [],
+        improvementCases: Array.isArray(meta?.improvement_cases) ? meta.improvement_cases : [],
+        records,
+      };
+    },
+    { forceRefresh }
+  );
 }
 
 export async function saveCompilatioStore(
@@ -1505,10 +1852,11 @@ export async function saveCompilatioStore(
     }
   }
 
-  return loadCompilatioStore();
+  invalidateServerCache();
+  return loadCompilatioStore(true);
 }
 
-export async function loadFinancesDatawaveStore(): Promise<{
+export async function loadFinancesDatawaveStore(forceRefresh = false): Promise<{
   updatedAt: string;
   updatedBy?: string;
   source: string;
@@ -1519,34 +1867,41 @@ export async function loadFinancesDatawaveStore(): Promise<{
   purchaseOrders: any[];
   providersSummary: any[];
 }> {
-  const admin = getArticlesServiceClient();
-  const [{ data: snap }, poRows] = await Promise.all([
-    admin.from('finance_datawave_snapshots').select('*').eq('id', 'current').maybeSingle(),
-    fetchAllPgRows<any>(admin, 'finance_purchase_orders', 'id, payload, po_date', {
-      column: 'po_date',
-      ascending: false,
-    }),
-  ]);
+  return getOrComputeServerCache(
+    'finances-store',
+    'all',
+    async () => {
+      const admin = getArticlesServiceClient();
+      const [{ data: snap }, poRows] = await Promise.all([
+        admin.from('finance_datawave_snapshots').select('*').eq('id', 'current').maybeSingle(),
+        fetchAllPgRows<any>(admin, 'finance_purchase_orders', 'id, payload, po_date', {
+          column: 'po_date',
+          ascending: false,
+        }),
+      ]);
 
-  const purchaseOrders = poRows.map((r) => ({
-    ...(r.payload && typeof r.payload === 'object' ? r.payload : {}),
-    id: r.id,
-  }));
+      const purchaseOrders = poRows.map((r) => ({
+        ...(r.payload && typeof r.payload === 'object' ? r.payload : {}),
+        id: r.id,
+      }));
 
-  return {
-    updatedAt: snap?.updated_at || new Date().toISOString(),
-    updatedBy: snap?.updated_by || 'postgresql',
-    source: snap?.source || 'DataWave — Bodega Financiera Universidad Simón Bolívar',
-    exportedAt: snap?.exported_at || undefined,
-    costCenter:
-      snap?.cost_center && snap.cost_center.code
-        ? snap.cost_center
-        : { code: '340201008', name: 'DEPARTAMENTO DE PUBLICACIONES', campus: 'Barranquilla' },
-    budgetExecution2026: Array.isArray(snap?.budget_execution_2026) ? snap.budget_execution_2026 : [],
-    monthlyExecution2026: Array.isArray(snap?.monthly_execution_2026) ? snap.monthly_execution_2026 : [],
-    purchaseOrders,
-    providersSummary: Array.isArray(snap?.providers_summary) ? snap.providers_summary : [],
-  };
+      return {
+        updatedAt: snap?.updated_at || new Date().toISOString(),
+        updatedBy: snap?.updated_by || 'postgresql',
+        source: snap?.source || 'DataWave — Bodega Financiera Universidad Simón Bolívar',
+        exportedAt: snap?.exported_at || undefined,
+        costCenter:
+          snap?.cost_center && snap.cost_center.code
+            ? snap.cost_center
+            : { code: '340201008', name: 'DEPARTAMENTO DE PUBLICACIONES', campus: 'Barranquilla' },
+        budgetExecution2026: Array.isArray(snap?.budget_execution_2026) ? snap.budget_execution_2026 : [],
+        monthlyExecution2026: Array.isArray(snap?.monthly_execution_2026) ? snap.monthly_execution_2026 : [],
+        purchaseOrders,
+        providersSummary: Array.isArray(snap?.providers_summary) ? snap.providers_summary : [],
+      };
+    },
+    { forceRefresh }
+  );
 }
 
 export async function saveFinancesDatawaveStore(
@@ -1608,5 +1963,6 @@ export async function saveFinancesDatawaveStore(
     }
   }
 
-  return loadFinancesDatawaveStore();
+  invalidateServerCache();
+  return loadFinancesDatawaveStore(true);
 }

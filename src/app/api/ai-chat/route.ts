@@ -28,7 +28,7 @@ async function fetchAll(supabase: any, table: string, select: string, filters?: 
    ═══════════════════════════════════════════════ */
 
 async function queryBooks(supabase: any, params: any) {
-  const books = await fetchAll(supabase, 'books', '*, book_authors(person_id, role, persons(full_name))');
+  const books = await fetchAll(supabase, 'books', '*, book_authors(person_id, role, people(full_name))');
   
   let filtered = books;
   if (params.year) filtered = filtered.filter((b: any) => b.year_published === params.year);
@@ -40,7 +40,7 @@ async function queryBooks(supabase: any, params: any) {
   if (params.author_name) {
     const searchName = params.author_name.toLowerCase();
     filtered = filtered.filter((b: any) => 
-      b.book_authors?.some((a: any) => a.persons?.full_name?.toLowerCase().includes(searchName))
+      b.book_authors?.some((a: any) => a.people?.full_name?.toLowerCase().includes(searchName))
     );
   }
   if (params.search) {
@@ -49,7 +49,7 @@ async function queryBooks(supabase: any, params: any) {
   }
   
   const allAuthors = new Set<string>();
-  filtered.forEach((b: any) => b.book_authors?.forEach((a: any) => { if (a.persons?.full_name) allAuthors.add(a.persons.full_name); }));
+  filtered.forEach((b: any) => b.book_authors?.forEach((a: any) => { if (a.people?.full_name) allAuthors.add(a.people.full_name); }));
   const byYear: Record<number, number> = {};
   filtered.forEach((b: any) => { byYear[b.year_published] = (byYear[b.year_published] || 0) + 1; });
   const byType: Record<string, number> = {};
@@ -63,7 +63,7 @@ async function queryBooks(supabase: any, params: any) {
     libros: filtered.slice(0, 20).map((b: any) => ({
       titulo: b.title, año: b.year_published, tipo: b.book_type, estado: b.status,
       isbn: b.isbn_digital || b.isbn_print || null,
-      autores: b.book_authors?.map((a: any) => a.persons?.full_name).filter(Boolean).join(', ') || 'Sin autores',
+      autores: b.book_authors?.map((a: any) => a.people?.full_name).filter(Boolean).join(', ') || 'Sin autores',
       observaciones: b.notes || null, url: b.repository_url || null,
     })),
     nota: filtered.length > 20 ? `Mostrando 20 de ${filtered.length} resultados` : undefined,
@@ -121,11 +121,11 @@ async function queryFinances(supabase: any, params: any) {
 }
 
 async function queryAuthors(supabase: any, params: any) {
-  const ba = await fetchAll(supabase, 'book_authors', 'book_id, person_id, role, persons(full_name), books(title, year_published, status)');
+  const ba = await fetchAll(supabase, 'book_authors', 'book_id, person_id, role, people(full_name), books(title, year_published, status)');
   const map = new Map<string, { name: string; count: number; roles: Record<string, number> }>();
   for (const a of ba) {
-    if (!a.persons?.full_name || a.books?.status !== 'publicado') continue;
-    if (!map.has(a.person_id)) map.set(a.person_id, { name: a.persons.full_name, count: 0, roles: {} });
+    if (!a.people?.full_name || a.books?.status !== 'publicado') continue;
+    if (!map.has(a.person_id)) map.set(a.person_id, { name: a.people.full_name, count: 0, roles: {} });
     const au = map.get(a.person_id)!;
     au.count++;
     au.roles[a.role] = (au.roles[a.role] || 0) + 1;
@@ -253,8 +253,8 @@ async function createChapter(supabase: any, params: any) {
   const payload = {
     book_id: bookId,
     title: params.title,
-    page_start: params.page_start || null,
-    page_end: params.page_end || null,
+    start_page: params.start_page ?? params.page_start ?? null,
+    end_page: params.end_page ?? params.page_end ?? null,
   };
   
   const { data, error } = await supabase.from('book_chapters').insert(payload).select().single();

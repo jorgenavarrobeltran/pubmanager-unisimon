@@ -2,11 +2,12 @@
 
 import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
-import { BookOpen, Plus, Search, Trash2, BarChart3, LayoutGrid, TrendingUp, RefreshCw, Upload, AlertTriangle, CheckCircle2, ExternalLink, Target } from 'lucide-react';
+import { BookOpen, Plus, Search, Trash2, BarChart3, LayoutGrid, TrendingUp, RefreshCw, Upload, AlertTriangle, CheckCircle2, ExternalLink, Target, ShieldCheck } from 'lucide-react';
 import JournalForm from '@/components/JournalForm';
 import IndexationTimeline from '@/components/IndexationTimeline';
 import MetricsTimeline from '@/components/MetricsTimeline';
 import JournalQuartilePredictor from '@/components/JournalQuartilePredictor';
+import PeerBankAndEndogamyPanel from '@/components/PeerBankAndEndogamyPanel';
 import { JournalProvider, useJournals } from '@/contexts/JournalContext';
 import { useJournalsBoard } from '@/hooks/journals/useJournalsBoard';
 import { useAuth } from '@/contexts/AuthContext';
@@ -17,7 +18,7 @@ function JournalsPageContent() {
   const isEditorJefe = profile?.role === 'editor_jefe';
   const board = useJournalsBoard();
   const [filter, setFilter] = useState<'all' | 'cientifica' | 'academica'>('all');
-  const [view, setView] = useState<'cards' | 'timeline' | 'metrics' | 'predictor'>('cards');
+  const [view, setView] = useState<'cards' | 'timeline' | 'metrics' | 'predictor' | 'peer_endogamy'>('cards');
   const [timelineTab, setTimelineTab] = useState<'publindex' | 'scopus'>('publindex');
   const [syncingOjs, setSyncingOjs] = useState(false);
   const [uploadingScimago, setUploadingScimago] = useState(false);
@@ -97,66 +98,356 @@ function JournalsPageContent() {
 
   const scientificCount = board.journals.filter(j => j.type === 'cientifica').length;
   const academicCount = board.journals.filter(j => j.type === 'academica').length;
-  const scopusCount = board.journals.filter(j => j.scopus_quartile).length;
+  const kpiJournals = filtered;
+  const scopusCount = kpiJournals.filter(j => j.scopus_quartile).length;
+  const publindexCount = kpiJournals.filter(j => j.publindex_category).length;
+
+  const totalScholarCitations = kpiJournals.reduce(
+    (acc, j) => acc + (Number(scholarMap?.[j.id]?.citationsTotal) || 0),
+    0
+  );
+  const topScholarJournal = kpiJournals.reduce<{ name: string; h: number; h5: number }>(
+    (best, j) => {
+      const h = Number(scholarMap[j.id]?.hIndexTotal || j.h_index || 0);
+      const h5 = Number(scholarMap[j.id]?.hIndexRecent || 0);
+      if (h > best.h) return { name: j.name, h, h5 };
+      return best;
+    },
+    { name: '—', h: 0, h5: 0 }
+  );
+  const scimagoTotalCount = Number(scimagoStatus?.totalJournals || 32193);
 
   if (board.isListLoading) {
     return (
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
-        <p style={{ color: 'var(--gray-500)' }}>Cargando revistas...</p>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '72vh' }}>
+        <div style={{ textAlign: 'center', color: 'var(--gray-500)' }}>
+          <RefreshCw size={30} color="#09843B" className="spin" style={{ margin: '0 auto 12px' }} />
+          <div style={{ fontWeight: 800, fontSize: '15px', color: 'var(--gray-900)' }}>
+            Cargando Portal de Revistas Científicas Unisimón...
+          </div>
+        </div>
       </div>
     );
   }
 
   return (
-    <>
-      <div className="page-header">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2>Revistas</h2>
-            <p>
-              {isEditorJefe
-                ? 'Gestión e indicadores de tu revista asignada'
-                : `${scientificCount} científicas · ${academicCount} académicas · ${scopusCount} en Scopus`}
-            </p>
+    <div className="page-container">
+      {/* ─── BANNER HERO INSTITUCIONAL ESMERALDA UNISIMÓN ─── */}
+      <div
+        style={{
+          background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
+          borderRadius: '20px',
+          padding: '28px 32px',
+          color: 'white',
+          marginBottom: '22px',
+          boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '24px',
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+      >
+        <div style={{ position: 'absolute', right: '-35px', top: '-40px', opacity: 0.09, pointerEvents: 'none' }}>
+          <BookOpen size={265} />
+        </div>
+
+        <div style={{ zIndex: 1, maxWidth: '650px' }}>
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              background: 'rgba(255,255,255,0.16)',
+              backdropFilter: 'blur(8px)',
+              padding: '5px 14px',
+              borderRadius: '30px',
+              fontSize: '11.5px',
+              fontWeight: 700,
+              letterSpacing: '0.5px',
+              marginBottom: '12px',
+              border: '1px solid rgba(255,255,255,0.26)',
+            }}
+          >
+            <BookOpen size={14} /> PORTAL DE PUBLICACIONES SERIADAS OJS · SCOPUS & PUBLINDEX
           </div>
-          <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>
-            {canSyncJournals && (
-              <>
-                <input
-                  ref={scimagoFileRef}
-                  type="file"
-                  accept=".csv"
-                  style={{ display: 'none' }}
-                  onChange={(e) => e.target.files?.[0] && handleUploadScimagoCsv(e.target.files[0])}
-                />
-                <button
-                  className="btn btn-secondary"
-                  onClick={() => scimagoFileRef.current?.click()}
-                  disabled={uploadingScimago}
-                  title="Sube el CSV anual oficial descargado de scimagojr.com (actualiza los cuartiles SJR de las ~32.000 revistas en toda la app)"
-                >
-                  <Upload size={16} /> {uploadingScimago ? 'Indexando SCImago...' : 'CSV Anual SCImago'}
-                </button>
-                <button
-                  className="btn btn-secondary"
-                  onClick={handleSyncLiveJournals}
-                  disabled={syncingOjs}
-                  title="Sincroniza en vivo Índice h y h5 (Google Scholar), cuartiles SCImago, CiteScore, SJR multianual y artículos nuevos de OJS / Crossref"
-                >
-                  <RefreshCw size={16} /> {syncingOjs ? 'Sincronizando OJS + Scopus + Scholar...' : 'Sincronizar OJS + Scopus + Scholar'}
-                </button>
-              </>
-            )}
-            {isAdmin && (
-              <button className="btn btn-primary" onClick={board.handleOpenCreate}>
-                <Plus size={18} /> Nueva Revista
-              </button>
-            )}
+          <h1 style={{ fontSize: '29px', fontWeight: 800, margin: '0 0 8px 0', lineHeight: 1.2, letterSpacing: '-0.4px' }}>
+            Revistas Científicas Universidad Simón Bolívar
+          </h1>
+          <p style={{ fontSize: '13.5px', color: 'rgba(255,255,255,0.9)', margin: 0, lineHeight: 1.55 }}>
+            {isEditorJefe
+              ? 'Gestión editorial, seguimiento de métricas de citación y control de pares evaluadores de tu revista asignada.'
+              : 'Seguimiento en tiempo real de cuartiles SCImago SJR, CiteScore Tracker, índice h y h5 en Google Scholar, predictor de ascenso de cuartil y control preventivo de endogamia editorial.'}
+          </p>
+        </div>
+
+        {/* Tarjeta Coordinación OJS */}
+        <div
+          style={{
+            zIndex: 1,
+            background: 'rgba(255, 255, 255, 0.14)',
+            backdropFilter: 'blur(12px)',
+            border: '1px solid rgba(255, 255, 255, 0.28)',
+            borderRadius: '16px',
+            padding: '16px 20px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '15px',
+            minWidth: '320px',
+          }}
+        >
+          <div
+            style={{
+              width: '48px',
+              height: '48px',
+              borderRadius: '12px',
+              background: '#FFFFFF',
+              color: '#09843B',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontWeight: 800,
+              fontSize: '17px',
+              boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+              flexShrink: 0,
+            }}
+          >
+            SB
+          </div>
+          <div style={{ flex: 1 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '2px' }}>
+              <span
+                style={{
+                  fontSize: '10px',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.8px',
+                  background: '#09843B',
+                  color: 'white',
+                  padding: '2px 8px',
+                  borderRadius: '12px',
+                  fontWeight: 700,
+                }}
+              >
+                ADMINISTRACIÓN OJS (5 REVISTAS)
+              </span>
+            </div>
+            <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#FFFFFF' }}>
+              Sharon Andrea Benítez Ayala
+            </div>
+            <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.86)' }}>
+              Administradora OJS · 5 Coeditores Ejecutivos
+            </div>
+            <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.72)', marginTop: '2px' }}>
+              sharon.benitez@unisimon.edu.co
+            </div>
           </div>
         </div>
       </div>
 
-      <div className="page-content">
+      {/* ─── PESTAÑAS SEGMENTADAS + ACCIONES OPERATIVAS ─── */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '14px', marginBottom: '18px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', background: 'var(--gray-100)', padding: '4px', borderRadius: '12px', gap: '4px' }}>
+          {[
+            { id: 'cards', label: `Revistas (${filtered.length})`, icon: LayoutGrid },
+            { id: 'timeline', label: 'Histórico Indexación', icon: BarChart3 },
+            { id: 'metrics', label: 'Evolución Métricas', icon: TrendingUp },
+            { id: 'predictor', label: 'Predictor Cuartil', icon: Target },
+            { id: 'peer_endogamy', label: 'Pares y Endogamia', icon: ShieldCheck },
+          ].map((t) => {
+            const Icon = t.icon;
+            const active = view === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setView(t.id as typeof view)}
+                style={{
+                  padding: '8.5px 15px',
+                  borderRadius: '9px',
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: '13px',
+                  fontWeight: active ? 700 : 600,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '7px',
+                  background: active ? 'white' : 'transparent',
+                  color: active ? '#09843B' : 'var(--gray-600)',
+                  boxShadow: active ? '0 2px 8px rgba(0,0,0,0.08)' : 'none',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <Icon size={15} /> {t.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          {canSyncJournals && (
+            <>
+              <input
+                ref={scimagoFileRef}
+                type="file"
+                accept=".csv"
+                style={{ display: 'none' }}
+                onChange={(e) => e.target.files?.[0] && handleUploadScimagoCsv(e.target.files[0])}
+              />
+              <button
+                type="button"
+                onClick={() => scimagoFileRef.current?.click()}
+                disabled={uploadingScimago}
+                title="Sube el CSV anual oficial descargado de scimagojr.com (actualiza los cuartiles SJR de las ~32.000 revistas en toda la app)"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '8.5px 13px',
+                  borderRadius: '10px',
+                  border: '1px solid #CBD5E1',
+                  background: 'white',
+                  color: '#0F172A',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                <Upload size={15} color="#475569" />
+                {uploadingScimago ? 'Indexando SCImago...' : 'CSV Anual SCImago'}
+              </button>
+              <button
+                type="button"
+                onClick={handleSyncLiveJournals}
+                disabled={syncingOjs}
+                title="Sincroniza en vivo Índice h y h5 (Google Scholar), cuartiles SCImago, CiteScore, SJR multianual y artículos nuevos de OJS / Crossref"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '8.5px 13px',
+                  borderRadius: '10px',
+                  border: '1px solid #CBD5E1',
+                  background: 'white',
+                  color: '#0F172A',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                <RefreshCw size={15} color="#09843B" className={syncingOjs ? 'spin' : ''} />
+                {syncingOjs ? 'Sincronizando...' : 'Sincronizar OJS + Scopus + Scholar'}
+              </button>
+            </>
+          )}
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={board.handleOpenCreate}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '9px 15px',
+                borderRadius: '10px',
+                border: 'none',
+                background: '#09843B',
+                color: 'white',
+                fontSize: '13px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                boxShadow: '0 4px 12px rgba(9,132,59,0.22)',
+              }}
+            >
+              <Plus size={16} /> Nueva Revista
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* ─── FRANJA EJECUTIVA DE 5 KPIs DE REVISTAS CIENTÍFICAS ─── */}
+      <div
+        style={{
+          background: 'white',
+          borderRadius: '18px',
+          border: '1px solid var(--gray-200)',
+          padding: '20px 24px',
+          marginBottom: '20px',
+          boxShadow: '0 4px 20px rgba(0,0,0,0.035)',
+        }}
+      >
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: '14px' }}>
+          <div style={{ padding: '14px 16px', background: '#F8FAFC', borderRadius: '12px', borderLeft: '4px solid #0F172A' }}>
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+              {filtered.length !== board.journals.length ? 'Revistas Filtradas' : 'Revistas Científicas OJS'}
+            </div>
+            <div style={{ fontSize: '26px', fontWeight: 900, color: '#0F172A', marginTop: '4px', lineHeight: 1.1 }}>
+              {filtered.length}
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '5px', fontWeight: 600 }}>
+              {publindexCount} categorizadas vigentes en Publindex
+            </div>
+          </div>
+
+          <div style={{ padding: '14px 16px', background: '#F0FDF4', borderRadius: '12px', borderLeft: '4px solid #09843B' }}>
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#166534', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+              Indexadas en Scopus
+            </div>
+            <div style={{ fontSize: '26px', fontWeight: 900, color: '#09843B', marginTop: '4px', lineHeight: 1.1 }}>
+              {scopusCount}{' '}
+              <span style={{ fontSize: '13.5px', fontWeight: 800, color: '#15803D' }}>
+                ({filtered.length > 0 ? Math.round((scopusCount / filtered.length) * 100) : 0}%)
+              </span>
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#166534', marginTop: '5px', fontWeight: 600 }}>
+              Justicia Q2 · Educ. Q3 · Psicogente Q4
+            </div>
+          </div>
+
+          <div style={{ padding: '14px 16px', background: '#EEF2FF', borderRadius: '12px', borderLeft: '4px solid #4F46E5' }}>
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#3730A3', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+              Citas Google Scholar
+            </div>
+            <div style={{ fontSize: '26px', fontWeight: 900, color: '#4338CA', marginTop: '4px', lineHeight: 1.1 }}>
+              {totalScholarCitations > 0 ? totalScholarCitations.toLocaleString('es-CO') : '—'}
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#4338CA', marginTop: '5px', fontWeight: 600 }}>
+              Impacto citacional acumulado OJS
+            </div>
+          </div>
+
+          <div style={{ padding: '14px 16px', background: '#ECFEFF', borderRadius: '12px', borderLeft: '4px solid #0891B2' }}>
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#0E7490', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+              Mayor Índice h Scholar
+            </div>
+            <div style={{ fontSize: '26px', fontWeight: 900, color: '#0E7490', marginTop: '4px', lineHeight: 1.1 }}>
+              {topScholarJournal.h > 0 ? `h ${topScholarJournal.h}` : '—'}
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#155E75', marginTop: '5px', fontWeight: 600 }}>
+              {topScholarJournal.h > 0
+                ? `${topScholarJournal.name} (h5: ${topScholarJournal.h5})`
+                : 'Visibilidad regional académica'}
+            </div>
+          </div>
+
+          <div style={{ padding: '14px 16px', background: '#FFF7ED', borderRadius: '12px', borderLeft: '4px solid #EA580C' }}>
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#9A3412', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+              Catálogo Mundial SCImago
+            </div>
+            <div style={{ fontSize: '24px', fontWeight: 900, color: '#C2410C', marginTop: '4px', lineHeight: 1.1 }}>
+              {scimagoTotalCount.toLocaleString('es-CO')}
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#9A3412', marginTop: '5px', fontWeight: 600 }}>
+              {scimagoStatus?.status === 'up_to_date'
+                ? `Al día · Corte: ${scimagoStatus?.nextExpectedWindow || 'Mayo 2027'}`
+                : 'Pendiente actualización anual CSV'}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div>
         {scimagoStatus && scimagoStatus.status !== 'up_to_date' && (
           <div
             style={{
@@ -198,32 +489,6 @@ function JournalsPageContent() {
           </div>
         )}
 
-        {scimagoStatus && scimagoStatus.status === 'up_to_date' && (
-          <div
-            style={{
-              marginBottom: '14px',
-              padding: '9px 14px',
-              borderRadius: '10px',
-              background: '#F0FDF4',
-              border: '1px solid #BBF7D0',
-              color: '#166534',
-              fontSize: '12px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '8px',
-            }}
-          >
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 700 }}>
-              <CheckCircle2 size={15} /> {scimagoStatus.title}
-            </span>
-            <span style={{ color: '#15803D' }}>
-              Próxima alerta programada de actualización: <strong>{scimagoStatus.nextExpectedWindow}</strong>
-            </span>
-          </div>
-        )}
-
         {syncBanner && (
           <div
             style={{
@@ -240,81 +505,107 @@ function JournalsPageContent() {
             {syncBanner}
           </div>
         )}
-        {/* View Toggle + Filters */}
-        <div className="flex items-center gap-3 mb-6" style={{ flexWrap: 'wrap' }}>
-          <div className="flex gap-1" style={{ background: 'var(--gray-100)', borderRadius: 'var(--radius-md)', padding: '3px' }}>
-            <button
-              className={`btn btn-sm ${view === 'cards' ? 'btn-primary' : 'btn-ghost'}`}
-              onClick={() => setView('cards')}
-              style={view === 'cards' ? {} : { background: 'transparent' }}
-            >
-              <LayoutGrid size={14} /> Revistas
-            </button>
-            <button
-              className={`btn btn-sm ${view === 'timeline' ? 'btn-primary' : 'btn-ghost'}`}
-              onClick={() => setView('timeline')}
-              style={view === 'timeline' ? {} : { background: 'transparent' }}
-            >
-              <BarChart3 size={14} /> Histórico
-            </button>
-            <button
-              className={`btn btn-sm ${view === 'metrics' ? 'btn-primary' : 'btn-ghost'}`}
-              onClick={() => setView('metrics')}
-              style={view === 'metrics' ? {} : { background: 'transparent' }}
-            >
-              <TrendingUp size={14} /> Métricas
-            </button>
-            <button
-              className={`btn btn-sm ${view === 'predictor' ? 'btn-primary' : 'btn-ghost'}`}
-              onClick={() => setView('predictor')}
-              style={view === 'predictor' ? {} : { background: 'transparent' }}
-            >
-              <Target size={14} /> Predictor Cuartil
-            </button>
-          </div>
-          {view === 'cards' && (
-            <>
-              <div className="search-bar">
-                <Search size={18} className="search-icon" />
-                <input
-                  type="text"
-                  placeholder="Buscar revistas..."
-                  value={board.searchTerm}
-                  onChange={e => board.setSearchTerm(e.target.value)}
-                />
-              </div>
-              <div className="flex gap-2">
-                {(['all', 'cientifica', 'academica'] as const).map(f => (
-                  <button key={f} className={`btn btn-sm ${filter === f ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setFilter(f)}>
-                    {f === 'all' ? `Todas (${board.journals.length})` : f === 'cientifica' ? `Científicas (${scientificCount})` : `Académicas (${academicCount})`}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-          {view === 'timeline' && (
-            <div className="flex gap-2">
-              <button
-                className={`btn btn-sm ${timelineTab === 'publindex' ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => setTimelineTab('publindex')}
-                style={timelineTab === 'publindex' ? { background: '#E65100' } : {}}
-              >
-                📋 Publindex
-              </button>
-              <button
-                className={`btn btn-sm ${timelineTab === 'scopus' ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => setTimelineTab('scopus')}
-                style={timelineTab === 'scopus' ? { background: '#F57C00' } : {}}
-              >
-                🔬 Scopus
-              </button>
+
+        {/* Sub-barra contextual limpia según la pestaña activa */}
+        {view === 'cards' && (
+          <div
+            style={{
+              background: 'white',
+              borderRadius: '16px',
+              border: '1px solid var(--gray-200)',
+              padding: '14px 18px',
+              marginBottom: '18px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '12px',
+              boxShadow: '0 2px 10px rgba(0,0,0,0.02)',
+            }}
+          >
+            <div className="search-bar" style={{ flex: 1, minWidth: '250px', maxWidth: '420px' }}>
+              <Search size={17} className="search-icon" />
+              <input
+                type="text"
+                placeholder="Buscar revista por nombre, área o ISSN..."
+                value={board.searchTerm}
+                onChange={e => board.setSearchTerm(e.target.value)}
+              />
             </div>
-          )}
-        </div>
+
+            {academicCount > 0 ? (
+              <div style={{ display: 'flex', gap: '7px', flexWrap: 'wrap' }}>
+                {(['all', 'cientifica', 'academica'] as const).map(f => {
+                  const active = filter === f;
+                  const label =
+                    f === 'all'
+                      ? `Todas (${board.journals.length})`
+                      : f === 'cientifica'
+                        ? `Científicas (${scientificCount})`
+                        : `Académicas (${academicCount})`;
+                  return (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => setFilter(f)}
+                      style={{
+                        padding: '6px 14px',
+                        borderRadius: '999px',
+                        border: active ? '1.5px solid #09843B' : '1px solid #CBD5E1',
+                        background: active ? '#ECFDF5' : 'white',
+                        color: active ? '#065F46' : '#475569',
+                        fontSize: '12px',
+                        fontWeight: active ? 800 : 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: '#475569', fontWeight: 600 }}>
+                <CheckCircle2 size={15} color="#09843B" />
+                <span>Acceso Abierto Diamante (OJS) · Sin cobro de APC a autores</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {view === 'timeline' && (
+          <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', flexWrap: 'wrap' }}>
+            {[
+              { id: 'publindex', label: '📋 Histórico Publindex (Minciencias)' },
+              { id: 'scopus', label: '🔬 Histórico Scopus / SCImago SJR' },
+            ].map((item) => {
+              const active = timelineTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTimelineTab(item.id as 'publindex' | 'scopus')}
+                  style={{
+                    padding: '7px 15px',
+                    borderRadius: '999px',
+                    border: active ? '1.5px solid #09843B' : '1px solid #CBD5E1',
+                    background: active ? '#ECFDF5' : 'white',
+                    color: active ? '#065F46' : '#475569',
+                    fontSize: '12.5px',
+                    fontWeight: active ? 800 : 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Timeline View */}
         {view === 'timeline' && (
-          <div className="card mb-6">
+          <div className="card mb-6" style={{ borderRadius: '16px', border: '1px solid var(--gray-200)' }}>
             <div className="card-header">
               <h3>
                 {timelineTab === 'publindex' ? '📋 Histórico Publindex — Todas las Revistas' : '🔬 Histórico Scopus — Cuartiles por Subject Category'}
@@ -328,7 +619,7 @@ function JournalsPageContent() {
 
         {/* Metrics View */}
         {view === 'metrics' && (
-          <div className="card mb-6">
+          <div className="card mb-6" style={{ borderRadius: '16px', border: '1px solid var(--gray-200)' }}>
             <div className="card-header">
               <h3>📊 Evolución de Métricas — Todas las Revistas</h3>
             </div>
@@ -345,89 +636,129 @@ function JournalsPageContent() {
           </div>
         )}
 
+        {/* Peer Reviewers Bank & Endogamy Monitor View */}
+        {view === 'peer_endogamy' && (
+          <div className="mb-6">
+            <PeerBankAndEndogamyPanel />
+          </div>
+        )}
+
         {/* Journal cards grid */}
-        {view === 'cards' && <div className="cards-grid">
-          {filtered.map(j => (
-            <div key={j.id} className="journal-card" style={{ position: 'relative' }}>
-              <Link href={`/journals/${j.id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
-                <div className="flex items-center gap-3" style={{ marginBottom: '12px' }}>
-                  <div style={{
-                    width: '44px',
-                    height: '44px',
-                    borderRadius: 'var(--radius-md)',
-                    background: j.type === 'cientifica'
-                      ? 'linear-gradient(135deg, var(--primary-50), var(--primary-100))'
-                      : 'linear-gradient(135deg, #FFF3E0, #FFE0B2)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                  }}>
-                    <BookOpen size={22} color={j.type === 'cientifica' ? 'var(--primary)' : '#E65100'} />
-                  </div>
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div className="journal-name">{j.name}</div>
-                    <div className="journal-issn">
-                      {j.issn_online ? `eISSN: ${j.issn_online}` : ''}
-                      {j.issn_print ? ` · Print: ${j.issn_print}` : ''}
+        {view === 'cards' && (
+          <div className="cards-grid">
+            {filtered.map(j => (
+              <div
+                key={j.id}
+                className="journal-card"
+                style={{
+                  position: 'relative',
+                  borderRadius: '16px',
+                  border: '1px solid var(--gray-200)',
+                  boxShadow: '0 4px 16px rgba(0,0,0,0.03)',
+                  padding: '20px',
+                }}
+              >
+                <Link href={`/journals/${j.id}`} style={{ textDecoration: 'none', color: 'inherit', display: 'block' }}>
+                  <div className="flex items-center gap-3" style={{ marginBottom: '12px' }}>
+                    <div style={{
+                      width: '46px',
+                      height: '46px',
+                      borderRadius: '12px',
+                      background: j.type === 'cientifica'
+                        ? 'linear-gradient(135deg, #ECFDF5, #D1FAE5)'
+                        : 'linear-gradient(135deg, #FFF3E0, #FFE0B2)',
+                      border: j.type === 'cientifica' ? '1px solid #A7F3D0' : '1px solid #FDE68A',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                    }}>
+                      <BookOpen size={22} color={j.type === 'cientifica' ? '#09843B' : '#E65100'} />
+                    </div>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div className="journal-name" style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>{j.name}</div>
+                      <div className="journal-issn" style={{ fontSize: '11.5px', color: '#64748B', marginTop: '2px' }}>
+                        {j.issn_online ? `eISSN: ${j.issn_online}` : ''}
+                        {j.issn_print ? ` · Print: ${j.issn_print}` : ''}
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                <div className="journal-area">{j.area || ''}</div>
+                  <div className="journal-area" style={{ fontSize: '12.5px', fontWeight: 600, color: '#475569', marginBottom: '12px' }}>
+                    {j.area || ''}
+                  </div>
 
-                <div className="journal-badges">
-                  <span className={`badge ${j.type === 'cientifica' ? 'badge-info' : 'badge-neutral'}`}>
-                    {j.type === 'cientifica' ? 'Científica' : 'Académica'}
-                  </span>
-                  {j.scopus_quartile && (
-                    <span className={`badge badge-${j.scopus_quartile.toLowerCase()}`}>
-                      Scopus {j.scopus_quartile}
+                  <div className="journal-badges" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                    <span className="badge" style={{ background: '#ECFDF5', color: '#065F46', fontWeight: 700 }}>
+                      {j.type === 'cientifica' ? 'Científica OJS' : 'Académica'}
                     </span>
-                  )}
-                  {j.publindex_category && (
-                    <span className={`badge badge-${j.publindex_category.toLowerCase()}`}>
-                      Publindex {j.publindex_category}
-                    </span>
-                  )}
-                  {scholarMap[j.id] ? (
-                    <>
-                      <span
-                        className="badge"
-                        style={{ background: '#E8F0FE', color: '#1967D2', fontWeight: 700 }}
-                        title={`Google Scholar — Índice h Total: ${scholarMap[j.id].hIndexTotal} | Índice h (${scholarMap[j.id].sinceLabel}): ${scholarMap[j.id].hIndexRecent} | i10: ${scholarMap[j.id].i10Total}`}
-                      >
-                        🎓 Índice h: {scholarMap[j.id].hIndexTotal} · h5: {scholarMap[j.id].hIndexRecent}
+                    {j.scopus_quartile && (
+                      <span className={`badge badge-${j.scopus_quartile.toLowerCase()}`} style={{ fontWeight: 800 }}>
+                        Scopus {j.scopus_quartile}
                       </span>
-                      <span
-                        className="badge badge-neutral"
-                        title={`Citas totales en Google Scholar (${scholarMap[j.id].sinceLabel}: ${Number(scholarMap[j.id].citationsRecent).toLocaleString('es-CO')})`}
-                      >
-                        {Number(scholarMap[j.id].citationsTotal).toLocaleString('es-CO')} citas
+                    )}
+                    {j.publindex_category && (
+                      <span className={`badge badge-${j.publindex_category.toLowerCase()}`} style={{ fontWeight: 700 }}>
+                        Publindex {j.publindex_category}
                       </span>
-                    </>
-                  ) : j.h_index ? (
-                    <span className="badge badge-neutral">Índice h: {j.h_index}</span>
-                  ) : null}
-                </div>
-              </Link>
+                    )}
+                    {scholarMap[j.id] ? (
+                      <>
+                        <span
+                          className="badge"
+                          style={{ background: '#EEF2FF', color: '#3730A3', fontWeight: 700 }}
+                          title={`Google Scholar — Índice h Total: ${scholarMap[j.id].hIndexTotal} | Índice h (${scholarMap[j.id].sinceLabel}): ${scholarMap[j.id].hIndexRecent} | i10: ${scholarMap[j.id].i10Total}`}
+                        >
+                          🎓 Índice h: {scholarMap[j.id].hIndexTotal} · h5: {scholarMap[j.id].hIndexRecent}
+                        </span>
+                        <span
+                          className="badge badge-neutral"
+                          style={{ fontWeight: 700 }}
+                          title={`Citas totales en Google Scholar (${scholarMap[j.id].sinceLabel}: ${Number(scholarMap[j.id].citationsRecent).toLocaleString('es-CO')})`}
+                        >
+                          {Number(scholarMap[j.id].citationsTotal).toLocaleString('es-CO')} citas
+                        </span>
+                      </>
+                    ) : j.h_index ? (
+                      <span className="badge badge-neutral">Índice h: {j.h_index}</span>
+                    ) : null}
+                  </div>
 
-              {/* Delete button — admin only */}
-              {isAdmin && (
-                <button
-                  className="btn btn-ghost btn-icon"
-                  style={{ position: 'absolute', top: '12px', right: '12px', opacity: 0.3 }}
-                  onClick={(e) => { e.preventDefault(); e.stopPropagation(); board.handleDelete(j.id); }}
-                  title="Eliminar revista"
-                  onMouseEnter={e => (e.currentTarget.style.opacity = '1')}
-                  onMouseLeave={e => (e.currentTarget.style.opacity = '0.3')}
-                >
-                  <Trash2 size={16} color="var(--error)" />
-                </button>
-              )}
-            </div>
-          ))}
-        </div>}
+                  <div
+                    style={{
+                      marginTop: '14px',
+                      paddingTop: '12px',
+                      borderTop: '1px solid #F1F5F9',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      color: '#09843B',
+                    }}
+                  >
+                    <span>Ver números, artículos e indicadores</span>
+                    <span>→</span>
+                  </div>
+                </Link>
+
+                {/* Delete button — admin only */}
+                {isAdmin && (
+                  <button
+                    className="btn btn-ghost btn-icon"
+                    style={{ position: 'absolute', top: '12px', right: '12px', opacity: 0.3 }}
+                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); board.handleDelete(j.id); }}
+                    title="Eliminar revista"
+                    onMouseEnter={e => (e.currentTarget.style.opacity = '1')}
+                    onMouseLeave={e => (e.currentTarget.style.opacity = '0.3')}
+                  >
+                    <Trash2 size={16} color="var(--error)" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Create journal modal */}
@@ -436,7 +767,7 @@ function JournalsPageContent() {
         onClose={() => board.setIsFormOpen(false)}
         onSaved={board.loadJournals}
       />
-    </>
+    </div>
   );
 }
 

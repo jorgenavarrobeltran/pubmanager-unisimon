@@ -13,8 +13,11 @@ import {
   CheckCircle2,
   Users,
   RefreshCw,
+  BookOpen,
+  ExternalLink,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { readInstantClientCache, writeInstantClientCache } from '@/lib/clientFastCache';
 import JournalQuartilePredictor from './JournalQuartilePredictor';
 import {
   exportVicerrectoriaReport,
@@ -30,13 +33,18 @@ const fmtCOP = (n: number) =>
 const fmtUSD = (n: number) =>
   new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n || 0);
 
-export default function ExecutiveIntelligenceCenter() {
+export default function ExecutiveIntelligenceCenter({
+  onOpenBoletinVicerrectoria,
+}: {
+  onOpenBoletinVicerrectoria?: () => void;
+} = {}) {
   const { profile } = useAuth();
   const isSupervisor = profile?.role === 'admin' || profile?.role === 'director';
   const canViewBudgets = isSupervisor || profile?.role === 'coord_proyectos';
 
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const execCacheKey = `exec-intel:${profile?.id || 'anon'}`;
+  const [data, setData] = useState<any>(() => readInstantClientCache(execCacheKey));
+  const [loading, setLoading] = useState<boolean>(() => !readInstantClientCache(execCacheKey));
   const [tab, setTab] = useState<'reports_1click' | 'budget_sim' | 'journals_pred'>('reports_1click');
   const [period, setPeriod] = useState<ExecutivePeriodFilter>('anual');
   const [exportingKey, setExportingKey] = useState<string | null>(null);
@@ -52,11 +60,18 @@ export default function ExecutiveIntelligenceCenter() {
   const [simAvgEnagoUSD, setSimAvgEnagoUSD] = useState<number>(335);
 
   useEffect(() => {
-    setLoading(true);
+    const cached = readInstantClientCache(execCacheKey);
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     fetch('/api/executive-intelligence', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d) {
+          writeInstantClientCache(execCacheKey, d);
           setData(d);
           if (d.budgetSimulator?.apc?.avgCostCOP) {
             setSimAvgApcCostCOP(d.budgetSimulator.apc.avgCostCOP);
@@ -70,7 +85,7 @@ export default function ExecutiveIntelligenceCenter() {
         }
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [execCacheKey]);
 
   const apcSimResult = useMemo(() => {
     const apc = data?.budgetSimulator?.apc;
@@ -275,8 +290,8 @@ export default function ExecutiveIntelligenceCenter() {
             ))}
           </div>
 
-          {/* Fila Superior: Vicerrectoría + Evaluación del Equipo */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '16px' }}>
+          {/* Fila Superior: Informes de Vicerrectoría + Evaluación del Equipo */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '16px' }}>
             {data.vicerrectoriaReport && (
               <div style={{ padding: '18px 20px', borderRadius: '14px', border: '1.5px solid #BBF7D0', background: 'linear-gradient(135deg, #F0FDF4, #FFFFFF)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
@@ -294,6 +309,68 @@ export default function ExecutiveIntelligenceCenter() {
                 />
               </div>
             )}
+
+            {/* Boletín / Informe Editorial Diagramado para Vicerrectoría de Investigación */}
+            <div style={{ padding: '18px 20px', borderRadius: '14px', border: '1.5px solid #A7F3D0', background: 'linear-gradient(135deg, #ECFDF5, #FFFFFF)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '6px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <BookOpen size={18} color="#09843B" />
+                    <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 900, color: '#0F172A' }}>
+                      Boletín Ejecutivo para Vicerrectoría (Edición Diagramada)
+                    </h4>
+                  </div>
+                  <span style={{ fontSize: '10px', fontWeight: 800, background: '#09843B', color: 'white', padding: '2px 8px', borderRadius: '999px' }}>
+                    8 PÁGS.
+                  </span>
+                </div>
+                <p style={{ margin: '0 0 12px', fontSize: '12px', color: '#475569', lineHeight: 1.5 }}>
+                  Informe editorial diagramado formato revista US Letter para Vicerrectoría de Investigación: libros y FILSAI San Andrés, producción Scopus, apoyos APC, Compilatio, ENAGO, Escuela de Editores, Jornadas y ejecución DataWave.
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                {onOpenBoletinVicerrectoria && (
+                  <button
+                    type="button"
+                    onClick={onOpenBoletinVicerrectoria}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '6.5px 12px',
+                      borderRadius: '8px',
+                      border: 'none',
+                      background: '#09843B',
+                      color: 'white',
+                      fontSize: '11.5px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <ExternalLink size={13} /> Abrir Visor Diagramado (3 Estilos)
+                  </button>
+                )}
+                <a
+                  href="/boletin/Boletin_Gestion_Editorial_Unisimon_2026.pdf"
+                  download="Informe_Boletin_Editorial_Vicerrectoria_2026.pdf"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '6px 11px',
+                    borderRadius: '8px',
+                    border: '1px solid #FECACA',
+                    background: '#FEF2F2',
+                    color: '#B91C1C',
+                    fontSize: '11.5px',
+                    fontWeight: 800,
+                    textDecoration: 'none',
+                  }}
+                >
+                  <Download size={13} /> Descargar PDF Oficial
+                </a>
+              </div>
+            </div>
 
             {isSupervisor && (
               <div style={{ padding: '18px 20px', borderRadius: '14px', border: '1.5px solid #BFDBFE', background: 'linear-gradient(135deg, #EFF6FF, #FFFFFF)' }}>

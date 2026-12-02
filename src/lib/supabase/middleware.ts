@@ -27,9 +27,14 @@ export async function updateSession(request: NextRequest) {
     }
   );
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  let user = null;
+  try {
+    const { data } = await supabase.auth.getUser();
+    user = data?.user ?? null;
+  } catch {
+    // Transient network blip talking to Supabase Auth: fall back safely without crashing with HTTP 500
+    user = null;
+  }
 
   const pathname = request.nextUrl.pathname;
   // Todo trámite requiere iniciar sesión obligatoriamente.
@@ -43,6 +48,7 @@ export async function updateSession(request: NextRequest) {
     pathname.startsWith('/boletin-print') ||
     pathname.startsWith('/api/public/unified-login') ||
     pathname.startsWith('/api/public/verify-certificate') ||
+    (pathname.startsWith('/api/cron/') && Boolean(request.headers.get('authorization'))) ||
     (pathname.startsWith('/api/live-sync') && Boolean(request.headers.get('x-internal-sync')));
 
   // If not logged in and not on a public route, redirect to login
@@ -55,26 +61,31 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  // Redirect legacy /portal-investigador to authenticated /articulos
+  const metaAppRole = user?.user_metadata?.app_role;
+
+  // Redirect legacy /portal-investigador to /solicitar for docentes, or /articulos for staff
   if (user && pathname.startsWith('/portal-investigador')) {
     const url = request.nextUrl.clone();
-    url.pathname = '/articulos';
+    url.pathname = metaAppRole === 'investigador' ? '/solicitar' : '/articulos';
     return NextResponse.redirect(url);
   }
 
   // If logged in and on login page, redirect to their personalized panel or dashboard
-  const metaAppRole = user?.user_metadata?.app_role;
+  const rolesWithoutGlobalDashboard = new Set([
+    'investigador',
+    'decano_facultad',
+    'gestor_firmas',
+    'editor_jefe',
+    'mentor',
+  ]);
   if (user && request.nextUrl.pathname.startsWith('/login')) {
     const url = request.nextUrl.clone();
-    url.pathname =
-      metaAppRole === 'investigador' || metaAppRole === 'decano_facultad'
-        ? '/mi-panel'
-        : '/';
+    url.pathname = metaAppRole && rolesWithoutGlobalDashboard.has(metaAppRole) ? '/mi-panel' : '/';
     return NextResponse.redirect(url);
   }
 
-  // Redirect Docentes and Faculties from root `/` directly to their 360° personal panel
-  if (user && pathname === '/' && (metaAppRole === 'investigador' || metaAppRole === 'decano_facultad')) {
+  // Redirect roles without global Dashboard from root `/` directly to their 360° personal panel
+  if (user && pathname === '/' && metaAppRole && rolesWithoutGlobalDashboard.has(metaAppRole)) {
     const url = request.nextUrl.clone();
     url.pathname = '/mi-panel';
     return NextResponse.redirect(url);

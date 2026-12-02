@@ -370,7 +370,7 @@ export default function SimilitudModulePage() {
   }, [scopedCompRecords, compCollectionFilter, compReviewerFilter, compStatusFilter, compSearch]);
 
   const compAnalytics = useMemo(() => {
-    const base = compCollectionFilter === 'all' && compReviewerFilter === 'all' ? scopedCompRecords : compFilteredRecords;
+    const base = compFilteredRecords;
     const withSim = base.filter((r) => r.similarityPct != null);
     const withSusp = base.filter((r) => r.suspiciousPct != null);
     const withAi = base.filter((r) => r.aiPct != null);
@@ -520,7 +520,7 @@ export default function SimilitudModulePage() {
       simBuckets,
       aiBuckets,
     };
-  }, [scopedCompRecords, compFilteredRecords, compCollectionFilter, compReviewerFilter]);
+  }, [compFilteredRecords]);
 
   const uniqueCollections = useMemo(() => {
     const m = new Map<string, string>();
@@ -562,8 +562,8 @@ export default function SimilitudModulePage() {
             similarityPct == null
               ? 'EN_PROCESO'
               : similarityPct <= 20
-              ? 'APROBADO_SIMILITUD'
-              : 'REQUIERE_AJUSTES';
+                ? 'APROBADO_SIMILITUD'
+                : 'REQUIERE_AJUSTES';
           imported.push({
             id: docHash || `comp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
             docHash,
@@ -720,28 +720,29 @@ export default function SimilitudModulePage() {
   }, [similarityRequests, onlyMyAssigned, myEmail, statusFilter, facultyFilter, campusFilter, searchTerm]);
 
   const stats = useMemo(() => {
-    const total = similarityRequests.length;
-    const pending = similarityRequests.filter(
+    const src = filteredRequests;
+    const total = src.length;
+    const pending = src.filter(
       (a) => a.similarityService.status === 'SOLICITADO' || a.similarityService.status === 'EN_REVISION'
     ).length;
-    const approved = similarityRequests.filter((a) => a.similarityService.status === 'APROBADO').length;
-    const needsFixes = similarityRequests.filter((a) => a.similarityService.status === 'REQUIERE_AJUSTES').length;
-    const rejectedMax = similarityRequests.filter((a) => a.similarityService.status === 'RECHAZADO_MAX_INTENTOS').length;
+    const approved = src.filter((a) => a.similarityService.status === 'APROBADO').length;
+    const needsFixes = src.filter((a) => a.similarityService.status === 'REQUIERE_AJUSTES').length;
+    const rejectedMax = src.filter((a) => a.similarityService.status === 'RECHAZADO_MAX_INTENTOS').length;
 
-    const withPct = similarityRequests.filter((a) => a.similarityService.latestPercentage != null);
+    const withPct = src.filter((a) => a.similarityService.latestPercentage != null);
     const avgPct =
       withPct.length > 0
         ? (
-            withPct.reduce((sum, a) => sum + Number(a.similarityService.latestPercentage || 0), 0) / withPct.length
-          ).toFixed(1)
+          withPct.reduce((sum, a) => sum + Number(a.similarityService.latestPercentage || 0), 0) / withPct.length
+        ).toFixed(1)
         : '—';
 
-    const firstAttemptApproved = similarityRequests.filter(
+    const firstAttemptApproved = src.filter(
       (a) => a.similarityService.status === 'APROBADO' && (a.similarityService.attempts?.length || 1) === 1
     ).length;
 
     const byFacultyMap = new Map<string, { name: string; total: number; aprobados: number; pendientes: number }>();
-    for (const a of similarityRequests) {
+    for (const a of src) {
       const f = shortFaculty(a.faculty);
       if (!byFacultyMap.has(f)) byFacultyMap.set(f, { name: f, total: 0, aprobados: 0, pendientes: 0 });
       const row = byFacultyMap.get(f)!;
@@ -765,7 +766,7 @@ export default function SimilitudModulePage() {
     }
 
     const byProfessionalMap = new Map<string, { name: string; atendidos: number; enCola: number }>();
-    for (const a of similarityRequests) {
+    for (const a of src) {
       const pName = a.assignedProfessionalName || 'Sin asignar';
       if (!byProfessionalMap.has(pName)) byProfessionalMap.set(pName, { name: pName, atendidos: 0, enCola: 0 });
       const rec = byProfessionalMap.get(pName)!;
@@ -785,7 +786,7 @@ export default function SimilitudModulePage() {
       pctBuckets,
       byProfessional: Array.from(byProfessionalMap.values()).sort((a, b) => b.atendidos + b.enCola - (a.atendidos + a.enCola)),
     };
-  }, [similarityRequests]);
+  }, [filteredRequests]);
 
   const uploadAttachment = async (articleCode: string, kind: string, file: File) => {
     setUploadingKind(kind);
@@ -1022,68 +1023,107 @@ export default function SimilitudModulePage() {
   const isCompilatioTab = activeTab === 'compilatio_dashboard' || activeTab === 'compilatio_list';
 
   return (
-    <>
-      <div className="sticky-toolbar">
-        <div className="page-header">
-          <div className="flex items-center justify-between" style={{ flexWrap: 'wrap', gap: '12px' }}>
-            <div>
-              <h2 style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <FileSearch size={24} color="var(--primary)" /> Revisión de Similitud e Integridad Científica (Compilatio Magister+)
-              </h2>
-              <p>
-                Servicio 1 de Apoyo a Publicación Científica y Posgrados · Meta institucional ≤ 20% de similitud textual + auditoría de escritura con IA
-              </p>
-            </div>
-            <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
-              <button type="button" className="btn btn-secondary" onClick={loadData} disabled={loading}>
-                <RefreshCw size={16} /> Actualizar
-              </button>
+    <div className="page-container">
+      {/* ─── BANNER INSTITUCIONAL UNIFICADO ESMERALDA UNISIMÓN ─── */}
+      <div
+        style={{
+          background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
+          borderRadius: '20px',
+          padding: '28px 32px',
+          color: 'white',
+          marginBottom: '22px',
+          boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '24px',
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+      >
+        <div style={{ position: 'absolute', right: '-35px', top: '-40px', opacity: 0.09, pointerEvents: 'none' }}>
+          <FileSearch size={260} />
+        </div>
 
-              {isCompilatioTab ? (
-                <>
-                  <button type="button" className="btn btn-secondary" onClick={handleExportCompilatioExcel}>
-                    <Download size={16} /> Exportar Consolidado Excel ({compFilteredRecords.length})
-                  </button>
-                  {canEdit && (
-                    <label className="btn btn-primary" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                      <Upload size={16} /> {importingCsv ? 'Importando CSV...' : 'Importar CSV Compilatio'}
-                      <input
-                        type="file"
-                        accept=".csv"
-                        multiple
-                        style={{ display: 'none' }}
-                        disabled={importingCsv}
-                        onChange={(e) => {
-                          handleImportCompilatioCsv(e.target.files);
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
-                  )}
-                </>
-              ) : (
-                <>
-                  <button type="button" className="btn btn-secondary" onClick={handleExportArticlesExcel}>
-                    <Download size={16} /> Exportar Bandeja Excel
-                  </button>
-                  {canEdit && (
-                    <button type="button" className="btn btn-primary" onClick={() => setShowCreateModal(true)}>
-                      <Plus size={18} /> Nueva Solicitud en Trazabilidad
-                    </button>
-                  )}
-                </>
-              )}
+        <div style={{ zIndex: 1, maxWidth: '650px' }}>
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              background: 'rgba(255,255,255,0.16)',
+              border: '1px solid rgba(255,255,255,0.26)',
+              padding: '5px 14px',
+              borderRadius: '30px',
+              fontSize: '11.5px',
+              fontWeight: 700,
+              letterSpacing: '0.5px',
+              marginBottom: '12px',
+            }}
+          >
+            <FileSearch size={14} /> INTEGRIDAD CIENTÍFICA · COMPILATIO MAGISTER+
+          </div>
+          <h1 style={{ fontSize: '29px', fontWeight: 800, margin: '0 0 8px 0', lineHeight: 1.2, letterSpacing: '-0.4px' }}>
+            Revisión de Similitud e Integridad Científica
+          </h1>
+          <p style={{ fontSize: '13.5px', color: 'rgba(255,255,255,0.9)', margin: 0, lineHeight: 1.55 }}>
+            Auditoría preventiva de originalidad textual (meta institucional ≤ 20%), acompañamiento ético en escritura asistida por IA y control de calidad para manuscritos científicos y tesis de posgrado.
+          </p>
+        </div>
+
+        {/* Glass Card Equipo Revisor */}
+        <div
+          style={{
+            zIndex: 1,
+            background: 'rgba(255, 255, 255, 0.14)',
+            backdropFilter: 'blur(12px)',
+            border: '1px solid rgba(255, 255, 255, 0.28)',
+            borderRadius: '16px',
+            padding: '16px 20px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '15px',
+            minWidth: '310px',
+          }}
+        >
+          <div
+            style={{
+              width: '46px',
+              height: '46px',
+              borderRadius: '12px',
+              background: '#FFFFFF',
+              color: '#09843B',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontWeight: 800,
+              fontSize: '17px',
+              flexShrink: 0,
+            }}
+          >
+            JP
+          </div>
+          <div>
+            <span style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.8px', background: '#0E7490', color: 'white', padding: '2px 8px', borderRadius: '12px', fontWeight: 700 }}>
+              OPERACIÓN COMPILATIO
+            </span>
+            <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#FFFFFF', marginTop: '3px' }}>
+              Juan Fernando Piñerez & Gestores
+            </div>
+            <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.85)' }}>
+              {compAnalytics.byReviewer.length} profesionales revisores activos
             </div>
           </div>
         </div>
+      </div>
 
-        {/* Pestañas */}
-        <div style={{ display: 'flex', gap: '0', borderBottom: '2px solid var(--gray-200)', margin: '0 32px', overflowX: 'auto' }}>
+      {/* ─── BARRA DE PESTAÑAS SEGMENTADAS (SIN PESTAÑAS DUPLICADAS DE ARTÍCULOS) ─── */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '14px', marginBottom: '16px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', background: 'var(--gray-100)', padding: '4px', borderRadius: '12px', gap: '4px' }}>
           {[
-            { id: 'compilatio_dashboard', label: `📊 Consolidado Compilatio 2026 (${compRecords.length})`, icon: BarChart3 },
-            { id: 'compilatio_list', label: `🗂️ Registro Maestro Compilatio (${compFilteredRecords.length})`, icon: FolderOpen },
-            { id: 'bandeja', label: `📋 Bandeja Trazabilidad ART (${similarityRequests.length})`, icon: List },
-            { id: 'indicadores', label: '📈 Asignación por Facultad (Lineamiento)', icon: ShieldCheck },
+            { id: 'compilatio_dashboard', label: 'Analítica & Métricas', icon: BarChart3 },
+            { id: 'compilatio_list', label: `Registro Maestro (${compFilteredRecords.length})`, icon: FolderOpen },
           ].map((t) => {
             const Icon = t.icon;
             const active = activeTab === t.id;
@@ -1093,31 +1133,103 @@ export default function SimilitudModulePage() {
                 type="button"
                 onClick={() => setActiveTab(t.id as any)}
                 style={{
-                  padding: '12px 20px',
-                  fontSize: '13px',
-                  fontWeight: 700,
-                  color: active ? 'var(--primary)' : 'var(--gray-500)',
-                  borderTop: 'none',
-                  borderLeft: 'none',
-                  borderRight: 'none',
-                  borderBottom: active ? '2.5px solid var(--primary)' : '2.5px solid transparent',
-                  background: 'none',
+                  padding: '8.5px 16px',
+                  borderRadius: '9px',
+                  border: 'none',
                   cursor: 'pointer',
+                  fontSize: '13px',
+                  fontWeight: active ? 700 : 600,
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '8px',
-                  marginBottom: '-2px',
-                  whiteSpace: 'nowrap',
+                  gap: '7px',
+                  background: active ? 'white' : 'transparent',
+                  color: active ? '#09843B' : 'var(--gray-600)',
+                  boxShadow: active ? '0 2px 8px rgba(0,0,0,0.08)' : 'none',
+                  transition: 'all 0.15s ease',
                 }}
               >
-                <Icon size={16} /> {t.label}
+                <Icon size={15} /> {t.label}
               </button>
             );
           })}
         </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={loadData}
+            disabled={loading}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '9px 14px',
+              borderRadius: '10px',
+              border: '1px solid #CBD5E1',
+              background: 'white',
+              color: '#0F172A',
+              fontSize: '13px',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            <RefreshCw size={15} /> Actualizar
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportCompilatioExcel}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '9px 14px',
+              borderRadius: '10px',
+              border: '1px solid #CBD5E1',
+              background: 'white',
+              color: '#0F172A',
+              fontSize: '13px',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            <Download size={15} color="#059669" /> Excel ({compFilteredRecords.length})
+          </button>
+
+          {canEdit && (
+            <label
+              style={{
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '7px',
+                padding: '9px 16px',
+                borderRadius: '10px',
+                background: '#09843B',
+                color: 'white',
+                fontSize: '13px',
+                fontWeight: 700,
+                boxShadow: '0 4px 12px rgba(9,132,59,0.22)',
+              }}
+            >
+              <Upload size={15} /> {importingCsv ? 'Importando...' : 'Importar CSV Compilatio'}
+              <input
+                type="file"
+                accept=".csv"
+                multiple
+                style={{ display: 'none' }}
+                disabled={importingCsv}
+                onChange={(e) => {
+                  handleImportCompilatioCsv(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          )}
+        </div>
       </div>
 
-      <div className="page-content">
+      <div>
         {toast && (
           <div
             style={{
@@ -1206,83 +1318,55 @@ export default function SimilitudModulePage() {
         {/* ==================================================================== */}
         {activeTab === 'compilatio_dashboard' && (
           <div style={{ display: 'grid', gap: '20px' }}>
-            {/* 6 Executive KPIs */}
-            <div className="stats-grid">
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#ECFDF5' }}>
-                  <FileSearch size={23} color="#09843B" />
-                </div>
-                <div className="stat-info">
-                  <h4>Documentos Auditados</h4>
-                  <div className="stat-value">{compAnalytics.total}</div>
-                  <div className="stat-subtitle">
-                    {compAnalytics.evaluatedCount} calificados en {compAnalytics.byCollection.length} carpetas Compilatio
+            {/* 5 Executive KPIs Unificados (Estilo Pagos APC / Scopus) */}
+            <div
+              style={{
+                background: 'white',
+                borderRadius: '18px',
+                border: '1px solid var(--gray-200)',
+                padding: '22px 24px',
+                boxShadow: '0 4px 20px rgba(0,0,0,0.035)',
+              }}
+            >
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: '14px' }}>
+                <div style={{ padding: '15px 16px', background: '#F8FAFC', borderRadius: '12px', borderLeft: '4px solid #0F172A' }}>
+                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>Documentos Auditados</div>
+                  <div style={{ fontSize: '26px', fontWeight: 900, color: '#0F172A', marginTop: '4px', lineHeight: 1.1 }}>{compAnalytics.total}</div>
+                  <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '5px', fontWeight: 600 }}>
+                    {compAnalytics.evaluatedCount} calificados en {compAnalytics.byCollection.length} carpetas
                   </div>
                 </div>
-              </div>
 
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#DCFCE7' }}>
-                  <Award size={23} color="#059669" />
-                </div>
-                <div className="stat-info">
-                  <h4>Cumplimiento Meta (≤ 20%)</h4>
-                  <div className="stat-value" style={{ color: '#059669' }}>
-                    {compAnalytics.approvalRate}%
-                  </div>
-                  <div className="stat-subtitle">
-                    {compAnalytics.approvedLe20} de {compAnalytics.evaluatedCount} cumplen · {compAnalytics.exceededGt20} requirieron ajuste
+                <div style={{ padding: '15px 16px', background: '#F0FDF4', borderRadius: '12px', borderLeft: '4px solid #09843B' }}>
+                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#166534', textTransform: 'uppercase' }}>Cumplimiento Meta (≤ 20%)</div>
+                  <div style={{ fontSize: '26px', fontWeight: 900, color: '#09843B', marginTop: '4px', lineHeight: 1.1 }}>{compAnalytics.approvalRate}%</div>
+                  <div style={{ fontSize: '11.5px', color: '#166534', marginTop: '5px', fontWeight: 600 }}>
+                    {compAnalytics.approvedLe20} de {compAnalytics.evaluatedCount} cumplen · {compAnalytics.exceededGt20} ajustes
                   </div>
                 </div>
-              </div>
 
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#E0F2FE' }}>
-                  <ShieldCheck size={23} color="#0284C7" />
-                </div>
-                <div className="stat-info">
-                  <h4>Promedio de Similitud</h4>
-                  <div className="stat-value" style={{ color: '#0369A1' }}>
-                    {compAnalytics.avgSim}%
+                <div style={{ padding: '15px 16px', background: '#ECFEFF', borderRadius: '12px', borderLeft: '4px solid #0891B2' }}>
+                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#0E7490', textTransform: 'uppercase' }}>Promedio Similitud</div>
+                  <div style={{ fontSize: '26px', fontWeight: 900, color: '#0E7490', marginTop: '4px', lineHeight: 1.1 }}>{compAnalytics.avgSim}%</div>
+                  <div style={{ fontSize: '11.5px', color: '#155E75', marginTop: '5px', fontWeight: 600 }}>
+                    Por debajo del tope institucional (20%)
                   </div>
-                  <div className="stat-subtitle">Muy por debajo del tope institucional (20%)</div>
                 </div>
-              </div>
 
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#F3E8FF' }}>
-                  <Cpu size={23} color="#7C3AED" />
-                </div>
-                <div className="stat-info">
-                  <h4>Auditoría Escritura IA</h4>
-                  <div className="stat-value" style={{ color: '#6D28D9' }}>
-                    {compAnalytics.withAiCount} docs
+                <div style={{ padding: '15px 16px', background: '#EEF2FF', borderRadius: '12px', borderLeft: '4px solid #4F46E5' }}>
+                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#3730A3', textTransform: 'uppercase' }}>Auditoría Escritura IA</div>
+                  <div style={{ fontSize: '26px', fontWeight: 900, color: '#4338CA', marginTop: '4px', lineHeight: 1.1 }}>{compAnalytics.withAiCount} docs</div>
+                  <div style={{ fontSize: '11.5px', color: '#4338CA', marginTop: '5px', fontWeight: 600 }}>
+                    Media potencial IA: {compAnalytics.avgAi}%
                   </div>
-                  <div className="stat-subtitle">Media potencial IA: {compAnalytics.avgAi}% (uso ético acompañado)</div>
                 </div>
-              </div>
 
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#FEF3C7' }}>
-                  <AlertTriangle size={23} color="#D97706" />
-                </div>
-                <div className="stat-info">
-                  <h4>Textos Sospechosos</h4>
-                  <div className="stat-value" style={{ color: '#B45309' }}>
-                    {compAnalytics.avgSusp}%
+                <div style={{ padding: '15px 16px', background: '#FFF7ED', borderRadius: '12px', borderLeft: '4px solid #EA580C' }}>
+                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#9A3412', textTransform: 'uppercase' }}>Textos Sospechosos</div>
+                  <div style={{ fontSize: '26px', fontWeight: 900, color: '#C2410C', marginTop: '4px', lineHeight: 1.1 }}>{compAnalytics.avgSusp}%</div>
+                  <div style={{ fontSize: '11.5px', color: '#9A3412', marginTop: '5px', fontWeight: 600 }}>
+                    {compAnalytics.byReviewer.length} revisores del equipo activos
                   </div>
-                  <div className="stat-subtitle">Índice ponderado global (similitud + IA + idiomas)</div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#EFF6FF' }}>
-                  <Users size={23} color="#2563EB" />
-                </div>
-                <div className="stat-info">
-                  <h4>Equipo Editorial Revisor</h4>
-                  <div className="stat-value">{compAnalytics.byReviewer.length}</div>
-                  <div className="stat-subtitle">Profesionales del Departamento de Publicaciones</div>
                 </div>
               </div>
             </div>
@@ -1297,7 +1381,7 @@ export default function SimilitudModulePage() {
                   Distribución entre las carpetas reportadas por el equipo editorial (similitud ≤ 20% vs ajustes)
                 </p>
                 <div style={{ width: '100%', height: Math.max(290, compAnalytics.byCollection.length * 26) }}>
-                  <ResponsiveContainer>
+                  <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
                     <BarChart data={compAnalytics.byCollection} layout="vertical" margin={{ left: 14, right: 20 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                       <XAxis type="number" allowDecimals={false} fontSize={11} />
@@ -1319,7 +1403,7 @@ export default function SimilitudModulePage() {
                   Volumen de manuscritos científicos y tesis de posgrado auditados por cada integrante del equipo
                 </p>
                 <div style={{ width: '100%', height: 290 }}>
-                  <ResponsiveContainer>
+                  <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
                     <BarChart data={compAnalytics.byReviewer} margin={{ top: 10, right: 16, left: 0, bottom: 10 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                       <XAxis dataKey="shortName" fontSize={11} />
@@ -1344,7 +1428,7 @@ export default function SimilitudModulePage() {
                   Columna oficial <em>Similitudes</em> de Compilatio (meta ≤ 20%)
                 </p>
                 <div style={{ width: '100%', height: 215 }}>
-                  <ResponsiveContainer>
+                  <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
                     <PieChart>
                       <Pie
                         data={compAnalytics.simBuckets.filter((b) => b.count > 0)}
@@ -2530,6 +2614,6 @@ export default function SimilitudModulePage() {
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }

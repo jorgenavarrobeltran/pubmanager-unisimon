@@ -371,61 +371,265 @@ export default function MentoriasPage() {
   };
 
   return (
-    <>
-      {/* Sticky top bar: header + tabs */}
-      <div className="sticky-toolbar">
-        {/* Header */}
-        <div className="page-header">
-          <div className="flex items-center justify-between" style={{ flexWrap: 'wrap', gap: '12px' }}>
-            <div>
-              <h2 style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <Handshake size={24} /> Mentorías de Investigación
-              </h2>
-              <p>Acompañamiento a investigadores y grupos — Universidad Simón Bolívar</p>
+    <div className="page-container">
+      {/* ─── BANNER HERO INSTITUCIONAL ESMERALDA UNISIMÓN ─── */}
+      <div
+        style={{
+          background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
+          borderRadius: '20px',
+          padding: '28px 32px',
+          color: 'white',
+          marginBottom: '22px',
+          boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '24px',
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+      >
+        <div style={{ position: 'absolute', right: '-35px', top: '-40px', opacity: 0.09, pointerEvents: 'none' }}>
+          <Handshake size={265} />
+        </div>
+
+        <div style={{ zIndex: 1, maxWidth: '650px' }}>
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              background: 'rgba(255,255,255,0.16)',
+              backdropFilter: 'blur(8px)',
+              padding: '5px 14px',
+              borderRadius: '30px',
+              fontSize: '11.5px',
+              fontWeight: 700,
+              letterSpacing: '0.5px',
+              marginBottom: '12px',
+              border: '1px solid rgba(255,255,255,0.26)',
+            }}
+          >
+            <Handshake size={14} /> ACOMPAÑAMIENTO CIENTÍFICO Y GRUPOS SCIENTI · METRI-K
+          </div>
+          <h1 style={{ fontSize: '29px', fontWeight: 800, margin: '0 0 8px 0', lineHeight: 1.2, letterSpacing: '-0.4px' }}>
+            Mentorías de Investigación y Publicación
+          </h1>
+          <p style={{ fontSize: '13.5px', color: 'rgba(255,255,255,0.9)', margin: 0, lineHeight: 1.55 }}>
+            Asesoría personalizada a docentes investigadores y grupos avalados en Scienti Minciencias en selección de revistas, estructuración de manuscritos y adopción de la plataforma Metri-K.
+          </p>
+        </div>
+
+        {/* Tarjeta Coordinación Mentorías & Metri-K */}
+        <div
+          style={{
+            zIndex: 1,
+            background: 'rgba(255, 255, 255, 0.14)',
+            backdropFilter: 'blur(12px)',
+            border: '1px solid rgba(255, 255, 255, 0.28)',
+            borderRadius: '16px',
+            padding: '16px 20px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '15px',
+            minWidth: '320px',
+          }}
+        >
+          <div
+            style={{
+              width: '48px',
+              height: '48px',
+              borderRadius: '12px',
+              background: '#FFFFFF',
+              color: '#09843B',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontWeight: 800,
+              fontSize: '17px',
+              boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+              flexShrink: 0,
+            }}
+          >
+            DV
+          </div>
+          <div style={{ flex: 1 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '2px' }}>
+              <span
+                style={{
+                  fontSize: '10px',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.8px',
+                  background: '#09843B',
+                  color: 'white',
+                  padding: '2px 8px',
+                  borderRadius: '12px',
+                  fontWeight: 700,
+                }}
+              >
+                SEGUIMIENTO METRI-K & MENTORÍAS
+              </span>
             </div>
-            <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
-              {!readOnly && (
-                <button type="button" className="btn btn-secondary" onClick={handleSyncScienti} disabled={syncingScienti}>
-                  <RefreshCw size={16} /> {syncingScienti ? 'Consultando Scienti...' : 'Sincronizar Grupos Scienti'}
-                </button>
-              )}
-              {!readOnly && (
-                <button className="btn btn-primary" onClick={() => setShowForm(true)}>
-                  <Plus size={18} /> Nueva Mentoría
-                </button>
-              )}
+            <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#FFFFFF' }}>
+              Danilo Valenzuela Luna
+            </div>
+            <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.86)' }}>
+              Gestor Metri-K · Red de {kpis.uniqueMentors || 7} Mentores
+            </div>
+            <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.72)', marginTop: '2px' }}>
+              danilo.valenzuela@unisimon.edu.co
             </div>
           </div>
         </div>
+      </div>
 
-        {/* Tab bar */}
-        <div style={{
-          display: 'flex', gap: '0', borderBottom: '2px solid var(--gray-200)',
-          margin: '0 32px',
-        }}>
+      {/* ─── PESTAÑAS SEGMENTADAS + ACCIONES OPERATIVAS ─── */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '14px', marginBottom: '18px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', background: 'var(--gray-100)', padding: '4px', borderRadius: '12px', gap: '4px' }}>
           {([
-            { id: 'dashboard' as const, label: 'Dashboard', icon: <BarChart3 size={16} /> },
-            { id: 'registro' as const, label: 'Registro', icon: <ClipboardList size={16} /> },
-            { id: 'investigadores' as const, label: 'Investigadores', icon: <GraduationCap size={16} /> },
-            { id: 'grupos' as const, label: 'Grupos', icon: <Building2 size={16} /> },
-          ] as const).map(tab => (
-            <button key={tab.id} onClick={() => setActiveTab(tab.id)}
+            { id: 'dashboard' as const, label: 'Analítica & Mentores', icon: BarChart3 },
+            { id: 'registro' as const, label: `Registro (${filteredSessions.length})`, icon: ClipboardList },
+            { id: 'investigadores' as const, label: `Investigadores (${researchers.length})`, icon: GraduationCap },
+            { id: 'grupos' as const, label: `Grupos Scienti (${groups.length})`, icon: Building2 },
+          ] as const).map(tab => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                style={{
+                  padding: '8.5px 15px',
+                  borderRadius: '9px',
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: '13px',
+                  fontWeight: active ? 700 : 600,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '7px',
+                  background: active ? 'white' : 'transparent',
+                  color: active ? '#09843B' : 'var(--gray-600)',
+                  boxShadow: active ? '0 2px 8px rgba(0,0,0,0.08)' : 'none',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <Icon size={15} /> {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={handleSyncScienti}
+              disabled={syncingScienti}
               style={{
-                padding: '12px 24px', fontSize: '13px', fontWeight: 600,
-                color: activeTab === tab.id ? 'var(--primary)' : 'var(--gray-500)',
-                borderTop: 'none', borderLeft: 'none', borderRight: 'none',
-                borderBottom: activeTab === tab.id ? '2px solid var(--primary)' : '2px solid transparent',
-                background: 'none', cursor: 'pointer',
-                display: 'flex', alignItems: 'center', gap: '8px',
-                marginBottom: '-2px', transition: 'all 0.2s',
-              }}>
-              {tab.icon} {tab.label}
+                display: 'inline-flex', alignItems: 'center', gap: '6px',
+                padding: '8.5px 13px', borderRadius: '10px', border: '1px solid #CBD5E1',
+                background: 'white', color: '#0F172A', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
+              }}
+            >
+              <RefreshCw size={15} color="#09843B" className={syncingScienti ? 'spin' : ''} />
+              {syncingScienti ? 'Consultando Scienti...' : 'Sincronizar Grupos Scienti'}
             </button>
-          ))}
+          )}
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={() => setShowForm(true)}
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: '6px',
+                padding: '9px 15px', borderRadius: '10px', border: 'none',
+                background: '#09843B', color: 'white', fontSize: '13px', fontWeight: 700,
+                cursor: 'pointer', boxShadow: '0 4px 12px rgba(9,132,59,0.22)',
+              }}
+            >
+              <Plus size={16} /> Nueva Mentoría
+            </button>
+          )}
         </div>
       </div>
 
-      <div className="page-content">
+      {/* ─── FRANJA EJECUTIVA DE 5 KPIs DE MENTORÍAS ─── */}
+      <div
+        style={{
+          background: 'white',
+          borderRadius: '18px',
+          border: '1px solid var(--gray-200)',
+          padding: '20px 24px',
+          marginBottom: '20px',
+          boxShadow: '0 4px 20px rgba(0,0,0,0.035)',
+        }}
+      >
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: '14px' }}>
+          <div style={{ padding: '14px 16px', background: '#F8FAFC', borderRadius: '12px', borderLeft: '4px solid #0F172A' }}>
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+              Total Acciones
+            </div>
+            <div style={{ fontSize: '26px', fontWeight: 900, color: '#0F172A', marginTop: '4px', lineHeight: 1.1 }}>
+              {kpis.totalAcciones}
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '5px', fontWeight: 600 }}>
+              {kpis.uniqueMentors} mentores activos del equipo
+            </div>
+          </div>
+
+          <div style={{ padding: '14px 16px', background: '#F0FDF4', borderRadius: '12px', borderLeft: '4px solid #09843B' }}>
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#166534', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+              Mentorías Completadas
+            </div>
+            <div style={{ fontSize: '26px', fontWeight: 900, color: '#09843B', marginTop: '4px', lineHeight: 1.1 }}>
+              {kpis.totalMentorias}
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#166534', marginTop: '5px', fontWeight: 600 }}>
+              Sesiones efectivas registradas
+            </div>
+          </div>
+
+          <div style={{ padding: '14px 16px', background: '#ECFEFF', borderRadius: '12px', borderLeft: '4px solid #0891B2' }}>
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#0E7490', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+              Agendadas e Invitaciones
+            </div>
+            <div style={{ fontSize: '26px', fontWeight: 900, color: '#0E7490', marginTop: '4px', lineHeight: 1.1 }}>
+              {kpis.totalAgendadas + kpis.totalInvitaciones}
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#155E75', marginTop: '5px', fontWeight: 600 }}>
+              {kpis.totalAgendadas} agendadas · {kpis.totalInvitaciones} invitaciones
+            </div>
+          </div>
+
+          <div style={{ padding: '14px 16px', background: '#EEF2FF', borderRadius: '12px', borderLeft: '4px solid #4F46E5' }}>
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#3730A3', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+              Investigadores Únicos
+            </div>
+            <div style={{ fontSize: '26px', fontWeight: 900, color: '#4338CA', marginTop: '4px', lineHeight: 1.1 }}>
+              {kpis.uniqueResearchers}
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#4338CA', marginTop: '5px', fontWeight: 600 }}>
+              Docentes acompañados en ruta
+            </div>
+          </div>
+
+          <div style={{ padding: '14px 16px', background: '#FFF7ED', borderRadius: '12px', borderLeft: '4px solid #EA580C' }}>
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#9A3412', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+              Grupos Scienti Atendidos
+            </div>
+            <div style={{ fontSize: '26px', fontWeight: 900, color: '#C2410C', marginTop: '4px', lineHeight: 1.1 }}>
+              {kpis.uniqueGroups}
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#9A3412', marginTop: '5px', fontWeight: 600 }}>
+              De {groups.length} grupos institucionales
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div>
       {scientiMsg && (
         <div
           style={{
@@ -449,82 +653,56 @@ export default function MentoriasPage() {
           {/* ==================== DASHBOARD ==================== */}
           {activeTab === 'dashboard' && (
             <div>
-              {/* Filter Row — matching Books module style */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '20px' }}>
+              {/* Filter Row */}
+              <div
+                style={{
+                  background: 'white',
+                  borderRadius: '16px',
+                  border: '1px solid var(--gray-200)',
+                  padding: '14px 18px',
+                  marginBottom: '20px',
+                  boxShadow: '0 2px 10px rgba(0,0,0,0.02)',
+                }}
+              >
                 <div className="flex items-center gap-3" style={{ flexWrap: 'wrap' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--gray-500)', fontSize: '12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#64748B', fontSize: '12px' }}>
                     <Filter size={14} />
-                    <span style={{ fontWeight: 600 }}>Filtros:</span>
+                    <span style={{ fontWeight: 700 }}>Filtros:</span>
                   </div>
                   <select value={filterAction} onChange={e => setFilterAction(e.target.value)}
-                    style={{ padding: '6px 12px', borderRadius: '6px', border: '1px solid var(--gray-300)', fontSize: '12px', cursor: 'pointer', color: filterAction !== 'all' ? 'var(--primary)' : 'var(--gray-700)', background: filterAction !== 'all' ? 'var(--primary-light, #e8f5e9)' : 'var(--card-bg)', fontWeight: filterAction !== 'all' ? 600 : 400 }}>
+                    style={{ padding: '6.5px 12px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12.5px', cursor: 'pointer', color: filterAction !== 'all' ? '#065F46' : '#334155', background: filterAction !== 'all' ? '#ECFDF5' : 'white', fontWeight: filterAction !== 'all' ? 700 : 500 }}>
                     <option value="all">Todas las acciones</option>
                     {ACTIONS.map(a => <option key={a} value={a}>{a}</option>)}
                   </select>
                   <select value={filterMentor} onChange={e => setFilterMentor(e.target.value)}
-                    style={{ padding: '6px 12px', borderRadius: '6px', border: '1px solid var(--gray-300)', fontSize: '12px', cursor: 'pointer', color: filterMentor !== 'all' ? 'var(--primary)' : 'var(--gray-700)', background: filterMentor !== 'all' ? 'var(--primary-light, #e8f5e9)' : 'var(--card-bg)', fontWeight: filterMentor !== 'all' ? 600 : 400 }}>
+                    style={{ padding: '6.5px 12px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12.5px', cursor: 'pointer', color: filterMentor !== 'all' ? '#065F46' : '#334155', background: filterMentor !== 'all' ? '#ECFDF5' : 'white', fontWeight: filterMentor !== 'all' ? 700 : 500 }}>
                     <option value="all">Todos los mentores</option>
                     {mentorNames.map(n => <option key={n} value={n}>{n}</option>)}
                   </select>
                   <select value={filterFaculty} onChange={e => setFilterFaculty(e.target.value)}
-                    style={{ padding: '6px 12px', borderRadius: '6px', border: '1px solid var(--gray-300)', fontSize: '12px', cursor: 'pointer', color: filterFaculty !== 'all' ? 'var(--primary)' : 'var(--gray-700)', background: filterFaculty !== 'all' ? 'var(--primary-light, #e8f5e9)' : 'var(--card-bg)', fontWeight: filterFaculty !== 'all' ? 600 : 400 }}>
+                    style={{ padding: '6.5px 12px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12.5px', cursor: 'pointer', color: filterFaculty !== 'all' ? '#065F46' : '#334155', background: filterFaculty !== 'all' ? '#ECFDF5' : 'white', fontWeight: filterFaculty !== 'all' ? 700 : 500 }}>
                     <option value="all">Todas las facultades</option>
                     {faculties.map(f => <option key={f} value={f}>{f}</option>)}
                   </select>
                   <select value={filterPlatform} onChange={e => setFilterPlatform(e.target.value)}
-                    style={{ padding: '6px 12px', borderRadius: '6px', border: '1px solid var(--gray-300)', fontSize: '12px', cursor: 'pointer', color: filterPlatform !== 'all' ? 'var(--primary)' : 'var(--gray-700)', background: filterPlatform !== 'all' ? 'var(--primary-light, #e8f5e9)' : 'var(--card-bg)', fontWeight: filterPlatform !== 'all' ? 600 : 400 }}>
-                    <option value="all">Registro Metrik</option>
+                    style={{ padding: '6.5px 12px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12.5px', cursor: 'pointer', color: filterPlatform !== 'all' ? '#065F46' : '#334155', background: filterPlatform !== 'all' ? '#ECFDF5' : 'white', fontWeight: filterPlatform !== 'all' ? 700 : 500 }}>
+                    <option value="all">Registro Metri-K</option>
                     {platformValues.map(p => <option key={p} value={p}>{p || '(en blanco)'}</option>)}
                   </select>
                   {(filterAction !== 'all' || filterMentor !== 'all' || filterFaculty !== 'all' || filterPlatform !== 'all') && (
-                    <button className="btn btn-sm btn-ghost"
+                    <button
+                      type="button"
                       onClick={() => { setFilterAction('all'); setFilterMentor('all'); setFilterFaculty('all'); setFilterPlatform('all'); }}
-                      style={{ color: 'var(--error)', fontSize: '11px' }}>
+                      style={{
+                        padding: '5px 12px', borderRadius: '999px', border: '1px solid #FECACA',
+                        background: '#FEF2F2', color: '#B91C1C', fontSize: '12px', fontWeight: 800, cursor: 'pointer',
+                      }}
+                    >
                       ✕ Limpiar filtros
                     </button>
                   )}
                 </div>
               </div>
-
-                {/* KPI Row */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px', marginBottom: '24px' }}>
-                  {[
-                    { label: 'Total Acciones', value: kpis.totalAcciones, color: '#1565C0', bg: '#E3F2FD' },
-                    { label: 'Total Mentorías', value: kpis.totalMentorias, color: '#2E7D32', bg: '#E8F5E9' },
-                    { label: 'Total Invitaciones', value: kpis.totalInvitaciones, color: '#E65100', bg: '#FFF3E0' },
-                    { label: 'Total Agendadas', value: kpis.totalAgendadas, color: '#7B1FA2', bg: '#F3E5F5' },
-                  ].map((kpi, i) => (
-                    <div key={i} style={{
-                      background: kpi.bg, borderRadius: '12px', padding: '24px', textAlign: 'center',
-                      border: `1px solid ${kpi.color}20`,
-                    }}>
-                      <div style={{ fontSize: '36px', fontWeight: 900, color: kpi.color, lineHeight: 1 }}>{kpi.value}</div>
-                      <div style={{ fontSize: '11px', fontWeight: 700, color: kpi.color, marginTop: '8px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>{kpi.label}</div>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Extra KPIs */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px', marginBottom: '24px' }}>
-                  {[
-                    { label: 'Investigadores únicos', value: kpis.uniqueResearchers, icon: <GraduationCap size={22} />, color: '#1E88E5' },
-                    { label: 'Grupos atendidos', value: kpis.uniqueGroups, icon: <Building2 size={22} />, color: '#FB8C00' },
-                    { label: 'Mentores activos', value: kpis.uniqueMentors, icon: <UserCheck size={22} />, color: '#8E24AA' },
-                  ].map((kpi, i) => (
-                    <div key={i} style={{
-                      background: 'white', borderRadius: '12px', padding: '20px',
-                      border: '1px solid var(--gray-200)', display: 'flex', alignItems: 'center', gap: '16px',
-                    }}>
-                      <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: `${kpi.color}15`, color: kpi.color, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                        {kpi.icon}
-                      </div>
-                      <div>
-                        <div style={{ fontSize: '28px', fontWeight: 800, lineHeight: 1.1 }}>{kpi.value}</div>
-                        <div style={{ fontSize: '12px', color: 'var(--gray-500)', fontWeight: 500, marginTop: '2px' }}>{kpi.label}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
 
                 {/* Row 1: Actions by mentor + Faculty */}
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginBottom: '20px' }}>
@@ -891,6 +1069,6 @@ export default function MentoriasPage() {
         </div>
       )}
     </div>
-    </>
+    </div>
   );
 }

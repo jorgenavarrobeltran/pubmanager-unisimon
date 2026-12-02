@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { OFFICIAL_UNISIMON_FACULTIES, normalizeUnisimonFaculty } from './unisimonFaculties';
 import { resolveCanonicalTeamMember } from './unisimonTeamMaster';
+import { getOrComputeServerCache } from './fastModuleCache';
 
 export function getRelationalAdminClient(): SupabaseClient {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -126,32 +127,39 @@ export interface CompactDocenteOption {
   scopusAuthorIds: string[];
 }
 
-export async function loadDocentesCompactFromPg(admin?: SupabaseClient): Promise<CompactDocenteOption[]> {
-  const client = admin || getRelationalAdminClient();
-  const rows = await fetchAllPgRows<any>(
-    client,
-    'researchers',
-    'id, doc_id, doc_id_alt, name, legal_name, email, faculty, program, campus, group_name, group_code, category_2024, orcid, scopus_author_id, scopus_author_ids',
-    { column: 'name', ascending: true }
-  );
+export async function loadDocentesCompactFromPg(admin?: SupabaseClient, forceRefresh = false): Promise<CompactDocenteOption[]> {
+  return getOrComputeServerCache(
+    'docentes-compact',
+    'all',
+    async () => {
+      const client = admin || getRelationalAdminClient();
+      const rows = await fetchAllPgRows<any>(
+        client,
+        'researchers',
+        'id, doc_id, doc_id_alt, name, legal_name, email, faculty, program, campus, group_name, group_code, category_2024, orcid, scopus_author_id, scopus_author_ids',
+        { column: 'name', ascending: true }
+      );
 
-  return rows.map((r) => ({
-    id: r.doc_id || r.id,
-    docId: r.doc_id || null,
-    docIdAlt: r.doc_id_alt || null,
-    name: r.name,
-    legalName: r.legal_name || null,
-    email: r.email || null,
-    faculty: normalizeUnisimonFaculty(r.faculty, r.program || '', { fallback: 'Ciencias de la Salud' }),
-    program: r.program || null,
-    campus: r.campus || 'Barranquilla',
-    groupName: r.group_name || null,
-    groupCode: r.group_code || null,
-    categoryMinciencias: r.category_2024 || null,
-    orcid: r.orcid || null,
-    scopusAuthorId: r.scopus_author_id || null,
-    scopusAuthorIds: Array.isArray(r.scopus_author_ids) ? r.scopus_author_ids : [],
-  }));
+      return rows.map((r) => ({
+        id: r.doc_id || r.id,
+        docId: r.doc_id || null,
+        docIdAlt: r.doc_id_alt || null,
+        name: r.name,
+        legalName: r.legal_name || null,
+        email: r.email || null,
+        faculty: normalizeUnisimonFaculty(r.faculty, r.program || '', { fallback: 'Ciencias de la Salud' }),
+        program: r.program || null,
+        campus: r.campus || 'Barranquilla',
+        groupName: r.group_name || null,
+        groupCode: r.group_code || null,
+        categoryMinciencias: r.category_2024 || null,
+        orcid: r.orcid || null,
+        scopusAuthorId: r.scopus_author_id || null,
+        scopusAuthorIds: Array.isArray(r.scopus_author_ids) ? r.scopus_author_ids : [],
+      }));
+    },
+    { forceRefresh }
+  );
 }
 
 function isExcludedApcStatus(status?: string | null): boolean {
@@ -171,7 +179,16 @@ function isExcludedApcStatus(status?: string | null): boolean {
  * relacionales de PostgreSQL (researchers + apc_payments + translation_orders + manuscript_dossiers
  * + similarity_reviews + mentoring_sessions + certificates + jornada_participants + books).
  */
-export async function loadDocentes360FromPg(admin?: SupabaseClient) {
+export async function loadDocentes360FromPg(admin?: SupabaseClient, forceRefresh = false) {
+  return getOrComputeServerCache(
+    'docentes-360',
+    'all',
+    () => computeDocentes360FromPgUncached(admin),
+    { forceRefresh }
+  );
+}
+
+async function computeDocentes360FromPgUncached(admin?: SupabaseClient) {
   const client = admin || getRelationalAdminClient();
 
   const [

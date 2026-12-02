@@ -40,8 +40,9 @@ import {
 import ServiceForm from '@/components/ServiceForm';
 import ProviderForm from '@/components/ProviderForm';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import FinanceReconciliationTab from '@/components/FinanceReconciliationTab';
 
-type FinTab = 'presupuesto' | 'ordenes' | 'proveedores' | 'convenios';
+type FinTab = 'presupuesto' | 'ordenes' | 'conciliacion' | 'proveedores' | 'convenios';
 
 interface DatawaveBudgetAccount {
   year: number;
@@ -220,6 +221,9 @@ export default function FinancesPage() {
 
   useEffect(() => {
     loadData();
+    if (typeof window !== 'undefined' && window.location.search.includes('tab=conciliacion')) {
+      setActiveTab('conciliacion');
+    }
   }, [loadData]);
 
   useEffect(() => {
@@ -369,18 +373,39 @@ export default function FinancesPage() {
     });
   }, [periodScopedOrders, poSearch, poCategoryFilter, poStateFilter, duplicatePoIds, outlierMetaById]);
 
+  const hasPoSubFilters = Boolean(
+    poCategoryFilter !== 'all' ||
+    poStateFilter !== 'all' ||
+    poSearch.trim()
+  );
+
   const poAnalytics = useMemo(() => {
-    const uniquePoSet = new Set(periodScopedOrders.map((p) => p.poNumber));
-    const totalAmount = periodScopedOrders.reduce((s, p) => s + (p.amount || 0), 0);
-    const closedAmount = periodScopedOrders
+    const srcOrders = filteredOrders;
+    const uniquePoSet = new Set(srcOrders.map((p) => p.poNumber));
+    const totalAmount = srcOrders.reduce((s, p) => s + (p.amount || 0), 0);
+    const closedAmount = srcOrders
       .filter((p) => !p.isCommittedPending)
       .reduce((s, p) => s + (p.amount || 0), 0);
-    const transitOrders = periodScopedOrders.filter((p) => p.isCommittedPending);
+    const transitOrders = srcOrders.filter((p) => p.isCommittedPending);
     const transitAmount = transitOrders.reduce((s, p) => s + (p.amount || 0), 0);
 
-    // Yearly historical chart (always 2021..2026)
+    // Yearly historical chart (always 2021..2026, scoped by category/state/search when filtered)
     const yrMap = new Map<number, { year: string; valorMillones: number; totalCOP: number; ordersSet: Set<string> }>();
+    const q = poSearch.trim().toLowerCase();
     for (const p of purchaseOrders) {
+      if (poCategoryFilter !== 'all' && p.editorialCategory !== poCategoryFilter) continue;
+      if (poStateFilter === 'cerradas' && p.isCommittedPending) continue;
+      if (poStateFilter === 'transito' && !p.isCommittedPending) continue;
+      if (q) {
+        const hit =
+          p.poNumber.toLowerCase().includes(q) ||
+          p.provider.toLowerCase().includes(q) ||
+          (p.nit || '').toLowerCase().includes(q) ||
+          p.orderDescription.toLowerCase().includes(q) ||
+          (p.productDetail || '').toLowerCase().includes(q) ||
+          p.accountName.toLowerCase().includes(q);
+        if (!hit) continue;
+      }
       const row = yrMap.get(p.year) || {
         year: String(p.year),
         valorMillones: 0,
@@ -399,9 +424,9 @@ export default function FinancesPage() {
         ordenesUnicas: d.ordersSet.size,
       }));
 
-    // Editorial Category breakdown for selected period
+    // Editorial Category breakdown for selected & filtered orders
     const catMap = new Map<string, { name: string; value: number; count: number }>();
-    for (const p of periodScopedOrders) {
+    for (const p of srcOrders) {
       const c = p.editorialCategory || 'Otro';
       const row = catMap.get(c) || { name: c, value: 0, count: 0 };
       row.value += p.amount || 0;
@@ -412,9 +437,9 @@ export default function FinancesPage() {
       .map((c) => ({ ...c, millones: Math.round((c.value / 1_000_000) * 10) / 10 }))
       .sort((a, b) => b.value - a.value);
 
-    // Top providers for selected period
+    // Top providers for selected & filtered orders
     const prvMap = new Map<string, { provider: string; totalCOP: number; ordersSet: Set<string> }>();
-    for (const p of periodScopedOrders) {
+    for (const p of srcOrders) {
       const row = prvMap.get(p.provider) || { provider: p.provider, totalCOP: 0, ordersSet: new Set() };
       row.totalCOP += p.amount || 0;
       row.ordersSet.add(p.poNumber);
@@ -432,7 +457,7 @@ export default function FinancesPage() {
       .slice(0, 8);
 
     return {
-      linesCount: periodScopedOrders.length,
+      linesCount: srcOrders.length,
       uniquePoCount: uniquePoSet.size,
       totalAmount,
       closedAmount,
@@ -442,7 +467,7 @@ export default function FinancesPage() {
       byCategory,
       topProviders,
     };
-  }, [periodScopedOrders, purchaseOrders]);
+  }, [filteredOrders, purchaseOrders, poCategoryFilter, poStateFilter, poSearch]);
 
   const uniquePoCategories = useMemo(
     () => Array.from(new Set(purchaseOrders.map((p) => p.editorialCategory))).sort(),
@@ -715,55 +740,128 @@ export default function FinancesPage() {
   };
 
   return (
-    <>
-      <div className="sticky-toolbar">
-        <div className="page-header">
-          <div className="flex items-center justify-between" style={{ flexWrap: 'wrap', gap: '12px' }}>
-            <div>
-              <h2 style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <DollarSign size={25} color="var(--primary)" /> Gestión Financiera, Presupuesto y Compras (DataWave)
-              </h2>
-              <p>
-                Centro de Costo <strong>340201008 — Departamento de Publicaciones</strong> · Ejecución presupuestal contable, órdenes de compra (2021–2026) y proveedores
-              </p>
+    <div className="page-container">
+      {/* ─── BANNER HERO INSTITUCIONAL ESMERALDA UNISIMÓN ─── */}
+      <div
+        style={{
+          background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
+          borderRadius: '20px',
+          padding: '28px 32px',
+          color: 'white',
+          marginBottom: '22px',
+          boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '24px',
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+      >
+        <div style={{ position: 'absolute', right: '-35px', top: '-40px', opacity: 0.09, pointerEvents: 'none' }}>
+          <DollarSign size={265} />
+        </div>
+
+        <div style={{ zIndex: 1, maxWidth: '650px' }}>
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              background: 'rgba(255,255,255,0.16)',
+              backdropFilter: 'blur(8px)',
+              padding: '5px 14px',
+              borderRadius: '30px',
+              fontSize: '11.5px',
+              fontWeight: 700,
+              letterSpacing: '0.5px',
+              marginBottom: '12px',
+              border: '1px solid rgba(255,255,255,0.26)',
+            }}
+          >
+            <DollarSign size={14} /> BODEGA FINANCIERA DATAWAVE · CENTRO DE COSTO 340201008
+          </div>
+          <h1 style={{ fontSize: '29px', fontWeight: 800, margin: '0 0 8px 0', lineHeight: 1.2, letterSpacing: '-0.4px' }}>
+            Gestión Financiera, Presupuesto y Compras
+          </h1>
+          <p style={{ fontSize: '13.5px', color: 'rgba(255,255,255,0.9)', margin: 0, lineHeight: 1.55 }}>
+            Control contable mensual del Departamento de Publicaciones, rubro misional 52111901 (Libros, Revistas y Pagos APC), órdenes de compra históricas (2021–2026) y proveedores registrados.
+          </p>
+        </div>
+
+        {/* Tarjeta Ordenador del Centro de Costo */}
+        <div
+          style={{
+            zIndex: 1,
+            background: 'rgba(255, 255, 255, 0.14)',
+            backdropFilter: 'blur(12px)',
+            border: '1px solid rgba(255, 255, 255, 0.28)',
+            borderRadius: '16px',
+            padding: '16px 20px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '15px',
+            minWidth: '320px',
+          }}
+        >
+          <div
+            style={{
+              width: '48px',
+              height: '48px',
+              borderRadius: '12px',
+              background: '#FFFFFF',
+              color: '#09843B',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontWeight: 800,
+              fontSize: '17px',
+              boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+              flexShrink: 0,
+            }}
+          >
+            JN
+          </div>
+          <div style={{ flex: 1 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '2px' }}>
+              <span
+                style={{
+                  fontSize: '10px',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.8px',
+                  background: '#09843B',
+                  color: 'white',
+                  padding: '2px 8px',
+                  borderRadius: '12px',
+                  fontWeight: 700,
+                }}
+              >
+                CENTRO DE COSTO 340201008
+              </span>
             </div>
-
-            <div className="flex gap-2" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
-              <button type="button" className="btn btn-secondary" onClick={loadData} disabled={loading}>
-                <RefreshCw size={15} /> Actualizar
-              </button>
-
-              <button type="button" className="btn btn-secondary" onClick={handleExportConsolidatedExcel}>
-                <Download size={15} /> Exportar Consolidado Excel
-              </button>
-
-              {canEdit && (
-                <label className="btn btn-primary" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                  <Upload size={16} /> {importingDw ? 'Sincronizando...' : 'Importar DataWave (.xlsx)'}
-                  <input
-                    type="file"
-                    accept=".xlsx,.xls"
-                    multiple
-                    style={{ display: 'none' }}
-                    disabled={importingDw}
-                    onChange={(e) => {
-                      handleImportDatawaveExcel(e.target.files);
-                      e.target.value = '';
-                    }}
-                  />
-                </label>
-              )}
+            <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#FFFFFF' }}>
+              Jorge Armando Navarro Beltrán
+            </div>
+            <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.86)' }}>
+              Jefe del Departamento de Publicaciones
+            </div>
+            <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.72)', marginTop: '2px' }}>
+              Fuente: DataWave ({exportedAtLabel})
             </div>
           </div>
         </div>
+      </div>
 
-        {/* Navigation Tabs */}
-        <div style={{ display: 'flex', gap: '0', borderBottom: '2px solid var(--gray-200)', margin: '0 32px', overflowX: 'auto' }}>
+      {/* ─── PESTAÑAS SEGMENTADAS + ACCIONES OPERATIVAS ─── */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '14px', marginBottom: '16px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', background: 'var(--gray-100)', padding: '4px', borderRadius: '12px', gap: '4px' }}>
           {[
-            { key: 'presupuesto', label: `📊 Ejecución Presupuestal 2026 (${budgetAccounts.length} cuentas)`, icon: PiggyBank },
-            { key: 'ordenes', label: `🧾 Órdenes de Compra (${poAnalytics.uniquePoCount} OC · ${filteredOrders.length} ítems)`, icon: Receipt },
-            { key: 'proveedores', label: `🏢 Proveedores DataWave (${enrichedProviders.length})`, icon: Building2 },
-            { key: 'convenios', label: `🤝 Convenios y Liquidaciones (${filteredServices.length})`, icon: Briefcase },
+            { key: 'presupuesto', label: `Ejecución 2026 (${budgetAccounts.length})`, icon: PiggyBank },
+            { key: 'ordenes', label: `Órdenes Compra (${poAnalytics.uniquePoCount} OC)`, icon: Receipt },
+            { key: 'conciliacion', label: 'Conciliación APC/Libros + TRM', icon: RefreshCw },
+            { key: 'proveedores', label: `Proveedores (${enrichedProviders.length})`, icon: Building2 },
+            { key: 'convenios', label: `Convenios (${filteredServices.length})`, icon: Briefcase },
           ].map((t) => {
             const Icon = t.icon;
             const active = activeTab === t.key;
@@ -773,31 +871,79 @@ export default function FinancesPage() {
                 type="button"
                 onClick={() => setActiveTab(t.key as FinTab)}
                 style={{
-                  padding: '12px 20px',
-                  fontSize: '13px',
-                  fontWeight: 700,
-                  color: active ? 'var(--primary)' : 'var(--gray-500)',
-                  borderTop: 'none',
-                  borderLeft: 'none',
-                  borderRight: 'none',
-                  borderBottom: active ? '2.5px solid var(--primary)' : '2.5px solid transparent',
-                  background: 'none',
+                  padding: '8.5px 15px',
+                  borderRadius: '9px',
+                  border: 'none',
                   cursor: 'pointer',
+                  fontSize: '13px',
+                  fontWeight: active ? 700 : 600,
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '8px',
-                  marginBottom: '-2px',
-                  whiteSpace: 'nowrap',
+                  gap: '7px',
+                  background: active ? 'white' : 'transparent',
+                  color: active ? '#09843B' : 'var(--gray-600)',
+                  boxShadow: active ? '0 2px 8px rgba(0,0,0,0.08)' : 'none',
+                  transition: 'all 0.15s ease',
                 }}
               >
-                <Icon size={16} /> {t.label}
+                <Icon size={15} /> {t.label}
               </button>
             );
           })}
         </div>
+
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <button
+            type="button"
+            onClick={loadData}
+            disabled={loading}
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: '6px',
+              padding: '8.5px 13px', borderRadius: '10px', border: '1px solid #CBD5E1',
+              background: 'white', color: '#0F172A', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
+            }}
+          >
+            <RefreshCw size={15} color="#09843B" /> Actualizar
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportConsolidatedExcel}
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: '6px',
+              padding: '8.5px 13px', borderRadius: '10px', border: '1px solid #CBD5E1',
+              background: 'white', color: '#0F172A', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
+            }}
+          >
+            <Download size={15} color="#059669" /> Exportar Excel
+          </button>
+
+          {canEdit && (
+            <label
+              style={{
+                cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px',
+                padding: '9px 15px', borderRadius: '10px', background: '#09843B', color: 'white',
+                fontSize: '13px', fontWeight: 700, boxShadow: '0 4px 12px rgba(9,132,59,0.22)',
+              }}
+            >
+              <Upload size={15} /> {importingDw ? 'Sincronizando...' : 'Importar DataWave (.xlsx)'}
+              <input
+                type="file"
+                accept=".xlsx,.xls"
+                multiple
+                style={{ display: 'none' }}
+                disabled={importingDw}
+                onChange={(e) => {
+                  handleImportDatawaveExcel(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          )}
+        </div>
       </div>
 
-      <div className="page-content">
+      <div>
         {toast && (
           <div
             style={{
@@ -815,55 +961,221 @@ export default function FinancesPage() {
           </div>
         )}
 
-        {/* Period Selector Pills (Shared across tabs) */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '18px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '12px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase' }}>
-              Vigencia de compras:
-            </span>
-            <button
-              type="button"
-              onClick={() => setSelectedPeriod('ALL')}
-              style={{
-                padding: '7px 15px',
-                borderRadius: '999px',
-                cursor: 'pointer',
-                border: selectedPeriod === 'ALL' ? '2px solid #052B38' : '1.5px solid #CBD5E1',
-                background: selectedPeriod === 'ALL' ? 'linear-gradient(135deg, #052B38 0%, #09843B 100%)' : 'white',
-                color: selectedPeriod === 'ALL' ? 'white' : '#1E293B',
-                fontWeight: 800,
-                fontSize: '12.5px',
-              }}
-            >
-              🌎 Histórico 2021–2026 (200 OC)
-            </button>
-            {availableYears.map((yr) => {
-              const active = selectedPeriod === String(yr);
-              return (
-                <button
-                  key={yr}
-                  type="button"
-                  onClick={() => setSelectedPeriod(String(yr))}
-                  style={{
-                    padding: '7px 14px',
-                    borderRadius: '999px',
-                    cursor: 'pointer',
-                    border: active ? '2px solid #09843B' : '1.5px solid #CBD5E1',
-                    background: active ? '#09843B' : 'white',
-                    color: active ? 'white' : '#1E293B',
-                    fontWeight: 800,
-                    fontSize: '12.5px',
-                  }}
-                >
-                  {yr === 2026 ? '2026 (Actual)' : yr}
-                </button>
-              );
-            })}
-          </div>
+        {/* Píldoras de Vigencia Homologadas */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap', marginBottom: '18px' }}>
+          <button
+            type="button"
+            onClick={() => setSelectedPeriod('ALL')}
+            style={{
+              padding: '6px 13px',
+              borderRadius: '999px',
+              cursor: 'pointer',
+              border: selectedPeriod === 'ALL' ? '1.5px solid #09843B' : '1px solid #CBD5E1',
+              background: selectedPeriod === 'ALL' ? '#ECFDF5' : 'white',
+              color: selectedPeriod === 'ALL' ? '#065F46' : '#475569',
+              fontWeight: selectedPeriod === 'ALL' ? 800 : 600,
+              fontSize: '12px',
+            }}
+          >
+            Histórico Completo 2021–2026 (200 OC)
+          </button>
+          {availableYears.map((yr) => {
+            const active = selectedPeriod === String(yr);
+            return (
+              <button
+                key={yr}
+                type="button"
+                onClick={() => setSelectedPeriod(String(yr))}
+                style={{
+                  padding: '6px 13px',
+                  borderRadius: '999px',
+                  cursor: 'pointer',
+                  border: active ? '1.5px solid #09843B' : '1px solid #CBD5E1',
+                  background: active ? '#ECFDF5' : 'white',
+                  color: active ? '#065F46' : '#475569',
+                  fontWeight: active ? 800 : 600,
+                  fontSize: '12px',
+                }}
+              >
+                {yr === 2026 ? '2026 (Vigente)' : yr}
+              </button>
+            );
+          })}
+        </div>
 
-          <span style={{ fontSize: '11.5px', color: '#64748B', fontWeight: 600 }}>
-            📡 Fuente: Bodega Financiera DataWave ({exportedAtLabel})
-          </span>
+        {/* ─── FRANJA EJECUTIVA DE 6 KPIs FINANCIEROS DATAWAVE (REACTIVOS AL AÑO SELECCIONADO) ─── */}
+        <div
+          style={{
+            background: 'white',
+            borderRadius: '18px',
+            border: '1px solid var(--gray-200)',
+            padding: '20px 24px',
+            marginBottom: '20px',
+            boxShadow: '0 4px 20px rgba(0,0,0,0.035)',
+          }}
+        >
+          {(selectedPeriod === '2026' || selectedPeriod === 'ALL') && !hasPoSubFilters && activeTab !== 'ordenes' ? (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: '13px' }}>
+              <div style={{ padding: '14px 15px', background: '#F8FAFC', borderRadius: '12px', borderLeft: '4px solid #0F172A' }}>
+                <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                  Ppto. Aprobado 2026
+                </div>
+                <div style={{ fontSize: '23px', fontWeight: 900, color: '#0F172A', marginTop: '4px', lineHeight: 1.1 }}>
+                  {formatCompactCOP(budgetKpis.totalApproved)}
+                </div>
+                <div style={{ fontSize: '11px', color: '#475569', marginTop: '5px', fontWeight: 600 }}>
+                  {formatCOP(budgetKpis.totalApproved)}
+                </div>
+              </div>
+
+              <div style={{ padding: '14px 15px', background: '#F0FDF4', borderRadius: '12px', borderLeft: '4px solid #09843B' }}>
+                <div style={{ fontSize: '11px', fontWeight: 700, color: '#166534', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                  Ejecutado Contable 2026
+                </div>
+                <div style={{ fontSize: '23px', fontWeight: 900, color: '#09843B', marginTop: '4px', lineHeight: 1.1 }}>
+                  {formatCompactCOP(budgetKpis.totalExecuted)}
+                </div>
+                <div style={{ fontSize: '11px', color: '#166534', marginTop: '5px', fontWeight: 700 }}>
+                  {budgetKpis.pct}% ejecutado (Ene–Nov)
+                </div>
+              </div>
+
+              <div style={{ padding: '14px 15px', background: '#FFFBEB', borderRadius: '12px', borderLeft: '4px solid #D97706' }}>
+                <div style={{ fontSize: '11px', fontWeight: 700, color: '#92400E', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                  Saldo por Ejecutar 2026
+                </div>
+                <div style={{ fontSize: '23px', fontWeight: 900, color: '#B45309', marginTop: '4px', lineHeight: 1.1 }}>
+                  {formatCompactCOP(budgetKpis.remaining)}
+                </div>
+                <div style={{ fontSize: '11px', color: '#92400E', marginTop: '5px', fontWeight: 600 }}>
+                  Disponibilidad vigencia 2026
+                </div>
+              </div>
+
+              <div style={{ padding: '14px 15px', background: '#ECFEFF', borderRadius: '12px', borderLeft: '4px solid #0891B2' }}>
+                <div style={{ fontSize: '11px', fontWeight: 700, color: '#0E7490', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                  Rubro 52111901 Public.
+                </div>
+                <div style={{ fontSize: '23px', fontWeight: 900, color: '#0E7490', marginTop: '4px', lineHeight: 1.1 }}>
+                  {formatCompactCOP(budgetKpis.pubExecuted)}
+                </div>
+                <div style={{ fontSize: '11px', color: '#155E75', marginTop: '5px', fontWeight: 600 }}>
+                  {budgetKpis.pubPct}% de {formatCompactCOP(budgetKpis.pubApproved)}
+                </div>
+              </div>
+
+              <div style={{ padding: '14px 15px', background: '#EEF2FF', borderRadius: '12px', borderLeft: '4px solid #4F46E5' }}>
+                <div style={{ fontSize: '11px', fontWeight: 700, color: '#3730A3', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                  Órdenes ({selectedPeriod === 'ALL' ? '2021–26' : selectedPeriod})
+                </div>
+                <div style={{ fontSize: '23px', fontWeight: 900, color: '#4338CA', marginTop: '4px', lineHeight: 1.1 }}>
+                  {poAnalytics.uniquePoCount} OC
+                </div>
+                <div style={{ fontSize: '11px', color: '#4338CA', marginTop: '5px', fontWeight: 600 }}>
+                  {formatCompactCOP(poAnalytics.totalAmount)} ({poAnalytics.linesCount} líneas)
+                </div>
+              </div>
+
+              <div style={{ padding: '14px 15px', background: '#FFF7ED', borderRadius: '12px', borderLeft: '4px solid #EA580C' }}>
+                <div style={{ fontSize: '11px', fontWeight: 700, color: '#9A3412', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                  Compromisos Tránsito
+                </div>
+                <div style={{ fontSize: '23px', fontWeight: 900, color: '#C2410C', marginTop: '4px', lineHeight: 1.1 }}>
+                  {formatCompactCOP(poAnalytics.transitAmount)}
+                </div>
+                <div style={{ fontSize: '11px', color: '#9A3412', marginTop: '5px', fontWeight: 600 }}>
+                  {poAnalytics.transitLinesCount} ítems por facturar
+                </div>
+              </div>
+            </div>
+          ) : (
+            (() => {
+              const uniqueProvidersCount = new Set(filteredOrders.map((p) => p.provider)).size;
+              const periodLabel = selectedPeriod === 'ALL' ? '2021–26' : selectedPeriod;
+              const topCat = poAnalytics.byCategory[0];
+              const closedPct = poAnalytics.totalAmount > 0
+                ? Math.round((poAnalytics.closedAmount / poAnalytics.totalAmount) * 100)
+                : 0;
+              const avgPerPo = poAnalytics.uniquePoCount > 0
+                ? Math.round(poAnalytics.totalAmount / poAnalytics.uniquePoCount)
+                : 0;
+              return (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: '13px' }}>
+                  <div style={{ padding: '14px 15px', background: '#F8FAFC', borderRadius: '12px', borderLeft: '4px solid #0F172A' }}>
+                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                      Contratado ({periodLabel})
+                    </div>
+                    <div style={{ fontSize: '23px', fontWeight: 900, color: '#0F172A', marginTop: '4px', lineHeight: 1.1 }}>
+                      {formatCompactCOP(poAnalytics.totalAmount)}
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#475569', marginTop: '5px', fontWeight: 600 }}>
+                      {formatCOP(poAnalytics.totalAmount)}
+                    </div>
+                  </div>
+
+                  <div style={{ padding: '14px 15px', background: '#F0FDF4', borderRadius: '12px', borderLeft: '4px solid #09843B' }}>
+                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#166534', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                      Ejecutado Cerrado ({periodLabel})
+                    </div>
+                    <div style={{ fontSize: '23px', fontWeight: 900, color: '#09843B', marginTop: '4px', lineHeight: 1.1 }}>
+                      {formatCompactCOP(poAnalytics.closedAmount)}
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#166534', marginTop: '5px', fontWeight: 700 }}>
+                      {closedPct}% facturado y liquidado
+                    </div>
+                  </div>
+
+                  <div style={{ padding: '14px 15px', background: '#EEF2FF', borderRadius: '12px', borderLeft: '4px solid #4F46E5' }}>
+                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#3730A3', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                      Órdenes Emitidas ({periodLabel})
+                    </div>
+                    <div style={{ fontSize: '23px', fontWeight: 900, color: '#4338CA', marginTop: '4px', lineHeight: 1.1 }}>
+                      {poAnalytics.uniquePoCount} OC
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#4338CA', marginTop: '5px', fontWeight: 600 }}>
+                      Prom. {formatCompactCOP(avgPerPo)} / OC ({poAnalytics.linesCount} ítems)
+                    </div>
+                  </div>
+
+                  <div style={{ padding: '14px 15px', background: '#ECFEFF', borderRadius: '12px', borderLeft: '4px solid #0891B2' }}>
+                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#0E7490', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                      Principal Rubro ({periodLabel})
+                    </div>
+                    <div style={{ fontSize: '23px', fontWeight: 900, color: '#0E7490', marginTop: '4px', lineHeight: 1.1 }}>
+                      {topCat ? formatCompactCOP(topCat.value) : '$0'}
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#155E75', marginTop: '5px', fontWeight: 600 }}>
+                      {topCat ? `${topCat.name} (${topCat.count} ítems)` : 'Sin órdenes registradas'}
+                    </div>
+                  </div>
+
+                  <div style={{ padding: '14px 15px', background: '#FFFBEB', borderRadius: '12px', borderLeft: '4px solid #D97706' }}>
+                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#92400E', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                      Proveedores ({periodLabel})
+                    </div>
+                    <div style={{ fontSize: '23px', fontWeight: 900, color: '#B45309', marginTop: '4px', lineHeight: 1.1 }}>
+                      {uniqueProvidersCount}
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#92400E', marginTop: '5px', fontWeight: 600 }}>
+                      Contratistas editoriales ({periodLabel})
+                    </div>
+                  </div>
+
+                  <div style={{ padding: '14px 15px', background: '#FFF7ED', borderRadius: '12px', borderLeft: '4px solid #EA580C' }}>
+                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#9A3412', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                      Compromisos Tránsito ({periodLabel})
+                    </div>
+                    <div style={{ fontSize: '23px', fontWeight: 900, color: '#C2410C', marginTop: '4px', lineHeight: 1.1 }}>
+                      {formatCompactCOP(poAnalytics.transitAmount)}
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#9A3412', marginTop: '5px', fontWeight: 600 }}>
+                      {poAnalytics.transitLinesCount} ítems pendientes de factura
+                    </div>
+                  </div>
+                </div>
+              );
+            })()
+          )}
         </div>
 
         {/* ==================================================================== */}
@@ -884,101 +1196,21 @@ export default function FinancesPage() {
                     key={g.id}
                     type="button"
                     onClick={() => setBudgetGroupFilter(g.id as any)}
-                    className={`btn btn-sm ${active ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{
+                      padding: '6.5px 14px',
+                      borderRadius: '999px',
+                      border: active ? '1.5px solid #09843B' : '1px solid #CBD5E1',
+                      background: active ? '#ECFDF5' : 'white',
+                      color: active ? '#065F46' : '#475569',
+                      fontSize: '12px',
+                      fontWeight: active ? 800 : 600,
+                      cursor: 'pointer',
+                    }}
                   >
                     {g.label}
                   </button>
                 );
               })}
-            </div>
-
-            {/* 6 Executive KPIs */}
-            <div className="stats-grid">
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#EFF6FF' }}>
-                  <PiggyBank size={23} color="#2563EB" />
-                </div>
-                <div className="stat-info">
-                  <h4>Presupuesto Aprobado 2026</h4>
-                  <div className="stat-value" style={{ fontSize: '20px' }}>
-                    {formatCompactCOP(budgetKpis.totalApproved)}
-                  </div>
-                  <div className="stat-subtitle">{formatCOP(budgetKpis.totalApproved)}</div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#ECFDF5' }}>
-                  <CheckCircle2 size={23} color="#09843B" />
-                </div>
-                <div className="stat-info">
-                  <h4>Ejecutado Contable (Ene–Nov)</h4>
-                  <div className="stat-value" style={{ fontSize: '20px', color: '#09843B' }}>
-                    {formatCompactCOP(budgetKpis.totalExecuted)}
-                  </div>
-                  <div className="stat-subtitle">
-                    <strong>{budgetKpis.pct}%</strong> ejecutado ({formatCOP(budgetKpis.totalExecuted)})
-                  </div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#FEF3C7' }}>
-                  <DollarSign size={23} color="#D97706" />
-                </div>
-                <div className="stat-info">
-                  <h4>Saldo por Ejecutar 2026</h4>
-                  <div className="stat-value" style={{ fontSize: '20px', color: '#B45309' }}>
-                    {formatCompactCOP(budgetKpis.remaining)}
-                  </div>
-                  <div className="stat-subtitle">{formatCOP(budgetKpis.remaining)} disponibles</div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#E0F2FE' }}>
-                  <BookOpen size={23} color="#0284C7" />
-                </div>
-                <div className="stat-info">
-                  <h4>Rubro 52111901 Publicaciones</h4>
-                  <div className="stat-value" style={{ fontSize: '20px', color: '#0369A1' }}>
-                    {formatCompactCOP(budgetKpis.pubExecuted)}
-                  </div>
-                  <div className="stat-subtitle">
-                    {budgetKpis.pubPct}% de {formatCompactCOP(budgetKpis.pubApproved)} (Libros, Revistas, APC)
-                  </div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#F3E8FF' }}>
-                  <Receipt size={23} color="#7C3AED" />
-                </div>
-                <div className="stat-info">
-                  <h4>Órdenes Compra ({selectedPeriod === 'ALL' ? '2021–26' : selectedPeriod})</h4>
-                  <div className="stat-value" style={{ fontSize: '20px', color: '#6D28D9' }}>
-                    {poAnalytics.uniquePoCount} OC
-                  </div>
-                  <div className="stat-subtitle">
-                    {formatCompactCOP(poAnalytics.totalAmount)} en {poAnalytics.linesCount} líneas
-                  </div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#FFF7ED' }}>
-                  <Clock size={23} color="#EA580C" />
-                </div>
-                <div className="stat-info">
-                  <h4>Compromisos en Tránsito</h4>
-                  <div className="stat-value" style={{ fontSize: '20px', color: '#C2410C' }}>
-                    {formatCompactCOP(poAnalytics.transitAmount)}
-                  </div>
-                  <div className="stat-subtitle">
-                    {poAnalytics.transitLinesCount} ítems aplicados pendientes de facturar
-                  </div>
-                </div>
-              </div>
             </div>
 
             {/* Row 1 Charts: Monthly Execution 2026 + Historical Purchase Orders 2021-2026 */}
@@ -991,7 +1223,7 @@ export default function FinancesPage() {
                   Desembolsos mensuales causados en DataWave: Rubro Publicaciones (52111901), Funcionamiento y Personal
                 </p>
                 <div style={{ width: '100%', height: 280 }}>
-                  <ResponsiveContainer>
+                  <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
                     <BarChart data={monthlyExecution} margin={{ top: 8, right: 16, left: 4, bottom: 5 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                       <XAxis dataKey="month" fontSize={11.5} />
@@ -1014,7 +1246,7 @@ export default function FinancesPage() {
                   Evolución multianual de las 200 órdenes de compra emitidas por el Departamento ($1.835,6 M acumulados)
                 </p>
                 <div style={{ width: '100%', height: 280 }}>
-                  <ResponsiveContainer>
+                  <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
                     <BarChart data={poAnalytics.yearlyHistory} margin={{ top: 8, right: 16, left: 4, bottom: 5 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                       <XAxis dataKey="year" fontSize={12} />
@@ -1177,7 +1409,7 @@ export default function FinancesPage() {
                   Distribución del valor contratado ({formatCOP(poAnalytics.totalAmount)}) por destino editorial
                 </p>
                 <div style={{ width: '100%', height: 240 }}>
-                  <ResponsiveContainer>
+                  <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
                     <PieChart>
                       <Pie
                         data={poAnalytics.byCategory}
@@ -1207,7 +1439,7 @@ export default function FinancesPage() {
                   Ranking por monto total adjudicado en órdenes de compra del periodo
                 </p>
                 <div style={{ width: '100%', height: 240 }}>
-                  <ResponsiveContainer>
+                  <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
                     <BarChart data={poAnalytics.topProviders} layout="vertical" margin={{ left: 16, right: 20 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                       <XAxis type="number" tickFormatter={(v) => `$${v}M`} fontSize={11} />
@@ -1647,6 +1879,10 @@ export default function FinancesPage() {
             </div>
           </div>
         )}
+
+        {activeTab === 'conciliacion' && (
+          <FinanceReconciliationTab canEdit={canEdit} selectedYearFilter={selectedPeriod} />
+        )}
       </div>
 
       {/* Modals */}
@@ -1676,6 +1912,6 @@ export default function FinancesPage() {
         title="Eliminar Registro"
         message={`¿Eliminar "${deleteItem?.label}"?`}
       />
-    </>
+    </div>
   );
 }

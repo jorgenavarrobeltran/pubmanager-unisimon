@@ -2,7 +2,6 @@ import { GoogleGenAI } from '@google/genai';
 import { NextRequest } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
-import scopusBenchmark from '@/lib/scopus-benchmark.json';
 import { loadArticlesStore } from '@/lib/articlesCloudStore';
 import {
   getLiveScopusBenchmark,
@@ -484,7 +483,7 @@ async function getAPCData(_supabase: any, yearFrom: number, yearTo: number) {
   }));
   const payments: any[] = apcCloud.payments || [];
   const budgets: any[] = apcCloud.budgets || [];
-  const liveScopus = await getLiveScopusBenchmark(false).catch(() => scopusBenchmark as any);
+  const liveScopus = await getLiveScopusBenchmark(false).catch(() => ({ yearlyScopusTotals: {}, totalScopus2020_2026: 0 }));
 
   const filtered = payments.filter((p: any) => {
     const est = String(p.estado_final || '').toUpperCase().trim();

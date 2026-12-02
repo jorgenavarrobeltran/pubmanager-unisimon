@@ -22,6 +22,8 @@ import {
   normalizeTeamMemberName,
   resolveCanonicalTeamMember,
 } from '@/lib/unisimonTeamMaster';
+import { getOrComputeServerCache, invalidateServerCache } from '@/lib/fastModuleCache';
+import { listAllAuthUsers } from '@/lib/serverCallerAuth';
 
 function getAdminClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -78,11 +80,16 @@ function getDocenteMetrics(d: any) {
 
 async function loadCredentialOverrides(admin: any): Promise<Record<string, { cedula?: string; accessCode?: string }>> {
   try {
-    const { data, error } = await admin.storage
-      .from('articles_files')
-      .download('state/team_credentials_overrides.json');
-    if (error || !data) return {};
-    return JSON.parse(await data.text());
+    const { data: rows, error } = await admin.from('team_credential_overrides').select('*');
+    if (error || !rows) return {};
+    const out: Record<string, { cedula?: string; accessCode?: string }> = {};
+    for (const r of rows) {
+      out[r.target_id] = {
+        ...(r.cedula ? { cedula: r.cedula } : {}),
+        ...(r.access_code ? { accessCode: r.access_code } : {}),
+      };
+    }
+    return out;
   } catch {
     return {};
   }
@@ -100,11 +107,89 @@ export async function GET(req: NextRequest) {
 
     const admin = getAdminClient();
     const url = new URL(req.url);
+    const forceRefresh = url.searchParams.get('refresh') === '1';
     const currentYear = 2026;
     const prevYear = 2025;
 
-    // Parallel load of all operational modules
-    const [
+    const core = await getOrComputeServerCache(
+      'team-360-core',
+      'all',
+      async () => {
+        // Parallel load of all operational modules from PostgreSQL
+        const [
+          profilesRes,
+          journalsRes,
+          journalIdxRes,
+          journalArtsRes,
+          mentoringRes,
+          tasksRes,
+          certsRes,
+          booksRes,
+          facultiesDbRes,
+          apcStore,
+          translationsStore,
+          compilatioStore,
+          editorsSchoolStore,
+          articlesStore,
+          jornadaEditionsDb,
+          jornadaPartsDb,
+          docentesPayload,
+          credOverrides,
+          slaPoliciesDb,
+          roleProfilesDb,
+          baselinesDb,
+        ] = await Promise.all([
+          admin.from('user_profiles').select('id, email, full_name, role, journal_id, avatar_url, active'),
+          admin.from('journals').select('id, name, type, issn_print, issn_online, editor_name, editor_email, h_index, status'),
+          admin.from('journal_indexations').select('journal_id, indexer, category, year').in('indexer', ['scopus', 'publindex']).order('year', { ascending: false }),
+          admin.from('journal_articles').select('id, journal_id, title, submission_date, last_modified, status, created_at'),
+          admin.from('mentoring_sessions').select('id, session_date, action, contact_method, mentor_name, researcher_name, researcher_email, researcher_faculty, researcher_category, group_name, group_code, platform_status, observations'),
+          admin.from('tasks').select('id, title, status, priority, category, assigned_to, journal_id, due_date, completed_at, created_at'),
+          admin.from('certificates').select('id, certificate_type, consecutive_number, recipient_name, recipient_cedula, title_reference, issue_date, issued_by, status, created_at, document_category, publication_type, editorial_type, generated_data, requester_name, requester_email'),
+          admin.from('books').select('id, code, title, isbn_digital, isbn_print, doi, year_published, status, current_stage, faculty_id, repository_url, tipo_minciencias'),
+          admin.from('faculties').select('id, name'),
+          loadApcCloudStore(),
+          loadTranslationsCloudStore(),
+          loadCompilatioStore(),
+          loadEditorsSchoolStore(),
+          loadArticlesStore(),
+          fetchAllPgRows<any>(admin, 'jornada_editions', 'id, metadata'),
+          fetchAllPgRows<any>(admin, 'jornada_participants', 'id, edition_id, documento, nombre, correo, rol, sede, facultad, grupo, horas_acumuladas, cumple_certificacion, payload'),
+          loadDocentes360FromPg(admin),
+          loadCredentialOverrides(admin),
+          fetchAllPgRows<SlaPolicyRow>(admin, 'editorial_sla_policies', '*', { column: 'service_key', ascending: true }),
+          fetchAllPgRows<RoleProfileDefinition>(admin, 'editorial_role_profiles', '*', { column: 'profile_key', ascending: true }),
+          fetchAllPgRows<any>(admin, 'team_historical_baselines', '*'),
+        ]);
+
+        return {
+          profilesRes,
+          journalsRes,
+          journalIdxRes,
+          journalArtsRes,
+          mentoringRes,
+          tasksRes,
+          certsRes,
+          booksRes,
+          facultiesDbRes,
+          apcStore,
+          translationsStore,
+          compilatioStore,
+          editorsSchoolStore,
+          articlesStore,
+          jornadaEditionsDb,
+          jornadaPartsDb,
+          docentesPayload,
+          credOverrides,
+          slaPoliciesDb,
+          roleProfilesDb,
+          baselinesDb,
+        };
+      },
+      { forceRefresh }
+    );
+
+    const {
       profilesRes,
       journalsRes,
       journalIdxRes,
@@ -126,29 +211,7 @@ export async function GET(req: NextRequest) {
       slaPoliciesDb,
       roleProfilesDb,
       baselinesDb,
-    ] = await Promise.all([
-      admin.from('user_profiles').select('id, email, full_name, role, journal_id, avatar_url, active'),
-      admin.from('journals').select('id, name, type, issn_print, issn_online, editor_name, editor_email, h_index, status'),
-      admin.from('journal_indexations').select('journal_id, indexer, category, year').in('indexer', ['scopus', 'publindex']).order('year', { ascending: false }),
-      admin.from('journal_articles').select('id, journal_id, title, submission_date, last_modified, status, created_at'),
-      admin.from('mentoring_sessions').select('id, session_date, action, contact_method, mentor_name, researcher_name, researcher_email, researcher_faculty, researcher_category, group_name, group_code, platform_status, observations'),
-      admin.from('tasks').select('id, title, status, priority, category, assigned_to, journal_id, due_date, completed_at, created_at'),
-      admin.from('certificates').select('id, certificate_type, consecutive_number, recipient_name, recipient_cedula, title_reference, issue_date, issued_by, status, created_at, document_category, publication_type, editorial_type, generated_data, requester_name, requester_email'),
-      admin.from('books').select('id, code, title, isbn_digital, isbn_print, doi, year_published, status, current_stage, faculty_id, repository_url, tipo_minciencias'),
-      admin.from('faculties').select('id, name'),
-      loadApcCloudStore(),
-      loadTranslationsCloudStore(),
-      loadCompilatioStore(),
-      loadEditorsSchoolStore(),
-      loadArticlesStore(),
-      fetchAllPgRows<any>(admin, 'jornada_editions', 'id, metadata'),
-      fetchAllPgRows<any>(admin, 'jornada_participants', 'id, edition_id, documento, nombre, correo, rol, sede, facultad, grupo, horas_acumuladas, cumple_certificacion, payload'),
-      loadDocentes360FromPg(admin),
-      loadCredentialOverrides(admin),
-      fetchAllPgRows<SlaPolicyRow>(admin, 'editorial_sla_policies', '*', { column: 'service_key', ascending: true }),
-      fetchAllPgRows<RoleProfileDefinition>(admin, 'editorial_role_profiles', '*', { column: 'profile_key', ascending: true }),
-      fetchAllPgRows<any>(admin, 'team_historical_baselines', '*'),
-    ]);
+    } = core;
 
     const profiles = profilesRes.data || [];
     const journals = journalsRes.data || [];
@@ -880,17 +943,21 @@ export async function POST(req: NextRequest) {
       if (!member) {
         return NextResponse.json({ error: 'Integrante no encontrado' }, { status: 404 });
       }
-      overrides[memberId] = { ...(overrides[memberId] || {}), cedula };
       await admin.from('editorial_staff').update({ cedula: cedula || null, updated_at: new Date().toISOString() }).eq('id', memberId);
-      await admin.storage.from('articles_files').upload(
-        'state/team_credentials_overrides.json',
-        Buffer.from(JSON.stringify(overrides, null, 2), 'utf8'),
-        { contentType: 'application/json', upsert: true }
+      await admin.from('team_credential_overrides').upsert(
+        {
+          target_id: memberId,
+          account_kind: 'equipo',
+          cedula: cedula || null,
+          updated_by: user.email || 'admin',
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'target_id' }
       );
 
       if (process.env.SUPABASE_SERVICE_ROLE_KEY && cedula.length >= 5) {
-        const { data: listData } = await admin.auth.admin.listUsers({ page: 1, perPage: 500 });
-        const authUser = (listData?.users || []).find(
+        const allUsers = await listAllAuthUsers(admin);
+        const authUser = allUsers.find(
           (u: any) => (u.email || '').toLowerCase() === member.email.toLowerCase()
         );
         if (authUser) {
@@ -906,6 +973,7 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      invalidateServerCache();
       return NextResponse.json({ ok: true, memberId, cedula });
     }
 
@@ -916,16 +984,20 @@ export async function POST(req: NextRequest) {
       if (!fac || accessCode.length < 4) {
         return NextResponse.json({ error: 'Facultad o código inválido' }, { status: 400 });
       }
-      overrides[facultyId] = { ...(overrides[facultyId] || {}), accessCode };
-      await admin.storage.from('articles_files').upload(
-        'state/team_credentials_overrides.json',
-        Buffer.from(JSON.stringify(overrides, null, 2), 'utf8'),
-        { contentType: 'application/json', upsert: true }
+      await admin.from('team_credential_overrides').upsert(
+        {
+          target_id: facultyId,
+          account_kind: 'facultad',
+          access_code: accessCode,
+          updated_by: user.email || 'admin',
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'target_id' }
       );
 
       if (process.env.SUPABASE_SERVICE_ROLE_KEY) {
-        const { data: listData } = await admin.auth.admin.listUsers({ page: 1, perPage: 500 });
-        const authUser = (listData?.users || []).find(
+        const allUsers = await listAllAuthUsers(admin);
+        const authUser = allUsers.find(
           (u: any) => (u.email || '').toLowerCase() === fac.email.toLowerCase()
         );
         if (authUser) {
@@ -941,6 +1013,7 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      invalidateServerCache();
       return NextResponse.json({ ok: true, facultyId, accessCode });
     }
 
@@ -962,6 +1035,7 @@ export async function POST(req: NextRequest) {
         .eq('service_key', serviceKey);
 
       if (slaErr) return NextResponse.json({ error: slaErr.message }, { status: 500 });
+      invalidateServerCache();
       return NextResponse.json({ ok: true });
     }
 
@@ -981,6 +1055,7 @@ export async function POST(req: NextRequest) {
         .eq('profile_key', profileKey);
 
       if (rpErr) return NextResponse.json({ error: rpErr.message }, { status: 500 });
+      invalidateServerCache();
       return NextResponse.json({ ok: true });
     }
 
@@ -1001,6 +1076,7 @@ export async function POST(req: NextRequest) {
         { onConflict: 'staff_id' }
       );
       if (blErr) return NextResponse.json({ error: blErr.message }, { status: 500 });
+      invalidateServerCache();
       return NextResponse.json({ ok: true });
     }
 

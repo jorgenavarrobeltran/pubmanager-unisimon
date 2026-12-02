@@ -46,7 +46,7 @@ export default function VerificarRevistaPublicPage() {
 
             <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
               <Link
-                href="/portal-investigador"
+                href="/solicitar"
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -60,7 +60,7 @@ export default function VerificarRevistaPublicPage() {
                   textDecoration: 'none',
                 }}
               >
-                <FileText size={15} /> Ir al Portal del Investigador
+                <FileText size={15} /> Ir a Ventanilla Docente
               </Link>
               <Link
                 href="/login"

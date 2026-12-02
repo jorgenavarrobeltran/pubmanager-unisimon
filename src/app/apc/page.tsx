@@ -7,6 +7,7 @@ import { OFFICIAL_UNISIMON_FACULTIES, normalizeUnisimonFaculty } from '@/lib/uni
 import { generateAPCWordReport } from '@/lib/apcWordGenerator';
 import { exportAPCToExcel } from '@/lib/apcExcelGenerator';
 import PipelineAfidWorkspace from '@/components/PipelineAfidWorkspace';
+import ReadAndPublishAdvisor from '@/components/ReadAndPublishAdvisor';
 import {
   BarChart, Bar, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -74,6 +75,9 @@ interface APCPayment {
   grupo_investigacion?: string | null;
   vinculado_grupo?: string | null;
   observaciones?: string | null;
+  sdg_goals?: number[];
+  sdg_source?: string | null;
+  sdg_details?: Array<{ sdg: number; score?: number; label?: string }>;
 }
 
 function isExcludedApcStatus(status?: string | null): boolean {
@@ -269,7 +273,7 @@ export default function APCPage() {
   const [doiLookupLoading, setDoiLookupLoading] = useState<boolean>(false);
   const [doiLookupMsg, setDoiLookupMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'top10' | 'tabla' | 'bolsa' | 'afid'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'top10' | 'tabla' | 'bolsa' | 'rnp' | 'afid'>('dashboard');
 
   // Filters
   const [selectedYear, setSelectedYear] = useState<string>('all'); // 'all' or '2026', '2025', etc.
@@ -291,16 +295,28 @@ export default function APCPage() {
   const defaultProjectedTrm = 3708.5;
   const [projectedTrmInput, setProjectedTrmInput] = useState<number>(defaultProjectedTrm);
   const [savingProjection, setSavingProjection] = useState<boolean>(false);
+  const [liveTrmSpot, setLiveTrmSpot] = useState<{ usdCop: number; vigenciaDesde: string } | null>(null);
 
-  // Load from PostgreSQL + Live Elsevier Scopus API
+  // Load from PostgreSQL + Live Elsevier Scopus API + Live Superfinanciera TRM
   const loadSupabaseData = useCallback(async () => {
     try {
       setLoading(true);
-      const [cloudRes, scopusRes, docRes] = await Promise.all([
+      const [cloudRes, scopusRes, docRes, trmRes] = await Promise.all([
         fetch('/api/cloud-store?module=apc', { cache: 'no-store' }).catch(() => null),
         fetch('/api/live-sync?action=scopus-benchmark', { cache: 'no-store' }).catch(() => null),
         fetch('/api/docentes?compact=1', { cache: 'no-store' }).catch(() => null),
+        fetch('/api/finance-reconciliation?onlyTrm=1', { cache: 'no-store' }).catch(() => null),
       ]);
+
+      if (trmRes && trmRes.ok) {
+        const tJson = await trmRes.json();
+        if (tJson?.trm?.usdCop) {
+          setLiveTrmSpot({
+            usdCop: Number(tJson.trm.usdCop),
+            vigenciaDesde: String(tJson.trm.vigenciaDesde || ''),
+          });
+        }
+      }
 
       if (docRes && docRes.ok) {
         const dJson = await docRes.json();
@@ -452,19 +468,57 @@ export default function APCPage() {
     setCurrentPage(1);
   }, [selectedYear, selectedQuartile, selectedStatus, selectedScopusState, selectedFaculty, selectedResearcher, selectedGroup, searchTerm]);
 
-  // Budget calculations for the selected year (distinguishing Paid Firm vs Projected Next Week)
+  const hasSubFilters = useMemo(
+    () =>
+      Boolean(
+        selectedFaculty !== 'all' ||
+          selectedQuartile !== 'all' ||
+          selectedStatus !== 'all' ||
+          selectedScopusState !== 'all' ||
+          selectedResearcher ||
+          selectedGroup ||
+          searchTerm.trim()
+      ),
+    [selectedFaculty, selectedQuartile, selectedStatus, selectedScopusState, selectedResearcher, selectedGroup, searchTerm]
+  );
+
+  const clearAllFilters = useCallback(() => {
+    setSelectedYear('all');
+    setSelectedFaculty('all');
+    setSelectedQuartile('all');
+    setSelectedStatus('all');
+    setSelectedScopusState('all');
+    setSelectedResearcher('');
+    setSelectedGroup('');
+    setSearchTerm('');
+    setCurrentPage(1);
+  }, []);
+
+  // Active filtered records for KPIs, Bolsa cards, Top 10 and charts (excludes rejected unless user explicitly filtered by a status)
+  const activeFilteredPayments = useMemo(() => {
+    if (selectedStatus !== 'all' && selectedStatus !== 'APROBADOS') {
+      return fullyFilteredPayments;
+    }
+    return fullyFilteredPayments.filter((p) => !isExcludedApcStatus(p.estado_final));
+  }, [fullyFilteredPayments, selectedStatus]);
+
+  // Budget calculations reactive to BOTH year AND all active filters (Faculty, Quartile, Status, Scopus, Search, etc.)
   const budgetInfo = useMemo(() => {
-    const targetList = selectedYear === 'all' ? approvedPayments : yearFilteredPayments;
+    const targetList = activeFilteredPayments;
     const paidFirmCOP = targetList.filter(p => !p.es_proyectado).reduce((acc, p) => acc + (Number(p.valor_pagado_pesos) || 0), 0);
     const projectedCOP = targetList.filter(p => p.es_proyectado).reduce((acc, p) => acc + (Number(p.valor_pagado_pesos) || 0), 0);
     const paidFirmCount = targetList.filter(p => !p.es_proyectado).length;
     const projectedCount = targetList.filter(p => p.es_proyectado).length;
     const executed = paidFirmCOP + projectedCOP;
 
+    const globalBase = selectedYear === 'all' ? approvedPayments : yearFilteredPayments;
+    const globalExecuted = globalBase.reduce((acc, p) => acc + (Number(p.valor_pagado_pesos) || 0), 0);
+    const shareOfExecutedPct = globalExecuted > 0 ? Number(((executed / globalExecuted) * 100).toFixed(1)) : 0;
+
     if (selectedYear === 'all') {
       const allocated = budgets.reduce((acc, b) => acc + (Number(b.allocated_budget) || 0), 0);
       const remaining = allocated - executed;
-      const pct = allocated > 0 ? Math.round((executed / allocated) * 100) : 0;
+      const pct = allocated > 0 ? Number(((executed / allocated) * 100).toFixed(1)) : 0;
       return {
         year: 0,
         allocated_budget: allocated,
@@ -474,14 +528,16 @@ export default function APCPage() {
         paid_firm_count: paidFirmCount,
         projected_pending_count: projectedCount,
         remaining_budget: remaining,
-        execution_pct: pct
+        execution_pct: hasSubFilters ? pct : Math.round(pct),
+        share_of_executed_pct: shareOfExecutedPct,
+        global_count: globalBase.length,
       };
     } else {
       const y = parseInt(selectedYear);
       const b = budgets.find(item => item.year === y);
       const allocated = b ? Number(b.allocated_budget) || 0 : 350000000;
       const remaining = allocated - executed;
-      const pct = allocated > 0 ? Math.round((executed / allocated) * 100) : 0;
+      const pct = allocated > 0 ? Number(((executed / allocated) * 100).toFixed(1)) : 0;
       return {
         year: y,
         allocated_budget: allocated,
@@ -491,16 +547,18 @@ export default function APCPage() {
         paid_firm_count: paidFirmCount,
         projected_pending_count: projectedCount,
         remaining_budget: remaining,
-        execution_pct: pct
+        execution_pct: hasSubFilters ? pct : Math.round(pct),
+        share_of_executed_pct: shareOfExecutedPct,
+        global_count: globalBase.length,
       };
     }
-  }, [selectedYear, budgets, approvedPayments, yearFilteredPayments]);
+  }, [selectedYear, budgets, approvedPayments, yearFilteredPayments, activeFilteredPayments, hasSubFilters]);
 
-  // Metrics calculations for the dashboard
+  // Metrics calculations for the dashboard (reactive to all active filters)
   const stats = useMemo(() => {
-    const totalArticles = yearFilteredPayments.length;
-    const totalCOP = yearFilteredPayments.reduce((acc, p) => acc + (Number(p.valor_pagado_pesos) || 0), 0);
-    const totalRetencionCOP = yearFilteredPayments.reduce((acc, p) => acc + (Number(p.valor_retenido_pesos) || 0), 0);
+    const totalArticles = activeFilteredPayments.length;
+    const totalCOP = activeFilteredPayments.reduce((acc, p) => acc + (Number(p.valor_pagado_pesos) || 0), 0);
+    const totalRetencionCOP = activeFilteredPayments.reduce((acc, p) => acc + (Number(p.valor_retenido_pesos) || 0), 0);
 
     let q1 = 0, q2 = 0, q3 = 0, q4 = 0, sc = 0;
     const researchersSet = new Set<string>();
@@ -513,7 +571,7 @@ export default function APCPage() {
     let leadTimeDaysSum = 0;
     let leadTimeCount = 0;
 
-    yearFilteredPayments.forEach(p => {
+    activeFilteredPayments.forEach(p => {
       if (p.cuartil === 'Q1') q1++;
       else if (p.cuartil === 'Q2') q2++;
       else if (p.cuartil === 'Q3') q3++;
@@ -552,12 +610,12 @@ export default function APCPage() {
     const q1AvgCost = q1PaidAmounts.length > 0 ? Math.round(q1PaidAmounts.reduce((a, b) => a + b, 0) / q1PaidAmounts.length) : 0;
     const avgLeadTimeDays = leadTimeCount > 0 ? Math.round(leadTimeDaysSum / leadTimeCount) : 19;
 
-    const inScopusCount = yearFilteredPayments.filter(p => p.en_scopus).length;
-    const inScopusUsbAfidCount = yearFilteredPayments.filter(p => p.estado_publicacion === 'EN_SCOPUS_UNISIMON').length;
-    const inScopusMissingAfidCount = yearFilteredPayments.filter(p => p.estado_publicacion === 'EN_SCOPUS_OTRO_AFID').length;
-    const publishedTransitCount = yearFilteredPayments.filter(p => p.estado_publicacion === 'PUBLICADO_AUN_NO_SCOPUS').length;
-    const inPressCount = yearFilteredPayments.filter(p => p.estado_publicacion === 'EN_PRENSA_O_PROCESO').length;
-    const totalScopusCitations = yearFilteredPayments.reduce((s, p) => s + (Number(p.scopus_cited_by) || 0), 0);
+    const inScopusCount = activeFilteredPayments.filter(p => p.en_scopus).length;
+    const inScopusUsbAfidCount = activeFilteredPayments.filter(p => p.estado_publicacion === 'EN_SCOPUS_UNISIMON').length;
+    const inScopusMissingAfidCount = activeFilteredPayments.filter(p => p.estado_publicacion === 'EN_SCOPUS_OTRO_AFID').length;
+    const publishedTransitCount = activeFilteredPayments.filter(p => p.estado_publicacion === 'PUBLICADO_AUN_NO_SCOPUS').length;
+    const inPressCount = activeFilteredPayments.filter(p => p.estado_publicacion === 'EN_PRENSA_O_PROCESO').length;
+    const totalScopusCitations = activeFilteredPayments.reduce((s, p) => s + (Number(p.scopus_cited_by) || 0), 0);
     const inScopusPct = totalArticles > 0 ? Math.round((inScopusCount / totalArticles) * 100) : 0;
 
     return {
@@ -591,9 +649,9 @@ export default function APCPage() {
       totalScopusCitations,
       inScopusPct,
     };
-  }, [yearFilteredPayments]);
+  }, [activeFilteredPayments]);
 
-  // Ranked Researchers with most requested APC services
+  // Ranked Researchers with most requested APC services (reactive to active filters)
   const rankedResearchers = useMemo(() => {
     const map: Record<string, {
       name: string;
@@ -612,7 +670,7 @@ export default function APCPage() {
       scopusProfileCount: number;
     }> = {};
 
-    yearFilteredPayments.forEach(p => {
+    activeFilteredPayments.forEach(p => {
       const norm = normalizeResearcherName(p.investigador, p.cedula, p.investigador_principal);
       const canonicalFac = normalizeFacultyName(p.facultad, p.programa_academico);
       if (!map[norm]) {
@@ -658,14 +716,14 @@ export default function APCPage() {
         avgCOP: item.articlesCount > 0 ? Math.round(item.totalCOP / item.articlesCount) : 0
       }))
       .sort((a, b) => b.articlesCount - a.articlesCount || b.totalCOP - a.totalCOP);
-  }, [yearFilteredPayments]);
+  }, [activeFilteredPayments]);
 
   const top10Researchers = useMemo(() => rankedResearchers.slice(0, 10), [rankedResearchers]);
 
   // Top Research Groups supported
   const topGroups = useMemo(() => {
     const map: Record<string, { name: string; count: number; totalCOP: number }> = {};
-    yearFilteredPayments.forEach(p => {
+    activeFilteredPayments.forEach(p => {
       const g = normalizeGroupName(p.grupo_investigacion);
       if (!g) return;
       if (!map[g]) map[g] = { name: g, count: 0, totalCOP: 0 };
@@ -675,7 +733,7 @@ export default function APCPage() {
     return Object.values(map)
       .sort((a, b) => b.count - a.count || b.totalCOP - a.totalCOP)
       .slice(0, 6);
-  }, [yearFilteredPayments]);
+  }, [activeFilteredPayments]);
 
   const handleFilterByResearcher = useCallback((researcherName: string) => {
     setSelectedResearcher(researcherName);
@@ -710,7 +768,7 @@ export default function APCPage() {
       Q4: { totalCOP: 0, paidCount: 0, color: QUARTILE_COLORS.Q4 },
     };
 
-    yearFilteredPayments.forEach(p => {
+    activeFilteredPayments.forEach(p => {
       const q = p.cuartil;
       if (map[q] && p.valor_pagado_pesos > 0) {
         map[q].totalCOP += p.valor_pagado_pesos;
@@ -725,9 +783,9 @@ export default function APCPage() {
       paidCount: d.paidCount,
       color: d.color
     }));
-  }, [yearFilteredPayments]);
+  }, [activeFilteredPayments]);
 
-  // Chart data: Evolution per year (all years, approved only)
+  // Chart data: Evolution per year (all years, scoped by Faculty/Quartile/Search when filtered)
   const yearlyTrendData = useMemo(() => {
     const map: Record<number, { year: number; articulos: number; totalCOP: number; inversionM: number }> = {};
     availableYears.forEach(y => {
@@ -735,6 +793,8 @@ export default function APCPage() {
     });
 
     approvedPayments.forEach(p => {
+      if (selectedFaculty !== 'all' && normalizeFacultyName(p.facultad, p.programa_academico) !== selectedFaculty) return;
+      if (selectedQuartile !== 'all' && p.cuartil !== selectedQuartile) return;
       if (map[p.year]) {
         map[p.year].articulos++;
         map[p.year].totalCOP += (p.valor_pagado_pesos || 0);
@@ -744,7 +804,7 @@ export default function APCPage() {
     return Object.values(map)
       .map(d => ({ ...d, inversionM: Math.round(d.totalCOP / 1000000) }))
       .sort((a, b) => a.year - b.year);
-  }, [approvedPayments, availableYears]);
+  }, [approvedPayments, availableYears, selectedFaculty, selectedQuartile]);
 
   // Chart data: Quartiles breakdown
   const quartileChartData = useMemo(() => {
@@ -760,7 +820,7 @@ export default function APCPage() {
   // Chart data: Top Faculties
   const facultyChartData = useMemo(() => {
     const counts: Record<string, { facultad: string; count: number; inversionM: number }> = {};
-    yearFilteredPayments.forEach(p => {
+    activeFilteredPayments.forEach(p => {
       const f = normalizeFacultyName(p.facultad, p.programa_academico);
       if (f === 'Sin Facultad Asignada') return;
       if (!counts[f]) counts[f] = { facultad: f, count: 0, inversionM: 0 };
@@ -771,12 +831,12 @@ export default function APCPage() {
     return Object.values(counts)
       .sort((a, b) => b.count - a.count)
       .slice(0, 6);
-  }, [yearFilteredPayments]);
+  }, [activeFilteredPayments]);
 
   // Chart data: Top Publishers / Beneficiaries
   const topPublishersData = useMemo(() => {
     const counts: Record<string, number> = {};
-    yearFilteredPayments.forEach(p => {
+    activeFilteredPayments.forEach(p => {
       const b = p.beneficiario || 'Otro';
       counts[b] = (counts[b] || 0) + 1;
     });
@@ -785,12 +845,12 @@ export default function APCPage() {
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => b.count - a.count)
       .slice(0, 5);
-  }, [yearFilteredPayments]);
+  }, [activeFilteredPayments]);
 
   // Currencies detailed breakdown (count, foreign sum, COP sum)
   const currencyBreakdown = useMemo(() => {
     const counts: Record<string, { count: number; montoDivisa: number; copTotal: number; pendingCount: number }> = {};
-    yearFilteredPayments.forEach(p => {
+    activeFilteredPayments.forEach(p => {
       const m = p.moneda || 'USD';
       if (!counts[m]) counts[m] = { count: 0, montoDivisa: 0, copTotal: 0, pendingCount: 0 };
       counts[m].count += 1;
@@ -799,7 +859,7 @@ export default function APCPage() {
       if (p.es_proyectado) counts[m].pendingCount += 1;
     });
     return Object.entries(counts).sort((a, b) => b[1].copTotal - a[1].copTotal);
-  }, [yearFilteredPayments]);
+  }, [activeFilteredPayments]);
 
   // Apply custom next-week TRM projection across all pending/projected records
   const handleApplyProjectedTrm = async (newTrmUsdCop: number) => {
@@ -843,7 +903,7 @@ export default function APCPage() {
   const scopusCoverage = useMemo(() => {
     const scopusTotals = (liveScopus?.yearlyScopusTotals || {}) as Record<string, number>;
     let totalScopus = 0;
-    const apcCount = yearFilteredPayments.length;
+    const apcCount = activeFilteredPayments.length;
 
     if (selectedYear === 'all') {
       totalScopus = Number(liveScopus?.totalScopus2020_2026 || 0);
@@ -855,7 +915,12 @@ export default function APCPage() {
 
     const yearlyScopusComparison = [2020, 2021, 2022, 2023, 2024, 2025, 2026].map(y => {
       const scopusTotal = scopusTotals[y.toString()] || 0;
-      const apcTotal = approvedPayments.filter(p => p.year === y).length;
+      const apcTotal = approvedPayments.filter(p => {
+        if (p.year !== y) return false;
+        if (selectedFaculty !== 'all' && normalizeFacultyName(p.facultad, p.programa_academico) !== selectedFaculty) return false;
+        if (selectedQuartile !== 'all' && p.cuartil !== selectedQuartile) return false;
+        return true;
+      }).length;
       const coveragePct = scopusTotal > 0 ? parseFloat(((apcTotal / scopusTotal) * 100).toFixed(1)) : 0;
       return {
         year: y.toString(),
@@ -871,7 +936,7 @@ export default function APCPage() {
       pct,
       yearlyScopusComparison
     };
-  }, [selectedYear, yearFilteredPayments, approvedPayments, liveScopus]);
+  }, [selectedYear, activeFilteredPayments, approvedPayments, liveScopus, selectedFaculty, selectedQuartile]);
 
   // Exports Handlers
   const handleExportWord = async () => {
@@ -939,15 +1004,15 @@ export default function APCPage() {
   };
 
   return (
-    <div className="page-content" style={{ color: 'var(--text-primary)' }}>
-      {/* ─── HEADER BANNER ─── */}
+    <div className="page-container" style={{ color: 'var(--text-primary)' }}>
+      {/* ─── HEADER BANNER UNIFICADO ESMERALDA UNISIMÓN ─── */}
       <div style={{
-        background: 'linear-gradient(135deg, #064E24 0%, #09843B 60%, #00838F 100%)',
+        background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
         borderRadius: '20px',
         padding: '28px 32px',
         color: 'white',
-        marginBottom: '24px',
-        boxShadow: '0 12px 32px -8px rgba(9, 132, 59, 0.35)',
+        marginBottom: '22px',
+        boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
         display: 'flex',
         flexWrap: 'wrap',
         alignItems: 'center',
@@ -1105,7 +1170,7 @@ export default function APCPage() {
             <DollarSign size={16} /> Bolsa Presupuestal
           </button>
           <button
-            onClick={() => setActiveTab('afid')}
+            onClick={() => setActiveTab('rnp')}
             style={{
               padding: '8px 18px',
               borderRadius: '9px',
@@ -1116,38 +1181,18 @@ export default function APCPage() {
               display: 'flex',
               alignItems: 'center',
               gap: '8px',
-              background: activeTab === 'afid' ? '#FEF2F2' : 'transparent',
-              color: activeTab === 'afid' ? '#991B1B' : '#B91C1C',
-              boxShadow: activeTab === 'afid' ? '0 2px 8px rgba(185,28,28,0.12)' : 'none',
+              background: activeTab === 'rnp' ? '#ECFDF5' : 'transparent',
+              color: activeTab === 'rnp' ? '#065F46' : '#059669',
+              boxShadow: activeTab === 'rnp' ? '0 2px 8px rgba(5,150,105,0.12)' : 'none',
               transition: 'all 0.15s ease'
             }}
           >
-            <AlertTriangle size={16} /> Recuperación AF-ID Scopus
+            <ShieldCheck size={16} /> Convenios Read & Publish
           </button>
         </div>
 
         {/* Actions Buttons */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          <button
-            onClick={() => setShowLiveScopusModal(true)}
-            title="Ver producción Scopus Unisimón en tiempo real (API Elsevier)"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '9px 14px',
-              borderRadius: '10px',
-              border: '1px solid #FED7AA',
-              background: '#FFF7ED',
-              color: '#C2410C',
-              fontSize: '13px',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            <RefreshCw size={14} className={syncingScopus ? 'spin' : ''} />
-            Scopus en Vivo: {(liveScopus?.totalScopus2020_2026 || 0).toLocaleString('es-CO')} ({liveScopus?.yearlyScopusTotals?.['2026'] || 0} en 2026)
-          </button>
 
           {canEdit && (
             <button
@@ -1249,7 +1294,7 @@ export default function APCPage() {
         </div>
       </div>
 
-      {/* ─── YEAR SELECTOR TABS ─── */}
+      {/* ─── YEAR & GLOBAL FACULTY/QUARTILE SELECTOR BAR ─── */}
       <div style={{
         background: 'white',
         padding: '12px 18px',
@@ -1258,32 +1303,16 @@ export default function APCPage() {
         marginBottom: '24px',
         display: 'flex',
         alignItems: 'center',
+        justifyContent: 'space-between',
         flexWrap: 'wrap',
         gap: '10px'
       }}>
-        <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--gray-700)', display: 'flex', alignItems: 'center', gap: '6px', marginRight: '6px' }}>
-          <Filter size={15} color="var(--primary)" /> Periodo Fiscal:
-        </span>
-        <button
-          onClick={() => setSelectedYear('all')}
-          style={{
-            padding: '6px 14px',
-            borderRadius: '20px',
-            border: 'none',
-            fontSize: '12px',
-            fontWeight: 700,
-            cursor: 'pointer',
-            background: selectedYear === 'all' ? '#09843B' : 'var(--gray-100)',
-            color: selectedYear === 'all' ? 'white' : 'var(--gray-700)',
-            transition: 'all 0.15s'
-          }}
-        >
-          Histórico Completo (2020 - 2026)
-        </button>
-        {availableYears.map(yr => (
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+          <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--gray-700)', display: 'flex', alignItems: 'center', gap: '6px', marginRight: '4px' }}>
+            <Filter size={15} color="var(--primary)" /> Periodo Fiscal:
+          </span>
           <button
-            key={yr}
-            onClick={() => setSelectedYear(String(yr))}
+            onClick={() => setSelectedYear('all')}
             style={{
               padding: '6px 14px',
               borderRadius: '20px',
@@ -1291,17 +1320,98 @@ export default function APCPage() {
               fontSize: '12px',
               fontWeight: 700,
               cursor: 'pointer',
-              background: selectedYear === String(yr) ? '#09843B' : 'var(--gray-100)',
-              color: selectedYear === String(yr) ? 'white' : 'var(--gray-700)',
+              background: selectedYear === 'all' ? '#09843B' : 'var(--gray-100)',
+              color: selectedYear === 'all' ? 'white' : 'var(--gray-700)',
               transition: 'all 0.15s'
             }}
           >
-            {yr} {yr === 2026 ? ' (Vigente 2026-1)' : ''}
+            Histórico Completo (2020 - 2026)
           </button>
-        ))}
+          {availableYears.map(yr => (
+            <button
+              key={yr}
+              onClick={() => setSelectedYear(String(yr))}
+              style={{
+                padding: '6px 14px',
+                borderRadius: '20px',
+                border: 'none',
+                fontSize: '12px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                background: selectedYear === String(yr) ? '#09843B' : 'var(--gray-100)',
+                color: selectedYear === String(yr) ? 'white' : 'var(--gray-700)',
+                transition: 'all 0.15s'
+              }}
+            >
+              {yr} {yr === 2026 ? ' (Vigente 2026-1)' : ''}
+            </button>
+          ))}
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+          <select
+            value={selectedFaculty}
+            onChange={(e) => setSelectedFaculty(e.target.value)}
+            style={{
+              padding: '6px 11px',
+              borderRadius: '10px',
+              border: selectedFaculty !== 'all' ? '1.5px solid #09843B' : '1px solid #CBD5E1',
+              background: selectedFaculty !== 'all' ? '#ECFDF5' : 'white',
+              color: selectedFaculty !== 'all' ? '#065F46' : '#334155',
+              fontSize: '12px',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            <option value="all">Todas las Facultades (6)</option>
+            {availableFaculties.map((f) => (
+              <option key={f} value={f}>{f}</option>
+            ))}
+          </select>
+
+          <select
+            value={selectedQuartile}
+            onChange={(e) => setSelectedQuartile(e.target.value)}
+            style={{
+              padding: '6px 11px',
+              borderRadius: '10px',
+              border: selectedQuartile !== 'all' ? '1.5px solid #09843B' : '1px solid #CBD5E1',
+              background: selectedQuartile !== 'all' ? '#ECFDF5' : 'white',
+              color: selectedQuartile !== 'all' ? '#065F46' : '#334155',
+              fontSize: '12px',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            <option value="all">Todos los Cuartiles</option>
+            <option value="Q1">Solo Q1</option>
+            <option value="Q2">Solo Q2</option>
+            <option value="Q3">Solo Q3</option>
+            <option value="Q4">Solo Q4</option>
+          </select>
+
+          {(selectedYear !== 'all' || hasSubFilters) && (
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              style={{
+                padding: '6px 12px',
+                borderRadius: '999px',
+                border: '1px solid #FECACA',
+                background: '#FEF2F2',
+                color: '#B91C1C',
+                fontSize: '11.5px',
+                fontWeight: 800,
+                cursor: 'pointer',
+              }}
+            >
+              ✕ Limpiar filtros
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* ─── HERO BUDGET POOL WIDGET (BOLSA ANUAL) ─── */}
+      {/* ─── HERO BUDGET POOL WIDGET (BOLSA ANUAL — REACTIVA A AÑO, FACULTAD, CUARTIL, ESTADO Y BÚSQUEDA) ─── */}
       <div style={{
         background: 'white',
         borderRadius: '18px',
@@ -1312,28 +1422,40 @@ export default function APCPage() {
       }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '16px' }}>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               <h2 style={{ fontSize: '18px', fontWeight: 800, margin: 0, color: 'var(--gray-900)' }}>
-                Bolsa de Presupuesto Anual {selectedYear === 'all' ? '(Consolidado 2020-2026)' : `— Vigencia ${selectedYear}`}
+                {hasSubFilters
+                  ? `Ejecución APC Filtrada${selectedFaculty !== 'all' ? ` · ${selectedFaculty}` : ''}${selectedQuartile !== 'all' ? ` · ${selectedQuartile}` : ''} (${selectedYear === 'all' ? '2020-2026' : selectedYear})`
+                  : `Bolsa de Presupuesto Anual ${selectedYear === 'all' ? '(Consolidado 2020-2026)' : `— Vigencia ${selectedYear}`}`}
               </h2>
               <span style={{
                 fontSize: '11px',
                 fontWeight: 700,
                 padding: '3px 10px',
                 borderRadius: '12px',
-                background: budgetInfo.execution_pct >= 95 ? '#FEE2E2' : budgetInfo.execution_pct >= 80 ? '#FEF3C7' : '#ECFDF5',
-                color: budgetInfo.execution_pct >= 95 ? '#991B1B' : budgetInfo.execution_pct >= 80 ? '#92400E' : '#065F46'
+                background: hasSubFilters
+                  ? '#ECFDF5'
+                  : budgetInfo.execution_pct >= 95 ? '#FEE2E2' : budgetInfo.execution_pct >= 80 ? '#FEF3C7' : '#ECFDF5',
+                color: hasSubFilters
+                  ? '#065F46'
+                  : budgetInfo.execution_pct >= 95 ? '#991B1B' : budgetInfo.execution_pct >= 80 ? '#92400E' : '#065F46'
               }}>
-                {budgetInfo.execution_pct >= 95 ? '⚠️ Límite Presupuestal' : budgetInfo.execution_pct >= 80 ? '⚡ Alto Consumo' : '✅ Margen Óptimo'}
+                {hasSubFilters
+                  ? `📌 ${activeFilteredPayments.length} de ${budgetInfo.global_count} artículos del periodo`
+                  : budgetInfo.execution_pct >= 95 ? '⚠️ Límite Presupuestal' : budgetInfo.execution_pct >= 80 ? '⚡ Alto Consumo' : '✅ Margen Óptimo'}
               </span>
             </div>
             <p style={{ fontSize: '13px', color: 'var(--gray-500)', margin: '4px 0 0 0' }}>
-              Asignación presupuestal del Dto. de Publicaciones para el financiamiento de APC de investigadores Unisimón.
+              {hasSubFilters
+                ? `Métricas financieras calculadas en vivo sobre la selección activa frente a la bolsa institucional de $${budgetInfo.allocated_budget.toLocaleString('es-CO')} COP.`
+                : 'Asignación presupuestal del Dto. de Publicaciones para el financiamiento de APC de investigadores Unisimón.'}
             </p>
           </div>
 
           <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--primary)' }}>
-            Consumo: {budgetInfo.execution_pct}% de la bolsa
+            {hasSubFilters
+              ? `Participación: ${budgetInfo.share_of_executed_pct}% del gasto APC (${budgetInfo.execution_pct}% de la bolsa)`
+              : `Consumo: ${budgetInfo.execution_pct}% de la bolsa`}
           </div>
         </div>
 
@@ -1348,10 +1470,12 @@ export default function APCPage() {
         }}>
           <div style={{
             height: '100%',
-            width: `${Math.min(budgetInfo.execution_pct, 100)}%`,
-            background: budgetInfo.execution_pct >= 95 ? 'linear-gradient(90deg, #F59E0B, #EF4444)' : budgetInfo.execution_pct >= 80 ? 'linear-gradient(90deg, #10B981, #F59E0B)' : 'linear-gradient(90deg, #09843B, #10B981)',
+            width: `${Math.min(hasSubFilters ? budgetInfo.share_of_executed_pct : budgetInfo.execution_pct, 100)}%`,
+            background: hasSubFilters
+              ? 'linear-gradient(90deg, #09843B, #0E7490)'
+              : budgetInfo.execution_pct >= 95 ? 'linear-gradient(90deg, #F59E0B, #EF4444)' : budgetInfo.execution_pct >= 80 ? 'linear-gradient(90deg, #10B981, #F59E0B)' : 'linear-gradient(90deg, #09843B, #10B981)',
             borderRadius: '7px',
-            transition: 'width 0.8s cubic-bezier(0.4, 0, 0.2, 1)'
+            transition: 'width 0.5s cubic-bezier(0.4, 0, 0.2, 1)'
           }} />
         </div>
 
@@ -1359,19 +1483,21 @@ export default function APCPage() {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(205px, 1fr))', gap: '16px' }}>
           <div style={{ padding: '16px', background: '#F8FAFC', borderRadius: '12px', borderLeft: '4px solid #64748B' }}>
             <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--gray-500)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-              Presupuesto Asignado
+              {hasSubFilters ? 'Total Adjudicado (Filtro)' : 'Presupuesto Asignado'}
             </div>
             <div style={{ fontSize: '21px', fontWeight: 800, color: 'var(--gray-800)', marginTop: '4px' }}>
-              ${budgetInfo.allocated_budget.toLocaleString('es-CO')} <span style={{ fontSize: '12px', fontWeight: 600 }}>COP</span>
+              ${(hasSubFilters ? budgetInfo.executed_budget : budgetInfo.allocated_budget).toLocaleString('es-CO')} <span style={{ fontSize: '12px', fontWeight: 600 }}>COP</span>
             </div>
-            <div style={{ fontSize: '11px', color: 'var(--gray-400)', marginTop: '2px' }}>
-              Fondo anual presupuestado
+            <div style={{ fontSize: '11px', color: 'var(--gray-500)', marginTop: '2px' }}>
+              {hasSubFilters
+                ? `Bolsa global periodo: $${(budgetInfo.allocated_budget / 1000000).toFixed(0)}M COP`
+                : 'Fondo anual presupuestado'}
             </div>
           </div>
 
           <div style={{ padding: '16px', background: '#F0FDF4', borderRadius: '12px', borderLeft: '4px solid #09843B' }}>
             <div style={{ fontSize: '12px', fontWeight: 600, color: '#166534', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-              {budgetInfo.projected_pending_count > 0 ? 'Pagado en Firme (TRM Pago)' : 'Total Ejecutado en Pesos'}
+              {budgetInfo.projected_pending_count > 0 || hasSubFilters ? 'Pagado en Firme (TRM Pago)' : 'Total Ejecutado en Pesos'}
             </div>
             <div style={{ fontSize: '21px', fontWeight: 800, color: '#09843B', marginTop: '4px' }}>
               ${budgetInfo.paid_firm_budget.toLocaleString('es-CO')} <span style={{ fontSize: '12px', fontWeight: 600 }}>COP</span>
@@ -1381,7 +1507,7 @@ export default function APCPage() {
             </div>
           </div>
 
-          {budgetInfo.projected_pending_count > 0 && (
+          {(budgetInfo.projected_pending_count > 0 || hasSubFilters) && (
             <div style={{ padding: '16px', background: '#FFF7ED', borderRadius: '12px', borderLeft: '4px solid #EA580C' }}>
               <div style={{ fontSize: '12px', fontWeight: 700, color: '#9A3412', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
                 ⏳ Proyectado Próx. Semana
@@ -1390,22 +1516,38 @@ export default function APCPage() {
                 ${budgetInfo.projected_pending_budget.toLocaleString('es-CO')} <span style={{ fontSize: '12px', fontWeight: 600 }}>COP</span>
               </div>
               <div style={{ fontSize: '11px', color: '#9A3412', marginTop: '2px' }}>
-                {budgetInfo.projected_pending_count} art. autorizados por pagar (Total comp.: ${(budgetInfo.executed_budget / 1000000).toFixed(2)}M)
+                {budgetInfo.projected_pending_count > 0
+                  ? `${budgetInfo.projected_pending_count} art. autorizados por pagar (Total comp.: $${(budgetInfo.executed_budget / 1000000).toFixed(2)}M)`
+                  : 'Sin artículos pendientes de giro en este filtro'}
               </div>
             </div>
           )}
 
-          <div style={{ padding: '16px', background: budgetInfo.remaining_budget >= 0 ? '#EFF6FF' : '#FEF2F2', borderRadius: '12px', borderLeft: `4px solid ${budgetInfo.remaining_budget >= 0 ? '#2563EB' : '#DC2626'}` }}>
-            <div style={{ fontSize: '12px', fontWeight: 600, color: budgetInfo.remaining_budget >= 0 ? '#1E40AF' : '#991B1B', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-              Saldo {budgetInfo.remaining_budget >= 0 ? 'Disponible' : 'vs. Bolsa Inicial'}
+          {hasSubFilters ? (
+            <div style={{ padding: '16px', background: '#EFF6FF', borderRadius: '12px', borderLeft: '4px solid #2563EB' }}>
+              <div style={{ fontSize: '12px', fontWeight: 600, color: '#1E40AF', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                Peso en Gasto APC
+              </div>
+              <div style={{ fontSize: '21px', fontWeight: 800, color: '#1D4ED8', marginTop: '4px' }}>
+                {budgetInfo.share_of_executed_pct}% <span style={{ fontSize: '12px', fontWeight: 600 }}>del total</span>
+              </div>
+              <div style={{ fontSize: '11px', color: '#1E40AF', marginTop: '2px' }}>
+                {stats.highImpactCount} en Q1/Q2 ({stats.highImpactPct}%) · {stats.uniqueResearchers} investigadores
+              </div>
             </div>
-            <div style={{ fontSize: '21px', fontWeight: 800, color: budgetInfo.remaining_budget >= 0 ? '#1D4ED8' : '#B91C1C', marginTop: '4px' }}>
-              ${budgetInfo.remaining_budget.toLocaleString('es-CO')} <span style={{ fontSize: '12px', fontWeight: 600 }}>COP</span>
+          ) : (
+            <div style={{ padding: '16px', background: budgetInfo.remaining_budget >= 0 ? '#EFF6FF' : '#FEF2F2', borderRadius: '12px', borderLeft: `4px solid ${budgetInfo.remaining_budget >= 0 ? '#2563EB' : '#DC2626'}` }}>
+              <div style={{ fontSize: '12px', fontWeight: 600, color: budgetInfo.remaining_budget >= 0 ? '#1E40AF' : '#991B1B', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                Saldo {budgetInfo.remaining_budget >= 0 ? 'Disponible' : 'vs. Bolsa Inicial'}
+              </div>
+              <div style={{ fontSize: '21px', fontWeight: 800, color: budgetInfo.remaining_budget >= 0 ? '#1D4ED8' : '#B91C1C', marginTop: '4px' }}>
+                ${budgetInfo.remaining_budget.toLocaleString('es-CO')} <span style={{ fontSize: '12px', fontWeight: 600 }}>COP</span>
+              </div>
+              <div style={{ fontSize: '11px', color: budgetInfo.remaining_budget >= 0 ? '#1E40AF' : '#991B1B', marginTop: '2px' }}>
+                {budgetInfo.remaining_budget >= 0 ? 'Disponible para nuevas solicitudes' : 'Sobreejecución por mayor demanda Q1/Q2'}
+              </div>
             </div>
-            <div style={{ fontSize: '11px', color: budgetInfo.remaining_budget >= 0 ? '#1E40AF' : '#991B1B', marginTop: '2px' }}>
-              {budgetInfo.remaining_budget >= 0 ? 'Disponible para nuevas solicitudes' : 'Sobreejecución por mayor demanda Q1/Q2'}
-            </div>
-          </div>
+          )}
 
           <div style={{ padding: '16px', background: '#FAF5FF', borderRadius: '12px', borderLeft: '4px solid #7E22CE' }}>
             <div style={{ fontSize: '12px', fontWeight: 600, color: '#6B21A8', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
@@ -1415,7 +1557,7 @@ export default function APCPage() {
               ${stats.avgCostCOP.toLocaleString('es-CO')} <span style={{ fontSize: '12px', fontWeight: 600 }}>COP</span>
             </div>
             <div style={{ fontSize: '11px', color: '#6B21A8', marginTop: '2px' }}>
-              Rango: ${stats.minCostCOP > 0 ? (stats.minCostCOP / 1000).toFixed(0) + 'K' : '$0'} a ${(stats.maxCostCOP / 1000000).toFixed(1)}M COP
+              Rango: ${stats.minCostCOP > 0 ? (stats.minCostCOP / 1000).toFixed(0) + 'K' : '0'} a ${(stats.maxCostCOP / 1000000).toFixed(1)}M COP
             </div>
           </div>
         </div>
@@ -1440,7 +1582,11 @@ export default function APCPage() {
                 Proyección Cambiaria Próxima Semana ({budgetInfo.projected_pending_count} artículos autorizados pendientes de giro)
               </div>
               <div style={{ fontSize: '12px', color: '#7C2D12', marginTop: '4px', lineHeight: 1.45 }}>
-                TRM Spot Superfinanciera (27/11/2026): <strong>$3.630,89 COP/USD</strong> · Tasas proyectadas próx. semana (Holt amortiguado + BCE):{' '}
+                TRM Oficial Superfinanciera ({liveTrmSpot?.vigenciaDesde || 'Hoy'}):{' '}
+                <strong>
+                  ${(liveTrmSpot?.usdCop || 3630.89).toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} COP/USD
+                </strong>{' '}
+                · Tasas proyectadas próx. semana (Holt amortiguado + BCE):{' '}
                 <strong>USD: ${projectedTrmInput.toLocaleString('es-CO')}</strong> ·{' '}
                 <strong>CHF: ${Math.round(projectedTrmInput * 1.20119).toLocaleString('es-CO')}</strong> ·{' '}
                 <strong>EUR: ${Math.round(projectedTrmInput * 1.095273).toLocaleString('es-CO')}</strong> ·{' '}
@@ -1452,7 +1598,9 @@ export default function APCPage() {
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                 <span style={{ fontSize: '11px', fontWeight: 700, color: '#9A3412' }}>TRM USD Proyectada:</span>
                 {[
-                  { label: 'Spot $3.631', val: 3630.89 },
+                  ...(liveTrmSpot?.usdCop
+                    ? [{ label: `Superfin. Hoy $${Math.round(liveTrmSpot.usdCop).toLocaleString('es-CO')}`, val: Number(liveTrmSpot.usdCop.toFixed(2)) }]
+                    : [{ label: 'Spot $3.631', val: 3630.89 }]),
                   { label: 'Holt $3.708,5', val: 3708.5 },
                   { label: '$3.750', val: 3750 },
                   { label: '$3.800', val: 3800 },
@@ -1829,7 +1977,7 @@ export default function APCPage() {
                 <span style={{ fontSize: '12px', color: 'var(--gray-500)' }}>Relación entre el factor de impacto internacional y el costo del APC</span>
               </div>
               <div style={{ height: '280px', width: '100%', minWidth: 0 }}>
-                <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                <ResponsiveContainer width="100%" height="100%" minWidth={0} initialDimension={{ width: 520, height: 260 }}>
                   <BarChart data={quartileCostChartData} margin={{ top: 10, right: 20, left: -10, bottom: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
                     <XAxis dataKey="cuartil" tickLine={false} stroke="#64748B" fontSize={12} />
@@ -1890,7 +2038,7 @@ export default function APCPage() {
 
             {/* Chart comparing Scopus Total vs APC Funded */}
             <div style={{ height: '300px', width: '100%', minWidth: 0 }}>
-              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} initialDimension={{ width: 520, height: 260 }}>
                 <ComposedChart data={scopusCoverage.yearlyScopusComparison} margin={{ top: 10, right: 20, left: -10, bottom: 5 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
                   <XAxis dataKey="year" tickLine={false} stroke="#64748B" fontSize={12} />
@@ -1938,7 +2086,7 @@ export default function APCPage() {
                 </div>
               </div>
               <div style={{ height: '300px', width: '100%', minWidth: 0 }}>
-                <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                <ResponsiveContainer width="100%" height="100%" minWidth={0} initialDimension={{ width: 520, height: 260 }}>
                   <ComposedChart data={yearlyTrendData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
                     <XAxis dataKey="year" tickLine={false} stroke="#64748B" fontSize={12} />
@@ -1968,7 +2116,7 @@ export default function APCPage() {
                 </span>
               </div>
               <div style={{ height: '300px', width: '100%', minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                <ResponsiveContainer width="100%" height="100%" minWidth={0} initialDimension={{ width: 520, height: 260 }}>
                   <PieChart>
                     <Pie
                       data={quartileChartData}
@@ -2003,7 +2151,7 @@ export default function APCPage() {
                 <span style={{ fontSize: '12px', color: 'var(--gray-500)' }}>Unidades académicas con mayor adjudicación de recursos APC</span>
               </div>
               <div style={{ height: '295px', width: '100%', minWidth: 0 }}>
-                <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                <ResponsiveContainer width="100%" height="100%" minWidth={0} initialDimension={{ width: 520, height: 260 }}>
                   <BarChart data={facultyChartData} layout="vertical" margin={{ top: 5, right: 30, left: 10, bottom: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#F1F5F9" />
                     <XAxis type="number" tickLine={false} stroke="#64748B" fontSize={11} />
@@ -2109,7 +2257,7 @@ export default function APCPage() {
               <div style={{ textAlign: 'right' }}>
                 <div style={{ fontSize: '11px', color: 'var(--gray-500)', textTransform: 'uppercase', fontWeight: 700 }}>Concentración Top 10</div>
                 <div style={{ fontSize: '22px', fontWeight: 800, color: '#00838F' }}>
-                  {Math.round((top10Researchers.reduce((acc, r) => acc + r.articlesCount, 0) / (yearFilteredPayments.length || 1)) * 100)}%
+                  {Math.round((top10Researchers.reduce((acc, r) => acc + r.articlesCount, 0) / (activeFilteredPayments.length || 1)) * 100)}%
                 </div>
               </div>
             </div>
@@ -2657,6 +2805,28 @@ export default function APCPage() {
                                 ⏳ En prensa
                               </span>
                             )}
+                            {Array.isArray(p.sdg_goals) && p.sdg_goals.length > 0 && (
+                              <span
+                                title={
+                                  p.sdg_source === 'SCOPUS_AURORA_DOI'
+                                    ? 'ODS asignados por clasificador oficial Scopus/Aurora vía DOI'
+                                    : p.sdg_source === 'SCOPUS_ABSTRACT_ELS'
+                                      ? 'ODS detectados desde Abstract/Keywords de Elsevier Scopus'
+                                      : 'ODS clasificados por metadatos editoriales'
+                                }
+                                style={{
+                                  fontSize: '10.5px',
+                                  background: p.sdg_source === 'SCOPUS_AURORA_DOI' ? '#EEF2FF' : '#F8FAFC',
+                                  color: p.sdg_source === 'SCOPUS_AURORA_DOI' ? '#3730A3' : '#475569',
+                                  border: `1px solid ${p.sdg_source === 'SCOPUS_AURORA_DOI' ? '#C7D2FE' : '#CBD5E1'}`,
+                                  padding: '1px 7px',
+                                  borderRadius: '6px',
+                                  fontWeight: 800,
+                                }}
+                              >
+                                🌍 {p.sdg_goals.map((g) => `ODS ${g}`).join(' · ')}
+                              </span>
+                            )}
                           </div>
                         </td>
                         <td style={{ padding: '14px 16px' }}>
@@ -2762,7 +2932,13 @@ export default function APCPage() {
       )}
 
       {/* ─── TAB 3: ANNUAL BUDGETS POOL MANAGEMENT ─── */}
+      {activeTab === 'rnp' && (
+        <ReadAndPublishAdvisor mode="manager" canEdit={canEdit} />
+      )}
+
       {activeTab === 'bolsa' && (
+        <>
+        <ReadAndPublishAdvisor mode="manager" canEdit={canEdit} />
         <div style={{ background: 'white', padding: '28px', borderRadius: '18px', border: '1px solid var(--gray-200)', boxShadow: '0 4px 16px rgba(0,0,0,0.03)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
             <div>
@@ -2855,6 +3031,7 @@ export default function APCPage() {
             </tbody>
           </table>
         </div>
+        </>
       )}
 
       {/* ─── PESTAÑA: RECUPERACIÓN AF-ID SCOPUS & EMBUDO ─── */}
@@ -2990,6 +3167,44 @@ export default function APCPage() {
                   </div>
                 )}
               </div>
+              {Array.isArray(selectedPayment.sdg_goals) && selectedPayment.sdg_goals.length > 0 && (
+                <div style={{ marginTop: '12px', padding: '10px 12px', borderRadius: '10px', background: '#F5F3FF', border: '1px solid #DDD6FE' }}>
+                  <div style={{ fontSize: '11px', fontWeight: 800, color: '#4C1D95', marginBottom: '6px', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
+                    <span>🌍 Objetivos de Desarrollo Sostenible (Agenda 2030 / THE Impact)</span>
+                    <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#6D28D9' }}>
+                      Fuente:{' '}
+                      {selectedPayment.sdg_source === 'SCOPUS_AURORA_DOI'
+                        ? 'Clasificador Oficial Scopus / Aurora vía DOI'
+                        : selectedPayment.sdg_source === 'SCOPUS_ABSTRACT_ELS'
+                          ? 'Abstract & Keywords Elsevier Scopus'
+                          : 'Clasificación Editorial'}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                    {(selectedPayment.sdg_details && selectedPayment.sdg_details.length > 0
+                      ? selectedPayment.sdg_details
+                      : selectedPayment.sdg_goals.map((g) => ({ sdg: g }))
+                    ).map((d: any) => (
+                      <span
+                        key={d.sdg}
+                        style={{
+                          fontSize: '11.5px',
+                          fontWeight: 800,
+                          padding: '3px 9px',
+                          borderRadius: '999px',
+                          background: 'white',
+                          color: '#5B21B6',
+                          border: '1px solid #C4B5FD',
+                        }}
+                      >
+                        ODS {d.sdg}
+                        {d.label ? ` · ${d.label}` : ''}
+                        {d.score ? ` (${Math.round(d.score * 100)}%)` : ''}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Link to article */}
@@ -3011,10 +3226,30 @@ export default function APCPage() {
 
             {/* Observaciones */}
             {selectedPayment.observaciones && (
-              <div style={{ background: '#FFFBEB', padding: '12px 16px', borderRadius: '10px', border: '1px solid #FDE68A', fontSize: '12px', color: '#92400E' }}>
+              <div style={{ background: '#FFFBEB', padding: '12px 16px', borderRadius: '10px', border: '1px solid #FDE68A', fontSize: '12px', color: '#92400E', marginBottom: '14px' }}>
                 <strong>Observaciones:</strong> {selectedPayment.observaciones}
               </div>
             )}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <a
+                href={`/articulos?q=${encodeURIComponent(selectedPayment.scopus_doi || selectedPayment.articulo || '')}`}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '9px 15px',
+                  borderRadius: '10px',
+                  background: '#09843B',
+                  color: 'white',
+                  fontSize: '12.5px',
+                  fontWeight: 800,
+                  textDecoration: 'none',
+                }}
+              >
+                Ver Historia 360° del Artículo (Similitud · ENAGO · APC · Scopus) →
+              </a>
+            </div>
           </div>
         </div>
       )}
@@ -3101,13 +3336,21 @@ export default function APCPage() {
                   {liveScopus?.syncedAt ? new Date(liveScopus.syncedAt).toLocaleString('es-CO') : 'Hoy'}
                 </p>
               </div>
-              <button
-                onClick={handleForceRefreshScopus}
-                disabled={syncingScopus}
-                style={{ padding: '9px 16px', borderRadius: '10px', border: 'none', background: '#EA580C', color: 'white', fontWeight: 700, fontSize: '13px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-              >
-                <RefreshCw size={14} /> {syncingScopus ? 'Consultando Scopus...' : 'Sincronizar Ahora'}
-              </button>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <a
+                  href="/scopus"
+                  style={{ padding: '9px 16px', borderRadius: '10px', border: '1.5px solid #0284C7', background: '#F0F9FF', color: '#0369A1', fontWeight: 800, fontSize: '13px', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  Abrir Explorador Completo Scopus (2.412) →
+                </a>
+                <button
+                  onClick={handleForceRefreshScopus}
+                  disabled={syncingScopus}
+                  style={{ padding: '9px 16px', borderRadius: '10px', border: 'none', background: '#EA580C', color: 'white', fontWeight: 700, fontSize: '13px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <RefreshCw size={14} /> {syncingScopus ? 'Consultando Scopus...' : 'Sincronizar Ahora'}
+                </button>
+              </div>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(95px, 1fr))', gap: '10px', marginBottom: '20px' }}>

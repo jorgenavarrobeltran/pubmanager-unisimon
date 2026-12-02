@@ -8,22 +8,26 @@ import {
   Sparkles, Copy, Check, KeyRound, AlertTriangle,
 } from 'lucide-react';
 import Link from 'next/link';
+import { PUBLICACIONES_TEAM_MASTER } from '@/lib/unisimonTeamMaster';
 
 const ROLE_OPTIONS = [
-  { value: 'admin', label: '🛡️ Administrador', desc: 'Control total de los 14 módulos, finanzas y usuarios' },
+  { value: 'admin', label: '🛡️ Administrador', desc: 'Control total de los módulos operativos, finanzas y usuarios' },
   { value: 'director', label: '🏛️ Vista Ejecutiva (Directivos)', desc: 'Solo lectura en Dashboard limpio, APC, Traducciones, Mentorías, Informes, Equipo y Políticas' },
+  { value: 'decano_facultad', label: '🏛️ Decanatura / Dirección de Facultad', desc: 'Panel 360° de facultad con indicadores Scopus, APC, Traducciones e Informes de su facultad' },
   { value: 'coord_proyectos', label: '📊 Coordinador de Proyectos', desc: 'Edición total en Pagos APC y Traducciones ENAGO; sin acceso a Revistas ni Libros' },
   { value: 'gestor_firmas', label: '✍️ Gestión de Firmas (Vicerrectoría)', desc: 'Revisión de soportes, descarga de certificados proyectados y carga de documentos firmados por Vicerrectoría' },
   { value: 'editor_libros', label: '📚 Gestora Editorial', desc: 'Edición en Libros, Certificados, su revista asignada, Mentorías y Planificador' },
   { value: 'editor_revista', label: '📰 Coeditor(a) de Revista', desc: 'Edita únicamente su revista asignada, Mentorías y Planificador; lectura en Libros y Certificados' },
   { value: 'editor_jefe', label: '🎓 Editor(a) en Jefe de Revista', desc: 'Vista enfocada exclusivamente en su propia revista asignada, Planificador y Políticas' },
-  { value: 'asistente', label: '🛠️ Apoyo Editorial', desc: 'Edición en Planificador, Mentorías y Escuela; consulta en Revistas y Libros' },
-  { value: 'investigador', label: '🔬 Investigador(a) Docente', desc: 'Acceso personal a Mis Artículos (Similitud, Traducción, APC, Test de Revistas y Reporte de Publicaciones)' },
+  { value: 'asistente', label: '🛠️ Apoyo Editorial', desc: 'Edición en Planificador, Similitud, Mentorías y Escuela; consulta en Revistas y Libros' },
+  { value: 'apoyo_aliado', label: '🤝 Apoyo Aliado (Metri-K / Biblioteca)', desc: 'Acceso consultivo de solo lectura a catálogo editorial, expedientes, Scopus e informes' },
+  { value: 'investigador', label: '🔬 Investigador(a) Docente', desc: 'Acceso personal a Ventanilla Docente (Similitud, Traducción, APC, Test de Revistas y Certificados)' },
 ];
 
 const ROLE_COLORS: Record<string, { bg: string; color: string }> = {
   admin: { bg: '#FFEBEE', color: '#E53935' },
   director: { bg: '#F3E5F5', color: '#7B1FA2' },
+  decano_facultad: { bg: '#EDE9FE', color: '#6D28D9' },
   coord_proyectos: { bg: '#E0F7FA', color: '#00838F' },
   gestor_firmas: { bg: '#FCE4EC', color: '#AD1457' },
   editor_libros: { bg: '#E0F2F1', color: '#00897B' },
@@ -32,31 +36,20 @@ const ROLE_COLORS: Record<string, { bg: string; color: string }> = {
   coord_libros: { bg: '#FFF3E0', color: '#F57C00' },
   mentor: { bg: '#E1F5FE', color: '#0277BD' },
   asistente: { bg: '#ECEFF1', color: '#546E7A' },
+  apoyo_aliado: { bg: '#F0F9FF', color: '#0369A1' },
   investigador: { bg: '#ECFDF5', color: '#09843B' },
 };
 
 const SCOPED_JOURNAL_ROLES = ['editor_revista', 'editor_libros', 'editor_jefe'];
 
-const OFFICIAL_ROSTER_PREVIEW = [
-  { email: 'luis.ortizo@unisimon.edu.co', full_name: 'Dr. Luis Eduardo Ortiz Ospino', role: 'director', journal_name: null },
-  { email: 'nataly.galan@unisimon.edu.co', full_name: 'Dra. Nataly Julieth Galán Freyle', role: 'director', journal_name: null },
-  { email: 'lizyany.coronado@unisimon.edu.co', full_name: 'Lizyany Coronado Martínez', role: 'gestor_firmas', journal_name: null },
-  { email: 'fernando.penaranda@unisimon.edu.co', full_name: 'Fernando Alberto Peñaranda', role: 'coord_proyectos', journal_name: null },
-  { email: 'yessica.munoz@unisimon.edu.co', full_name: 'Yessica del Carmen Muñoz Reyes', role: 'editor_libros', journal_name: 'Desarrollo Gerencial' },
-  { email: 'alejandro.corrales@unisimon.edu.co', full_name: 'Alejandro Corrales Barrera', role: 'editor_revista', journal_name: 'Investigación e Innovación en Ingenierías' },
-  { email: 'heidy.borja@unisimon.edu.co', full_name: 'Heidy Milena Borja Vargas', role: 'editor_revista', journal_name: 'Psicogente' },
-  { email: 'jair.padillag@unisimon.edu.co', full_name: 'Jair Antonio Padilla García', role: 'editor_revista', journal_name: 'Educación y Humanismo' },
-  { email: 'wendy.almendrales@unisimon.edu.co', full_name: 'Wendy Johana Almendrales Escobar', role: 'editor_revista', journal_name: 'Justicia' },
-  { email: 'danilo.valenzuela@unisimon.edu.co', full_name: 'Danilo Valenzuela Luna', role: 'editor_revista', journal_name: null },
-  { email: 'investigacioncucuta@unisimon.edu.co', full_name: 'Coordinación Investigación Sede Cúcuta', role: 'editor_revista', journal_name: null },
-  { email: 'sharon.benitez@unisimon.edu.co', full_name: 'Sharon Andrea Benítez Ayala', role: 'asistente', journal_name: null },
-  { email: 'juan.pinerez@unisimon.edu.co', full_name: 'Juan Fernando Piñerez Pérez', role: 'asistente', journal_name: null },
-  { email: 'ronald.prieto@unisimon.edu.co', full_name: 'Ronald Prieto Pulido', role: 'editor_jefe', journal_name: 'Desarrollo Gerencial' },
-  { email: 'yurley.hernandez@unisimon.edu.co', full_name: 'Yurley Karime Hernández Peña', role: 'editor_jefe', journal_name: 'Educación y Humanismo' },
-  { email: 'paola.sanchezs@unisimon.edu.co', full_name: 'Paola Sánchez Sánchez', role: 'editor_jefe', journal_name: 'Investigación e Innovación en Ingenierías' },
-  { email: 'sandra.diaz@unisimon.edu.co', full_name: 'Sandra Viviana Díaz Rincón', role: 'editor_jefe', journal_name: 'Justicia' },
-  { email: 'wilmar.pineda@unisimon.edu.co', full_name: 'Wilmar Pineda', role: 'editor_jefe', journal_name: 'Psicogente' },
-];
+const OFFICIAL_ROSTER_PREVIEW = PUBLICACIONES_TEAM_MASTER.filter(
+  (m) => m.active && m.appRole !== 'admin'
+).map((m) => ({
+  email: m.email,
+  full_name: m.canonicalName,
+  role: m.appRole,
+  journal_name: m.journalName,
+}));
 
 export default function UsersPage() {
   const { profile } = useAuth();
@@ -319,39 +312,101 @@ export default function UsersPage() {
   }
 
   return (
-    <>
-      <div className="page-header">
-        <div className="flex items-center justify-between" style={{ flexWrap: 'wrap', gap: '12px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <Link href="/settings" className="btn btn-ghost btn-icon"><ArrowLeft size={18} /></Link>
-            <div>
-              <h2>Gestión de Usuarios y Perfiles</h2>
-              <p>
-                {users.length} cuentas activas en base de datos
-                {pendingRoster.length > 0 ? ` · ${pendingRoster.length} pendientes por activar clave` : ' · Equipo completo (16)'}
-              </p>
-            </div>
-          </div>
-          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-            <button
-              className="btn btn-secondary"
-              onClick={() => {
-                setProvisionError('');
-                setProvisionResults(null);
-                setShowProvisionModal(true);
-              }}
-              style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
-            >
-              <Sparkles size={16} color="var(--primary)" /> Configurar Equipo Oficial (16)
-            </button>
-            <button className="btn btn-primary" onClick={openCreate}>
-              <Plus size={18} /> Nuevo Usuario
-            </button>
-          </div>
+    <div className="page-container">
+      <div
+        style={{
+          background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
+          borderRadius: '20px',
+          padding: '26px 32px',
+          color: 'white',
+          marginBottom: '22px',
+          boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '20px',
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+      >
+        <div style={{ zIndex: 1, maxWidth: '640px' }}>
+          <Link
+            href="/settings"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              background: 'rgba(255,255,255,0.16)',
+              padding: '5px 13px',
+              borderRadius: '30px',
+              fontSize: '11.5px',
+              fontWeight: 700,
+              color: 'white',
+              textDecoration: 'none',
+              marginBottom: '12px',
+              border: '1px solid rgba(255,255,255,0.26)',
+            }}
+          >
+            <ArrowLeft size={14} /> VOLVER A CONFIGURACIÓN GENERAL
+          </Link>
+          <h1 style={{ fontSize: '28px', fontWeight: 800, margin: '0 0 6px 0', lineHeight: 1.2 }}>
+            Gestión de Usuarios, Roles y Perfiles RBAC
+          </h1>
+          <p style={{ fontSize: '13.5px', color: 'rgba(255,255,255,0.9)', margin: 0, lineHeight: 1.5 }}>
+            {users.length} cuentas activas en base de datos
+            {pendingRoster.length > 0 ? ` · ${pendingRoster.length} pendientes por activar clave` : ' · Equipo oficial completo'}
+          </p>
+        </div>
+
+        <div style={{ zIndex: 1, display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={() => {
+              setProvisionError('');
+              setProvisionResults(null);
+              setShowProvisionModal(true);
+            }}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '10px 15px',
+              borderRadius: '10px',
+              background: 'rgba(255,255,255,0.16)',
+              border: '1px solid rgba(255,255,255,0.32)',
+              color: 'white',
+              fontSize: '12.5px',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            <Sparkles size={15} /> Configurar Equipo Oficial ({OFFICIAL_ROSTER_PREVIEW.length})
+          </button>
+          <button
+            type="button"
+            onClick={openCreate}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '10px 16px',
+              borderRadius: '10px',
+              border: 'none',
+              background: 'white',
+              color: '#065F46',
+              fontSize: '13px',
+              fontWeight: 800,
+              cursor: 'pointer',
+              boxShadow: '0 4px 14px rgba(0,0,0,0.14)',
+            }}
+          >
+            <Plus size={17} /> Nuevo Usuario
+          </button>
         </div>
       </div>
 
-      <div className="page-content">
+      <div>
         {hasServiceKey === false && (
           <div style={{
             display: 'flex', alignItems: 'flex-start', gap: '12px',
@@ -635,7 +690,7 @@ export default function UsersPage() {
         <div className="modal-overlay" onClick={() => !provisioning && setShowProvisionModal(false)}>
           <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: '680px' }}>
             <div className="modal-header">
-              <h3>⚡ Configurar Equipo Oficial (16 Perfiles)</h3>
+              <h3>⚡ Configurar Equipo Oficial ({OFFICIAL_ROSTER_PREVIEW.length} Perfiles)</h3>
               <button className="btn btn-ghost btn-icon" onClick={() => !provisioning && setShowProvisionModal(false)}><X size={18} /></button>
             </div>
             <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -732,12 +787,12 @@ export default function UsersPage() {
                 Cerrar
               </button>
               <button className="btn btn-primary" onClick={handleProvisionTeam} disabled={provisioning}>
-                {provisioning ? 'Sincronizando cuentas...' : 'Sincronizar los 15 Usuarios'}
+                {provisioning ? 'Sincronizando cuentas...' : `Sincronizar los ${OFFICIAL_ROSTER_PREVIEW.length} Usuarios`}
               </button>
             </div>
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }

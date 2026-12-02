@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
-import { getArticlesServiceClient, ARTICLES_BUCKET } from '@/lib/articlesCloudStore';
+import { getArticlesServiceClient } from '@/lib/articlesCloudStore';
 import { elsevierFetchJson } from '@/lib/liveDataEngine';
 import { cleanDigits } from '@/lib/docentesRelationalEngine';
 
@@ -91,19 +91,27 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const cacheKey = `state/scopus_author_pubs/${scopusIds.sort().join('_')}.json`;
+    const authorKey = scopusIds.slice().sort().join('_');
 
     if (!forceRefresh) {
-      const { data: cachedBlob, error } = await admin.storage.from(ARTICLES_BUCKET).download(cacheKey);
-      if (!error && cachedBlob) {
-        try {
-          const cached = JSON.parse(await cachedBlob.text());
-          const ageMs = Date.now() - new Date(cached.syncedAt || 0).getTime();
-          if (cached && Array.isArray(cached.publications) && ageMs < CACHE_TTL_MS) {
-            return NextResponse.json({ ...cached, fromCache: true });
-          }
-        } catch {
-          // Ignore corrupt cache
+      const { data: pgCached } = await admin
+        .from('researcher_scopus_cache')
+        .select('*')
+        .eq('author_ids_key', authorKey)
+        .maybeSingle();
+      if (pgCached && Array.isArray(pgCached.publications)) {
+        const ageMs = Date.now() - new Date(pgCached.synced_at || 0).getTime();
+        if (ageMs < CACHE_TTL_MS) {
+          return NextResponse.json({
+            found: true,
+            docenteName: pgCached.docente_name || docente.name,
+            scopusIds: pgCached.scopus_ids || scopusIds,
+            syncedAt: pgCached.synced_at,
+            totalResults: Number(pgCached.total_results || pgCached.publications.length),
+            totalCitations: Number(pgCached.total_citations || 0),
+            publications: pgCached.publications,
+            fromCache: true,
+          });
         }
       }
     }
@@ -168,10 +176,18 @@ export async function GET(req: NextRequest) {
     };
 
     if (publications.length > 0) {
-      await admin.storage.from(ARTICLES_BUCKET).upload(
-        cacheKey,
-        Buffer.from(JSON.stringify(payload, null, 2), 'utf8'),
-        { contentType: 'application/json', upsert: true }
+      await admin.from('researcher_scopus_cache').upsert(
+        {
+          author_ids_key: authorKey,
+          researcher_id: docente.id || null,
+          docente_name: docente.name,
+          scopus_ids: scopusIds,
+          total_results: payload.totalResults,
+          total_citations: payload.totalCitations,
+          publications: payload.publications,
+          synced_at: payload.syncedAt,
+        },
+        { onConflict: 'author_ids_key' }
       );
     }
 

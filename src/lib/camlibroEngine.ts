@@ -1,9 +1,16 @@
-import { getArticlesServiceClient, ARTICLES_BUCKET } from './articlesCloudStore';
+import { getArticlesServiceClient } from './articlesCloudStore';
+import { fetchAllPgRows } from './docentesRelationalEngine';
 import { getScimagoStatusSummary } from './liveDataEngine';
 import { loadGoogleScholarCloudStore } from './googleScholarEngine';
 import { loadOjsEditorialStatsStore, loadScientiGroupsMetaStore } from './ojsAndScientiEngines';
 
-export const CAMLIBRO_STORE_PATH = 'state/camlibro_isbn_master.json';
+async function loadAllCamlibroRecordsFromPg(): Promise<Array<Record<string, string>>> {
+  const admin = getArticlesServiceClient();
+  const rows = await fetchAllPgRows<any>(admin, 'camlibro_isbn_records', 'raw_record');
+  return rows
+    .map((r) => (r.raw_record && typeof r.raw_record === 'object' ? (r.raw_record as Record<string, string>) : null))
+    .filter(Boolean) as Array<Record<string, string>>;
+}
 
 export interface CamlibroPairedExample {
   bookId: string;
@@ -257,10 +264,42 @@ export async function importCamlibroCsvAndSync(csvContent: string): Promise<Caml
     records,
   };
 
-  await admin.storage.from(ARTICLES_BUCKET).upload(
-    CAMLIBRO_STORE_PATH,
-    Buffer.from(JSON.stringify(masterPayload), 'utf8'),
-    { contentType: 'application/json', upsert: true }
+  const camRowsByIsbn = new Map<string, any>();
+  for (const r of records) {
+    const clean = normIsbn(r.ISBN);
+    if (!clean) continue;
+    const reqDate = r['Fecha Solicitud'] || r['Fecha'] || null;
+    const yrMatch = String(reqDate || '').match(/\b(19|20)\d{2}\b/);
+    camRowsByIsbn.set(clean, {
+      isbn_clean: clean,
+      isbn_raw: r.ISBN || clean,
+      title: r['Título'] || r['Titulo'] || null,
+      format_medium: r['Sustrato'] || r['Formato'] || null,
+      request_date: reqDate,
+      year_registered: yrMatch ? parseInt(yrMatch[0], 10) : null,
+      authors_raw: r['Autores'] || r['Colaboradores'] || null,
+      raw_record: r,
+      updated_at: updatedAt,
+    });
+  }
+  const camRows = Array.from(camRowsByIsbn.values());
+  for (let i = 0; i < camRows.length; i += 200) {
+    const { error } = await admin.from('camlibro_isbn_records').upsert(camRows.slice(i, i + 200), { onConflict: 'isbn_clean' });
+    if (error) throw new Error(`Error guardando camlibro_isbn_records: ${error.message}`);
+  }
+  await admin.from('camlibro_sync_meta').upsert(
+    {
+      id: 'current',
+      source: masterPayload.source,
+      total_records: camRows.length,
+      direct_isbn_matches: directIsbnMatches,
+      sibling_paired_count: siblingPairedCount,
+      enriched_books_count: enrichedBooksCount,
+      unmatched_count: unmatchedCount,
+      paired_examples: pairedExamples.slice(0, 50),
+      updated_at: updatedAt,
+    },
+    { onConflict: 'id' }
   );
 
   return {
@@ -277,8 +316,8 @@ export async function importCamlibroCsvAndSync(csvContent: string): Promise<Caml
 
 export async function getCamlibroStatusSummary() {
   const admin = getArticlesServiceClient();
-  const { data: blob, error } = await admin.storage.from(ARTICLES_BUCKET).download(CAMLIBRO_STORE_PATH);
-  if (error || !blob) {
+  const { data: meta, error } = await admin.from('camlibro_sync_meta').select('*').eq('id', 'current').maybeSingle();
+  if (error || !meta || Number(meta.total_records || 0) === 0) {
     return {
       loaded: false,
       updatedAt: null,
@@ -287,36 +326,25 @@ export async function getCamlibroStatusSummary() {
       siblingPairedCount: 0,
     };
   }
-  try {
-    const parsed = JSON.parse(await blob.text());
-    return {
-      loaded: true,
-      updatedAt: parsed.updatedAt || null,
-      totalRecords: Number(parsed.totalRecords || parsed.records?.length || 0),
-      directIsbnMatches: Number(parsed.directIsbnMatches || parsed.matchedInBooks || 0),
-      siblingPairedCount: Number(parsed.siblingPairedCount || 0),
-      enrichedBooksCount: Number(parsed.enrichedBooksCount || 0),
-    };
-  } catch {
-    return {
-      loaded: false,
-      updatedAt: null,
-      totalRecords: 0,
-      directIsbnMatches: 0,
-      siblingPairedCount: 0,
-    };
-  }
+  return {
+    loaded: true,
+    updatedAt: meta.updated_at || null,
+    totalRecords: Number(meta.total_records || 0),
+    directIsbnMatches: Number(meta.direct_isbn_matches || 0),
+    siblingPairedCount: Number(meta.sibling_paired_count || 0),
+    enrichedBooksCount: Number(meta.enriched_books_count || 0),
+  };
 }
 
 /**
  * Devuelve el estado consolidado de las 7 bases de datos externas de PubManager
- * para el Centro de Sincronización en `/settings/sync`.
+ * para el Centro de Sincronización en `/settings/sync` (100% desde tablas PostgreSQL).
  */
 export async function getDataSyncHubStatus() {
   const admin = getArticlesServiceClient();
 
   const [
-    scopusBlobRes,
+    { data: scopusCache },
     scholarStore,
     ojsStore,
     scientiStore,
@@ -327,7 +355,7 @@ export async function getDataSyncHubStatus() {
     bothIsbnBooksRes,
     journalArticlesCountRes,
   ] = await Promise.all([
-    admin.storage.from(ARTICLES_BUCKET).download('state/scopus_live_benchmark.json'),
+    admin.from('scopus_benchmark_cache').select('*').eq('id', 'current').maybeSingle(),
     loadGoogleScholarCloudStore(),
     loadOjsEditorialStatsStore(),
     loadScientiGroupsMetaStore(),
@@ -342,14 +370,11 @@ export async function getDataSyncHubStatus() {
   let scopusUpdatedAt: string | null = null;
   let scopusTotalDocs = 0;
   let scopusCurrentYearDocs = 0;
-  if (!scopusBlobRes.error && scopusBlobRes.data) {
-    try {
-      const sc = JSON.parse(await scopusBlobRes.data.text());
-      scopusUpdatedAt = sc.syncedAt || sc.fetchedAt || sc.updatedAt || null;
-      scopusTotalDocs = Number(sc.totalAllActiveYears || sc.totalScopus2020_2026 || 0);
-      const yr = String(new Date().getFullYear());
-      scopusCurrentYearDocs = Number(sc.yearlyScopusTotals?.[yr] || 0);
-    } catch { }
+  if (scopusCache) {
+    scopusUpdatedAt = scopusCache.synced_at || null;
+    scopusTotalDocs = Number(scopusCache.total_all_years || scopusCache.total_2020_2026 || 0);
+    const yr = String(new Date().getFullYear());
+    scopusCurrentYearDocs = Number((scopusCache.yearly_totals as any)?.[yr] || 0);
   }
 
   const ojsEntries = Object.values(ojsStore || {}) as any[];
@@ -577,13 +602,10 @@ export interface BookCollaboratorAuditItem {
 
 export async function auditCamlibroCollaboratorsLive() {
   const admin = getArticlesServiceClient();
-  const { data: blob, error: blobErr } = await admin.storage.from(ARTICLES_BUCKET).download(CAMLIBRO_STORE_PATH);
-  if (blobErr || !blob) {
-    throw new Error('Aún no existe state/camlibro_isbn_master.json en la nube. Sube primero Libros ISBN.csv.');
+  const records = await loadAllCamlibroRecordsFromPg();
+  if (records.length === 0) {
+    throw new Error('Aún no existen registros en la tabla camlibro_isbn_records. Sube primero Libros ISBN.csv.');
   }
-
-  const parsedMaster = JSON.parse(await blob.text());
-  const records: Array<Record<string, string>> = Array.isArray(parsedMaster.records) ? parsedMaster.records : [];
 
   const camByIsbn = new Map<string, Record<string, string>>();
   for (const r of records) {
@@ -838,9 +860,11 @@ export async function auditCamlibroCollaboratorsLive() {
     roleDiff: items.filter((i) => i.status === 'role_diff').length,
   };
 
+  const { data: camMeta } = await admin.from('camlibro_sync_meta').select('updated_at').eq('id', 'current').maybeSingle();
+
   return {
     auditedAt: new Date().toISOString(),
-    camlibroUpdatedAt: parsedMaster.updatedAt || null,
+    camlibroUpdatedAt: camMeta?.updated_at || null,
     counts,
     items,
   };
@@ -1279,17 +1303,14 @@ function groupPendingWorksFromMaster(
 
 export async function listUnimportedCamlibroWorks() {
   const admin = getArticlesServiceClient();
-  const [{ data: blob, error: bErr }, { data: allBooks }] = await Promise.all([
-    admin.storage.from(ARTICLES_BUCKET).download(CAMLIBRO_STORE_PATH),
+  const [records, { data: allBooks }] = await Promise.all([
+    loadAllCamlibroRecordsFromPg(),
     admin.from('books').select('id, title, isbn_digital, isbn_print'),
   ]);
 
-  if (bErr || !blob) {
+  if (records.length === 0) {
     return { totalPending: 0, recent2020PlusCount: 0, works: [] as PendingCamlibroWork[] };
   }
-
-  const parsed = JSON.parse(await blob.text());
-  const records: Array<Record<string, string>> = Array.isArray(parsed.records) ? parsed.records : [];
 
   const existingIsbns = new Set<string>();
   const existingTitles = new Set<string>();
@@ -1319,16 +1340,13 @@ export async function importSelectedCamlibroWorks(workKeys: string[]) {
   }
 
   const admin = getArticlesServiceClient();
-  const [{ data: blob, error: bErr }, { data: allBooks }] = await Promise.all([
-    admin.storage.from(ARTICLES_BUCKET).download(CAMLIBRO_STORE_PATH),
+  const [records, { data: allBooks }] = await Promise.all([
+    loadAllCamlibroRecordsFromPg(),
     admin.from('books').select('id, title, isbn_digital, isbn_print'),
   ]);
-  if (bErr || !blob) {
-    throw new Error('No se encontró el respaldo maestro de Cámara del Libro en Supabase.');
+  if (records.length === 0) {
+    throw new Error('No se encontraron registros maestros de Cámara del Libro en PostgreSQL.');
   }
-
-  const parsed = JSON.parse(await blob.text());
-  const records: Array<Record<string, string>> = Array.isArray(parsed.records) ? parsed.records : [];
 
   const existingIsbns = new Set<string>();
   const existingTitles = new Set<string>();

@@ -512,8 +512,7 @@ export async function extractRenderedCertificateStructure(
       linebreaks: true,
       nullGetter: () => '',
     });
-    doc.setData(data);
-    doc.render();
+    doc.render(data);
 
     injectBongaLinkIfMissing(doc.getZip(), data.url_bonga || data.enlace_repositorio);
     injectChaptersTableIfMissing(doc.getZip(), rawTemplateXml, data.capitulos);
@@ -609,11 +608,13 @@ export async function extractRenderedCertificateStructure(
       data.verification_code ||
       generateVerificationCode(Number(data.anio_expedicion) || new Date().getFullYear());
 
+    const browserOrigin =
+      typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
     const origin =
       baseOrigin ||
-      (typeof window !== 'undefined' && window.location?.origin
-        ? window.location.origin
-        : 'https://pubmanager.unisimon.edu.co');
+      (process.env.NEXT_PUBLIC_APP_URL && (!browserOrigin || browserOrigin.includes('localhost') || browserOrigin.includes('127.0.0.1'))
+        ? process.env.NEXT_PUBLIC_APP_URL
+        : browserOrigin || process.env.NEXT_PUBLIC_APP_URL || 'https://pubmanager-unisimon.vercel.app');
 
     const verificationUrl = `${origin.replace(/\/$/, '')}/verificar/${encodeURIComponent(verificationCode)}`;
     const qrDataUrl = await QRCode.toDataURL(verificationUrl, {
@@ -989,8 +990,7 @@ export async function generateCertificate(
       nullGetter: () => '',
     });
 
-    doc.setData(data);
-    doc.render();
+    doc.render(data);
 
     injectBongaLinkIfMissing(doc.getZip(), data.url_bonga || data.enlace_repositorio);
     injectChaptersTableIfMissing(doc.getZip(), rawTemplateXml, data.capitulos);
@@ -999,11 +999,13 @@ export async function generateCertificate(
       data.verification_code ||
       generateVerificationCode(Number(data.anio_expedicion) || new Date().getFullYear());
 
+    const browserOrigin =
+      typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
     const origin =
       options?.baseOrigin ||
-      (typeof window !== 'undefined' && window.location?.origin
-        ? window.location.origin
-        : 'https://pubmanager.unisimon.edu.co');
+      (process.env.NEXT_PUBLIC_APP_URL && (!browserOrigin || browserOrigin.includes('localhost') || browserOrigin.includes('127.0.0.1'))
+        ? process.env.NEXT_PUBLIC_APP_URL
+        : browserOrigin || process.env.NEXT_PUBLIC_APP_URL || 'https://pubmanager-unisimon.vercel.app');
 
     const verificationUrl = `${origin.replace(/\/$/, '')}/verificar/${encodeURIComponent(verificationCode)}`;
     const certNum = consecutiveNumber ?? data.consecutive_number ?? 'S/N';

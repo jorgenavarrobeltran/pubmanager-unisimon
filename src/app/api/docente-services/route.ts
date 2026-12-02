@@ -58,7 +58,7 @@ export async function GET(req: NextRequest) {
     const campus: 'Barranquilla' | 'Cúcuta' = matchedDocente?.campus === 'Cúcuta' ? 'Cúcuta' : 'Barranquilla';
     const assigned = resolveAssignedProfessional(faculty, campus);
 
-    const [articlesStore, mentoringRes, certsRes] = await Promise.all([
+    const [articlesStore, mentoringRes, certsRes, bookSubsRes] = await Promise.all([
       loadArticlesStore(),
       admin
         .from('mentoring_sessions')
@@ -67,6 +67,10 @@ export async function GET(req: NextRequest) {
       admin
         .from('certificates')
         .select('id, consecutive_number, certificate_type, recipient_name, recipient_cedula, title_reference, status, issue_date, file_url, created_at')
+        .order('created_at', { ascending: false }),
+      admin
+        .from('book_submissions')
+        .select('*')
         .order('created_at', { ascending: false }),
     ]);
 
@@ -90,6 +94,12 @@ export async function GET(req: NextRequest) {
         (fullName && normKey(c.recipient_name).includes(normKey(fullName)))
     );
 
+    const myBookSubmissions = (bookSubsRes.data || []).filter(
+      (b: any) =>
+        (docId && String(b.researcher_doc_id || '').replace(/\D/g, '') === docId.replace(/\D/g, '')) ||
+        (fullName && normKey(b.researcher_name) === normKey(fullName))
+    );
+
     return NextResponse.json({
       docente: {
         docId,
@@ -109,6 +119,7 @@ export async function GET(req: NextRequest) {
       articles: myArticles,
       mentoring: myMentoring,
       certificates: myCertificates,
+      bookSubmissions: myBookSubmissions,
     });
   } catch (err: any) {
     console.error('[GET /api/docente-services] Error:', err);
@@ -183,11 +194,85 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: `No se pudo registrar la mentoría: ${error.message}` }, { status: 500 });
       }
 
+      const { emitInstitutionalNotification } = await import('@/lib/notificationsEngine');
+      await emitInstitutionalNotification({
+        recipientEmail: assigned.professionalEmail,
+        recipientRole: 'admin',
+        category: 'mentorias',
+        severity: 'info',
+        title: `🤝 Nueva Solicitud de Mentoría — ${researcherName}`,
+        message: `${researcherName} (${faculty}) agendó mentoría sobre "${topic}" para el ${preferredDate}.`,
+        actionUrl: '/mentorias',
+        entityCode: `MEN-${preferredDate}`,
+        actorName: researcherName,
+        actorEmail: researcherEmail,
+      });
+
       return NextResponse.json({
         ok: true,
         session: inserted,
         assignedMentor: assigned.professionalName,
         assignedEmail: assigned.professionalEmail,
+      });
+    }
+
+    if (body.action === 'submit_book_proposal') {
+      const proposedTitle = String(body.proposedTitle || '').trim();
+      if (!proposedTitle) {
+        return NextResponse.json({ error: 'El título propuesto de la obra es obligatorio.' }, { status: 400 });
+      }
+      const researcherName = String(body.researcherName || user.user_metadata?.full_name || '').trim();
+      const docId = cleanDigits(String(body.docId || user.user_metadata?.doc_id || ''));
+      const faculty = normalizeUnisimonFaculty(
+        String(body.faculty || user.user_metadata?.canonical_faculty || 'Ciencias Jurídicas y Sociales')
+      );
+      const code = `LIB-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}`;
+
+      const { data: insertedSub, error } = await admin
+        .from('book_submissions')
+        .insert({
+          submission_code: code,
+          researcher_doc_id: docId || null,
+          researcher_name: researcherName || 'Investigador Unisimón',
+          researcher_email: body.researcherEmail || user.email || null,
+          faculty_name: faculty,
+          research_group: body.researchGroup || null,
+          project_name: body.projectName || null,
+          submission_type: body.submissionType || 'libro_investigacion',
+          proposed_title: proposedTitle,
+          synopsis: body.synopsis || null,
+          coauthors: body.coauthors || null,
+          estimated_pages: body.estimatedPages ? Number(body.estimatedPages) : null,
+          manuscript_url: body.manuscriptUrl || null,
+          endorsement_letter_url: body.endorsementLetterUrl || null,
+          compilatio_pct: body.compilatioPct ? Number(body.compilatioPct) : null,
+          status: 'radicado',
+          assigned_editor_email: 'yessica.munoz@unisimon.edu.co',
+        })
+        .select('*')
+        .single();
+
+      if (error) {
+        return NextResponse.json({ error: `No se pudo radicar la obra: ${error.message}` }, { status: 500 });
+      }
+
+      const { emitInstitutionalNotification } = await import('@/lib/notificationsEngine');
+      await emitInstitutionalNotification({
+        recipientEmail: 'yessica.munoz@unisimon.edu.co',
+        recipientRole: 'admin',
+        category: 'libros',
+        severity: 'info',
+        title: `📚 Nueva Postulación de Obra (${code}) — Sello Editorial`,
+        message: `${researcherName} (${faculty}) postuló la obra "${proposedTitle}". Lista para revisión técnica OMP.`,
+        actionUrl: '/books',
+        entityCode: code,
+        actorName: researcherName,
+        actorEmail: body.researcherEmail || user.email || null,
+      });
+
+      return NextResponse.json({
+        ok: true,
+        submission: insertedSub,
       });
     }
 

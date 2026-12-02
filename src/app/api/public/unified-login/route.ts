@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { normalizeUnisimonFaculty } from '@/lib/unisimonFaculties';
+import { listAllAuthUsers, toDbSafeProfileRole } from '@/lib/serverCallerAuth';
 import {
   PUBLICACIONES_TEAM_MASTER,
   OFFICIAL_FACULTY_ACCOUNTS,
@@ -34,11 +35,16 @@ function toAuthSafePassword(rawPwd: string): string {
 async function loadTeamCredentialOverrides(adminClient: any): Promise<Record<string, { cedula?: string; accessCode?: string }>> {
   if (!adminClient) return {};
   try {
-    const { data, error } = await adminClient.storage
-      .from('articles_files')
-      .download('state/team_credentials_overrides.json');
-    if (error || !data) return {};
-    return JSON.parse(await data.text());
+    const { data: rows, error } = await adminClient.from('team_credential_overrides').select('*');
+    if (error || !rows) return {};
+    const out: Record<string, { cedula?: string; accessCode?: string }> = {};
+    for (const r of rows) {
+      out[r.target_id] = {
+        ...(r.cedula ? { cedula: r.cedula } : {}),
+        ...(r.access_code ? { accessCode: r.access_code } : {}),
+      };
+    }
+    return out;
   } catch {
     return {};
   }
@@ -97,8 +103,8 @@ export async function POST(req: NextRequest) {
       // First-time provision or default access code match (when custom password hasn't been changed)
       if (adminClient && (rawPassword === expectedCode || rawPassword.toLowerCase() === matchedFaculty.username)) {
         const safePwd = toAuthSafePassword(rawPassword);
-        const { data: listData } = await adminClient.auth.admin.listUsers({ page: 1, perPage: 500 });
-        const existing = (listData?.users || []).find(
+        const allUsers = await listAllAuthUsers(adminClient);
+        const existing = allUsers.find(
           (u: any) => (u.email || '').toLowerCase() === matchedFaculty!.email.toLowerCase()
         );
         if (!existing) {
@@ -122,9 +128,6 @@ export async function POST(req: NextRequest) {
                 email: matchedFaculty.email,
                 full_name: `Decanatura / Dirección — ${matchedFaculty.facultyName}`,
                 role: 'director',
-                app_role: 'decano_facultad',
-                doc_id: expectedCode,
-                canonical_faculty: matchedFaculty.facultyName,
                 active: true,
               },
               { onConflict: 'id' }
@@ -190,33 +193,61 @@ export async function POST(req: NextRequest) {
       // Allow first-time login with verified Cédula if user has not manually set a custom password yet
       if (adminClient && effCedula && rawPassword === effCedula) {
         const safePwd = toAuthSafePassword(effCedula);
-        const { data: listData } = await adminClient.auth.admin.listUsers({ page: 1, perPage: 500 });
-        const existing = (listData?.users || []).find(
+        const dbSafeRole = toDbSafeProfileRole(matchedTeam.appRole);
+        const allUsers = await listAllAuthUsers(adminClient);
+        const existing = allUsers.find(
           (u: any) => (u.email || '').toLowerCase() === matchedTeam!.email.toLowerCase()
         );
-        if (existing && !existing.user_metadata?.custom_password_changed) {
+        if (!existing) {
+          const { data: created } = await adminClient.auth.admin.createUser({
+            email: matchedTeam.email,
+            password: safePwd,
+            email_confirm: true,
+            user_metadata: {
+              full_name: matchedTeam.canonicalName,
+              role: dbSafeRole,
+              app_role: matchedTeam.appRole,
+              doc_id: effCedula,
+              username: matchedTeam.username,
+            },
+          });
+          if (created?.user) {
+            await adminClient.from('user_profiles').upsert(
+              {
+                id: created.user.id,
+                email: matchedTeam.email,
+                full_name: matchedTeam.canonicalName,
+                role: dbSafeRole,
+                active: true,
+              },
+              { onConflict: 'id' }
+            );
+          }
+        } else if (!existing.user_metadata?.custom_password_changed) {
           await adminClient.auth.admin.updateUserById(existing.id, {
             password: safePwd,
             email_confirm: true,
             user_metadata: {
               ...(existing.user_metadata || {}),
+              role: dbSafeRole,
+              app_role: matchedTeam.appRole,
               doc_id: effCedula,
             },
           });
-          const { data: retryOk } = await anonClient.auth.signInWithPassword({
-            email: matchedTeam.email,
-            password: safePwd,
+        }
+        const { data: retryOk } = await anonClient.auth.signInWithPassword({
+          email: matchedTeam.email,
+          password: safePwd,
+        });
+        if (retryOk?.user) {
+          return NextResponse.json({
+            ok: true,
+            resolvedEmail: matchedTeam.email,
+            authPassword: safePwd,
+            redirectTo: matchedTeam.appRole === 'admin' ? '/team' : '/mi-panel',
+            accountKind: 'equipo',
+            displayName: matchedTeam.canonicalName,
           });
-          if (retryOk?.user) {
-            return NextResponse.json({
-              ok: true,
-              resolvedEmail: matchedTeam.email,
-              authPassword: safePwd,
-              redirectTo: matchedTeam.appRole === 'admin' ? '/team' : '/mi-panel',
-              accountKind: 'equipo',
-              displayName: matchedTeam.canonicalName,
-            });
-          }
         }
       }
 
@@ -306,8 +337,8 @@ export async function POST(req: NextRequest) {
 
         let userId = created?.user?.id || null;
         if (createErr && !userId) {
-          const { data: listData } = await adminClient.auth.admin.listUsers({ page: 1, perPage: 1000 });
-          const existing = (listData?.users || []).find(
+          const allUsers = await listAllAuthUsers(adminClient);
+          const existing = allUsers.find(
             (u: any) => (u.email || '').toLowerCase() === loginEmail
           );
           if (existing && !existing.user_metadata?.custom_password_changed) {
@@ -334,9 +365,6 @@ export async function POST(req: NextRequest) {
               email: loginEmail,
               full_name: matchedDocente.name,
               role: 'asistente',
-              app_role: 'investigador',
-              doc_id: cleanDocId,
-              canonical_faculty: matchedDocente.faculty,
               active: true,
             },
             { onConflict: 'id' }

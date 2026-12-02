@@ -41,7 +41,7 @@ export default function PortalInvestigadorPage() {
                 Portal de Trazabilidad de Artículos, Servicios Editoriales y Reporte de Producción
               </h1>
               <p style={{ margin: 0, fontSize: '13.5px', opacity: 0.92, lineHeight: 1.55 }}>
-                Registre su artículo una sola vez y gestione sin datos redundantes: Verificación de Revistas Depredadoras, Revisión de Similitud (iThenticate), Traducción ENAGO, Pago APC y Notificación de Artículos Indexados para cumplimiento de metas.
+                Registre su artículo una sola vez y gestione sin datos redundantes: Verificación de Revistas Depredadoras, Revisión de Similitud (Compilatio Magister+), Traducción ENAGO, Pago APC y Notificación de Artículos Indexados para cumplimiento de metas.
               </p>
             </div>
 

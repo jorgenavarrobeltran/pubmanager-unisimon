@@ -27,6 +27,8 @@ import {
   Sparkles,
   KeyRound,
   UserCheck,
+  Globe,
+  Search,
   X,
   Check,
 } from 'lucide-react';
@@ -65,6 +67,7 @@ const iconMap: Record<string, React.ComponentType<{ size?: number }>> = {
   ShieldCheck,
   Sparkles,
   UserCheck,
+  Globe,
 };
 
 // Menú explícito exclusivo para Docentes Investigadores (muestra TODOS los 7 servicios posibles con 1 clic)
@@ -80,6 +83,7 @@ const DOCENTE_NAV_ITEMS = [
   { key: 'doc-publicacion', label: 'Notificar Publicación', icon: 'Megaphone', href: '/solicitar?servicio=publicacion' },
   { key: 'doc-mentoria', label: 'Agendar Mentoría', icon: 'Handshake', href: '/solicitar?servicio=mentoria' },
   { key: 'doc-revista', label: 'Evaluar Revista', icon: 'ShieldCheck', href: '/solicitar?servicio=revista' },
+  { key: 'doc-libro', label: 'Postular Libro / Cap.', icon: 'Library', href: '/solicitar?servicio=libro' },
   { key: 'doc-certificado', label: 'Solicitar Certificado', icon: 'Award', href: '/solicitar-certificado' },
 ];
 
@@ -95,11 +99,11 @@ const NAV_ITEMS = [
   { key: 'journals', label: 'Revistas', icon: 'BookOpen', href: '/journals', module: 'journals' },
 
   { section: 'Artículos y Apoyos' },
-  { key: 'solicitar', label: 'Ventanilla Servicios Docente', icon: 'Sparkles', href: '/solicitar', module: 'solicitar' },
-  { key: 'articulos', label: 'Trazabilidad Artículos', icon: 'GitBranch', href: '/articulos', module: 'articulos' },
-  { key: 'similitud', label: 'Similitud (Compilatio)', icon: 'FileSearch', href: '/similitud', module: 'similitud' },
+  { key: 'articulos', label: 'Expedientes Artículos', icon: 'GitBranch', href: '/articulos', module: 'articulos' },
+  { key: 'similitud', label: 'Similitud Compilatio', icon: 'FileSearch', href: '/similitud', module: 'similitud' },
   { key: 'traducciones', label: 'Traducciones', icon: 'Languages', href: '/traducciones', module: 'traducciones' },
   { key: 'apc', label: 'Pagos APC', icon: 'Receipt', href: '/apc', module: 'apc' },
+  { key: 'scopus', label: 'Producción Scopus', icon: 'Globe', href: '/scopus', module: 'scopus' },
 
   { section: 'Formación y Acompañamiento' },
   { key: 'mentorias', label: 'Mentorías', icon: 'Handshake', href: '/mentorias', module: 'mentorias' },
@@ -107,6 +111,7 @@ const NAV_ITEMS = [
   { key: 'editors-school', label: 'Escuela de Editores', icon: 'GraduationCap', href: '/editors-school', module: 'editors-school' },
 
   { section: 'Administración y Avales' },
+  { key: 'aprobaciones', label: 'Firmas y VoBo Rápido', icon: 'ShieldCheck', href: '/aprobaciones', module: 'aprobaciones', badge: '1-Clic' },
   { key: 'solicitar-certificado', label: 'Solicitar Certificado', icon: 'Award', href: '/solicitar-certificado', module: 'solicitar-certificado' },
   { key: 'certificates', label: 'Certificados (Gestión)', icon: 'Award', href: '/certificates', module: 'certificates' },
   { key: 'finances', label: 'Finanzas', icon: 'DollarSign', href: '/finances', module: 'finances' },
@@ -115,7 +120,6 @@ const NAV_ITEMS = [
 
   { section: 'Analítica y Sistema' },
   { key: 'docentes', label: 'Docentes 360° (Gastos)', icon: 'Users', href: '/docentes', module: 'docentes', badge: '360°' },
-  { key: 'boletin', label: 'Boletín Editorial 2026', icon: 'BookOpen', href: '/boletin', module: 'reports', badge: 'N.º 1' },
   { key: 'reports', label: 'Informes', icon: 'BarChart3', href: '/reports', module: 'reports' },
   { key: 'settings', label: 'Configuración', icon: 'Settings', href: '/settings', module: 'settings' },
 ];
@@ -232,6 +236,45 @@ export default function Sidebar() {
             <h1>PubManager</h1>
             <span>Universidad Simón Bolívar</span>
           </div>
+        </div>
+
+        <div style={{ padding: '6px 12px 10px' }}>
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('open-command-palette'))}
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+              padding: '8px 11px',
+              borderRadius: '10px',
+              border: '1px solid rgba(255,255,255,0.16)',
+              background: 'rgba(255,255,255,0.08)',
+              color: 'rgba(255,255,255,0.86)',
+              fontSize: '12.5px',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
+              <Search size={14} /> Buscar en todo...
+            </span>
+            <kbd
+              style={{
+                padding: '1px 6px',
+                borderRadius: '5px',
+                background: 'rgba(0,0,0,0.28)',
+                border: '1px solid rgba(255,255,255,0.18)',
+                fontSize: '10px',
+                fontWeight: 800,
+                color: 'rgba(255,255,255,0.9)',
+              }}
+            >
+              Ctrl+K
+            </kbd>
+          </button>
         </div>
 
         <nav className="sidebar-nav">

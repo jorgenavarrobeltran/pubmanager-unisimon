@@ -381,16 +381,16 @@ export default function TraduccionesPage() {
   const ledgerPages = Math.max(1, Math.ceil(ledgerRows.length / LEDGER_SIZE));
   const ledgerPageRows = ledgerRows.slice((ledgerPage - 1) * LEDGER_SIZE, ledgerPage * LEDGER_SIZE);
 
-  /* ----- Period stats ----- */
+  /* ----- Period & Filter stats (reactive to year + faculty + service + quartile + search) ----- */
   const stats = useMemo(() => {
-    const active = yearOrders.filter(o => o.status !== 'Cancelado');
+    const active = filteredOrders.filter(o => o.status !== 'Cancelado');
     const totalUSD = active.reduce((a, o) => a + (o.fee_usd || 0), 0);
     const priced = active.filter(o => o.fee_usd > 0 && o.word_count);
     const pricedWords = priced.reduce((a, o) => a + (o.word_count || 0), 0);
     const pricedUSD = priced.reduce((a, o) => a + o.fee_usd, 0);
     const totalWords = active.reduce((a, o) => a + (o.word_count || 0), 0);
     const ta = active.filter(o => o.turnaround_days != null && o.turnaround_days >= 0 && o.turnaround_days < 120);
-    const inProgress = yearOrders.filter(o => o.status === 'En proceso').length;
+    const inProgress = filteredOrders.filter(o => o.status === 'En proceso').length;
     const researchers = new Set(active.map(o => (o.researcher_team ? researcherKey(o.researcher_team) : o.researcher_email)).filter(Boolean)).size;
     const withQ = active.filter(o => o.quartile);
     const highImpact = withQ.filter(o => o.quartile === 'Q1' || o.quartile === 'Q2').length;
@@ -409,7 +409,7 @@ export default function TraduccionesPage() {
       highImpactPct: withQ.length ? Math.round((highImpact / withQ.length) * 100) : 0,
       withQuartile: withQ.length,
     };
-  }, [yearOrders]);
+  }, [filteredOrders]);
 
   /* ----- Chart data ----- */
   const yearlyTrend = useMemo(() => {
@@ -493,7 +493,7 @@ export default function TraduccionesPage() {
 
   const serviceData = useMemo(() => {
     const map: Record<string, { name: string; value: number; usd: number; words: number; pricedWords: number; pricedUsd: number }> = {};
-    yearOrders.forEach(o => {
+    filteredOrders.forEach(o => {
       if (o.status === 'Cancelado') return;
       map[o.service] ??= { name: o.service, value: 0, usd: 0, words: 0, pricedWords: 0, pricedUsd: 0 };
       const m = map[o.service];
@@ -505,22 +505,22 @@ export default function TraduccionesPage() {
       color: SERVICE_COLORS[s.name] || '#94A3B8',
       centsPerWord: s.pricedWords ? Number(((s.pricedUsd / s.pricedWords) * 100).toFixed(2)) : 0,
     }));
-  }, [yearOrders]);
+  }, [filteredOrders]);
 
   const topRequesters = useMemo(() => {
     const map: Record<string, { name: string; count: number; usd: number; words: number }> = {};
-    yearOrders.forEach(o => {
+    filteredOrders.forEach(o => {
       if (o.status === 'Cancelado') return;
       const k = o.requested_by || 'Sin registrar';
       map[k] ??= { name: k, count: 0, usd: 0, words: 0 };
       map[k].count++; map[k].usd += o.fee_usd; map[k].words += o.word_count || 0;
     });
     return Object.values(map).sort((a, b) => b.count - a.count).slice(0, 8);
-  }, [yearOrders]);
+  }, [filteredOrders]);
 
   const topResearchers = useMemo(() => {
     const map: Record<string, { name: string; count: number; usd: number; q12: number; faculty: string | null }> = {};
-    yearOrders.forEach(o => {
+    filteredOrders.forEach(o => {
       if (o.status === 'Cancelado') return;
       const label = (o as any).investigador_estandarizado || o.researcher_team;
       if (!label) return;
@@ -534,29 +534,29 @@ export default function TraduccionesPage() {
       if (!m.faculty && o.facultad) m.faculty = o.facultad;
     });
     return Object.values(map).sort((a, b) => b.count - a.count || b.usd - a.usd).slice(0, 10);
-  }, [yearOrders]);
+  }, [filteredOrders]);
 
   const quartileData = useMemo(() => {
     const map: Record<string, { name: string; value: number; usd: number }> = {};
-    yearOrders.forEach(o => {
+    filteredOrders.forEach(o => {
       if (o.status === 'Cancelado' || !o.manuscript_title && !o.quartile) return;
       const k = o.quartile || 'S/C';
       map[k] ??= { name: k, value: 0, usd: 0 };
       map[k].value++; map[k].usd += o.fee_usd;
     });
     return ['Q1', 'Q2', 'Q3', 'Q4', 'S/C'].filter(k => map[k]).map(k => ({ ...map[k], color: QUARTILE_COLORS[k] }));
-  }, [yearOrders]);
+  }, [filteredOrders]);
 
   const facultyData = useMemo(() => {
     const map: Record<string, { name: string; short: string; count: number; usd: number }> = {};
-    yearOrders.forEach(o => {
+    filteredOrders.forEach(o => {
       if (o.status === 'Cancelado' || !o.facultad) return;
       const canon = normalizeUnisimonFaculty(o.facultad, '', { allowTransversal: true, fallback: o.facultad });
       map[canon] ??= { name: canon, short: canon, count: 0, usd: 0 };
       map[canon].count++; map[canon].usd += o.fee_usd;
     });
     return Object.values(map).sort((a, b) => b.count - a.count).map(f => ({ ...f, usd: Math.round(f.usd) }));
-  }, [yearOrders]);
+  }, [filteredOrders]);
 
   const balanceTimeline = useMemo(() => {
     const events: { date: string; delta: number }[] = [
@@ -692,7 +692,7 @@ export default function TraduccionesPage() {
     <div className="tr-page">
       <style>{STYLES}</style>
 
-      {/* ─── HEADER ─── */}
+      {/* ─── HEADER UNIFICADO ESMERALDA UNISIMÓN ─── */}
       <header className="tr-hero">
         <div className="tr-hero-bg"><Languages size={280} /></div>
         <div className="tr-hero-main">
@@ -738,6 +738,10 @@ export default function TraduccionesPage() {
             <option value="all">Todos los años</option>
             {availableYears.map(y => <option key={y} value={y}>{y}</option>)}
           </select>
+          <select id="filter-faculty-global" className="tr-select" value={selectedFaculty} onChange={e => setSelectedFaculty(e.target.value)}>
+            <option value="all">Todas las facultades</option>
+            {faculties.map(s => <option key={s} value={s}>{shortFaculty(s)}</option>)}
+          </select>
           <button id="btn-export-excel" className="tr-btn" onClick={handleExport}><Download size={15} /> Excel</button>
           {canEdit && (
             <>
@@ -757,23 +761,31 @@ export default function TraduccionesPage() {
         </div>
       )}
 
+      {/* ─── LIVE REACTIVE KPI STRIP (VISIBLE IN DASHBOARD & REGISTRO DE ENCARGOS) ─── */}
+      {(activeTab === 'dashboard' || activeTab === 'tabla') && (
+        <div className="tr-kpis" style={{ marginBottom: 16 }}>
+          <KpiCard color="#2563EB" icon={<FileText size={20} />} label="Encargos atendidos" value={num(stats.totalOrders)}
+            sub={<>{stats.inProgress > 0 ? `${stats.inProgress} en proceso · ` : ''}{stats.researchers} investigadores identificados</>} />
+          <KpiCard color="#059669" icon={<DollarSign size={20} />} label="Inversión selección" value={usd(stats.totalUSD)}
+            sub={`Ticket promedio ${usd(stats.avgTicket)}`} />
+          <KpiCard color="#7C3AED" icon={<Type size={20} />} label="Palabras procesadas" value={num(stats.totalWords)}
+            sub={`${num(stats.avgWords)} palabras / manuscrito`} />
+          <KpiCard color="#0891B2" icon={<TrendingUp size={20} />} label="Costo por palabra" value={`${(stats.avgCostPerWord * 100).toFixed(1)} ¢`}
+            sub="USD promedio ponderado" />
+          <KpiCard color="#EA580C" icon={<Clock size={20} />} label="Tiempo de entrega" value={`${stats.avgTurnaround} días`}
+            sub="Confirmación → entrega" />
+          <KpiCard color={lowBalance && !yearInfo ? '#DC2626' : '#0D9488'} icon={<Wallet size={20} />}
+            label={yearInfo ? `Saldo cierre ${yearInfo.y}` : 'Saldo disponible'}
+            value={usd(yearInfo ? yearInfo.closing : balance.available)}
+            sub={yearInfo
+              ? `${yearInfo.pct}% usado en ${yearInfo.y} · Recargas ${usd(yearInfo.recharged)}`
+              : <div className="tr-progress"><div style={{ width: `${Math.min(100, balance.pctUsed)}%` }} /><span>{balance.pctUsed}% utilizado</span></div>} />
+        </div>
+      )}
+
       {/* ─── DASHBOARD ─── */}
       {activeTab === 'dashboard' && (
         <div className="tr-fade">
-          <div className="tr-kpis">
-            <KpiCard color="#2563EB" icon={<FileText size={20} />} label="Encargos atendidos" value={num(stats.totalOrders)}
-              sub={<>{stats.inProgress > 0 ? `${stats.inProgress} en proceso · ` : ''}{stats.researchers} investigadores identificados</>} />
-            <KpiCard color="#059669" icon={<DollarSign size={20} />} label="Inversión del periodo" value={usd(stats.totalUSD)}
-              sub={`Ticket promedio ${usd(stats.avgTicket)}`} />
-            <KpiCard color="#7C3AED" icon={<Type size={20} />} label="Palabras procesadas" value={num(stats.totalWords)}
-              sub={`${num(stats.avgWords)} palabras / manuscrito`} />
-            <KpiCard color="#0891B2" icon={<TrendingUp size={20} />} label="Costo por palabra" value={`${(stats.avgCostPerWord * 100).toFixed(1)} ¢`}
-              sub="USD promedio ponderado" />
-            <KpiCard color="#EA580C" icon={<Clock size={20} />} label="Tiempo de entrega" value={`${stats.avgTurnaround} días`}
-              sub="Confirmación → entrega" />
-            <KpiCard color={lowBalance ? '#DC2626' : '#0D9488'} icon={<Wallet size={20} />} label="Saldo disponible" value={usd(balance.available)}
-              sub={<div className="tr-progress"><div style={{ width: `${Math.min(100, balance.pctUsed)}%` }} /><span>{balance.pctUsed}% utilizado</span></div>} />
-          </div>
 
           {monthlyTrend && (
             <section className="tr-card" style={{ marginBottom: 16 }}>
@@ -808,7 +820,7 @@ export default function TraduccionesPage() {
                 )}
               </div>
 
-              <ResponsiveContainer width="100%" height={320}>
+              <ResponsiveContainer width="100%" height={320} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
                 {monthlyView === 'estacional' ? (
                   selectedYear === 'all' ? (
                     <ComposedChart data={monthlyTrend.seasonal} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
@@ -856,7 +868,7 @@ export default function TraduccionesPage() {
             <section className="tr-card">
               <h3>Evolución anual de encargos e inversión</h3>
               <p className="tr-muted">Encargos (barras) e inversión en USD (línea) por año de confirmación</p>
-              <ResponsiveContainer width="100%" height={290}>
+              <ResponsiveContainer width="100%" height={290} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
                 <ComposedChart data={yearlyTrend} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
                   <defs>
                     <linearGradient id="trBar" x1="0" y1="0" x2="0" y2="1">
@@ -879,7 +891,7 @@ export default function TraduccionesPage() {
             <section className="tr-card">
               <h3>Distribución por tipo de servicio</h3>
               <p className="tr-muted">Número de encargos en el periodo seleccionado</p>
-              <ResponsiveContainer width="100%" height={210}>
+              <ResponsiveContainer width="100%" height={210} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
                 <PieChart>
                   <Pie data={serviceData} dataKey="value" nameKey="name" innerRadius={55} outerRadius={88} paddingAngle={3}>
                     {serviceData.map(s => <Cell key={s.name} fill={s.color} />)}
@@ -904,7 +916,7 @@ export default function TraduccionesPage() {
             <section className="tr-card">
               <h3><Users size={17} /> Gestores Unisimón con más encargos</h3>
               <p className="tr-muted">Personal que tramitó los encargos ante ENAGO</p>
-              <ResponsiveContainer width="100%" height={Math.max(220, topRequesters.length * 38)}>
+              <ResponsiveContainer width="100%" height={Math.max(220, topRequesters.length * 38)} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
                 <BarChart data={topRequesters} layout="vertical" margin={{ left: 10, right: 30 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#EEF2F7" horizontal={false} />
                   <XAxis type="number" tick={{ fontSize: 11 }} />
@@ -947,7 +959,7 @@ export default function TraduccionesPage() {
                   : 'Sin información de cuartil en este periodo'}
               </p>
               {quartileData.length > 0 && (
-                <ResponsiveContainer width="100%" height={240}>
+                <ResponsiveContainer width="100%" height={240} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
                   <BarChart data={quartileData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#EEF2F7" vertical={false} />
                     <XAxis dataKey="name" tick={{ fontSize: 12 }} />
@@ -967,7 +979,7 @@ export default function TraduccionesPage() {
               {facultyData.length === 0 ? (
                 <div className="tr-empty">Sin información de facultad en este periodo.</div>
               ) : (
-                <ResponsiveContainer width="100%" height={Math.max(220, facultyData.length * 42)}>
+                <ResponsiveContainer width="100%" height={Math.max(220, facultyData.length * 42)} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
                   <BarChart data={facultyData} layout="vertical" margin={{ left: 10, right: 30 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#EEF2F7" horizontal={false} />
                     <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
@@ -1147,7 +1159,7 @@ export default function TraduccionesPage() {
             <section className="tr-card">
               <h3>Consumo y saldo mes a mes · {yearInfo.y}</h3>
               <p className="tr-muted">Barras: valor descontado del depósito en cada mes · Línea: saldo al cierre del mes (USD)</p>
-              <ResponsiveContainer width="100%" height={320}>
+              <ResponsiveContainer width="100%" height={320} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
                 <ComposedChart data={yearInfo.monthly} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#EEF2F7" vertical={false} />
                   <XAxis dataKey="mes" tick={{ fontSize: 12 }} />
@@ -1164,7 +1176,7 @@ export default function TraduccionesPage() {
           <section className="tr-card">
             <h3>Evolución del saldo del depósito</h3>
             <p className="tr-muted">Saldo al cierre de cada mes (USD), considerando recargas y encargos descontados</p>
-            <ResponsiveContainer width="100%" height={320}>
+            <ResponsiveContainer width="100%" height={320} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
               <AreaChart data={balanceTimeline} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="trArea" x1="0" y1="0" x2="0" y2="1">
@@ -1279,7 +1291,7 @@ export default function TraduccionesPage() {
 
             <section className="tr-card">
               <h3>Consumo anual del depósito</h3>
-              <ResponsiveContainer width="100%" height={260}>
+              <ResponsiveContainer width="100%" height={260} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
                 <BarChart data={yearlyTrend}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#EEF2F7" vertical={false} />
                   <XAxis dataKey="year" tick={{ fontSize: 12 }} />
@@ -1334,6 +1346,15 @@ export default function TraduccionesPage() {
               ))}
             </div>
             {selectedOrder.notes && <div className="tr-notes"><Info size={15} /> {selectedOrder.notes}</div>}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '16px' }}>
+              <a
+                href={`/articulos?q=${encodeURIComponent(selectedOrder.assignment_number || selectedOrder.manuscript_title || '')}`}
+                className="tr-btn primary"
+                style={{ textDecoration: 'none' }}
+              >
+                Ver Historia 360° del Artículo (Similitud · ENAGO · APC · Scopus) →
+              </a>
+            </div>
           </div>
         </div>
       )}
@@ -1446,36 +1467,36 @@ export default function TraduccionesPage() {
 const STYLES = `
 .tr-page{padding:24px 32px;color:var(--text-primary,#0F172A)}
 .tr-hero{position:relative;overflow:hidden;display:flex;flex-wrap:wrap;gap:24px;align-items:center;justify-content:space-between;
-  padding:30px 32px;border-radius:22px;color:#fff;margin-bottom:22px;
-  background:radial-gradient(1200px 400px at 85% -20%,rgba(56,189,248,.45),transparent 60%),linear-gradient(135deg,#1E1B4B 0%,#3730A3 45%,#0E7490 100%);
-  box-shadow:0 16px 40px -12px rgba(55,48,163,.45)}
+  padding:28px 32px;border-radius:20px;color:#fff;margin-bottom:22px;
+  background:linear-gradient(135deg,#04391B 0%,#09843B 48%,#0E7490 100%);
+  box-shadow:0 14px 34px -10px rgba(6,78,36,.38)}
 .tr-hero-bg{position:absolute;right:-50px;top:-60px;opacity:.09;pointer-events:none;animation:trFloat 12s ease-in-out infinite}
 .tr-hero-main{z-index:1;max-width:680px}
-.tr-hero h1{font-size:31px;font-weight:800;margin:0 0 8px;line-height:1.15;letter-spacing:-.4px}
-.tr-hero p{font-size:14px;line-height:1.55;color:rgba(255,255,255,.86);margin:0}
-.tr-pill{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:30px;font-size:11.5px;font-weight:700;letter-spacing:.6px;margin-bottom:12px;
-  background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.25);backdrop-filter:blur(8px)}
-.tr-hero-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
-.tr-hero-chips span{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:5px 11px;border-radius:999px;background:rgba(15,23,42,.28);border:1px solid rgba(255,255,255,.18)}
-.tr-hero-chips span.ok{background:rgba(16,185,129,.28)}
+.tr-hero h1{font-size:29px;font-weight:800;margin:0 0 8px;line-height:1.2;letter-spacing:-.4px}
+.tr-hero p{font-size:13.5px;line-height:1.55;color:rgba(255,255,255,.9);margin:0}
+.tr-pill{display:inline-flex;align-items:center;gap:8px;padding:5px 14px;border-radius:30px;font-size:11.5px;font-weight:700;letter-spacing:.5px;margin-bottom:12px;
+  background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.26);backdrop-filter:blur(8px)}
+.tr-hero-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.tr-hero-chips span{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:5px 11px;border-radius:999px;background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.22)}
+.tr-hero-chips span.ok{background:rgba(255,255,255,.18)}
 .tr-leader{z-index:1;display:flex;gap:16px;align-items:center;min-width:320px;padding:16px 20px;border-radius:16px;
-  background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.26);backdrop-filter:blur(12px)}
-.tr-leader-avatar{width:50px;height:50px;border-radius:14px;background:#fff;color:#3730A3;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;box-shadow:0 6px 14px rgba(0,0,0,.18)}
+  background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.28);backdrop-filter:blur(12px)}
+.tr-leader-avatar{width:48px;height:48px;border-radius:12px;background:#fff;color:#09843B;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;box-shadow:0 4px 12px rgba(0,0,0,.15)}
 .tr-leader-tag{font-size:10px;letter-spacing:.8px;background:#0E7490;padding:2px 8px;border-radius:12px;font-weight:700}
 .tr-leader-name{font-size:15px;font-weight:700;margin-top:4px}
 .tr-leader-role{font-size:12px;color:rgba(255,255,255,.85)}
 .tr-leader-mail{font-size:11px;color:rgba(255,255,255,.7);margin-top:2px}
 .tr-toolbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:14px;margin-bottom:18px}
 .tr-tabs{display:flex;gap:4px;padding:4px;border-radius:12px;background:var(--gray-100,#F1F5F9)}
-.tr-tabs button{display:flex;align-items:center;gap:8px;padding:8px 16px;border:none;border-radius:9px;background:transparent;color:var(--gray-600,#475569);font-size:13px;font-weight:600;cursor:pointer;transition:all .15s}
-.tr-tabs button:hover{color:#3730A3}
-.tr-tabs button.active{background:#fff;color:#3730A3;box-shadow:0 2px 8px rgba(0,0,0,.08)}
+.tr-tabs button{display:flex;align-items:center;gap:8px;padding:8.5px 16px;border:none;border-radius:9px;background:transparent;color:var(--gray-600,#475569);font-size:13px;font-weight:600;cursor:pointer;transition:all .15s}
+.tr-tabs button:hover{color:#09843B}
+.tr-tabs button.active{background:#fff;color:#09843B;font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,.08)}
 .tr-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-.tr-select{padding:9px 12px;border-radius:10px;border:1px solid var(--gray-200,#E2E8F0);background:#fff;font-size:13px;color:var(--gray-700,#334155);cursor:pointer}
-.tr-btn{display:inline-flex;align-items:center;gap:6px;padding:9px 15px;border-radius:10px;border:1px solid var(--gray-200,#E2E8F0);background:#fff;color:var(--gray-700,#334155);font-size:13px;font-weight:600;cursor:pointer;transition:all .15s}
-.tr-btn:hover{background:var(--gray-50,#F8FAFC);transform:translateY(-1px)}
-.tr-btn.primary{background:linear-gradient(135deg,#4F46E5,#0891B2);color:#fff;border-color:transparent;box-shadow:0 6px 16px -6px rgba(79,70,229,.55)}
-.tr-btn.primary:hover{filter:brightness(1.07)}
+.tr-select{padding:9px 12px;border-radius:10px;border:1px solid var(--gray-200,#E2E8F0);background:#fff;font-size:13px;font-weight:600;color:var(--gray-700,#334155);cursor:pointer}
+.tr-btn{display:inline-flex;align-items:center;gap:6px;padding:9px 15px;border-radius:10px;border:1px solid var(--gray-200,#E2E8F0);background:#fff;color:#0F172A;font-size:13px;font-weight:700;cursor:pointer;transition:all .15s}
+.tr-btn:hover{background:var(--gray-50,#F8FAFC)}
+.tr-btn.primary{background:#09843B;color:#fff;border-color:transparent;box-shadow:0 4px 12px rgba(9,132,59,.22)}
+.tr-btn.primary:hover{background:#076E31}
 .tr-btn:disabled{opacity:.6;cursor:wait;transform:none}
 .tr-alert{display:flex;gap:12px;align-items:flex-start;padding:14px 18px;border-radius:14px;margin-bottom:18px;background:#FFF7ED;border:1px solid #FED7AA;color:#9A3412;font-size:13.5px;line-height:1.5}
 .tr-card{background:#fff;border:1px solid var(--gray-200,#E5E7EB);border-radius:18px;padding:20px 22px;box-shadow:0 1px 3px rgba(15,23,42,.04);transition:box-shadow .2s,transform .2s}
@@ -1569,27 +1590,27 @@ const STYLES = `
 .tr-modal-foot{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
 .tr-toast{position:fixed;bottom:24px;right:24px;z-index:1100;display:flex;align-items:center;gap:8px;padding:12px 18px;border-radius:12px;background:#0F172A;color:#fff;font-size:13px;box-shadow:0 12px 30px -10px rgba(0,0,0,.4);animation:trPop .2s ease}
 .tr-fade{animation:trFade .25s ease}
-.tr-pkg{margin-bottom:18px;border:1px solid #C7D2FE;background:linear-gradient(135deg,#FFFFFF 0%,#F5F7FF 60%,#ECFEFF 100%)}
-.tr-pkg.year{border-color:#BAE6FD;background:linear-gradient(135deg,#FFFFFF 0%,#F0F9FF 60%,#F5F3FF 100%)}
-.tr-pkg.year .tr-pkg-tag{background:#E0F2FE;color:#0369A1}
-.tr-table tbody tr.tr-row-sel td{background:#EEF2FF;font-weight:600}
+.tr-pkg{margin-bottom:18px;border:1px solid #E2E8F0;background:#FFFFFF;box-shadow:0 4px 20px rgba(0,0,0,.035)}
+.tr-pkg.year{border-color:#A7F3D0;background:#FFFFFF}
+.tr-pkg.year .tr-pkg-tag{background:#ECFDF5;color:#065F46}
+.tr-table tbody tr.tr-row-sel td{background:#ECFDF5;font-weight:600}
 .tr-pkg-head{display:flex;flex-wrap:wrap;gap:18px;justify-content:space-between;align-items:flex-start}
 .tr-pkg-head>div:first-child{flex:1;min-width:280px}
 .tr-pkg-head h3{font-size:19px;margin:8px 0 4px}
-.tr-pkg-tag{display:inline-flex;align-items:center;gap:6px;font-size:10.5px;font-weight:800;letter-spacing:.7px;color:#4338CA;background:#E0E7FF;padding:4px 10px;border-radius:999px}
+.tr-pkg-tag{display:inline-flex;align-items:center;gap:6px;font-size:10.5px;font-weight:800;letter-spacing:.7px;color:#065F46;background:#ECFDF5;padding:4px 10px;border-radius:999px;border:1px solid #A7F3D0}
 .tr-pkg-balance{text-align:right;padding:12px 18px;border-radius:14px;background:#ECFDF5;border:1px solid #A7F3D0;color:#065F46}
 .tr-pkg-balance span{display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px}
 .tr-pkg-balance strong{display:block;font-size:30px;font-weight:800;letter-spacing:-.6px;line-height:1.15}
 .tr-pkg-balance small{font-size:12px;opacity:.85}
 .tr-pkg-balance.low{background:#FEF2F2;border-color:#FECACA;color:#991B1B}
 .tr-pkg-bar{height:12px;border-radius:999px;background:#E2E8F0;overflow:hidden;margin:16px 0}
-.tr-pkg-bar div{height:100%;border-radius:999px;background:linear-gradient(90deg,#10B981,#F59E0B 70%,#EF4444);transition:width .8s ease}
+.tr-pkg-bar div{height:100%;border-radius:999px;background:linear-gradient(90deg,#09843B,#10B981 65%,#F59E0B);transition:width .8s ease}
 .tr-pkg-flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
-.tr-pkg-flow div{padding:11px 14px;border-radius:12px;background:#fff;border:1px solid #E2E8F0;display:flex;flex-direction:column;gap:3px}
+.tr-pkg-flow div{padding:13px 15px;border-radius:12px;background:#F8FAFC;border:1px solid #E2E8F0;display:flex;flex-direction:column;gap:3px}
 .tr-pkg-flow span{font-size:11.5px;color:var(--gray-500,#64748B);font-weight:600}
-.tr-pkg-flow strong{font-size:17px;font-weight:800}
+.tr-pkg-flow strong{font-size:18px;font-weight:800}
 .tr-pkg-flow .neg strong{color:#B91C1C}.tr-pkg-flow .pos strong{color:#047857}
-.tr-pkg-flow .total{background:#0F172A;border-color:#0F172A}.tr-pkg-flow .total span{color:#CBD5E1}.tr-pkg-flow .total strong{color:#fff}
+.tr-pkg-flow .total{background:#ECFDF5;border-color:#A7F3D0;border-left:4px solid #09843B}.tr-pkg-flow .total span{color:#166534}.tr-pkg-flow .total strong{color:#065F46}
 .tr-pkg-foot{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:14px;font-size:12.5px;color:var(--gray-600,#475569)}
 .tr-pkg-foot span{display:inline-flex;align-items:center;gap:6px}
 .tr-ledger-head{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-start}

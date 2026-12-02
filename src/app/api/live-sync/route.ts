@@ -131,13 +131,34 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const supabase = await createServerSupabaseClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    const isLocalAdmin = req.headers.get('x-internal-sync') === process.env.ELSEVIER_API_KEY;
-    if (!user && !isLocalAdmin) {
-      return NextResponse.json({ error: 'Sesión requerida para ejecutar sincronización.' }, { status: 401 });
+    const isLocalAdmin = Boolean(
+      process.env.ELSEVIER_API_KEY && req.headers.get('x-internal-sync') === process.env.ELSEVIER_API_KEY
+    );
+    if (!isLocalAdmin) {
+      const { resolveServerCaller } = await import('@/lib/serverCallerAuth');
+      const caller = await resolveServerCaller();
+      if (!caller) {
+        return NextResponse.json({ error: 'Sesión requerida para ejecutar sincronización.' }, { status: 401 });
+      }
+      if (!caller.active) {
+        return NextResponse.json({ error: 'Cuenta inactiva.' }, { status: 403 });
+      }
+      const allowedSyncRoles = new Set([
+        'admin',
+        'director',
+        'coord_proyectos',
+        'editor_libros',
+        'editor_revista',
+        'coord_libros',
+        'asistente',
+        'editor_jefe',
+      ]);
+      if (!allowedSyncRoles.has(caller.role)) {
+        return NextResponse.json(
+          { error: 'Sin permisos para ejecutar sincronización o carga masiva.' },
+          { status: 403 }
+        );
+      }
     }
 
     const contentType = req.headers.get('content-type') || '';
@@ -232,5 +253,8 @@ export async function POST(req: NextRequest) {
   } catch (err: any) {
     console.error('[POST /api/live-sync] Error:', err);
     return NextResponse.json({ error: err?.message || 'Error ejecutando sincronización en vivo' }, { status: 500 });
+  } finally {
+    const { invalidateServerCache } = await import('@/lib/fastModuleCache');
+    invalidateServerCache();
   }
 }

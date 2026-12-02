@@ -6,7 +6,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import Link from 'next/link';
 import {
   Library, Plus, Search, Trash2, BarChart3, List,
-  ChevronLeft, ChevronRight, Users, ArrowUpDown, Calendar, Filter, Download, RefreshCw, ExternalLink, Upload, ShieldCheck,
+  ChevronLeft, ChevronRight, Users, ArrowUpDown, Calendar, Filter, Download, RefreshCw, ExternalLink, Upload, ShieldCheck, Globe, Package,
 } from 'lucide-react';
 import { BOOK_STAGES, BOOK_STATUSES, BOOK_TYPES, EDITION_TYPES } from '@/lib/constants';
 import BookForm from '@/components/BookForm';
@@ -15,6 +15,9 @@ import dynamic from 'next/dynamic';
 
 const BookStats = dynamic(() => import('@/components/BookStats'), { ssr: false });
 const CamlibroCollaboratorsAudit = dynamic(() => import('@/components/CamlibroCollaboratorsAudit'), { ssr: false });
+const BooksSimehIntelligenceTab = dynamic(() => import('@/components/BooksSimehIntelligenceTab'), { ssr: false });
+const OfficePhysicalInventoryTab = dynamic(() => import('@/components/OfficePhysicalInventoryTab'), { ssr: false });
+const MincienciasPreventiveAuditor = dynamic(() => import('@/components/MincienciasPreventiveAuditor'), { ssr: false });
 
 interface Book {
   id: string;
@@ -37,11 +40,13 @@ interface Book {
   repository_url?: string | null;
   doi?: string | null;
   faculty_name?: string;
+  final_cost?: number | null;
+  purchase_order_number?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
 }
 
-type SortOption = 'recent' | 'year_desc' | 'year_asc' | 'title_asc' | 'title_desc' | 'authors_desc' | 'chapters_desc';
+type SortOption = 'recent' | 'cost_desc' | 'year_desc' | 'year_asc' | 'title_asc' | 'title_desc' | 'authors_desc' | 'chapters_desc';
 
 const PAGE_SIZE = 30;
 
@@ -60,7 +65,7 @@ export default function BooksPage() {
   const [showForm, setShowForm] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Book | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [activeTab, setActiveTab] = useState<'catalog' | 'stats' | 'audit'>('catalog');
+  const [activeTab, setActiveTab] = useState<'catalog' | 'office_inventory' | 'stats' | 'audit' | 'minciencias' | 'simeh_omp'>('catalog');
   const [currentPage, setCurrentPage] = useState(1);
   const [sortBy, setSortBy] = useState<SortOption>('recent');
   const [yearFilter, setYearFilter] = useState<string>('all');
@@ -100,7 +105,7 @@ export default function BooksPage() {
           setStatsLoaded(true);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [activeTab, statsLoaded]);
 
   const handleDelete = async () => {
@@ -160,6 +165,8 @@ export default function BooksPage() {
       switch (sortBy) {
         case 'recent':
           return (b.created_at || '').localeCompare(a.created_at || '');
+        case 'cost_desc':
+          return (Number(b.final_cost) || 0) - (Number(a.final_cost) || 0);
         case 'year_desc':
           return (b.year_published || 0) - (a.year_published || 0);
         case 'year_asc':
@@ -188,16 +195,33 @@ export default function BooksPage() {
   const statusConfig = (key: string) => BOOK_STATUSES.find(s => s.key === key);
   const typeLabel = (key: string) => BOOK_TYPES.find(t => t.key === key)?.label || key;
 
-  // Pipeline stats
+  // Context scoped by Year + Type + Search (so status pills show live counts when filtering by year/type/search)
+  const booksScopedByYearAndType = useMemo(() => {
+    const q = search.toLowerCase();
+    return books.filter(b => {
+      if (search) {
+        const titleMatch = b.title.toLowerCase().includes(q);
+        const isbnMatch = b.isbn_digital?.toLowerCase().includes(q) || b.isbn_print?.toLowerCase().includes(q);
+        const authorNames = bookAuthorsMap.get(b.id) || [];
+        const authorMatch = authorNames.some(n => n.toLowerCase().includes(q));
+        if (!titleMatch && !isbnMatch && !authorMatch) return false;
+      }
+      if (typeFilter !== 'all' && b.book_type !== typeFilter) return false;
+      if (yearFilter !== 'all' && b.year_published?.toString() !== yearFilter) return false;
+      return true;
+    });
+  }, [books, search, typeFilter, yearFilter, bookAuthorsMap]);
+
+  // Pipeline stats (reactive to year/type/search)
   const pipelineStats = BOOK_STAGES.map(stage => ({
     ...stage,
-    count: books.filter(b => b.current_stage === stage.key && b.status === 'en_proceso').length,
+    count: booksScopedByYearAndType.filter(b => b.current_stage === stage.key && b.status === 'en_proceso').length,
   }));
 
-  // Status stats
+  // Status stats (reactive to year/type/search)
   const statusStats = BOOK_STATUSES.map(s => ({
     ...s,
-    count: books.filter(b => b.status === s.key).length,
+    count: booksScopedByYearAndType.filter(b => b.status === s.key).length,
   }));
 
   const handleSyncBonga = async () => {
@@ -269,6 +293,8 @@ export default function BooksPage() {
       'Autores': (bookAuthorsMap.get(b.id) || []).join('; '),
       'N° Autores': bookAuthorsMap.get(b.id)?.length || b.num_authors || 0,
       'N° Capítulos': b.num_chapters || 0,
+      'Costo Producción DataWave (COP)': Number(b.final_cost || 0) || '',
+      'N° Orden Compra DataWave': b.purchase_order_number || '',
       'Clasificación Minciencias': b.tipo_minciencias || '',
     }));
     const wb = XLSX.utils.book_new();
@@ -277,128 +303,363 @@ export default function BooksPage() {
     XLSX.writeFile(wb, `Catalogo_Vivo_Libros_Unisimon_${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
 
+  const publishedCount = useMemo(() => filtered.filter(b => b.status === 'publicado').length, [filtered]);
+  const inProcessCount = useMemo(() => filtered.filter(b => b.status === 'en_proceso').length, [filtered]);
+  const bongaLinkedCount = useMemo(() => filtered.filter(b => b.repository_url).length, [filtered]);
+  const bongaPct = filtered.length > 0 ? Math.round((bongaLinkedCount / filtered.length) * 100) : 0;
+  const printIsbnCount = useMemo(() => filtered.filter(b => b.isbn_print).length, [filtered]);
+  const digitalIsbnCount = useMemo(() => filtered.filter(b => b.isbn_digital).length, [filtered]);
+  const doiCount = useMemo(() => filtered.filter(b => b.doi).length, [filtered]);
+  const totalDataWaveCost = useMemo(() => filtered.reduce((s, b) => s + (Number(b.final_cost) || 0), 0), [filtered]);
+  const booksWithOcCount = useMemo(() => filtered.filter(b => Number(b.final_cost) > 0).length, [filtered]);
+  const hasBookFilters = Boolean(search || statusFilter !== 'all' || stageFilter !== 'all' || typeFilter !== 'all' || yearFilter !== 'all');
+
   if (loading) {
     return (
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
-        <div style={{ textAlign: 'center' }}>
-          <div style={{ fontSize: '40px', marginBottom: '12px' }}>📖</div>
-          <p style={{ color: 'var(--gray-500)' }}>Cargando libros...</p>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '72vh' }}>
+        <div style={{ textAlign: 'center', color: 'var(--gray-500)' }}>
+          <RefreshCw size={30} color="#09843B" className="spin" style={{ margin: '0 auto 12px' }} />
+          <div style={{ fontWeight: 800, fontSize: '15px', color: 'var(--gray-900)' }}>
+            Cargando Catálogo Editorial de Libros Unisimón...
+          </div>
         </div>
       </div>
     );
   }
 
   return (
-    <>
-      <div className="sticky-toolbar">
-        <div className="page-header">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2>Libros y Capítulos</h2>
-              <p>
-                {books.length} libros · {books.filter(b => b.status === 'publicado').length} publicados ·{' '}
-                {books.filter(b => b.repository_url).length} vinculados a Bonga · {books.filter(b => b.status === 'en_proceso').length} en proceso
-              </p>
-            </div>
-            <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
-              {canEdit && (
-                <>
-                  <input
-                    ref={camlibroFileRef}
-                    type="file"
-                    accept=".csv,.txt"
-                    style={{ display: 'none' }}
-                    onChange={(e) => e.target.files?.[0] && handleUploadCamlibroCsv(e.target.files[0])}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => camlibroFileRef.current?.click()}
-                    disabled={uploadingCamlibro}
-                    title="Sube el archivo Libros ISBN.csv exportado de camlibro.com.co para cruzar metadatos y enlazar pares ISBN Impreso ↔ Digital"
-                  >
-                    <Upload size={17} /> {uploadingCamlibro ? 'Procesando ISBNs...' : 'CSV Cámara del Libro'}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={handleSyncBonga}
-                    disabled={syncingBonga}
-                    title="Sincroniza en vivo obras nuevas y enlaces oficiales desde bonga.unisimon.edu.co (DSpace 7.6.1)"
-                  >
-                    <RefreshCw size={17} /> {syncingBonga ? 'Sincronizando Bonga...' : 'Sincronizar con Bonga'}
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                onClick={handleExportLiveExcel}
-                className="btn btn-secondary"
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                title="Exportar en tiempo real la base de datos viva de libros a Excel"
+    <div className="page-container">
+      {/* ─── BANNER HERO INSTITUCIONAL ESMERALDA UNISIMÓN ─── */}
+      <div
+        style={{
+          background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
+          borderRadius: '20px',
+          padding: '28px 32px',
+          color: 'white',
+          marginBottom: '22px',
+          boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '24px',
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+      >
+        <div style={{ position: 'absolute', right: '-35px', top: '-40px', opacity: 0.09, pointerEvents: 'none' }}>
+          <Library size={265} />
+        </div>
+
+        <div style={{ zIndex: 1, maxWidth: '650px' }}>
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              background: 'rgba(255,255,255,0.16)',
+              backdropFilter: 'blur(8px)',
+              padding: '5px 14px',
+              borderRadius: '30px',
+              fontSize: '11.5px',
+              fontWeight: 700,
+              letterSpacing: '0.5px',
+              marginBottom: '12px',
+              border: '1px solid rgba(255,255,255,0.26)',
+            }}
+          >
+            <Library size={14} /> SELLO EDITORIAL UNIVERSITARIO · EDICIONES UNISIMÓN
+          </div>
+          <h1 style={{ fontSize: '29px', fontWeight: 800, margin: '0 0 8px 0', lineHeight: 1.2, letterSpacing: '-0.4px' }}>
+            Catálogo Editorial de Libros y Capítulos
+          </h1>
+          <p style={{ fontSize: '13.5px', color: 'rgba(255,255,255,0.9)', margin: 0, lineHeight: 1.55 }}>
+            Gestión integral bajo estándar PKP OMP, metadatos internacionales ONIX 3.0 y Crossref, acceso abierto en el repositorio institucional Bonga, inventario físico de oficina y trazabilidad financiera DataWave.
+          </p>
+        </div>
+
+        {/* Tarjeta Líder del Módulo */}
+        <div
+          style={{
+            zIndex: 1,
+            background: 'rgba(255, 255, 255, 0.14)',
+            backdropFilter: 'blur(12px)',
+            border: '1px solid rgba(255, 255, 255, 0.28)',
+            borderRadius: '16px',
+            padding: '16px 20px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '15px',
+            minWidth: '320px',
+          }}
+        >
+          <div
+            style={{
+              width: '48px',
+              height: '48px',
+              borderRadius: '12px',
+              background: '#FFFFFF',
+              color: '#09843B',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontWeight: 800,
+              fontSize: '17px',
+              boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+              flexShrink: 0,
+            }}
+          >
+            YM
+          </div>
+          <div style={{ flex: 1 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '2px' }}>
+              <span
+                style={{
+                  fontSize: '10px',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.8px',
+                  background: '#09843B',
+                  color: 'white',
+                  padding: '2px 8px',
+                  borderRadius: '12px',
+                  fontWeight: 700,
+                }}
               >
-                <Download size={18} /> Exportar Excel Vivo
-              </button>
-              {canEdit && (
-                <button className="btn btn-primary" onClick={() => setShowForm(true)}>
-                  <Plus size={18} /> Nuevo Libro
-                </button>
-              )}
+                LÍDER DEL MÓDULO
+              </span>
+            </div>
+            <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#FFFFFF' }}>
+              Yessica del Carmen Muñoz Reyes
+            </div>
+            <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.86)' }}>
+              Gestora Editorial de Libros · Sello Universitario
+            </div>
+            <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.72)', marginTop: '2px' }}>
+              yessica.munoz@unisimon.edu.co
             </div>
           </div>
         </div>
+      </div>
 
-        {/* Tab bar */}
-        <div style={{
-          display: 'flex', gap: '0', borderBottom: '2px solid var(--gray-200)',
-          margin: '0 32px',
-        }}>
+      {/* ─── PESTAÑAS SEGMENTADAS + ACCIONES OPERATIVAS ─── */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '14px', marginBottom: '18px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', background: 'var(--gray-100)', padding: '4px', borderRadius: '12px', gap: '4px' }}>
+          {[
+            { id: 'catalog', label: `Catálogo (${books.length})`, icon: List },
+            { id: 'minciencias', label: 'Semáforo Minciencias', icon: ShieldCheck },
+            { id: 'office_inventory', label: 'Inventario Oficina', icon: Package },
+            { id: 'stats', label: 'Estadísticas', icon: BarChart3 },
+            { id: 'audit', label: 'Auditoría Cámara Libro', icon: ShieldCheck },
+            { id: 'simeh_omp', label: 'ONIX 3.0, Crossref & OMP', icon: Globe },
+          ].map((t) => {
+            const Icon = t.icon;
+            const active = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id as typeof activeTab)}
+                style={{
+                  padding: '8.5px 15px',
+                  borderRadius: '9px',
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: '13px',
+                  fontWeight: active ? 700 : 600,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '7px',
+                  background: active ? 'white' : 'transparent',
+                  color: active ? '#09843B' : 'var(--gray-600)',
+                  boxShadow: active ? '0 2px 8px rgba(0,0,0,0.08)' : 'none',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <Icon size={15} /> {t.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          {canEdit && (
+            <>
+              <input
+                ref={camlibroFileRef}
+                type="file"
+                accept=".csv,.txt"
+                style={{ display: 'none' }}
+                onChange={(e) => e.target.files?.[0] && handleUploadCamlibroCsv(e.target.files[0])}
+              />
+              <button
+                type="button"
+                onClick={() => camlibroFileRef.current?.click()}
+                disabled={uploadingCamlibro}
+                title="Sube el archivo Libros ISBN.csv exportado de camlibro.com.co para cruzar metadatos y enlazar pares ISBN Impreso ↔ Digital"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '8.5px 13px',
+                  borderRadius: '10px',
+                  border: '1px solid #CBD5E1',
+                  background: 'white',
+                  color: '#0F172A',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                <Upload size={15} color="#475569" />
+                {uploadingCamlibro ? 'Procesando ISBNs...' : 'CSV Cámara Libro'}
+              </button>
+              <button
+                type="button"
+                onClick={handleSyncBonga}
+                disabled={syncingBonga}
+                title="Sincroniza en vivo enlaces oficiales y DOIs desde bonga.unisimon.edu.co (DSpace 7.6.1)"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '8.5px 13px',
+                  borderRadius: '10px',
+                  border: '1px solid #CBD5E1',
+                  background: 'white',
+                  color: '#0F172A',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                <RefreshCw size={15} color="#09843B" className={syncingBonga ? 'spin' : ''} />
+                {syncingBonga ? 'Sincronizando...' : 'Sincronizar Bonga'}
+              </button>
+            </>
+          )}
           <button
-            onClick={() => setActiveTab('catalog')}
+            type="button"
+            onClick={handleExportLiveExcel}
+            title="Exportar en tiempo real la base de datos viva de libros a Excel"
             style={{
-              padding: '12px 24px', fontSize: '13px', fontWeight: 600,
-              color: activeTab === 'catalog' ? 'var(--primary)' : 'var(--gray-500)',
-              borderTop: 'none', borderLeft: 'none', borderRight: 'none',
-              borderBottom: activeTab === 'catalog' ? '2px solid var(--primary)' : '2px solid transparent',
-              background: 'none', cursor: 'pointer',
-              display: 'flex', alignItems: 'center', gap: '8px',
-              marginBottom: '-2px', transition: 'all 0.2s',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '8.5px 13px',
+              borderRadius: '10px',
+              border: '1px solid #CBD5E1',
+              background: 'white',
+              color: '#0F172A',
+              fontSize: '12.5px',
+              fontWeight: 700,
+              cursor: 'pointer',
             }}
           >
-            <List size={16} /> Catálogo ({books.length})
+            <Download size={15} color="#059669" /> Excel ({sorted.length})
           </button>
-          <button
-            onClick={() => setActiveTab('stats')}
-            style={{
-              padding: '12px 24px', fontSize: '13px', fontWeight: 600,
-              color: activeTab === 'stats' ? 'var(--primary)' : 'var(--gray-500)',
-              borderTop: 'none', borderLeft: 'none', borderRight: 'none',
-              borderBottom: activeTab === 'stats' ? '2px solid var(--primary)' : '2px solid transparent',
-              background: 'none', cursor: 'pointer',
-              display: 'flex', alignItems: 'center', gap: '8px',
-              marginBottom: '-2px', transition: 'all 0.2s',
-            }}
-          >
-            <BarChart3 size={16} /> Estadísticas
-          </button>
-          <button
-            onClick={() => setActiveTab('audit')}
-            style={{
-              padding: '12px 24px', fontSize: '13px', fontWeight: 600,
-              color: activeTab === 'audit' ? 'var(--primary)' : 'var(--gray-500)',
-              borderTop: 'none', borderLeft: 'none', borderRight: 'none',
-              borderBottom: activeTab === 'audit' ? '2px solid var(--primary)' : '2px solid transparent',
-              background: 'none', cursor: 'pointer',
-              display: 'flex', alignItems: 'center', gap: '8px',
-              marginBottom: '-2px', transition: 'all 0.2s',
-            }}
-          >
-            <ShieldCheck size={16} /> Auditoría Autores (Cámara del Libro)
-          </button>
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => setShowForm(true)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '9px 15px',
+                borderRadius: '10px',
+                border: 'none',
+                background: '#09843B',
+                color: 'white',
+                fontSize: '13px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                boxShadow: '0 4px 12px rgba(9,132,59,0.22)',
+              }}
+            >
+              <Plus size={16} /> Nuevo Libro
+            </button>
+          )}
         </div>
       </div>
 
-      <div className="page-content">
+      {/* ─── FRANJA EJECUTIVA DE 5 KPIs DEL SELLO EDITORIAL ─── */}
+      <div
+        style={{
+          background: 'white',
+          borderRadius: '18px',
+          border: '1px solid var(--gray-200)',
+          padding: '20px 24px',
+          marginBottom: '20px',
+          boxShadow: '0 4px 20px rgba(0,0,0,0.035)',
+        }}
+      >
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: '14px' }}>
+          <div style={{ padding: '14px 16px', background: '#F8FAFC', borderRadius: '12px', borderLeft: '4px solid #0F172A' }}>
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+              {hasBookFilters ? 'Obras Filtradas' : 'Obras en Catálogo'}
+            </div>
+            <div style={{ fontSize: '26px', fontWeight: 900, color: '#0F172A', marginTop: '4px', lineHeight: 1.1 }}>
+              {filtered.length.toLocaleString('es-CO')}
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '5px', fontWeight: 600 }}>
+              {hasBookFilters
+                ? `de ${books.length} totales · ${publishedCount} publ.`
+                : `${publishedCount} publicadas · ${inProcessCount} en proceso`}
+            </div>
+          </div>
+
+          <div style={{ padding: '14px 16px', background: '#F0FDF4', borderRadius: '12px', borderLeft: '4px solid #09843B' }}>
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#166534', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+              Acceso Abierto Bonga
+            </div>
+            <div style={{ fontSize: '26px', fontWeight: 900, color: '#09843B', marginTop: '4px', lineHeight: 1.1 }}>
+              {bongaLinkedCount.toLocaleString('es-CO')}{' '}
+              <span style={{ fontSize: '13.5px', fontWeight: 800, color: '#15803D' }}>({bongaPct}%)</span>
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#166534', marginTop: '5px', fontWeight: 600 }}>
+              Vinculadas a bonga.unisimon.edu.co
+            </div>
+          </div>
+
+          <div style={{ padding: '14px 16px', background: '#ECFEFF', borderRadius: '12px', borderLeft: '4px solid #0891B2' }}>
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#0E7490', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+              Ediciones Impresas
+            </div>
+            <div style={{ fontSize: '26px', fontWeight: 900, color: '#0E7490', marginTop: '4px', lineHeight: 1.1 }}>
+              {printIsbnCount.toLocaleString('es-CO')}
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#155E75', marginTop: '5px', fontWeight: 600 }}>
+              {digitalIsbnCount.toLocaleString('es-CO')} con ISBN digital registrado
+            </div>
+          </div>
+
+          <div style={{ padding: '14px 16px', background: '#EEF2FF', borderRadius: '12px', borderLeft: '4px solid #4F46E5' }}>
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#3730A3', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+              Con DOI / Crossref
+            </div>
+            <div style={{ fontSize: '26px', fontWeight: 900, color: '#4338CA', marginTop: '4px', lineHeight: 1.1 }}>
+              {doiCount.toLocaleString('es-CO')}
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#4338CA', marginTop: '5px', fontWeight: 600 }}>
+              Identificador persistente activo
+            </div>
+          </div>
+
+          <div style={{ padding: '14px 16px', background: '#FFF7ED', borderRadius: '12px', borderLeft: '4px solid #EA580C' }}>
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#9A3412', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+              Costeo DataWave Cruzado
+            </div>
+            <div style={{ fontSize: '24px', fontWeight: 900, color: '#C2410C', marginTop: '4px', lineHeight: 1.1 }}>
+              ${totalDataWaveCost.toLocaleString('es-CO')}
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#9A3412', marginTop: '5px', fontWeight: 600 }}>
+              {booksWithOcCount} obras con orden de compra
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div>
         {bongaBanner && (
           <div
             style={{
@@ -415,32 +676,38 @@ export default function BooksPage() {
             {bongaBanner}
           </div>
         )}
-        {activeTab === 'stats' ? (
+        {activeTab === 'office_inventory' ? (
+          <OfficePhysicalInventoryTab canEdit={canEdit} />
+        ) : activeTab === 'minciencias' ? (
+          <MincienciasPreventiveAuditor defaultKind="LIBRO" />
+        ) : activeTab === 'stats' ? (
           <BookStats books={books} chapters={chapters} authorLinks={authorLinks} />
         ) : activeTab === 'audit' ? (
           <CamlibroCollaboratorsAudit canEdit={canEdit} onChanged={loadBooks} />
+        ) : activeTab === 'simeh_omp' ? (
+          <BooksSimehIntelligenceTab canEdit={canEdit} onCatalogChanged={loadBooks} />
         ) : (
           <>
             {/* Pipeline overview */}
-            <div className="card mb-6">
-              <div className="card-header">
-                <h3>📊 Pipeline de Publicación</h3>
-                <div className="flex gap-2">
+            <div className="card mb-6" style={{ borderRadius: '16px', border: '1px solid var(--gray-200)', boxShadow: '0 4px 16px rgba(0,0,0,0.025)' }}>
+              <div className="card-header" style={{ padding: '16px 22px' }}>
+                <h3 style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>📊 Pipeline Editorial OMP (Obras en Proceso)</h3>
+                <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
                   {statusStats.filter(s => s.count > 0).map(s => (
-                    <span key={s.key} className="badge" style={{ background: `${s.color}15`, color: s.color }}>
+                    <span key={s.key} className="badge" style={{ background: `${s.color}15`, color: s.color, fontWeight: 700 }}>
                       {s.label}: {s.count}
                     </span>
                   ))}
                 </div>
               </div>
-              <div className="card-body">
+              <div className="card-body" style={{ padding: '16px 22px 18px' }}>
                 <div className="pipeline-bar" style={{ height: '56px' }}>
                   {pipelineStats.map(stage => (
                     <div
                       key={stage.key}
                       className={`pipeline-step ${stage.count > 0 ? 'active' : 'pending'}`}
                       style={{
-                        background: stage.count > 0 ? 'var(--primary)' : undefined,
+                        background: stage.count > 0 ? '#09843B' : undefined,
                         cursor: 'pointer',
                         flexDirection: 'column',
                         gap: '2px',
@@ -456,8 +723,8 @@ export default function BooksPage() {
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '8px' }}>
                   {BOOK_STAGES.map(stage => (
                     <span key={stage.key} style={{
-                      fontSize: '9px', color: stageFilter === stage.key ? 'var(--primary)' : 'var(--gray-400)',
-                      fontWeight: stageFilter === stage.key ? 700 : 400,
+                      fontSize: '10px', color: stageFilter === stage.key ? '#09843B' : 'var(--gray-500)',
+                      fontWeight: stageFilter === stage.key ? 700 : 500,
                       textAlign: 'center', flex: 1,
                     }}>
                       {stage.label.split(' ').slice(0, 2).join(' ')}
@@ -467,23 +734,50 @@ export default function BooksPage() {
               </div>
             </div>
 
-            {/* Filters & Sort */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '20px' }}>
-              {/* Row 1: Search + Status buttons */}
+            {/* Barra unificada de búsqueda, estados y filtros */}
+            <div
+              style={{
+                background: 'white',
+                borderRadius: '16px',
+                border: '1px solid var(--gray-200)',
+                padding: '16px 20px',
+                marginBottom: '18px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '12px',
+                boxShadow: '0 2px 10px rgba(0,0,0,0.02)',
+              }}
+            >
+              {/* Fila 1: Búsqueda + Píldoras de estado homologadas */}
               <div className="flex items-center gap-3" style={{ flexWrap: 'wrap' }}>
-                <div className="search-bar" style={{ flex: 1, maxWidth: '400px' }}>
-                  <Search size={18} className="search-icon" />
+                <div className="search-bar" style={{ flex: 1, minWidth: '260px', maxWidth: '420px' }}>
+                  <Search size={17} className="search-icon" />
                   <input type="text" placeholder="Buscar por título, ISBN o autor..." value={search} onChange={e => setSearch(e.target.value)} />
                 </div>
-                <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', gap: '7px', flexWrap: 'wrap' }}>
                   {['all', ...BOOK_STATUSES.map(s => s.key)].map(s => {
-                    const count = s === 'all' ? books.length : books.filter(b => b.status === s).length;
-                    if (s !== 'all' && count === 0) return null;
+                    const count = s === 'all'
+                      ? booksScopedByYearAndType.length
+                      : booksScopedByYearAndType.filter(b => b.status === s).length;
+                    if (s !== 'all' && count === 0 && statusFilter !== s) return null;
                     const label = s === 'all' ? `Todos (${count})` : `${statusConfig(s)?.label} (${count})`;
+                    const active = statusFilter === s;
                     return (
-                      <button key={s} className={`btn btn-sm ${statusFilter === s ? 'btn-primary' : 'btn-secondary'}`}
+                      <button
+                        key={s}
+                        type="button"
                         onClick={() => setStatusFilter(s)}
-                        style={s !== 'all' && statusFilter === s ? { background: statusConfig(s)?.color } : {}}
+                        style={{
+                          padding: '6px 14px',
+                          borderRadius: '999px',
+                          border: active ? '1.5px solid #09843B' : '1px solid #CBD5E1',
+                          background: active ? '#ECFDF5' : 'white',
+                          color: active ? '#065F46' : '#475569',
+                          fontSize: '12px',
+                          fontWeight: active ? 800 : 600,
+                          cursor: 'pointer',
+                          transition: 'all 0.12s',
+                        }}
                       >
                         {label}
                       </button>
@@ -492,20 +786,20 @@ export default function BooksPage() {
                 </div>
               </div>
 
-              {/* Row 2: Filters + Sort */}
+              {/* Fila 2: Filtros secundarios + Ordenamiento */}
               <div className="flex items-center gap-3" style={{ flexWrap: 'wrap' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--gray-500)', fontSize: '12px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#64748B', fontSize: '12px' }}>
                   <Filter size={14} />
-                  <span style={{ fontWeight: 600 }}>Filtros:</span>
+                  <span style={{ fontWeight: 700 }}>Filtros:</span>
                 </div>
                 <select
                   value={typeFilter}
                   onChange={e => setTypeFilter(e.target.value)}
                   style={{
-                    padding: '6px 12px', borderRadius: '6px', border: '1px solid var(--gray-300)',
-                    fontSize: '12px', color: typeFilter !== 'all' ? 'var(--primary)' : 'var(--gray-700)',
-                    background: typeFilter !== 'all' ? 'var(--primary-light, #e8f5e9)' : 'var(--card-bg)',
-                    cursor: 'pointer', fontWeight: typeFilter !== 'all' ? 600 : 400,
+                    padding: '6.5px 12px', borderRadius: '8px', border: '1px solid #CBD5E1',
+                    fontSize: '12.5px', color: typeFilter !== 'all' ? '#065F46' : '#334155',
+                    background: typeFilter !== 'all' ? '#ECFDF5' : 'white',
+                    cursor: 'pointer', fontWeight: typeFilter !== 'all' ? 700 : 500,
                   }}
                 >
                   <option value="all">Todos los tipos</option>
@@ -517,10 +811,10 @@ export default function BooksPage() {
                   value={yearFilter}
                   onChange={e => setYearFilter(e.target.value)}
                   style={{
-                    padding: '6px 12px', borderRadius: '6px', border: '1px solid var(--gray-300)',
-                    fontSize: '12px', color: yearFilter !== 'all' ? 'var(--primary)' : 'var(--gray-700)',
-                    background: yearFilter !== 'all' ? 'var(--primary-light, #e8f5e9)' : 'var(--card-bg)',
-                    cursor: 'pointer', fontWeight: yearFilter !== 'all' ? 600 : 400,
+                    padding: '6.5px 12px', borderRadius: '8px', border: '1px solid #CBD5E1',
+                    fontSize: '12.5px', color: yearFilter !== 'all' ? '#065F46' : '#334155',
+                    background: yearFilter !== 'all' ? '#ECFDF5' : 'white',
+                    cursor: 'pointer', fontWeight: yearFilter !== 'all' ? 700 : 500,
                   }}
                 >
                   <option value="all">Todos los años</option>
@@ -529,35 +823,56 @@ export default function BooksPage() {
                   ))}
                 </select>
                 {stageFilter !== 'all' && (
-                  <button className="btn btn-sm btn-ghost" onClick={() => setStageFilter('all')} style={{ color: 'var(--primary)' }}>
+                  <button
+                    type="button"
+                    onClick={() => setStageFilter('all')}
+                    style={{
+                      padding: '5px 12px',
+                      borderRadius: '999px',
+                      border: '1px solid #A7F3D0',
+                      background: '#ECFDF5',
+                      color: '#065F46',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
                     ✕ Etapa: {stageConfig(stageFilter)?.label}
                   </button>
                 )}
 
-                {/* Clear all filters */}
                 {(typeFilter !== 'all' || yearFilter !== 'all' || stageFilter !== 'all' || statusFilter !== 'all' || search) && (
                   <button
-                    className="btn btn-sm btn-ghost"
+                    type="button"
                     onClick={() => { setTypeFilter('all'); setYearFilter('all'); setStageFilter('all'); setStatusFilter('all'); setSearch(''); }}
-                    style={{ color: 'var(--error)', fontSize: '11px' }}
+                    style={{
+                      padding: '5px 12px',
+                      borderRadius: '999px',
+                      border: '1px solid #FECACA',
+                      background: '#FEF2F2',
+                      color: '#B91C1C',
+                      fontSize: '12px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                    }}
                   >
-                    ✕ Limpiar todo
+                    ✕ Limpiar filtros
                   </button>
                 )}
 
-                {/* Sort - pushed to right */}
                 <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <ArrowUpDown size={14} color="var(--gray-500)" />
+                  <ArrowUpDown size={14} color="#64748B" />
                   <select
                     value={sortBy}
                     onChange={e => setSortBy(e.target.value as SortOption)}
                     style={{
-                      padding: '6px 12px', borderRadius: '6px', border: '1px solid var(--gray-300)',
-                      fontSize: '12px', color: 'var(--gray-700)', background: 'var(--card-bg)',
-                      cursor: 'pointer',
+                      padding: '6.5px 12px', borderRadius: '8px', border: '1px solid #CBD5E1',
+                      fontSize: '12.5px', color: '#334155', background: 'white',
+                      cursor: 'pointer', fontWeight: 600,
                     }}
                   >
                     <option value="recent">Más recientes</option>
+                    <option value="cost_desc">Mayor costo OC DataWave ↓</option>
                     <option value="year_desc">Año publicación ↓</option>
                     <option value="year_asc">Año publicación ↑</option>
                     <option value="title_asc">Título A → Z</option>
@@ -594,6 +909,7 @@ export default function BooksPage() {
                           <th>Etapa</th>
                           <th>Estado</th>
                           <th>Año</th>
+                          <th>Costo / OC DataWave</th>
                           <th>Autores</th>
                           <th>Caps.</th>
                           <th></th>
@@ -647,6 +963,22 @@ export default function BooksPage() {
                                 </span>
                               </td>
                               <td style={{ color: 'var(--gray-600)' }}>{b.year_published || '—'}</td>
+                              <td style={{ whiteSpace: 'nowrap' }}>
+                                {Number(b.final_cost || 0) > 0 ? (
+                                  <div>
+                                    <div style={{ fontWeight: 800, fontSize: '12px', color: '#09843B' }}>
+                                      {new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(Number(b.final_cost))}
+                                    </div>
+                                    {b.purchase_order_number && (
+                                      <div style={{ fontSize: '10px', color: 'var(--gray-500)', fontFamily: 'monospace' }}>
+                                        OC {b.purchase_order_number}
+                                      </div>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span style={{ color: 'var(--gray-400)', fontSize: '11.5px' }}>—</span>
+                                )}
+                              </td>
                               <td style={{ textAlign: 'center', color: 'var(--gray-600)' }}>
                                 <span title={(bookAuthorsMap.get(b.id) || []).join('\n')}>{bookAuthorsMap.get(b.id)?.length || b.num_authors || 0}</span>
                               </td>
@@ -734,6 +1066,6 @@ export default function BooksPage() {
         title="Eliminar Libro"
         message={`¿Eliminar "${deleteTarget?.title}"? Se eliminarán también todos sus capítulos y asignaciones de autores.`}
       />
-    </>
+    </div>
   );
 }

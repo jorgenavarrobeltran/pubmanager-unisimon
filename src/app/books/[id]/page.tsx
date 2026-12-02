@@ -11,6 +11,7 @@ import BookForm from '@/components/BookForm';
 import ChapterForm from '@/components/ChapterForm';
 import AuthorAssigner from '@/components/AuthorAssigner';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import BookOmpWorkspace from '@/components/BookOmpWorkspace';
 
 interface BookDetail {
   id: string; title: string; subtitle: string | null; book_type: string | null;
@@ -22,6 +23,7 @@ interface BookDetail {
   format: string | null; project_name: string | null; research_group_code: string | null;
   notes: string | null; num_authors: number | null; num_chapters: number | null;
   deposit_number: string | null; estimated_cost: number | null; final_cost: number | null;
+  purchase_order_number?: string | null;
 }
 
 interface Chapter {
@@ -312,6 +314,17 @@ export default function BookDetailPage() {
               <div className="stat-subtitle">{book.page_count ? `${book.page_count} pág.` : ''}</div>
             </div>
           </div>
+          <div className="stat-card">
+            <div className="stat-info">
+              <h4>Costo Real DataWave</h4>
+              <div className="stat-value" style={{ fontSize: '15px', color: Number(book.final_cost || 0) > 0 ? '#09843B' : undefined }}>
+                {Number(book.final_cost || 0) > 0 ? formatCOP(Number(book.final_cost)) : 'Sin OC vinculada'}
+              </div>
+              <div className="stat-subtitle">
+                {book.purchase_order_number ? `OC DataWave: ${book.purchase_order_number}` : 'Edición digital interna / S/C'}
+              </div>
+            </div>
+          </div>
         </div>
 
         {book.project_name && (
@@ -514,6 +527,9 @@ export default function BookDetailPage() {
             </div>
           </div>
         )}
+
+        {/* Libros 2.0: Expediente OMP + Metadatos SIMEH (ONIX 3.0 / Crossref) + Blindaje Minciencias + ERP Kardex */}
+        <BookOmpWorkspace bookId={bookId} canEdit={canEdit} onBookUpdated={loadData} />
       </div>
 
       {/* Modals */}

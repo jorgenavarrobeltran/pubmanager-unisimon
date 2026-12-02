@@ -1,5 +1,5 @@
-import { getArticlesServiceClient, ARTICLES_BUCKET } from './articlesCloudStore';
-import { CAMLIBRO_STORE_PATH } from './camlibroEngine';
+import { getArticlesServiceClient } from './articlesCloudStore';
+import { fetchAllPgRows } from './docentesRelationalEngine';
 
 export const BONGA_BASE_URL = 'https://bonga.unisimon.edu.co/server/api';
 export const BONGA_LIBROS_COMMUNITY_UUID = 'bc250185-7cd3-42d5-af6c-082e9ea00b4d';
@@ -166,26 +166,19 @@ export async function searchBongaLive(
 export async function syncBooksWithBongaLive(maxPages = 6) {
   const admin = getArticlesServiceClient();
 
-  // Fetch all existing books, faculties & official Cámara Colombiana del Libro ISBN master (Source of Truth!)
-  const [{ data: existingBooks, error: bErr }, { data: faculties }, camlibroBlobRes] = await Promise.all([
+  // Fetch all existing books, faculties & official Cámara Colombiana del Libro ISBN master from PostgreSQL
+  const [{ data: existingBooks, error: bErr }, { data: faculties }, camlibroRows] = await Promise.all([
     admin.from('books').select('id, title, isbn_digital, isbn_print, doi, repository_url, year_published, faculty_id, status'),
     admin.from('faculties').select('id, name'),
-    admin.storage.from(ARTICLES_BUCKET).download(CAMLIBRO_STORE_PATH),
+    fetchAllPgRows<any>(admin, 'camlibro_isbn_records', 'isbn_clean'),
   ]);
   if (bErr) throw new Error(`Error leyendo libros en Supabase: ${bErr.message}`);
 
   // Build Source-of-Truth ISBN whitelist from Cámara Colombiana del Libro
   const validCamlibroIsbns = new Set<string>();
-  if (!camlibroBlobRes.error && camlibroBlobRes.data) {
-    try {
-      const camMaster = JSON.parse(await camlibroBlobRes.data.text());
-      for (const rec of camMaster?.records || []) {
-        const clean = normalizeDigitsIsbn(rec?.ISBN);
-        if (clean.length >= 10) validCamlibroIsbns.add(clean);
-      }
-    } catch {
-      // ignore malformed cache
-    }
+  for (const rec of camlibroRows || []) {
+    const clean = normalizeDigitsIsbn(rec?.isbn_clean);
+    if (clean.length >= 10) validCamlibroIsbns.add(clean);
   }
 
   const byIsbn = new Map<string, any>();

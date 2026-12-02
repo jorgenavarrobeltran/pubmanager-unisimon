@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
+import { readInstantClientCache, writeInstantClientCache, invalidateInstantClientCache } from '@/lib/clientFastCache';
 import Link from 'next/link';
 import { exportTeamPerformanceToExcel } from '@/lib/teamPerformanceExcel';
 import TeamSlaAndGoalsTab from '@/components/TeamSlaAndGoalsTab';
@@ -42,7 +43,7 @@ import {
 } from 'lucide-react';
 
 type ActiveTab = 'rendimiento' | 'metas_sla' | 'facultades' | 'organigrama' | 'credenciales';
-type CohortFilter = 'operativo' | 'coeditores' | 'liderazgo' | 'editores_jefe' | 'todos';
+type CohortFilter = 'operativo' | 'coeditores' | 'liderazgo' | 'directivos' | 'editores_jefe' | 'apoyo_aliado' | 'todos';
 
 const copShort = (n: number) => {
   if (!n) return '$0';
@@ -81,8 +82,9 @@ export default function TeamPerformancePage() {
   const { hasAccess, profile } = useAuth();
   const isAdmin = profile?.role === 'admin';
 
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const cacheKey = `team-360:main:${profile?.id || 'anon'}`;
+  const [data, setData] = useState<any>(() => readInstantClientCache(cacheKey));
+  const [loading, setLoading] = useState<boolean>(() => !readInstantClientCache(cacheKey));
   const [activeTab, setActiveTab] = useState<ActiveTab>('rendimiento');
   const [cohortFilter, setCohortFilter] = useState<CohortFilter>('operativo');
   const [searchTerm, setSearchTerm] = useState('');
@@ -96,18 +98,25 @@ export default function TeamPerformancePage() {
   const [savingCred, setSavingCred] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (forceRefresh = false) => {
+    const cached = !forceRefresh ? readInstantClientCache(cacheKey) : null;
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
-      const res = await fetch('/api/team-360', { cache: 'no-store' });
+      const res = await fetch(`/api/team-360${forceRefresh ? '?refresh=1' : ''}`, { cache: 'no-store' });
       if (res.ok) {
         const json = await res.json();
+        writeInstantClientCache(cacheKey, json);
         setData(json);
       }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [cacheKey]);
 
   useEffect(() => {
     loadData();
@@ -130,7 +139,9 @@ export default function TeamPerformancePage() {
       if (cohortFilter === 'operativo' && m.groupKind !== 'equipo_operativo') return false;
       if (cohortFilter === 'coeditores' && m.benchmarkCohort !== 'coeditor_gestor') return false;
       if (cohortFilter === 'liderazgo' && m.groupKind !== 'liderazgo_publicaciones') return false;
+      if (cohortFilter === 'directivos' && m.groupKind !== 'directivo_institucional') return false;
       if (cohortFilter === 'editores_jefe' && m.groupKind !== 'editor_jefe_revista') return false;
+      if (cohortFilter === 'apoyo_aliado' && m.groupKind !== 'apoyo_aliado') return false;
       if (q) {
         const hay = `${m.canonicalName} ${m.positionTitle} ${m.assignedFaculty || ''} ${m.journalInfo?.name || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -181,10 +192,11 @@ export default function TeamPerformancePage() {
         }),
       });
       if (res.ok) {
+        invalidateInstantClientCache('team-360');
         setToast('Cédula actualizada y sincronizada para acceso.');
         setEditingCedulaId(null);
         setCedulaDraft('');
-        await loadData();
+        await loadData(true);
       }
     } finally {
       setSavingCred(false);
@@ -221,62 +233,322 @@ export default function TeamPerformancePage() {
   const trYoyPct = yoy.translations2025 ? Math.round(((yoy.translations2026 - yoy.translations2025) / yoy.translations2025) * 1000) / 10 : 0;
 
   return (
-    <>
-      <div className="page-header">
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap' }}>
-          <div>
-            <h2 style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Users size={25} color="var(--primary)" />
-              Equipo de Publicaciones — Rendimiento 360° y Evaluación Comparativa
-            </h2>
-            <p>
-              Trazabilidad nominal del equipo editorial, coeditores de revistas, Juan Fernando Piñerez y Sharon Benítez frente a la media grupal y al año anterior ({data.currentYear} vs. {data.prevYear}).
-            </p>
-          </div>
+    <div className="page-container">
+      {/* ─── BANNER HERO INSTITUCIONAL ESMERALDA UNISIMÓN ─── */}
+      <div
+        style={{
+          background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
+          borderRadius: '20px',
+          padding: '28px 32px',
+          color: 'white',
+          marginBottom: '22px',
+          boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '24px',
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+      >
+        <div style={{ position: 'absolute', right: '-35px', top: '-40px', opacity: 0.09, pointerEvents: 'none' }}>
+          <Users size={265} />
+        </div>
 
-          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-            <Link
-              href="/mi-panel"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '9px 14px',
-                borderRadius: '10px',
-                border: '1.5px solid #09843B',
-                background: '#F0FDF4',
-                color: '#09843B',
-                fontSize: '12.5px',
-                fontWeight: 700,
-                textDecoration: 'none',
-              }}
-            >
-              <Eye size={15} /> Simulador de Paneles 360°
-            </Link>
-            <button
-              type="button"
-              onClick={() => exportTeamPerformanceToExcel(data)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '9px 16px',
-                borderRadius: '10px',
-                border: 'none',
-                background: '#0F172A',
-                color: 'white',
-                fontSize: '12.5px',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              <Download size={15} /> Exportar Informe Excel
-            </button>
+        <div style={{ zIndex: 1, maxWidth: '650px' }}>
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              background: 'rgba(255,255,255,0.16)',
+              backdropFilter: 'blur(8px)',
+              padding: '5px 14px',
+              borderRadius: '30px',
+              fontSize: '11.5px',
+              fontWeight: 700,
+              letterSpacing: '0.5px',
+              marginBottom: '12px',
+              border: '1px solid rgba(255,255,255,0.26)',
+            }}
+          >
+            <Users size={14} /> EVALUACIÓN DE DESEMPEÑO Y SLA · DEPARTAMENTO DE PUBLICACIONES
+          </div>
+          <h1 style={{ fontSize: '29px', fontWeight: 800, margin: '0 0 8px 0', lineHeight: 1.2, letterSpacing: '-0.4px' }}>
+            Equipo de Publicaciones — Rendimiento 360°
+          </h1>
+          <p style={{ fontSize: '13.5px', color: 'rgba(255,255,255,0.9)', margin: 0, lineHeight: 1.55 }}>
+            Trazabilidad nominal ponderada del equipo editorial, coeditores de revistas, Juan Fernando Piñerez y Sharon Benítez frente a la media grupal y al año anterior ({data.currentYear} vs. {data.prevYear}).
+          </p>
+        </div>
+
+        {/* Tarjeta Jefatura del Equipo */}
+        <div
+          style={{
+            zIndex: 1,
+            background: 'rgba(255, 255, 255, 0.14)',
+            backdropFilter: 'blur(12px)',
+            border: '1px solid rgba(255, 255, 255, 0.28)',
+            borderRadius: '16px',
+            padding: '16px 20px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '15px',
+            minWidth: '320px',
+          }}
+        >
+          <div
+            style={{
+              width: '48px',
+              height: '48px',
+              borderRadius: '12px',
+              background: '#FFFFFF',
+              color: '#09843B',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontWeight: 800,
+              fontSize: '17px',
+              boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+              flexShrink: 0,
+            }}
+          >
+            JN
+          </div>
+          <div style={{ flex: 1 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '2px' }}>
+              <span
+                style={{
+                  fontSize: '10px',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.8px',
+                  background: '#09843B',
+                  color: 'white',
+                  padding: '2px 8px',
+                  borderRadius: '12px',
+                  fontWeight: 700,
+                }}
+              >
+                DIRECCIÓN GENERAL
+              </span>
+            </div>
+            <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#FFFFFF' }}>
+              Jorge Armando Navarro Beltrán
+            </div>
+            <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.86)' }}>
+              Jefe del Departamento de Publicaciones
+            </div>
+            <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.72)', marginTop: '2px' }}>
+              {gm.operationalTeamSize} profesionales operativos · 6 facultades
+            </div>
           </div>
         </div>
       </div>
 
-      <div className="page-content">
+      {/* ─── PESTAÑAS SEGMENTADAS + ACCIONES OPERATIVAS ─── */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '14px', marginBottom: '18px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', background: 'var(--gray-100)', padding: '4px', borderRadius: '12px', gap: '4px' }}>
+          {[
+            { id: 'rendimiento', label: 'Rendimiento & SLA', icon: TrendingUp },
+            { id: 'metas_sla', label: 'Metas & Políticas SLA', icon: ClipboardList },
+            { id: 'facultades', label: 'Por Facultad (6)', icon: Building2 },
+            { id: 'organigrama', label: 'Directorio & Revistas', icon: Users },
+            ...(isAdmin ? [{ id: 'credenciales', label: 'Credenciales Cédula', icon: KeyRound }] : []),
+          ].map((t) => {
+            const Icon = t.icon;
+            const active = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id as ActiveTab)}
+                style={{
+                  padding: '8.5px 14px',
+                  borderRadius: '9px',
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: '13px',
+                  fontWeight: active ? 700 : 600,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '7px',
+                  background: active ? 'white' : 'transparent',
+                  color: active ? '#09843B' : 'var(--gray-600)',
+                  boxShadow: active ? '0 2px 8px rgba(0,0,0,0.08)' : 'none',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <Icon size={15} /> {t.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <Link
+            href="/mi-panel"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '8.5px 13px',
+              borderRadius: '10px',
+              border: '1px solid #CBD5E1',
+              background: 'white',
+              color: '#0F172A',
+              fontSize: '12.5px',
+              fontWeight: 700,
+              textDecoration: 'none',
+            }}
+          >
+            <Eye size={15} color="#09843B" /> Simulador Paneles 360°
+          </Link>
+          <button
+            type="button"
+            onClick={() => exportTeamPerformanceToExcel(data)}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '9px 15px',
+              borderRadius: '10px',
+              border: 'none',
+              background: '#09843B',
+              color: 'white',
+              fontSize: '13px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              boxShadow: '0 4px 12px rgba(9,132,59,0.22)',
+            }}
+          >
+            <Download size={15} /> Exportar Informe Excel
+          </button>
+        </div>
+      </div>
+
+      {/* ─── FRANJA EJECUTIVA DE 6 KPIs DEL EQUIPO EDITORIAL (REACTIVOS A FILTRO DE COHORTE Y BÚSQUEDA) ─── */}
+      <div
+        style={{
+          background: 'white',
+          borderRadius: '18px',
+          border: '1px solid var(--gray-200)',
+          padding: '20px 24px',
+          marginBottom: '20px',
+          boxShadow: '0 4px 20px rgba(0,0,0,0.035)',
+        }}
+      >
+        {(() => {
+          const isTeamFiltered = Boolean(searchTerm.trim() || cohortFilter !== 'operativo');
+          const nMembers = filteredTableMembers.length;
+          const sumWorkload = filteredTableMembers.reduce((s, m) => s + (m.workload?.operational2026 || 0), 0);
+          const avgWorkload = nMembers > 0 ? Number((sumWorkload / nMembers).toFixed(1)) : 0;
+          const sumMent = filteredTableMembers.reduce((s, m) => s + (m.mentoring?.y2026 || 0), 0);
+          const sumComp = filteredTableMembers.reduce((s, m) => s + (m.compilatio?.y2026 || 0), 0);
+          const sumApc26 = filteredTableMembers.reduce((s, m) => s + (m.apc?.y2026 || 0), 0);
+          const sumApc25 = filteredTableMembers.reduce((s, m) => s + (m.apc?.y2025 || 0), 0);
+          const sumTr26 = filteredTableMembers.reduce(
+            (s, m) => s + (m.assignedFaculty ? Math.max(m.translationsDirect?.y2026 || 0, m.translationsFaculty?.y2026 || 0) : (m.translationsDirect?.y2026 || 0)),
+            0
+          );
+          const sumTr25 = filteredTableMembers.reduce(
+            (s, m) => s + (m.assignedFaculty ? Math.max(m.translationsDirect?.y2025 || 0, m.translationsFaculty?.y2025 || 0) : (m.translationsDirect?.y2025 || 0)),
+            0
+          );
+          const sumOjs = filteredTableMembers.reduce((s, m) => s + (m.journalOjs?.y2026 || 0), 0);
+
+          const dispAvgWorkload = isTeamFiltered ? avgWorkload : gm.operationalWorkload2026;
+          const dispMent = isTeamFiltered ? sumMent : yoy.mentoring2026;
+          const dispComp = isTeamFiltered ? sumComp : yoy.compilatio2026;
+          const dispApc26 = isTeamFiltered ? sumApc26 : yoy.apc2026;
+          const dispApc25 = isTeamFiltered ? sumApc25 : yoy.apc2025;
+          const dispTr26 = isTeamFiltered ? sumTr26 : yoy.translations2026;
+          const dispTr25 = isTeamFiltered ? sumTr25 : yoy.translations2025;
+          const dispOjs = isTeamFiltered ? sumOjs : yoy.ojsArticles2026;
+          const dispApcDelta = dispApc25 ? Math.round(((dispApc26 - dispApc25) / dispApc25) * 1000) / 10 : 0;
+          const dispTrDelta = dispTr25 ? Math.round(((dispTr26 - dispTr25) / dispTr25) * 1000) / 10 : 0;
+
+          return (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: '13px' }}>
+              <div style={{ padding: '14px 15px', background: '#F8FAFC', borderRadius: '12px', borderLeft: '4px solid #0F172A' }}>
+                <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                  {isTeamFiltered ? 'Media Selección' : 'Media Grupal (2026)'}
+                </div>
+                <div style={{ fontSize: '24px', fontWeight: 900, color: '#0F172A', marginTop: '4px', lineHeight: 1.1 }}>
+                  {dispAvgWorkload}{' '}
+                  <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#64748B' }}>gestiones</span>
+                </div>
+                <div style={{ fontSize: '11px', color: '#475569', marginTop: '5px', fontWeight: 600 }}>
+                  {isTeamFiltered ? `${nMembers} integrantes filtrados` : `Sobre ${gm.operationalTeamSize} profesionales operativos`}
+                </div>
+              </div>
+
+              <div style={{ padding: '14px 15px', background: '#F0FDF4', borderRadius: '12px', borderLeft: '4px solid #09843B' }}>
+                <div style={{ fontSize: '11px', fontWeight: 700, color: '#166534', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                  Mentorías Ejecutadas
+                </div>
+                <div style={{ fontSize: '24px', fontWeight: 900, color: '#09843B', marginTop: '4px', lineHeight: 1.1 }}>
+                  {dispMent}
+                </div>
+                <div style={{ fontSize: '11px', color: '#166534', marginTop: '5px', fontWeight: 600 }}>
+                  {isTeamFiltered ? `Media filtro: ${nMembers ? (dispMent / nMembers).toFixed(1) : 0}` : `Media equipo: ${gm.mentoring2026} por integrante`}
+                </div>
+              </div>
+
+              <div style={{ padding: '14px 15px', background: '#EEF2FF', borderRadius: '12px', borderLeft: '4px solid #4F46E5' }}>
+                <div style={{ fontSize: '11px', fontWeight: 700, color: '#3730A3', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                  Similitud Compilatio
+                </div>
+                <div style={{ fontSize: '24px', fontWeight: 900, color: '#4338CA', marginTop: '4px', lineHeight: 1.1 }}>
+                  {dispComp}
+                </div>
+                <div style={{ fontSize: '11px', color: '#4338CA', marginTop: '5px', fontWeight: 600 }}>
+                  {isTeamFiltered ? 'Revisiones atribuidas al filtro' : `Media: ${gm.compilatio2026} · Líder: Juan F. Piñerez`}
+                </div>
+              </div>
+
+              <div style={{ padding: '14px 15px', background: '#ECFEFF', borderRadius: '12px', borderLeft: '4px solid #0891B2' }}>
+                <div style={{ fontSize: '11px', fontWeight: 700, color: '#0E7490', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                  Pagos APC (2026 vs 25)
+                </div>
+                <div style={{ fontSize: '24px', fontWeight: 900, color: '#0E7490', marginTop: '4px', lineHeight: 1.1, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  {dispApc26} <DeltaPill pct={dispApcDelta} />
+                </div>
+                <div style={{ fontSize: '11px', color: '#155E75', marginTop: '5px', fontWeight: 600 }}>
+                  {isTeamFiltered ? `2025 en selección: ${dispApc25} art.` : `2025: ${yoy.apc2025} art. (${copShort(yoy.apcCop2025)})`}
+                </div>
+              </div>
+
+              <div style={{ padding: '14px 15px', background: '#FFFBEB', borderRadius: '12px', borderLeft: '4px solid #D97706' }}>
+                <div style={{ fontSize: '11px', fontWeight: 700, color: '#92400E', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                  Traducciones ENAGO
+                </div>
+                <div style={{ fontSize: '24px', fontWeight: 900, color: '#B45309', marginTop: '4px', lineHeight: 1.1, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  {dispTr26} <DeltaPill pct={dispTrDelta} />
+                </div>
+                <div style={{ fontSize: '11px', color: '#92400E', marginTop: '5px', fontWeight: 600 }}>
+                  {isTeamFiltered ? `2025 en selección: ${dispTr25} encargos` : `2025: ${yoy.translations2025} encargos · 246 hist.`}
+                </div>
+              </div>
+
+              <div style={{ padding: '14px 15px', background: '#FFF7ED', borderRadius: '12px', borderLeft: '4px solid #EA580C' }}>
+                <div style={{ fontSize: '11px', fontWeight: 700, color: '#9A3412', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                  Revistas OJS & Avales
+                </div>
+                <div style={{ fontSize: '24px', fontWeight: 900, color: '#C2410C', marginTop: '4px', lineHeight: 1.1 }}>
+                  {dispOjs}{' '}
+                  <span style={{ fontSize: '12px', fontWeight: 700, color: '#9A3412' }}>art. OJS</span>
+                </div>
+                <div style={{ fontSize: '11px', color: '#9A3412', marginTop: '5px', fontWeight: 600 }}>
+                  {yoy.certificates2026} certificados/avales en 2026
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+      </div>
+
+      <div>
         {toast && (
           <div style={{
             marginBottom: '16px', padding: '12px 16px', borderRadius: '10px',
@@ -287,114 +559,11 @@ export default function TeamPerformancePage() {
           </div>
         )}
 
-        {/* Navigation Tabs */}
-        <div style={{
-          display: 'flex', gap: '8px', marginBottom: '20px', borderBottom: '2px solid #E2E8F0', paddingBottom: '10px', flexWrap: 'wrap',
-        }}>
-          {[
-            { id: 'rendimiento', label: '📊 Rendimiento Ponderado, SLA y 2025' },
-            { id: 'metas_sla', label: '🎯 Metas por Rol, Políticas SLA & Base 2025' },
-            { id: 'facultades', label: '🏛️ Desempeño por Facultad Asignada (6)' },
-            { id: 'organigrama', label: '👥 Directorio Orgánico y Revistas' },
-            ...(isAdmin ? [{ id: 'credenciales', label: '🔑 Credenciales por Cédula (Docentes, Equipo y Facultades)' }] : []),
-          ].map(t => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setActiveTab(t.id as ActiveTab)}
-              style={{
-                padding: '9px 16px',
-                borderRadius: '10px',
-                border: 'none',
-                cursor: 'pointer',
-                fontSize: '13px',
-                fontWeight: 800,
-                background: activeTab === t.id ? 'var(--primary)' : 'white',
-                color: activeTab === t.id ? 'white' : '#475569',
-              }}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
         {/* ================================================================ */}
         {/* TAB 1: RENDIMIENTO VS MEDIA GRUPAL Y AÑO ANTERIOR                */}
         {/* ================================================================ */}
         {activeTab === 'rendimiento' && (
           <div style={{ display: 'grid', gap: '20px' }}>
-            {/* 6 Executive KPIs */}
-            <div className="stats-grid">
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#ECFDF5' }}>
-                  <Users size={22} color="#09843B" />
-                </div>
-                <div className="stat-info">
-                  <h4>Media Grupal Equipo (2026)</h4>
-                  <div className="stat-value">{gm.operationalWorkload2026} <span style={{ fontSize: '13px', color: '#64748B', fontWeight: 600 }}>gestiones</span></div>
-                  <div className="stat-subtitle">Promedio sobre {gm.operationalTeamSize} profesionales operativos (Base = 100)</div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#EFF6FF' }}>
-                  <Handshake size={22} color="#2563EB" />
-                </div>
-                <div className="stat-info">
-                  <h4>Mentorías Ejecutadas</h4>
-                  <div className="stat-value">{yoy.mentoring2026}</div>
-                  <div className="stat-subtitle">Media del equipo: <strong>{gm.mentoring2026}</strong> por integrante</div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#F3E8FF' }}>
-                  <FileSearch size={22} color="#7C3AED" />
-                </div>
-                <div className="stat-info">
-                  <h4>Similitud Compilatio</h4>
-                  <div className="stat-value">{yoy.compilatio2026}</div>
-                  <div className="stat-subtitle">Media equipo: <strong>{gm.compilatio2026}</strong> · Líder: Juan F. Piñerez (54)</div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#E0F2FE' }}>
-                  <Receipt size={22} color="#0284C7" />
-                </div>
-                <div className="stat-info">
-                  <h4>Pagos APC (2026 vs 2025)</h4>
-                  <div className="stat-value" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    {yoy.apc2026} <DeltaPill pct={apcYoyPct} />
-                  </div>
-                  <div className="stat-subtitle">2025: {yoy.apc2025} art. ({copShort(yoy.apcCop2025)}) · Media fac.: {gm.apcFaculty2026}</div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#FEF3C7' }}>
-                  <Languages size={22} color="#D97706" />
-                </div>
-                <div className="stat-info">
-                  <h4>Traducciones (2026 vs 2025)</h4>
-                  <div className="stat-value" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    {yoy.translations2026} <DeltaPill pct={trYoyPct} />
-                  </div>
-                  <div className="stat-subtitle">2025: {yoy.translations2025} encargos ENAGO · 246 histórico</div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#FCE7F3' }}>
-                  <BookOpen size={22} color="#DB2777" />
-                </div>
-                <div className="stat-info">
-                  <h4>5 Revistas OJS & Certificados</h4>
-                  <div className="stat-value">{yoy.ojsArticles2026} <span style={{ fontSize: '13px', color: '#64748B' }}>art. OJS</span></div>
-                  <div className="stat-subtitle">{yoy.certificates2026} certificados/avales gestionados en 2026</div>
-                </div>
-              </div>
-            </div>
 
             {/* Row of 2 Benchmark Charts */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(440px, 1fr))', gap: '18px' }}>
@@ -406,7 +575,7 @@ export default function TeamPerformancePage() {
                   Suma de Mentorías + Revisiones Compilatio + Traducciones + APC Facultad + Planificador (Línea roja = Media Grupal: <strong>{gm.operationalWorkload2026}</strong>)
                 </p>
                 <div style={{ width: '100%', height: 310 }}>
-                  <ResponsiveContainer>
+                  <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
                     <BarChart data={operationalChartData} layout="vertical" margin={{ left: 10, right: 32, top: 6, bottom: 6 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" horizontal={false} />
                       <XAxis type="number" fontSize={11} />
@@ -445,7 +614,7 @@ export default function TeamPerformancePage() {
                   Evolución de servicios comparables con serie histórica (Pagos APC + Traducciones ENAGO + Expedientes por Facultad asignada)
                 </p>
                 <div style={{ width: '100%', height: 310 }}>
-                  <ResponsiveContainer>
+                  <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
                     <BarChart data={yoyChartData} margin={{ left: 0, right: 16, top: 10, bottom: 6 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
                       <XAxis dataKey="name" fontSize={11.5} />
@@ -494,11 +663,13 @@ export default function TeamPerformancePage() {
                       fontSize: '12.5px', fontWeight: 700, color: '#0F172A', background: 'white',
                     }}
                   >
-                    <option value="operativo">Núcleo Operativo (8: Coeditores + Juan F. + Sharon)</option>
-                    <option value="coeditores">Solo Coeditores / Gestores de Facultad (6)</option>
-                    <option value="liderazgo">Jefatura, Proyectos y Firmas (4)</option>
-                    <option value="editores_jefe">Editores en Jefe de Revistas (5)</option>
-                    <option value="todos">Todo el Equipo y Editores (17)</option>
+                    <option value="operativo">Núcleo Operativo ({activeMembers.filter(m => m.groupKind === 'equipo_operativo').length}: Coeditores + Juan F. + Sharon)</option>
+                    <option value="coeditores">Solo Coeditores / Gestores de Facultad ({activeMembers.filter(m => m.benchmarkCohort === 'coeditor_gestor').length})</option>
+                    <option value="liderazgo">Jefatura, Proyectos y Firmas ({activeMembers.filter(m => m.groupKind === 'liderazgo_publicaciones').length})</option>
+                    <option value="directivos">Directivos Institucionales ({activeMembers.filter(m => m.groupKind === 'directivo_institucional').length})</option>
+                    <option value="editores_jefe">Editores en Jefe de Revistas ({activeMembers.filter(m => m.groupKind === 'editor_jefe_revista').length})</option>
+                    <option value="apoyo_aliado">Aliados Metri-K y Biblioteca ({activeMembers.filter(m => m.groupKind === 'apoyo_aliado').length})</option>
+                    <option value="todos">Todo el Equipo, Directivos y Aliados ({activeMembers.length})</option>
                   </select>
                 </div>
               </div>
@@ -659,7 +830,13 @@ export default function TeamPerformancePage() {
                                 </div>
                               </div>
                             ) : (
-                              <span style={{ fontSize: '11px', color: '#64748B' }}>Rol Directivo/Coord.</span>
+                              <span style={{ fontSize: '11px', color: '#64748B' }}>
+                                {m.groupKind === 'apoyo_aliado'
+                                  ? 'Apoyo Aliado (Metri-K / Biblio.)'
+                                  : m.groupKind === 'editor_jefe_revista'
+                                    ? 'Editor(a) en Jefe'
+                                    : 'Rol Directivo/Coord.'}
+                              </span>
                             )}
                           </td>
                           <td style={{ padding: '11px 10px', textAlign: 'center' }}>
@@ -801,6 +978,7 @@ export default function TeamPerformancePage() {
               { title: 'Equipo Operativo: Coeditores de Revistas, Gestores por Facultad, Juan Fernando y Sharon', kind: 'equipo_operativo' },
               { title: 'Editores en Jefe de las 5 Revistas Científicas Institucionales', kind: 'editor_jefe_revista' },
               { title: 'Vicerrectoría y Dirección de Investigación', kind: 'directivo_institucional' },
+              { title: 'Equipo Aliado Transversal: Metri-K (Vicerrectoría) y Biblioteca', kind: 'apoyo_aliado' },
             ].map(sec => {
               const list = activeMembers.filter(m => m.groupKind === sec.kind);
               return (
@@ -1233,6 +1411,6 @@ export default function TeamPerformancePage() {
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }

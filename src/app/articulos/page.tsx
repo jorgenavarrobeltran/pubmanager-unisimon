@@ -26,7 +26,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import JournalPredatoryChecker from '@/components/JournalPredatoryChecker';
 import ResearcherPortalWorkspace from '@/components/ResearcherPortalWorkspace';
-import PipelineAfidWorkspace from '@/components/PipelineAfidWorkspace';
+import UnifiedArticleLifecycleExplorer from '@/components/UnifiedArticleLifecycleExplorer';
 import { exportMetrikArticlesExcel } from '@/lib/metrikExcelExporter';
 import {
   CANONICAL_FACULTIES,
@@ -48,9 +48,11 @@ export default function ArticulosTraceabilityPage() {
   const myEmail = (profile?.email || '').toLowerCase().trim();
 
   const [articles, setArticles] = useState<ScientificArticle[]>([]);
+  const [dossiers360, setDossiers360] = useState<any[]>([]);
+  const [urlQuery, setUrlQuery] = useState<string>('');
   const [researchersCount, setResearchersCount] = useState(334);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'expedientes' | 'tuberia_afid' | 'aprobaciones' | 'metrik' | 'verificador'>('expedientes');
+  const [activeTab, setActiveTab] = useState<'historico' | 'expedientes' | 'aprobaciones' | 'metrik' | 'verificador'>('historico');
   const [toast, setToast] = useState<string | null>(null);
 
   // Filters
@@ -121,6 +123,7 @@ export default function ArticulosTraceabilityPage() {
       const data = await res.json();
       if (res.ok) {
         setArticles(data.articles || []);
+        setDossiers360(data.dossiers360 || []);
         if (data.researchersCount) setResearchersCount(data.researchersCount);
       }
     } finally {
@@ -129,6 +132,14 @@ export default function ArticulosTraceabilityPage() {
   }, []);
 
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const sp = new URLSearchParams(window.location.search);
+      const q = sp.get('q');
+      if (q) {
+        setUrlQuery(q);
+        setActiveTab('historico');
+      }
+    }
     if (role !== 'investigador') {
       loadData();
     }
@@ -423,52 +434,73 @@ export default function ArticulosTraceabilityPage() {
         </div>
       )}
 
-      {/* HERO BANNER */}
+      {/* HERO BANNER INSTITUCIONAL UNIFICADO */}
       <div
         style={{
-          background: 'linear-gradient(135deg, #064E24 0%, #09843B 55%, #0F766E 100%)',
+          background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
           borderRadius: '20px',
-          padding: '26px 30px',
+          padding: '28px 32px',
           color: 'white',
           marginBottom: '22px',
-          boxShadow: '0 12px 30px -8px rgba(9, 132, 59, 0.32)',
+          boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: '18px',
+          gap: '20px',
         }}
       >
-        <div style={{ maxWidth: '780px' }}>
+        <div style={{ maxWidth: '700px' }}>
           <div
             style={{
               display: 'inline-flex',
               alignItems: 'center',
               gap: '7px',
-              padding: '4px 11px',
+              padding: '5px 13px',
               borderRadius: '99px',
               background: 'rgba(255,255,255,0.16)',
-              fontSize: '11px',
-              fontWeight: 800,
-              marginBottom: '8px',
+              border: '1px solid rgba(255,255,255,0.26)',
+              fontSize: '11.5px',
+              fontWeight: 700,
+              letterSpacing: '0.4px',
+              marginBottom: '10px',
             }}
           >
-            <Sparkles size={13} /> EXPEDIENTE ÚNICO DE ARTÍCULO · LINEAMIENTO DE PUBLICACIÓN 2026
+            <Sparkles size={13} /> EXPEDIENTE ÚNICO DE ARTÍCULO · LINEAMIENTO 2026
           </div>
-          <h1 style={{ margin: '0 0 6px', fontSize: '25px', fontWeight: 900 }}>
-            Trazabilidad Integral de Artículos, Servicios y Reporte a Metri-K
+          <h1 style={{ margin: '0 0 8px', fontSize: '28px', fontWeight: 800, lineHeight: 1.2, letterSpacing: '-0.4px' }}>
+            Expedientes y Trazabilidad de Artículos (Metri-K)
           </h1>
-          <p style={{ margin: 0, fontSize: '13px', opacity: 0.92, lineHeight: 1.55 }}>
-            Rastreo end-to-end por artículo desde Similitud (iThenticate ≤20%), Test Anti-Depredadoras, Traducción ENAGO (INQ/UNISIL) y Pago APC hasta su publicación indexada y consolidación semestral para Metri-K ({researchersCount} investigadores conectados en BD).
+          <p style={{ margin: 0, fontSize: '13.5px', color: 'rgba(255,255,255,0.9)', lineHeight: 1.55 }}>
+            Seguimiento integral por manuscrito desde revisión de similitud, evaluación anti-depredadoras, traducción ENAGO y apoyo APC hasta su publicación y consolidación semestral ({researchersCount} investigadores conectados).
           </p>
           {myAssignment && (
             <div style={{ marginTop: '8px', fontSize: '12.5px', fontWeight: 800, color: '#A7F3D0' }}>
-              📌 Tu asignación oficial (Lineamiento 2026): {myAssignment.canonicalFaculty}
+              Asignación oficial (Lineamiento 2026): {myAssignment.canonicalFaculty}
             </div>
           )}
         </div>
 
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <Link
+            href="/solicitar"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '10px 14px',
+              borderRadius: '11px',
+              border: '1px solid rgba(255,255,255,0.32)',
+              background: 'rgba(255,255,255,0.14)',
+              color: 'white',
+              fontSize: '12.5px',
+              fontWeight: 700,
+              textDecoration: 'none',
+            }}
+            title="Abrir la Ventanilla de Servicios tal como la ven los docentes"
+          >
+            Ventanilla Docente <ExternalLink size={13} />
+          </Link>
           <button
             type="button"
             onClick={() => setShowInternalCreateModal(true)}
@@ -510,70 +542,135 @@ export default function ArticulosTraceabilityPage() {
         </div>
       </div>
 
-      {/* NAVEGACIÓN DE PESTAÑAS */}
-      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '20px' }}>
-        {[
-          { id: 'expedientes', label: `📋 Expedientes Activos (${articles.length})` },
-          { id: 'tuberia_afid', label: '🚀 Tubería Borrador → Scopus & Recuperación AF-ID' },
-          {
-            id: 'aprobaciones',
-            label: `✅ Bandeja de Aprobaciones y Pagos (${approvalQueue.length})`,
-          },
-          { id: 'metrik', label: '📊 Consolidado Metas y Exportación Metri-K (40 Col.)' },
-          { id: 'verificador', label: '🛡️ Verificador de Revistas (15 Preguntas + Facultades)' },
-        ].map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setActiveTab(t.id as any)}
-            style={{
-              padding: '10px 16px',
-              borderRadius: '12px',
-              border: activeTab === t.id ? '2px solid #09843B' : '1px solid #CBD5E1',
-              background: activeTab === t.id ? '#ECFDF5' : 'white',
-              color: activeTab === t.id ? '#064E24' : '#475569',
-              fontSize: '13px',
-              fontWeight: 800,
-              cursor: 'pointer',
-            }}
-          >
-            {t.label}
-          </button>
-        ))}
+      {/* BARRA SEGMENTADA UNIFICADA DE PESTAÑAS (HISTÓRICO 360° CENTRAL + GESTIÓN) */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '20px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', background: 'var(--gray-100)', padding: '4px', borderRadius: '12px', gap: '4px' }}>
+          {[
+            { id: 'historico', label: `Histórico 360° (${dossiers360.length})`, icon: Clock },
+            { id: 'expedientes', label: `Ventanilla en Curso (${articles.length})`, icon: FileSearch },
+            { id: 'aprobaciones', label: `Aprobaciones y Pagos (${approvalQueue.length})`, icon: CheckCircle2 },
+            { id: 'metrik', label: 'Consolidado Metri-K', icon: Award },
+            { id: 'verificador', label: 'Evaluador de Revistas', icon: ShieldCheck },
+          ].map((t) => {
+            const Icon = t.icon;
+            const active = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id as any)}
+                style={{
+                  padding: '8.5px 16px',
+                  borderRadius: '9px',
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: '13px',
+                  fontWeight: active ? 700 : 600,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '7px',
+                  background: active ? 'white' : 'transparent',
+                  color: active ? '#09843B' : 'var(--gray-600)',
+                  boxShadow: active ? '0 2px 8px rgba(0,0,0,0.08)' : 'none',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <Icon size={15} /> {t.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* KPIs ESTRATÉGICOS */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))',
-          gap: '12px',
-          marginBottom: '20px',
-        }}
-      >
-        {[
-          { label: 'Expedientes Activos', value: String(stats.total), sub: `${stats.q1q2} en Q1/Q2 · ${stats.studentCoauthored} con estudiantes`, color: '#0F172A' },
-          { label: 'Similitud (≤20%)', value: `${stats.simApproved}/${stats.simActive}`, sub: 'Aprobados / Solicitados ($0)', color: '#2563EB' },
-          { label: 'Traducción ENAGO', value: usd(stats.totalUSD), sub: `${stats.transActive} solicitudes vinculadas`, color: '#4F46E5' },
-          { label: 'Pagos APC Ejecutados', value: cop(stats.totalCOP), sub: `${stats.apcActive} solicitudes APC`, color: '#09843B' },
-          { label: 'Aceptados / Publicados', value: String(stats.publishedOrIndexed), sub: `${stats.organicZeroCost} sin costo financiero ($0)`, color: '#0D9488' },
-        ].map((k, i) => (
+      {/* KPIs ESTRATÉGICOS PARA PESTAÑAS OPERATIVAS (REACTIVOS A FILTROS DE VENTANILLA) */}
+      {activeTab !== 'historico' && (
+        <div
+          style={{
+            background: 'white',
+            borderRadius: '18px',
+            border: '1px solid var(--gray-200)',
+            padding: '20px 24px',
+            marginBottom: '20px',
+            boxShadow: '0 4px 20px rgba(0,0,0,0.035)',
+          }}
+        >
           <div
-            key={i}
             style={{
-              background: 'white',
-              borderRadius: '14px',
-              border: '1px solid #E2E8F0',
-              borderLeft: `4px solid ${k.color}`,
-              padding: '14px 16px',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
+              gap: '14px',
             }}
           >
-            <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#64748B' }}>{k.label}</div>
-            <div style={{ fontSize: '20px', fontWeight: 900, color: '#0F172A', margin: '3px 0' }}>{k.value}</div>
-            <div style={{ fontSize: '11px', color: '#64748B' }}>{k.sub}</div>
+            {[
+              {
+                label: filteredArticles.length !== articles.length ? 'Expedientes Filtrados' : 'Ventanilla en Curso',
+                value: stats.total.toLocaleString('es-CO'),
+                sub:
+                  filteredArticles.length !== articles.length
+                    ? `de ${articles.length} en ventanilla · ${stats.q1q2} Q1/Q2`
+                    : `${approvalQueue.length} aprobaciones pendientes`,
+                color: '#0F172A',
+                bg: '#F8FAFC',
+              },
+              {
+                label: 'Paso 1 · Similitud',
+                value: stats.simActive.toLocaleString('es-CO'),
+                sub: `${stats.simApproved} aprobados en Compilatio`,
+                color: '#0891B2',
+                bg: '#ECFEFF',
+              },
+              {
+                label: 'Paso 2 · Traducción ENAGO',
+                value: stats.transActive.toLocaleString('es-CO'),
+                sub: `${usd(stats.totalUSD)} USD estimados/ejecutados`,
+                color: '#4F46E5',
+                bg: '#EEF2FF',
+              },
+              {
+                label: 'Paso 3 · Pagos APC',
+                value: stats.apcActive.toLocaleString('es-CO'),
+                sub: `${cop(stats.totalCOP)} en gestión/desembolso`,
+                color: '#09843B',
+                bg: '#F0FDF4',
+              },
+              {
+                label: 'Paso 4 · Acept./Indexados',
+                value: stats.publishedOrIndexed.toLocaleString('es-CO'),
+                sub: `${stats.studentCoauthored} con coautoría estudiantil`,
+                color: '#0D9488',
+                bg: '#F0FDFA',
+              },
+            ].map((k, i) => (
+              <div
+                key={i}
+                style={{
+                  background: k.bg,
+                  borderRadius: '12px',
+                  borderLeft: `4px solid ${k.color}`,
+                  padding: '15px 16px',
+                }}
+              >
+                <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.4px' }}>{k.label}</div>
+                <div style={{ fontSize: '23px', fontWeight: 900, color: '#0F172A', margin: '4px 0', lineHeight: 1.1 }}>{k.value}</div>
+                <div style={{ fontSize: '11.5px', color: '#475569', fontWeight: 600 }}>{k.sub}</div>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
+        </div>
+      )}
+
+      {/* ==================== PESTAÑA 0: HISTÓRICO 360° DE LOS 713 MANUSCRITOS ==================== */}
+      {activeTab === 'historico' && (
+        <UnifiedArticleLifecycleExplorer
+          dossiers={dossiers360}
+          initialQuery={urlQuery}
+          activeOperationalCount={articles.length}
+          onOpenOperationalDrawer={(artId) => {
+            setSelectedArticleId(artId);
+            setDrawerTab('ficha');
+          }}
+        />
+      )}
 
       {/* ==================== PESTAÑA 1: EXPEDIENTES Y FLUJO ==================== */}
       {activeTab === 'expedientes' && (
@@ -651,7 +748,7 @@ export default function ArticulosTraceabilityPage() {
                 No hay expedientes registrados con los filtros seleccionados.
               </p>
               <p style={{ fontSize: '12.5px', marginBottom: '14px' }}>
-                Los docentes pueden radicar desde <strong>/portal-investigador</strong> o puedes registrar un expediente aquí mismo con el botón <strong>Radicar Artículo</strong>.
+                Los docentes pueden radicar desde <strong>/solicitar</strong> o puedes registrar un expediente aquí mismo con el botón <strong>Radicar Artículo</strong>.
               </p>
             </div>
           ) : (
@@ -1088,11 +1185,6 @@ export default function ArticulosTraceabilityPage() {
         </div>
       )}
 
-      {/* ==================== PESTAÑA FASE 2: TUBERÍA DE BORRADOR A SCOPUS & AF-ID ==================== */}
-      {activeTab === 'tuberia_afid' && (
-        <PipelineAfidWorkspace initialSubTab="funnel" onDataMutated={loadData} />
-      )}
-
       {/* ==================== MODAL / DRAWER DE GESTIÓN DEL EXPEDIENTE ÚNICO ==================== */}
       {selectedArticle && (
         <div
@@ -1241,7 +1333,7 @@ export default function ArticulosTraceabilityPage() {
               </div>
             )}
 
-            {/* SUB-TAB 2: SERVICIO 1 — REVISIÓN DE SIMILITUD (iThenticate ≤ 20%, máx 3 intentos) */}
+            {/* SUB-TAB 2: SERVICIO 1 — REVISIÓN DE SIMILITUD (Compilatio Magister+ ≤ 20%, máx 3 intentos) */}
             {drawerTab === 'similitud' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                 <div style={{ padding: '14px', borderRadius: '12px', background: '#EFF6FF', border: '1px solid #BFDBFE', fontSize: '12.5px', color: '#1E3A8A' }}>
@@ -1266,7 +1358,7 @@ export default function ArticulosTraceabilityPage() {
                       )}
                       {att.reportPdfUrl && (
                         <a href={att.reportPdfUrl} target="_blank" rel="noopener noreferrer" style={{ color: '#059669', fontWeight: 700 }}>
-                          📊 Ver Reporte PDF iThenticate
+                          📊 Ver Reporte PDF Compilatio Magister+
                         </a>
                       )}
                     </div>
@@ -1277,7 +1369,7 @@ export default function ArticulosTraceabilityPage() {
                 {canPublicationsEdit && (
                   <div style={{ padding: '16px', borderRadius: '14px', border: '1px solid #CBD5E1', background: 'white' }}>
                     <h4 style={{ margin: '0 0 10px', fontSize: '14px', fontWeight: 800 }}>
-                      Registrar Resultado de Revisión en iThenticate
+                      Registrar Resultado de Revisión en Compilatio Magister+
                     </h4>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '10px' }}>
                       <div>
@@ -1294,7 +1386,7 @@ export default function ArticulosTraceabilityPage() {
                         />
                       </div>
                       <div>
-                        <label style={{ fontSize: '12px', fontWeight: 700, display: 'block' }}>Subir Reporte PDF iThenticate</label>
+                        <label style={{ fontSize: '12px', fontWeight: 700, display: 'block' }}>Subir Reporte PDF Compilatio Magister+</label>
                         <input
                           type="file"
                           accept=".pdf"

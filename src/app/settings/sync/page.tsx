@@ -109,34 +109,78 @@ export default function DataSyncHubPage() {
   const c = hub?.connectors || {};
 
   return (
-    <>
-      <div className="page-header">
-        <Link
-          href="/settings"
-          className="flex items-center gap-2"
-          style={{ fontSize: '13px', color: 'var(--gray-500)', textDecoration: 'none', marginBottom: '12px' }}
-        >
-          <ArrowLeft size={16} /> Volver a Configuración
-        </Link>
-        <div className="flex items-center justify-between" style={{ flexWrap: 'wrap', gap: '12px' }}>
-          <div>
-            <h2 style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Database size={24} color="var(--primary)" /> Centro de Sincronización de Bases de Datos
-            </h2>
-            <p>Panel maestro para actualizar las 5 fuentes conectadas por API y las 2 bases oficiales por archivo CSV</p>
-          </div>
-          <button
-            className="btn btn-primary"
-            onClick={() => runSyncAction('all', 'sync-all-live-apis', 'Todas las APIs en vivo')}
-            disabled={busyKey !== null}
+    <div className="page-container">
+      <div
+        style={{
+          background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
+          borderRadius: '20px',
+          padding: '26px 32px',
+          color: 'white',
+          marginBottom: '22px',
+          boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '20px',
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+      >
+        <div style={{ zIndex: 1, maxWidth: '660px' }}>
+          <Link
+            href="/settings"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              background: 'rgba(255,255,255,0.16)',
+              padding: '5px 13px',
+              borderRadius: '30px',
+              fontSize: '11.5px',
+              fontWeight: 700,
+              color: 'white',
+              textDecoration: 'none',
+              marginBottom: '12px',
+              border: '1px solid rgba(255,255,255,0.26)',
+            }}
           >
-            <RefreshCw size={17} />{' '}
-            {busyKey === 'all' ? 'Sincronizando las 5 APIs...' : 'Sincronizar todas las APIs en 1 clic'}
-          </button>
+            <ArrowLeft size={14} /> VOLVER A CONFIGURACIÓN GENERAL
+          </Link>
+          <h1 style={{ fontSize: '28px', fontWeight: 800, margin: '0 0 6px 0', lineHeight: 1.2 }}>
+            Centro de Sincronización de Bases de Datos
+          </h1>
+          <p style={{ fontSize: '13.5px', color: 'rgba(255,255,255,0.9)', margin: 0, lineHeight: 1.5 }}>
+            Panel maestro para actualizar las 5 fuentes conectadas por API (Scopus, Google Scholar, OJS, Bonga y Scienti) y las 2 bases oficiales anuales por archivo CSV.
+          </p>
         </div>
+
+        <button
+          type="button"
+          onClick={() => runSyncAction('all', 'sync-all-live-apis', 'Todas las APIs en vivo')}
+          disabled={busyKey !== null}
+          style={{
+            zIndex: 1,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '11px 18px',
+            borderRadius: '11px',
+            border: 'none',
+            background: 'white',
+            color: '#065F46',
+            fontSize: '13px',
+            fontWeight: 800,
+            cursor: 'pointer',
+            boxShadow: '0 6px 18px rgba(0,0,0,0.14)',
+          }}
+        >
+          <RefreshCw size={16} className={busyKey === 'all' ? 'spin' : ''} />
+          {busyKey === 'all' ? 'Sincronizando las 5 APIs...' : 'Sincronizar todas las APIs en 1 clic'}
+        </button>
       </div>
 
-      <div className="page-content">
+      <div>
         {banner && (
           <div
             style={{
@@ -403,6 +447,6 @@ export default function DataSyncHubPage() {
           </>
         )}
       </div>
-    </>
+    </div>
   );
 }

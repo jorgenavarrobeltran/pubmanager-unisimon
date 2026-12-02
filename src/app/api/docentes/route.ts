@@ -1,19 +1,38 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { loadDocentes360FromPg, loadDocentesCompactFromPg } from '@/lib/docentesRelationalEngine';
+import { resolveServerCaller } from '@/lib/serverCallerAuth';
+
+const COMPACT_ALLOWED_ROLES = new Set([
+  'admin',
+  'director',
+  'coord_proyectos',
+  'editor_libros',
+  'editor_revista',
+  'coord_libros',
+  'asistente',
+  'apoyo_aliado',
+]);
+
+const FULL_360_ALLOWED_ROLES = new Set(['admin', 'director', 'coord_proyectos']);
 
 export async function GET(req: NextRequest) {
   try {
-    const serverSupabase = await createServerSupabaseClient();
-    const {
-      data: { user },
-    } = await serverSupabase.auth.getUser();
-    if (!user) {
+    const caller = await resolveServerCaller();
+    if (!caller) {
       return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+    }
+    if (!caller.active) {
+      return NextResponse.json({ error: 'Cuenta inactiva' }, { status: 403 });
     }
 
     const url = new URL(req.url);
     if (url.searchParams.get('compact') === '1') {
+      if (!COMPACT_ALLOWED_ROLES.has(caller.role)) {
+        return NextResponse.json(
+          { error: 'Sin permisos para consultar el directorio interno de investigadores.' },
+          { status: 403 }
+        );
+      }
       const compact = await loadDocentesCompactFromPg();
       return NextResponse.json({
         updatedAt: new Date().toISOString(),
@@ -21,6 +40,13 @@ export async function GET(req: NextRequest) {
         totalDocentes: compact.length,
         docentes: compact,
       });
+    }
+
+    if (!FULL_360_ALLOWED_ROLES.has(caller.role)) {
+      return NextResponse.json(
+        { error: 'Acceso a Docentes 360° (Gastos) restringido a Dirección, Proyectos y Administración.' },
+        { status: 403 }
+      );
     }
 
     const full = await loadDocentes360FromPg();

@@ -1,7 +1,6 @@
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import type { APCPaymentExport, APCBudgetExport } from './apcWordGenerator';
-import scopusBenchmarkData from './scopus-benchmark.json';
 
 export interface APCExcelExportOptions {
   yearFilter: string;
@@ -62,7 +61,7 @@ export function exportAPCToExcel(options: APCExcelExportOptions) {
     ['Costo Promedio por Artículo Liquidado (COP):', stats.avgCostCOP],
     [],
     ['3. COBERTURA Y APALANCAMIENTO EN LA PRODUCCIÓN TOTAL SCOPUS'],
-    ['Producción Scopus Evaluada (Artículos + Revisiones):', scopusBenchmark ? scopusBenchmark.totalScopus : (scopusBenchmarkData as any).totalScopus2020_2026],
+    ['Producción Scopus Evaluada (Artículos + Revisiones):', scopusBenchmark ? scopusBenchmark.totalScopus : 0],
     ['Artículos con Apoyo Financiero APC:', scopusBenchmark ? scopusBenchmark.apcCount : stats.totalArticles],
     ['% de Publicaciones Scopus Subsidiadas con Fondo APC:', scopusBenchmark ? `${scopusBenchmark.pct}%` : '26.7%'],
   ];
@@ -123,7 +122,7 @@ export function exportAPCToExcel(options: APCExcelExportOptions) {
   XLSX.utils.book_append_sheet(wb, wsDetails, 'Pagos APC');
 
   // Sheet 3: Benchmark Scopus
-  const scopusTotals: Record<string, number> = { ...((scopusBenchmarkData as any).yearlyScopusTotals || {}) };
+  const scopusTotals: Record<string, number> = {};
   if (scopusBenchmark?.yearlyScopusComparison) {
     for (const row of scopusBenchmark.yearlyScopusComparison) {
       scopusTotals[row.year] = row.scopusTotal;
@@ -138,9 +137,9 @@ export function exportAPCToExcel(options: APCExcelExportOptions) {
   const benchmarkRows = [
     ['BENCHMARK OFICIAL DE PRODUCCIÓN CIENTÍFICA SCOPUS VS APOYOS APC UNISIMÓN'],
     ['Fuente:', 'Elsevier Scopus API (Sincronización en Vivo AF-ID 60106970 + 60112687)'],
-    ['Instituciones:', (scopusBenchmarkData as any).institutions.join(' / ')],
-    ['Tipos de Documento:', (scopusBenchmarkData as any).documentTypes.join(', ')],
-    ['Ecuación Scopus:', (scopusBenchmarkData as any).query],
+    ['Instituciones:', 'Universidad Simón Bolívar — Barranquilla (AF-ID 60106970) / Cúcuta (AF-ID 60112687)'],
+    ['Tipos de Documento:', 'Article (ar), Review (re)'],
+    ['Ecuación Scopus:', '(AF-ID(60106970) OR AF-ID(60112687)) AND (DOCTYPE(ar) OR DOCTYPE(re))'],
     [],
     ['Año', 'Producción Total Scopus (Artículos + Revisiones)', 'Artículos con Apoyo Financiero APC', '% Subsidiado con Pago APC', 'Notas Estratégicas'],
     ...yearsList.map(y => {

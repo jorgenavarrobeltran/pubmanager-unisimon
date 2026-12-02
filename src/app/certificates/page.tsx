@@ -74,8 +74,7 @@ export default function CertificatesPage() {
   const canEdit = !isReadOnly('certificates');
   const canProject = canEdit && !isSignatureManager;
 
-  const [activeTab, setActiveTab] = useState<'bandeja' | 'firmas' | 'guia'>('bandeja');
-  const [showMetrics, setShowMetrics] = useState(true);
+  const [activeTab, setActiveTab] = useState<'bandeja' | 'firmas' | 'metricas' | 'guia'>('bandeja');
   const [certificates, setCertificates] = useState<Certificate[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -352,44 +351,7 @@ export default function CertificatesPage() {
     setTimeout(() => setCopiedPortalUrl(false), 2500);
   };
 
-  // KPI counters
-  const countSolicitados = certificates.filter(c => c.status === 'solicitado').length;
-  const countEnFirma = certificates.filter(c => c.status === 'en_firma').length;
-  const countFirmadosListos = certificates.filter(c => c.status === 'expedido' && Boolean(c.file_url)).length;
-  const countEntregados = certificates.filter(c => c.status === 'atendido' || (c.status === 'expedido' && !c.file_url)).length;
-
-  // Category metrics counts
-  const categoryCounts: Record<string, number> = {};
-  (Object.keys(CATEGORY_LABELS) as CertificateCategory[]).forEach(cat => {
-    categoryCounts[cat] = certificates.filter(c => c.document_category === cat).length;
-  });
-
-  // Reporte de Seguimiento breakdown (Libros, Capítulos, y Otros Productos)
-  const buildRowStats = (label: string, items: Certificate[]) => ({
-    label,
-    total: items.length,
-    internos: items.filter(c => resolveOrigin(c) === 'interno').length,
-    externos: items.filter(c => resolveOrigin(c) === 'externo').length,
-    atendidas: items.filter(c => ['atendido', 'expedido', 'entregado', 'firmado'].includes(c.status)).length,
-    en_proceso: items.filter(c => ['generado', 'en_firma'].includes(c.status)).length,
-    pendientes: items.filter(c => ['solicitado', 'observado'].includes(c.status)).length,
-    rechazadas: items.filter(c => c.status === 'rechazado').length,
-  });
-
-  const librosItems = certificates.filter(c => c.publication_type === 'libro');
-  const capitulosItems = certificates.filter(c => c.publication_type === 'capitulo' || c.publication_type === 'varios_capitulos');
-  const otrosItems = certificates.filter(
-    c => c.publication_type !== 'libro' && c.publication_type !== 'capitulo' && c.publication_type !== 'varios_capitulos'
-  );
-
-  const reportRows = [
-    buildRowStats('Libros', librosItems),
-    buildRowStats('Capítulos', capitulosItems),
-    ...(otrosItems.length > 0 ? [buildRowStats('Revistas / Boletines / Otros', otrosItems)] : []),
-  ];
-  const reportTotals = buildRowStats('TOTAL', certificates);
-
-  // Filtered list for Bandeja General
+  // Filtered list for Bandeja General (computed BEFORE KPIs so cards & Reporte de Seguimiento react to filters!)
   const filteredGeneral = certificates.filter(c => {
     const q = searchQuery.toLowerCase();
     const matchesSearch =
@@ -409,6 +371,24 @@ export default function CertificatesPage() {
     return matchesSearch && matchesOrigin && matchesStatus && matchesCat;
   });
 
+  // Scoped list before category filter (so sibling typology cards keep live counts under search/origin/status)
+  const scopedBeforeCategory = certificates.filter(c => {
+    const q = searchQuery.toLowerCase();
+    const matchesSearch =
+      !q ||
+      (c.recipient_name || '').toLowerCase().includes(q) ||
+      (c.title_reference || '').toLowerCase().includes(q) ||
+      String(c.consecutive_number || '').toLowerCase().includes(q) ||
+      String(c.generated_data?.verification_code || '').toLowerCase().includes(q) ||
+      String(c.generated_data?.tracking_code || '').toLowerCase().includes(q) ||
+      String(c.requester_name || '').toLowerCase().includes(q);
+    const orig = resolveOrigin(c);
+    const dispSt = getDisplayStatus(c);
+    const matchesOrigin = originFilter === 'all' || orig === originFilter;
+    const matchesStatus = filterStatus === 'all' || dispSt === filterStatus || c.status === filterStatus;
+    return matchesSearch && matchesOrigin && matchesStatus;
+  });
+
   // Filtered list for Bandeja Firma Vicerrectoría (Lizyany)
   const filteredFirmas = certificates.filter(c => {
     if (firmasSubfilter === 'pendientes') {
@@ -417,101 +397,376 @@ export default function CertificatesPage() {
     return ['expedido', 'atendido', 'firmado', 'entregado'].includes(c.status) && Boolean(c.file_url);
   });
 
+  const kpiSourceCerts = activeTab === 'firmas' ? filteredFirmas : filteredGeneral;
+  const globalEnFirmaCount = certificates.filter(c => c.status === 'en_firma').length;
+
+  // Dynamic KPI counters (reactive to active filters)
+  const countSolicitados = kpiSourceCerts.filter(c => c.status === 'solicitado').length;
+  const countEnFirma = kpiSourceCerts.filter(c => c.status === 'en_firma').length;
+  const countFirmadosListos = kpiSourceCerts.filter(c => c.status === 'expedido' && Boolean(c.file_url)).length;
+  const countEntregados = kpiSourceCerts.filter(c => c.status === 'atendido' || (c.status === 'expedido' && !c.file_url)).length;
+
+  // Category metrics counts (reactive to search/origin/status)
+  const categoryCounts: Record<string, number> = {};
+  (Object.keys(CATEGORY_LABELS) as CertificateCategory[]).forEach(cat => {
+    categoryCounts[cat] = scopedBeforeCategory.filter(c => c.document_category === cat).length;
+  });
+
+  // Reporte de Seguimiento breakdown (reactive to active filters)
+  const buildRowStats = (label: string, items: Certificate[]) => ({
+    label,
+    total: items.length,
+    internos: items.filter(c => resolveOrigin(c) === 'interno').length,
+    externos: items.filter(c => resolveOrigin(c) === 'externo').length,
+    atendidas: items.filter(c => ['atendido', 'expedido', 'entregado', 'firmado'].includes(c.status)).length,
+    en_proceso: items.filter(c => ['generado', 'en_firma'].includes(c.status)).length,
+    pendientes: items.filter(c => ['solicitado', 'observado'].includes(c.status)).length,
+    rechazadas: items.filter(c => c.status === 'rechazado').length,
+  });
+
+  const librosItems = kpiSourceCerts.filter(c => c.publication_type === 'libro');
+  const capitulosItems = kpiSourceCerts.filter(c => c.publication_type === 'capitulo' || c.publication_type === 'varios_capitulos');
+  const otrosItems = kpiSourceCerts.filter(
+    c => c.publication_type !== 'libro' && c.publication_type !== 'capitulo' && c.publication_type !== 'varios_capitulos'
+  );
+
+  const reportRows = [
+    buildRowStats('Libros', librosItems),
+    buildRowStats('Capítulos', capitulosItems),
+    ...(otrosItems.length > 0 ? [buildRowStats('Revistas / Boletines / Otros', otrosItems)] : []),
+  ];
+  const reportTotals = buildRowStats('TOTAL', kpiSourceCerts);
+
   return (
-    <>
-      <div className="page-header">
-        <div className="flex items-center justify-between" style={{ flexWrap: 'wrap', gap: '14px' }}>
-          <div>
-            <h2 style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Award size={26} color="var(--primary)" />
-              {isSignatureManager ? 'Bandeja de Firma — Vicerrectoría' : 'Certificados y Avales Bibliográficos'}
-            </h2>
-            <p>
-              {isSignatureManager
-                ? 'Visualización en pantalla sin descargas, confirmación de soportes y firma digital del Vicerrector en 1 clic'
-                : 'Gestión integral Interna (Sello Unisimón) y Externa (Editorial Externa) · 8 Productos Minciencias 2024 · Verificación QR'}
-            </p>
+    <div className="page-container">
+      {/* ─── BANNER HERO INSTITUCIONAL ESMERALDA UNISIMÓN ─── */}
+      <div
+        style={{
+          background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
+          borderRadius: '20px',
+          padding: '28px 32px',
+          color: 'white',
+          marginBottom: '22px',
+          boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '24px',
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+      >
+        <div style={{ position: 'absolute', right: '-35px', top: '-40px', opacity: 0.09, pointerEvents: 'none' }}>
+          <Award size={265} />
+        </div>
+
+        <div style={{ zIndex: 1, maxWidth: '650px' }}>
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              background: 'rgba(255,255,255,0.16)',
+              backdropFilter: 'blur(8px)',
+              padding: '5px 14px',
+              borderRadius: '30px',
+              fontSize: '11.5px',
+              fontWeight: 700,
+              letterSpacing: '0.5px',
+              marginBottom: '12px',
+              border: '1px solid rgba(255,255,255,0.26)',
+            }}
+          >
+            <Award size={14} /> GESTIÓN DOCUMENTAL Y AVALES MINCIENCIAS · VERIFICACIÓN QR
           </div>
+          <h1 style={{ fontSize: '29px', fontWeight: 800, margin: '0 0 8px 0', lineHeight: 1.2, letterSpacing: '-0.4px' }}>
+            {isSignatureManager ? 'Bandeja de Firma Digital — Vicerrectoría' : 'Certificados y Avales Bibliográficos'}
+          </h1>
+          <p style={{ fontSize: '13.5px', color: 'rgba(255,255,255,0.9)', margin: 0, lineHeight: 1.55 }}>
+            {isSignatureManager
+              ? 'Visualización directa de soportes sin descargas y confirmación de firma digital del Vicerrector de Investigación en un clic.'
+              : 'Gestión integral de obras internas (Sello Unisimón) y editoriales externas bajo los 8 productos bibliográficos Minciencias con código QR inmutable.'}
+          </p>
+        </div>
 
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-            {!isSignatureManager && (
-              <>
-                <button
-                  type="button"
-                  onClick={copyProfessorPortalLink}
-                  title="Copiar enlace público para que los profesores radiquen solicitudes sin Microsoft Forms"
-                  style={{
-                    display: 'inline-flex', alignItems: 'center', gap: '6px',
-                    padding: '9px 14px', borderRadius: '10px', border: '1.5px solid #09843B',
-                    background: '#F0FDF4', color: '#09843B', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
-                  }}
-                >
-                  {copiedPortalUrl ? <><Check size={15} /> ¡Enlace copiado!</> : <><Copy size={15} /> Link Portal Profesores</>}
-                </button>
-                <Link
-                  href="/solicitar-certificado"
-                  target="_blank"
-                  style={{
-                    display: 'inline-flex', alignItems: 'center', gap: '5px',
-                    padding: '9px 12px', borderRadius: '10px', border: '1px solid #CBD5E1',
-                    background: 'white', color: '#334155', fontSize: '12.5px', fontWeight: 700, textDecoration: 'none',
-                  }}
-                >
-                  <ExternalLink size={14} /> Ver Portal
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => setShowMetrics(!showMetrics)}
-                  style={{
-                    display: 'inline-flex', alignItems: 'center', gap: '6px',
-                    padding: '9px 13px', borderRadius: '10px',
-                    border: showMetrics ? '1.5px solid #1565C0' : '1px solid #CBD5E1',
-                    background: showMetrics ? '#EFF6FF' : 'white',
-                    color: showMetrics ? '#1D4ED8' : '#334155',
-                    fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
-                  }}
-                >
-                  <BarChart3 size={15} /> {showMetrics ? 'Ocultar Métricas' : 'Métricas y Reporte'}
-                </button>
-              </>
-            )}
-
-            {canProject && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setShowFormsImport(true)}
-                  style={{
-                    display: 'inline-flex', alignItems: 'center', gap: '6px',
-                    padding: '9px 14px', borderRadius: '10px', border: '1px solid #CBD5E1',
-                    background: 'white', color: '#1E293B', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
-                  }}
-                >
-                  <FileSpreadsheet size={15} color="#2E7D32" /> Importar Excel Forms
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setPrefillData(undefined); setShowForm(true); }}
-                  className="btn btn-primary"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                >
-                  <Plus size={16} /> Proyectar Certificado
-                </button>
-              </>
-            )}
+        {/* Tarjeta Coordinación Firmas y Avales */}
+        <div
+          style={{
+            zIndex: 1,
+            background: 'rgba(255, 255, 255, 0.14)',
+            backdropFilter: 'blur(12px)',
+            border: '1px solid rgba(255, 255, 255, 0.28)',
+            borderRadius: '16px',
+            padding: '16px 20px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '15px',
+            minWidth: '320px',
+          }}
+        >
+          <div
+            style={{
+              width: '48px',
+              height: '48px',
+              borderRadius: '12px',
+              background: '#FFFFFF',
+              color: '#09843B',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontWeight: 800,
+              fontSize: '17px',
+              boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+              flexShrink: 0,
+            }}
+          >
+            LC
+          </div>
+          <div style={{ flex: 1 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '2px' }}>
+              <span
+                style={{
+                  fontSize: '10px',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.8px',
+                  background: '#09843B',
+                  color: 'white',
+                  padding: '2px 8px',
+                  borderRadius: '12px',
+                  fontWeight: 700,
+                }}
+              >
+                FIRMAS VICERRECTORÍA
+              </span>
+            </div>
+            <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#FFFFFF' }}>
+              Lizyany Coronado Martínez
+            </div>
+            <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.86)' }}>
+              Gestora de Firmas y Avales · Vicerrectoría
+            </div>
+            <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.72)', marginTop: '2px' }}>
+              lizyany.coronado@unisimon.edu.co
+            </div>
           </div>
         </div>
       </div>
 
-      <div className="page-content">
-        {/* Reporte de Seguimiento + Métricas por Categoría */}
-        {showMetrics && !isSignatureManager && (
-          <>
-            <div className="card mb-4" style={{ padding: '20px 24px' }}>
+      {/* ─── PESTAÑAS SEGMENTADAS + ACCIONES OPERATIVAS ─── */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '14px', marginBottom: '18px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', background: 'var(--gray-100)', padding: '4px', borderRadius: '12px', gap: '4px' }}>
+          {[
+            ...(!isSignatureManager
+              ? [{ id: 'bandeja', label: `Bandeja General (${filteredGeneral.length})`, icon: Inbox }]
+              : []),
+            { id: 'firmas', label: `Firma Vicerrectoría (${globalEnFirmaCount})`, icon: PenTool },
+            ...(!isSignatureManager
+              ? [{ id: 'metricas', label: 'Reporte & Tipologías', icon: BarChart3 }]
+              : []),
+            { id: 'guia', label: 'Guía Minciencias (8 Productos)', icon: BookOpen },
+            ...(isSignatureManager
+              ? [{ id: 'bandeja', label: 'Histórico General', icon: Inbox }]
+              : []),
+          ].map((t) => {
+            const Icon = t.icon;
+            const active = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id as typeof activeTab)}
+                style={{
+                  padding: '8.5px 15px',
+                  borderRadius: '9px',
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: '13px',
+                  fontWeight: active ? 700 : 600,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '7px',
+                  background: active ? 'white' : 'transparent',
+                  color: active ? '#09843B' : 'var(--gray-600)',
+                  boxShadow: active ? '0 2px 8px rgba(0,0,0,0.08)' : 'none',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <Icon size={15} /> {t.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <Link
+            href="/aprobaciones?tab=carga-masiva"
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: '6px',
+              padding: '8.5px 14px', borderRadius: '10px', border: '1px solid #09843B',
+              background: '#ECFDF5', color: '#065F46', fontSize: '12.5px', fontWeight: 800, textDecoration: 'none',
+            }}
+          >
+            <PenTool size={14} color="#09843B" /> Bandeja 1-Clic & Carga Masiva PDF
+          </Link>
+          {!isSignatureManager && (
+            <>
+              <button
+                type="button"
+                onClick={copyProfessorPortalLink}
+                title="Copiar enlace público para que los profesores radiquen solicitudes sin Microsoft Forms"
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: '6px',
+                  padding: '8.5px 13px', borderRadius: '10px', border: '1px solid #CBD5E1',
+                  background: 'white', color: '#0F172A', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
+                }}
+              >
+                {copiedPortalUrl ? <><Check size={15} color="#09843B" /> ¡Enlace copiado!</> : <><Copy size={15} color="#09843B" /> Link Portal Profesores</>}
+              </button>
+              <Link
+                href="/solicitar-certificado"
+                target="_blank"
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: '5px',
+                  padding: '8.5px 12px', borderRadius: '10px', border: '1px solid #CBD5E1',
+                  background: 'white', color: '#0F172A', fontSize: '12.5px', fontWeight: 700, textDecoration: 'none',
+                }}
+              >
+                <ExternalLink size={14} color="#475569" /> Ver Portal
+              </Link>
+            </>
+          )}
+
+          {canProject && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowFormsImport(true)}
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: '6px',
+                  padding: '8.5px 13px', borderRadius: '10px', border: '1px solid #CBD5E1',
+                  background: 'white', color: '#0F172A', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
+                }}
+              >
+                <FileSpreadsheet size={15} color="#059669" /> Importar Excel Forms
+              </button>
+              <button
+                type="button"
+                onClick={() => { setPrefillData(undefined); setShowForm(true); }}
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: '6px',
+                  padding: '9px 15px', borderRadius: '10px', border: 'none',
+                  background: '#09843B', color: 'white', fontSize: '13px', fontWeight: 700,
+                  cursor: 'pointer', boxShadow: '0 4px 12px rgba(9,132,59,0.22)',
+                }}
+              >
+                <Plus size={16} /> Proyectar Certificado
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* ─── FRANJA EJECUTIVA DE 5 KPIs DE CERTIFICADOS Y AVALES ─── */}
+      <div
+        style={{
+          background: 'white',
+          borderRadius: '18px',
+          border: '1px solid var(--gray-200)',
+          padding: '20px 24px',
+          marginBottom: '20px',
+          boxShadow: '0 4px 20px rgba(0,0,0,0.035)',
+        }}
+      >
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: '14px' }}>
+          <div
+            onClick={() => { setActiveTab('bandeja'); setFilterStatus('all'); }}
+            style={{ padding: '14px 16px', background: '#F8FAFC', borderRadius: '12px', borderLeft: '4px solid #0F172A', cursor: 'pointer' }}
+          >
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+              {kpiSourceCerts.length !== certificates.length ? 'Expedientes Filtrados' : 'Total Expedientes'}
+            </div>
+            <div style={{ fontSize: '26px', fontWeight: 900, color: '#0F172A', marginTop: '4px', lineHeight: 1.1 }}>
+              {kpiSourceCerts.length}
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '5px', fontWeight: 600 }}>
+              {kpiSourceCerts.length !== certificates.length
+                ? `de ${certificates.length} totales · ${reportTotals.internos} Unisimón`
+                : `${reportTotals.internos} Sello Unisimón · ${reportTotals.externos} Ed. Externa`}
+            </div>
+          </div>
+
+          <div
+            onClick={() => { setActiveTab('bandeja'); setFilterStatus('atendido'); }}
+            style={{ padding: '14px 16px', background: '#F0FDF4', borderRadius: '12px', borderLeft: '4px solid #09843B', cursor: 'pointer' }}
+          >
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#166534', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+              Atendidos / Expedidos
+            </div>
+            <div style={{ fontSize: '26px', fontWeight: 900, color: '#09843B', marginTop: '4px', lineHeight: 1.1 }}>
+              {reportTotals.atendidas}
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#166534', marginTop: '5px', fontWeight: 600 }}>
+              {countEntregados} entregados en histórico
+            </div>
+          </div>
+
+          <div
+            onClick={() => setActiveTab('firmas')}
+            style={{ padding: '14px 16px', background: '#ECFEFF', borderRadius: '12px', borderLeft: '4px solid #0891B2', cursor: 'pointer' }}
+          >
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#0E7490', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+              En Firma Vicerrectoría
+            </div>
+            <div style={{ fontSize: '26px', fontWeight: 900, color: '#0E7490', marginTop: '4px', lineHeight: 1.1 }}>
+              {countEnFirma}
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#155E75', marginTop: '5px', fontWeight: 600 }}>
+              Bandeja Lizyany Coronado
+            </div>
+          </div>
+
+          <div
+            onClick={() => { setActiveTab('bandeja'); setFilterStatus('solicitado'); }}
+            style={{ padding: '14px 16px', background: '#EEF2FF', borderRadius: '12px', borderLeft: '4px solid #4F46E5', cursor: 'pointer' }}
+          >
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#3730A3', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+              Solicitudes Nuevas
+            </div>
+            <div style={{ fontSize: '26px', fontWeight: 900, color: '#4338CA', marginTop: '4px', lineHeight: 1.1 }}>
+              {countSolicitados}
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#4338CA', marginTop: '5px', fontWeight: 600 }}>
+              Por auditar y proyectar
+            </div>
+          </div>
+
+          <div
+            onClick={() => { setActiveTab('bandeja'); setFilterStatus('firmado'); }}
+            style={{ padding: '14px 16px', background: '#FFF7ED', borderRadius: '12px', borderLeft: '4px solid #EA580C', cursor: 'pointer' }}
+          >
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#9A3412', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+              PDFs Firmados con QR
+            </div>
+            <div style={{ fontSize: '26px', fontWeight: 900, color: '#C2410C', marginTop: '4px', lineHeight: 1.1 }}>
+              {countFirmadosListos}
+            </div>
+            <div style={{ fontSize: '11.5px', color: '#9A3412', marginTop: '5px', fontWeight: 600 }}>
+              Listos para descarga docente
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        {/* TAB: REPORTE DE SEGUIMIENTO + TIPOLOGÍAS DOCUMENTALES */}
+        {activeTab === 'metricas' && !isSignatureManager && (
+          <div style={{ display: 'grid', gap: '18px', marginBottom: '20px' }}>
+            <div className="card" style={{ padding: '20px 24px', borderRadius: '16px', border: '1px solid var(--gray-200)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '8px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <BarChart3 size={18} color="#1565C0" />
-                  <span style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>Reporte de Seguimiento</span>
+                  <BarChart3 size={18} color="#09843B" />
+                  <span style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>Reporte Consolidado de Seguimiento</span>
                 </div>
                 <span style={{ fontSize: '12px', color: '#64748B' }}>
                   Consolidado por tipo de obra y origen editorial (Unisimón vs. Editorial Externa)
@@ -559,145 +814,44 @@ export default function CertificatesPage() {
               </div>
             </div>
 
-            {/* Métricas por Categoría Documental (clic para filtrar) */}
-            <div className="stats-grid mb-6">
-              {(Object.keys(CATEGORY_LABELS) as CertificateCategory[]).map(cat => {
-                const info = CATEGORY_COLORS[cat];
-                const isSelected = filterCategory === cat;
-                return (
-                  <div
-                    key={cat}
-                    className="stat-card"
-                    onClick={() => {
-                      setActiveTab('bandeja');
-                      setFilterCategory(isSelected ? 'all' : cat);
-                    }}
-                    style={{
-                      cursor: 'pointer',
-                      border: isSelected ? `2px solid ${info.color}` : undefined,
-                    }}
-                  >
-                    <div className="stat-icon" style={{ background: info.bg }}>
-                      <span style={{ fontSize: '21px' }}>{info.icon}</span>
+            {/* Desglose compacto por Categoría Documental (clic para filtrar en Bandeja) */}
+            <div className="card" style={{ padding: '20px 24px', borderRadius: '16px', border: '1px solid var(--gray-200)' }}>
+              <div style={{ fontSize: '14.5px', fontWeight: 800, color: '#0F172A', marginBottom: '12px' }}>
+                Distribución por Tipología Documental Minciencias (clic en una categoría para filtrar en la Bandeja General)
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '12px' }}>
+                {(Object.keys(CATEGORY_LABELS) as CertificateCategory[]).map(cat => {
+                  const info = CATEGORY_COLORS[cat];
+                  const isSelected = filterCategory === cat;
+                  return (
+                    <div
+                      key={cat}
+                      onClick={() => {
+                        setActiveTab('bandeja');
+                        setFilterCategory(isSelected ? 'all' : cat);
+                      }}
+                      style={{
+                        cursor: 'pointer',
+                        padding: '13px 15px',
+                        borderRadius: '12px',
+                        background: info.bg,
+                        border: isSelected ? `2px solid ${info.color}` : '1px solid rgba(15,23,42,0.06)',
+                        borderLeft: `4px solid ${info.color}`,
+                      }}
+                    >
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#334155', textTransform: 'uppercase' }}>
+                        {info.icon} {CATEGORY_LABELS[cat]}
+                      </div>
+                      <div style={{ fontSize: '23px', fontWeight: 900, color: '#0F172A', marginTop: '4px' }}>
+                        {categoryCounts[cat] || 0}
+                      </div>
                     </div>
-                    <div className="stat-info">
-                      <h4>{CATEGORY_LABELS[cat]}</h4>
-                      <div className="stat-value">{categoryCounts[cat] || 0}</div>
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
-          </>
+          </div>
         )}
-
-        {/* KPI Summary Cards */}
-        <div className="stats-grid mb-6">
-          <div className="stat-card" onClick={() => { setActiveTab('bandeja'); setFilterStatus('solicitado'); }} style={{ cursor: 'pointer' }}>
-            <div className="stat-icon" style={{ background: '#EFF6FF' }}>
-              <Inbox size={22} color="#1D4ED8" />
-            </div>
-            <div className="stat-info">
-              <h4>Solicitudes Nuevas</h4>
-              <div className="stat-value">{countSolicitados}</div>
-              <div className="stat-subtitle">Por auditar y proyectar</div>
-            </div>
-          </div>
-
-          <div className="stat-card" onClick={() => setActiveTab('firmas')} style={{ cursor: 'pointer' }}>
-            <div className="stat-icon" style={{ background: '#FCE4EC' }}>
-              <PenTool size={22} color="#AD1457" />
-            </div>
-            <div className="stat-info">
-              <h4>En Firma Vicerrectoría</h4>
-              <div className="stat-value">{countEnFirma}</div>
-              <div className="stat-subtitle">Bandeja Lizyany Coronado</div>
-            </div>
-          </div>
-
-          <div className="stat-card" onClick={() => { setActiveTab('bandeja'); setFilterStatus('firmado'); }} style={{ cursor: 'pointer' }}>
-            <div className="stat-icon" style={{ background: '#DCFCE7' }}>
-              <ShieldCheck size={22} color="#15803D" />
-            </div>
-            <div className="stat-info">
-              <h4>Firmados Listos</h4>
-              <div className="stat-value">{countFirmadosListos}</div>
-              <div className="stat-subtitle">Con PDF firmado cargado</div>
-            </div>
-          </div>
-
-          <div className="stat-card" onClick={() => { setActiveTab('bandeja'); setFilterStatus('all'); }} style={{ cursor: 'pointer' }}>
-            <div className="stat-icon" style={{ background: '#F1F5F9' }}>
-              <Award size={22} color="#334155" />
-            </div>
-            <div className="stat-info">
-              <h4>Total Expedientes</h4>
-              <div className="stat-value">{certificates.length}</div>
-              <div className="stat-subtitle">{countEntregados} entregados / históricos</div>
-            </div>
-          </div>
-        </div>
-
-        {/* Module Navigation Tabs */}
-        <div style={{
-          display: 'flex', gap: '8px', marginBottom: '20px', borderBottom: '2px solid #E2E8F0', paddingBottom: '10px', flexWrap: 'wrap',
-        }}>
-          {!isSignatureManager && (
-            <button
-              type="button"
-              onClick={() => setActiveTab('bandeja')}
-              style={{
-                padding: '9px 18px', borderRadius: '10px', border: 'none', cursor: 'pointer',
-                fontWeight: 800, fontSize: '13.5px', display: 'flex', alignItems: 'center', gap: '7px',
-                background: activeTab === 'bandeja' ? 'var(--primary)' : 'white',
-                color: activeTab === 'bandeja' ? 'white' : '#475569',
-              }}
-            >
-              📋 Bandeja General ({certificates.length})
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('firmas')}
-            style={{
-              padding: '9px 18px', borderRadius: '10px', border: 'none', cursor: 'pointer',
-              fontWeight: 800, fontSize: '13.5px', display: 'flex', alignItems: 'center', gap: '7px',
-              background: activeTab === 'firmas' ? '#AD1457' : 'white',
-              color: activeTab === 'firmas' ? 'white' : '#880E4F',
-            }}
-          >
-            <PenTool size={15} /> Bandeja Firma Vicerrectoría ({countEnFirma} pendientes)
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('guia')}
-            style={{
-              padding: '9px 18px', borderRadius: '10px', border: 'none', cursor: 'pointer',
-              fontWeight: 800, fontSize: '13.5px', display: 'flex', alignItems: 'center', gap: '7px',
-              background: activeTab === 'guia' ? '#0F172A' : 'white',
-              color: activeTab === 'guia' ? 'white' : '#334155',
-            }}
-          >
-            <BookOpen size={15} /> Guía Oficial Minciencias 2024 (8 Productos)
-          </button>
-
-          {isSignatureManager && (
-            <button
-              type="button"
-              onClick={() => setActiveTab('bandeja')}
-              style={{
-                padding: '9px 16px', borderRadius: '10px', border: 'none', cursor: 'pointer',
-                fontWeight: 700, fontSize: '13px',
-                background: activeTab === 'bandeja' ? 'var(--primary)' : 'white',
-                color: activeTab === 'bandeja' ? 'white' : '#64748B',
-              }}
-            >
-              Ver Histórico General
-            </button>
-          )}
-        </div>
 
         {/* ================================================================ */}
         {/* TAB: GUÍA OFICIAL MINCIENCIAS 2024                               */}
@@ -1369,6 +1523,6 @@ export default function CertificatesPage() {
           onClose={() => setDeleteTarget(null)}
         />
       )}
-    </>
+    </div>
   );
 }

@@ -134,11 +134,18 @@ export function computeSlaAnalytics(params: {
     const ss = art.similarityService;
     if (!ss?.active) continue;
     const reqAt = ss.requestedAt || art.createdAt;
-    const revAt = ss.attempts?.[0]?.reviewedAt || (ss.status === 'APROBADO_SIMILITUD' || ss.status === 'REQUIERE_AJUSTES_AUTOR' ? art.updatedAt : null);
+    const latestAttempt = Array.isArray(ss.attempts) && ss.attempts.length > 0 ? ss.attempts[ss.attempts.length - 1] : ss.attempts?.[0];
+    const isResolvedSim =
+      ss.status === 'APROBADO' ||
+      ss.status === 'REQUIERE_AJUSTES' ||
+      ss.status === 'RECHAZADO_MAX_INTENTOS' ||
+      ss.status === 'APROBADO_SIMILITUD' ||
+      ss.status === 'REQUIERE_AJUSTES_AUTOR';
+    const revAt = latestAttempt?.reviewedAt || (isResolvedSim ? art.updatedAt : null);
     const isPending = ss.status === 'SOLICITADO' || ss.status === 'EN_REVISION';
     const d = measure('similitud_compilatio', 'business_days', reqAt, revAt || (isPending ? nowIso : null));
     if (d === null) continue;
-    const staffName = normalizeTeamMemberName(ss.attempts?.[0]?.reviewerName || art.assignedProfessionalName);
+    const staffName = normalizeTeamMemberName(latestAttempt?.reviewedBy || latestAttempt?.reviewerName || art.assignedProfessionalName);
     const ok = d <= simMax;
     const overdue = isPending && !ok;
     observations.push({
@@ -150,16 +157,16 @@ export function computeSlaAnalytics(params: {
       isOpenOverdue: overdue,
       alert: overdue
         ? {
-            serviceKey: 'similitud_compilatio',
-            serviceLabel: 'Similitud Compilatio',
-            referenceCode: art.articleCode,
-            title: art.title,
-            requesterName: art.authorName,
-            assignedStaffName: staffName || 'Equipo Editorial',
-            elapsedDays: d,
-            maxDays: simMax,
-            unitLabel: simUnit,
-          }
+          serviceKey: 'similitud_compilatio',
+          serviceLabel: 'Similitud Compilatio',
+          referenceCode: art.articleCode,
+          title: art.title,
+          requesterName: art.authorName,
+          assignedStaffName: staffName || 'Equipo Editorial',
+          elapsedDays: d,
+          maxDays: simMax,
+          unitLabel: simUnit,
+        }
         : undefined,
     });
   }
@@ -185,7 +192,11 @@ export function computeSlaAnalytics(params: {
     if (!ts?.active) continue;
     const reqAt = ts.requestedAt || art.createdAt;
     const doneInternalAt = ts.quotedAt || ts.directorDecision?.decidedAt || (ts.unisilCode ? art.updatedAt : null);
-    const isPending = ts.status === 'SOLICITADA' || ts.status === 'COTIZADA_PENDIENTE_DIRECCION';
+    const isPending =
+      ts.status === 'SOLICITADO' ||
+      ts.status === 'SOLICITADA' ||
+      ts.status === 'PENDIENTE_VOBO_DIRECCION' ||
+      ts.status === 'COTIZADA_PENDIENTE_DIRECCION';
     const d = measure('traduccion_interna', 'business_days', reqAt, doneInternalAt || (isPending ? nowIso : null));
     if (d === null) continue;
     const staffName = normalizeTeamMemberName(art.assignedProfessionalName);
@@ -200,16 +211,16 @@ export function computeSlaAnalytics(params: {
       isOpenOverdue: overdue,
       alert: overdue
         ? {
-            serviceKey: 'traduccion_interna',
-            serviceLabel: 'Cotización Interna ENAGO',
-            referenceCode: art.articleCode,
-            title: art.title,
-            requesterName: art.authorName,
-            assignedStaffName: staffName || 'Fernando Alberto Peñaranda',
-            elapsedDays: d,
-            maxDays: trIntMax,
-            unitLabel: trIntUnit,
-          }
+          serviceKey: 'traduccion_interna',
+          serviceLabel: 'Cotización Interna ENAGO',
+          referenceCode: art.articleCode,
+          title: art.title,
+          requesterName: art.authorName,
+          assignedStaffName: staffName || 'Fernando Alberto Peñaranda',
+          elapsedDays: d,
+          maxDays: trIntMax,
+          unitLabel: trIntUnit,
+        }
         : undefined,
     });
   }
@@ -237,16 +248,16 @@ export function computeSlaAnalytics(params: {
       isOpenOverdue: overdue,
       alert: overdue
         ? {
-            serviceKey: 'traduccion_entrega_total',
-            serviceLabel: 'Entrega Total ENAGO',
-            referenceCode: ord.assignment_number,
-            title: ord.manuscript_title || ord.assignment_number,
-            requesterName: ord.investigador_estandarizado || ord.researcher_team || 'Investigador',
-            assignedStaffName: reqBy || 'Fernando Alberto Peñaranda',
-            elapsedDays: d,
-            maxDays: trTotMax,
-            unitLabel: trTotUnit,
-          }
+          serviceKey: 'traduccion_entrega_total',
+          serviceLabel: 'Entrega Total ENAGO',
+          referenceCode: ord.assignment_number,
+          title: ord.manuscript_title || ord.assignment_number,
+          requesterName: ord.investigador_estandarizado || ord.researcher_team || 'Investigador',
+          assignedStaffName: reqBy || 'Fernando Alberto Peñaranda',
+          elapsedDays: d,
+          maxDays: trTotMax,
+          unitLabel: trTotUnit,
+        }
         : undefined,
     });
   }
@@ -274,16 +285,16 @@ export function computeSlaAnalytics(params: {
       isOpenOverdue: overdue,
       alert: overdue
         ? {
-            serviceKey: 'apc_elegibilidad',
-            serviceLabel: 'Elegibilidad APC',
-            referenceCode: art.articleCode,
-            title: art.title,
-            requesterName: art.authorName,
-            assignedStaffName: 'Fernando Alberto Peñaranda',
-            elapsedDays: d,
-            maxDays: apcMax,
-            unitLabel: apcUnit,
-          }
+          serviceKey: 'apc_elegibilidad',
+          serviceLabel: 'Elegibilidad APC',
+          referenceCode: art.articleCode,
+          title: art.title,
+          requesterName: art.authorName,
+          assignedStaffName: 'Fernando Alberto Peñaranda',
+          elapsedDays: d,
+          maxDays: apcMax,
+          unitLabel: apcUnit,
+        }
         : undefined,
     });
   }
@@ -319,16 +330,16 @@ export function computeSlaAnalytics(params: {
       isOpenOverdue: overdue,
       alert: overdue
         ? {
-            serviceKey: 'certificados_minciencias',
-            serviceLabel: 'Certificados Minciencias',
-            referenceCode: c.consecutive_number || c.id.slice(0, 8),
-            title: c.title_reference || c.certificate_type || 'Certificado Editorial',
-            requesterName: c.recipient_name || c.requester_name || 'Solicitante',
-            assignedStaffName: isVicerrector ? 'Lizyany Coronado / Yessica Muñoz' : 'Yessica Muñoz Reyes',
-            elapsedDays: d,
-            maxDays: certMax,
-            unitLabel: certUnit,
-          }
+          serviceKey: 'certificados_minciencias',
+          serviceLabel: 'Certificados Minciencias',
+          referenceCode: c.consecutive_number || c.id.slice(0, 8),
+          title: c.title_reference || c.certificate_type || 'Certificado Editorial',
+          requesterName: c.recipient_name || c.requester_name || 'Solicitante',
+          assignedStaffName: isVicerrector ? 'Lizyany Coronado / Yessica Muñoz' : 'Yessica Muñoz Reyes',
+          elapsedDays: d,
+          maxDays: certMax,
+          unitLabel: certUnit,
+        }
         : undefined,
     });
   }

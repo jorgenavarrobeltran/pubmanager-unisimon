@@ -1,7 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
 import { recomputeArticleCosts, type ScientificArticle } from './articlesTypesAndConstants';
 import { normalizeUnisimonFaculty } from './unisimonFaculties';
-import { buildRelationalLookupMaps, cleanDigits, fetchAllPgRows } from './docentesRelationalEngine';
+import { buildRelationalLookupMaps, cleanDigits } from './docentesRelationalEngine';
+import { getOrComputeServerCache, invalidateServerCache } from './fastModuleCache';
 
 export const ARTICLES_BUCKET = 'articles_files';
 
@@ -20,50 +21,57 @@ export function getArticlesServiceClient() {
   });
 }
 
-export async function loadArticlesStore(): Promise<ArticlesStorePayload> {
-  const admin = getArticlesServiceClient();
-  const { data: rows, error } = await admin
-    .from('manuscript_dossiers')
-    .select('id, article_code, year, payload, updated_by, updated_at, created_at')
-    .eq('origin_kind', 'operativo')
-    .order('created_at', { ascending: false });
+export async function loadArticlesStore(forceRefresh = false): Promise<ArticlesStorePayload> {
+  return getOrComputeServerCache(
+    'articles-store',
+    'operativo',
+    async () => {
+      const admin = getArticlesServiceClient();
+      const { data: rows, error } = await admin
+        .from('manuscript_dossiers')
+        .select('id, article_code, year, payload, updated_by, updated_at, created_at')
+        .eq('origin_kind', 'operativo')
+        .order('created_at', { ascending: false });
 
-  if (error) {
-    throw new Error(`[manuscript_dossiers] ${error.message}`);
-  }
+      if (error) {
+        throw new Error(`[manuscript_dossiers] ${error.message}`);
+      }
 
-  if (!rows || rows.length === 0) {
-    return {
-      updatedAt: new Date().toISOString(),
-      updatedBy: 'postgresql',
-      lastSequence: 0,
-      articles: [],
-    };
-  }
+      if (!rows || rows.length === 0) {
+        return {
+          updatedAt: new Date().toISOString(),
+          updatedBy: 'postgresql',
+          lastSequence: 0,
+          articles: [],
+        };
+      }
 
-  let maxSeq = rows.length;
-  let latestUpdated = rows[0]?.updated_at || new Date().toISOString();
-  let latestBy = rows[0]?.updated_by || 'postgresql';
+      let maxSeq = rows.length;
+      let latestUpdated = rows[0]?.updated_at || new Date().toISOString();
+      let latestBy = rows[0]?.updated_by || 'postgresql';
 
-  const articles: ScientificArticle[] = rows.map((r) => {
-    const codeMatch = String(r.article_code || '').match(/(\d+)$/);
-    if (codeMatch) {
-      const seqNum = parseInt(codeMatch[1], 10);
-      if (!isNaN(seqNum) && seqNum > maxSeq) maxSeq = seqNum;
-    }
-    if (r.updated_at && r.updated_at > latestUpdated) {
-      latestUpdated = r.updated_at;
-      latestBy = r.updated_by || latestBy;
-    }
-    return recomputeArticleCosts(r.payload as ScientificArticle);
-  });
+      const articles: ScientificArticle[] = rows.map((r) => {
+        const codeMatch = String(r.article_code || '').match(/(\d+)$/);
+        if (codeMatch) {
+          const seqNum = parseInt(codeMatch[1], 10);
+          if (!isNaN(seqNum) && seqNum > maxSeq) maxSeq = seqNum;
+        }
+        if (r.updated_at && r.updated_at > latestUpdated) {
+          latestUpdated = r.updated_at;
+          latestBy = r.updated_by || latestBy;
+        }
+        return recomputeArticleCosts(r.payload as ScientificArticle);
+      });
 
-  return {
-    updatedAt: latestUpdated,
-    updatedBy: latestBy,
-    lastSequence: maxSeq,
-    articles,
-  };
+      return {
+        updatedAt: latestUpdated,
+        updatedBy: latestBy,
+        lastSequence: maxSeq,
+        articles,
+      };
+    },
+    { forceRefresh }
+  );
 }
 
 export async function saveArticlesStore(store: ArticlesStorePayload, updatedBy: string): Promise<void> {
@@ -152,6 +160,7 @@ export async function saveArticlesStore(store: ArticlesStorePayload, updatedBy: 
   if (error) {
     throw new Error(error.message);
   }
+  invalidateServerCache();
 }
 
 export async function uploadArticleAttachment(params: {

@@ -85,7 +85,7 @@ export async function GET(request: NextRequest) {
   const results = matched.slice(0, 20).map((c: any) => {
     const gd = c.generated_data || {};
     const prod = gd.product_code ? getMincienciasProduct(gd.product_code) : null;
-    const isReadyToDownload = ['firmado', 'entregado', 'enviado'].includes(c.status) && Boolean(c.file_url);
+    const isReadyToDownload = ['expedido', 'atendido', 'firmado', 'entregado', 'enviado'].includes(c.status) && Boolean(c.file_url);
     return {
       id: c.id,
       trackingCode: gd.tracking_code || c.consecutive_number || 'En asignación',
@@ -317,6 +317,20 @@ export async function POST(request: NextRequest) {
       console.error('Insert certificate request error:', insErr);
       return Response.json({ error: `Error al registrar la solicitud: ${insErr.message}` }, { status: 500 });
     }
+
+    const { emitInstitutionalNotification } = await import('@/lib/notificationsEngine');
+    await emitInstitutionalNotification({
+      recipientEmail: 'yessica.munoz@unisimon.edu.co',
+      recipientRole: 'admin',
+      category: 'certificados',
+      severity: 'info',
+      title: `📥 Nueva Solicitud de Certificado (${trackingCode}) — ${fullName}`,
+      message: `${fullName} radicó solicitud para "${titleRef}" (${prodDef?.shortTitle || productCode}). Pendiente proyección editorial.`,
+      actionUrl: '/certificates',
+      entityCode: trackingCode,
+      actorName: fullName,
+      actorEmail: correo,
+    });
 
     return Response.json({
       ok: true,

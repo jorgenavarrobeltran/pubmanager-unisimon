@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { getScimagoStatusSummary, loadTranslationsCloudStore } from '@/lib/liveDataEngine';
+import { resolveServerCaller } from '@/lib/serverCallerAuth';
 
 interface Alert {
   id: string;
@@ -13,7 +14,41 @@ interface Alert {
   actionLabel?: string;
 }
 
+const ALERTS_ALLOWED_ROLES = new Set([
+  'admin',
+  'director',
+  'coord_proyectos',
+  'editor_libros',
+  'editor_revista',
+  'coord_libros',
+  'asistente',
+  'apoyo_aliado',
+]);
+
 export async function GET(req: NextRequest) {
+  const caller = await resolveServerCaller();
+  if (!caller) {
+    return Response.json({ error: 'No autenticado' }, { status: 401 });
+  }
+  if (!caller.active) {
+    return Response.json({ error: 'Cuenta inactiva' }, { status: 403 });
+  }
+  if (!ALERTS_ALLOWED_ROLES.has(caller.role)) {
+    return Response.json({
+      alerts: [],
+      summary: {
+        pares_sin_responder: 0,
+        evaluaciones_sin_entregar: 0,
+        libros_en_proceso: 0,
+        articulos_pendientes: 0,
+        total_alertas: 0,
+        alertas_criticas: 0,
+        alertas_warning: 0,
+      },
+      generatedAt: new Date().toISOString(),
+    });
+  }
+
   const supabase = await createServerSupabaseClient();
   const alerts: Alert[] = [];
   const now = new Date();
@@ -354,21 +389,27 @@ export async function GET(req: NextRequest) {
     const totalPendingResponses = (overdueResponses || []).length;
     const totalPendingReviews = (overdueReviews || []).length;
 
+    // Filter alerts by role access so non-finance roles don't see finance-only alerts
+    const filteredAlerts =
+      caller.role === 'admin' || caller.role === 'director' || caller.role === 'coord_proyectos'
+        ? alerts
+        : alerts.filter((a) => a.category !== 'finanzas');
+
     const summary = {
       pares_sin_responder: totalPendingResponses,
       evaluaciones_sin_entregar: totalPendingReviews,
       libros_en_proceso: booksInProcess?.length || 0,
       articulos_pendientes: pendingArticles?.length || 0,
-      total_alertas: alerts.length,
-      alertas_criticas: alerts.filter(a => a.type === 'critical').length,
-      alertas_warning: alerts.filter(a => a.type === 'warning').length,
+      total_alertas: filteredAlerts.length,
+      alertas_criticas: filteredAlerts.filter(a => a.type === 'critical').length,
+      alertas_warning: filteredAlerts.filter(a => a.type === 'warning').length,
     };
 
     // Sort: critical first, then warning, then info
     const order = { critical: 0, warning: 1, info: 2 };
-    alerts.sort((a, b) => order[a.type] - order[b.type]);
+    filteredAlerts.sort((a, b) => order[a.type] - order[b.type]);
 
-    return Response.json({ alerts, summary, generatedAt: now.toISOString() });
+    return Response.json({ alerts: filteredAlerts, summary, generatedAt: now.toISOString() });
   } catch (err: any) {
     console.error('[AI Alerts] Error:', err);
     return Response.json({ error: err.message }, { status: 500 });

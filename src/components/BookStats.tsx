@@ -415,7 +415,7 @@ export default function BookStats({ books, chapters, authorLinks }: BookStatsPro
       {/* ─── Row 1: Timeline + Type pie ─── */}
       <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '16px', marginBottom: '16px' }}>
         <ChartCard title="📈 Producción de Libros por Año" subtitle="Libros publicados y tendencia acumulada">
-          <ResponsiveContainer width="100%" height={300}>
+          <ResponsiveContainer width="100%" height={300} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
             <ComposedChart data={stats.cumulativeData} margin={{ top: 5, right: 20, bottom: 5, left: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--gray-200)" />
               <XAxis dataKey="year" fontSize={11} tick={{ fill: 'var(--gray-500)' }} />
@@ -430,7 +430,7 @@ export default function BookStats({ books, chapters, authorLinks }: BookStatsPro
         </ChartCard>
 
         <ChartCard title="📊 Tipo de Libro" subtitle="Distribución en el período">
-          <ResponsiveContainer width="100%" height={300}>
+          <ResponsiveContainer width="100%" height={300} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
             <PieChart>
               <Pie data={stats.typeData} dataKey="value" nameKey="name" cx="50%" cy="50%"
                 innerRadius={55} outerRadius={95} paddingAngle={3} strokeWidth={0}>
@@ -448,7 +448,7 @@ export default function BookStats({ books, chapters, authorLinks }: BookStatsPro
       {/* ─── Row 2: Chapters + Authors per year ─── */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '16px' }}>
         <ChartCard title="📖 Capítulos por Año" subtitle="Producción de capítulos de libro">
-          <ResponsiveContainer width="100%" height={260}>
+          <ResponsiveContainer width="100%" height={260} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
             <AreaChart data={stats.yearlyData} margin={{ top: 5, right: 20, bottom: 5, left: 0 }}>
               <defs>
                 <linearGradient id="gradChapters" x1="0" y1="0" x2="0" y2="1">
@@ -466,7 +466,7 @@ export default function BookStats({ books, chapters, authorLinks }: BookStatsPro
         </ChartCard>
 
         <ChartCard title="👥 Autores Participantes por Año" subtitle="Autores únicos por período">
-          <ResponsiveContainer width="100%" height={260}>
+          <ResponsiveContainer width="100%" height={260} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
             <AreaChart data={stats.yearlyData} margin={{ top: 5, right: 20, bottom: 5, left: 0 }}>
               <defs>
                 <linearGradient id="gradAuthors" x1="0" y1="0" x2="0" y2="1">
@@ -487,7 +487,7 @@ export default function BookStats({ books, chapters, authorLinks }: BookStatsPro
       {/* ─── Row 3: Stacked types + format pie ─── */}
       <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '16px', marginBottom: '16px' }}>
         <ChartCard title="📚 Tipos de Libro por Año" subtitle="Composición anual de la producción">
-          <ResponsiveContainer width="100%" height={280}>
+          <ResponsiveContainer width="100%" height={280} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
             <BarChart data={stats.yearlyData} margin={{ top: 5, right: 20, bottom: 5, left: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--gray-200)" />
               <XAxis dataKey="year" fontSize={11} tick={{ fill: 'var(--gray-500)' }} />
@@ -503,7 +503,7 @@ export default function BookStats({ books, chapters, authorLinks }: BookStatsPro
         </ChartCard>
 
         <ChartCard title="💿 Formato de Publicación" subtitle="Digital, Impreso o Ambos">
-          <ResponsiveContainer width="100%" height={280}>
+          <ResponsiveContainer width="100%" height={280} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
             <PieChart>
               <Pie data={stats.formatData} dataKey="value" nameKey="name" cx="50%" cy="50%"
                 innerRadius={50} outerRadius={90} paddingAngle={3} strokeWidth={0}>
@@ -523,7 +523,7 @@ export default function BookStats({ books, chapters, authorLinks }: BookStatsPro
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '16px' }}>
           {stats.mincData.length > 0 && (
             <ChartCard title="🏛️ Tipo Minciencias" subtitle="Clasificación por tipo de producto">
-              <ResponsiveContainer width="100%" height={260}>
+              <ResponsiveContainer width="100%" height={260} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
                 <BarChart data={stats.mincData} layout="vertical" margin={{ top: 5, right: 20, bottom: 5, left: 80 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--gray-200)" />
                   <XAxis type="number" fontSize={11} tick={{ fill: 'var(--gray-500)' }} />
@@ -537,7 +537,7 @@ export default function BookStats({ books, chapters, authorLinks }: BookStatsPro
 
           {stats.subtipoData.length > 0 && (
             <ChartCard title="📋 Subtipo Minciencias" subtitle="Top 10 subclasificaciones">
-              <ResponsiveContainer width="100%" height={260}>
+              <ResponsiveContainer width="100%" height={260} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
                 <BarChart data={stats.subtipoData} layout="vertical" margin={{ top: 5, right: 20, bottom: 5, left: 120 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--gray-200)" />
                   <XAxis type="number" fontSize={11} tick={{ fill: 'var(--gray-500)' }} />
@@ -555,7 +555,7 @@ export default function BookStats({ books, chapters, authorLinks }: BookStatsPro
       {stats.roleData.length > 0 && (
         <div style={{ marginBottom: '16px' }}>
           <ChartCard title="🎭 Roles de Autoría" subtitle="Distribución de roles en el período">
-            <ResponsiveContainer width="100%" height={220}>
+            <ResponsiveContainer width="100%" height={220} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
               <PieChart>
                 <Pie data={stats.roleData} dataKey="value" nameKey="name" cx="50%" cy="50%"
                   innerRadius={45} outerRadius={80} paddingAngle={3} strokeWidth={0}>

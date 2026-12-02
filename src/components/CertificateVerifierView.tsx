@@ -242,7 +242,13 @@ export default function CertificateVerifierView({ initialCode = '' }: { initialC
                     <Calendar size={12} /> FECHA DE REGISTRO / EXPEDICIÓN
                   </div>
                   <div style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>
-                    {cert.issueDate ? new Date(cert.issueDate).toLocaleDateString('es-CO', { year: 'numeric', month: 'long', day: 'numeric' }) : 'Registrado'}
+                    {cert.issueDate
+                      ? new Date(
+                          /^\d{4}-\d{2}-\d{2}$/.test(String(cert.issueDate))
+                            ? `${cert.issueDate}T12:00:00`
+                            : cert.issueDate
+                        ).toLocaleDateString('es-CO', { year: 'numeric', month: 'long', day: 'numeric' })
+                      : 'Registrado'}
                   </div>
                 </div>
               </div>

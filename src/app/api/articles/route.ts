@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
-import { createServerSupabaseClient } from '@/lib/supabase/server';
+import { resolveServerCaller } from '@/lib/serverCallerAuth';
+import { emitInstitutionalNotification } from '@/lib/notificationsEngine';
 import {
   getArticlesServiceClient,
   loadArticlesStore,
@@ -10,6 +11,8 @@ import {
   upsertSyncedApcPaymentFromArticle,
   upsertSyncedTranslationFromArticle,
 } from '@/lib/articlesCloudStore';
+import { fetchAllPgRows, normKey } from '@/lib/docentesRelationalEngine';
+import { loadCompilatioStore } from '@/lib/liveDataEngine';
 import {
   buildPolicyAlertsForService,
   buildSuggestedAffiliation,
@@ -25,44 +28,39 @@ function cleanStr(v: unknown): string {
   return String(v ?? '').trim();
 }
 
+const ARTICLES_STAFF_ROLES = new Set([
+  'admin',
+  'director',
+  'gestor_firmas',
+  'coord_proyectos',
+  'editor_libros',
+  'editor_revista',
+  'coord_libros',
+  'asistente',
+  'apoyo_aliado',
+]);
+
 async function resolveCaller() {
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { error: Response.json({ error: 'No autenticado' }, { status: 401 }), caller: null };
-
-  const admin = getArticlesServiceClient();
-  const { data: profile } = await admin
-    .from('user_profiles')
-    .select('id, email, full_name, role, active')
-    .eq('id', user.id)
-    .maybeSingle();
-
-  if (profile && profile.active === false) {
+  const caller = await resolveServerCaller();
+  if (!caller) {
+    return { error: Response.json({ error: 'No autenticado' }, { status: 401 }), caller: null };
+  }
+  if (!caller.active) {
     return { error: Response.json({ error: 'Cuenta inactiva' }, { status: 403 }), caller: null };
   }
-
-  const email = (profile?.email || user.email || '').toLowerCase().trim();
-  const metaRole = user.user_metadata?.app_role as string | undefined;
-  const effectiveRole =
-    email === 'jorge.navarro@unisimon.edu.co'
-      ? 'admin'
-      : metaRole ||
-        (email === 'fernando.penaranda@unisimon.edu.co'
-          ? 'coord_proyectos'
-          : email === 'lizyany.coronado@unisimon.edu.co'
-            ? 'gestor_firmas'
-            : profile?.role || 'asistente');
 
   return {
     error: null,
     caller: {
-      id: user.id,
-      email,
-      fullName: profile?.full_name || (user.user_metadata?.full_name as string) || email,
-      role: effectiveRole,
-      docId: cleanStr(user.user_metadata?.doc_id),
+      id: caller.user.id,
+      email: caller.email,
+      fullName:
+        caller.profile?.full_name ||
+        (caller.user.user_metadata?.full_name as string) ||
+        caller.email,
+      role: caller.role,
+      docId: cleanStr(caller.docId),
+      canonicalFaculty: caller.canonicalFaculty,
     },
   };
 }
@@ -73,20 +71,148 @@ export async function GET(request: NextRequest) {
 
   const syncTarget = request.nextUrl.searchParams.get('sync');
   if (syncTarget === 'apc') {
+    if (!['admin', 'director', 'coord_proyectos', 'gestor_firmas', 'apoyo_aliado'].includes(caller.role)) {
+      return Response.json({ error: 'Sin permisos para sincronizar pagos APC.' }, { status: 403 });
+    }
     const items = await loadSyncedApcPayments();
     return Response.json({ payments: items });
   }
   if (syncTarget === 'traducciones') {
+    if (!ARTICLES_STAFF_ROLES.has(caller.role)) {
+      return Response.json({ error: 'Sin permisos para sincronizar órdenes de traducción.' }, { status: 403 });
+    }
     const items = await loadSyncedTranslationOrders();
     return Response.json({ orders: items });
   }
 
+  if (caller.role !== 'investigador' && caller.role !== 'decano_facultad' && !ARTICLES_STAFF_ROLES.has(caller.role)) {
+    return Response.json({ error: 'Sin permisos para consultar expedientes de artículos.' }, { status: 403 });
+  }
+
   const store = await loadArticlesStore();
   const admin = getArticlesServiceClient();
-  const [{ count: researchersCount }, { data: groups }] = await Promise.all([
+  const [{ count: researchersCount }, { data: groups }, allDossiers, transOrders, apcRows, compStore] = await Promise.all([
     admin.from('researchers').select('id', { count: 'exact', head: true }),
     admin.from('research_groups').select('code, name, category_2024').order('name', { ascending: true }),
+    fetchAllPgRows<any>(
+      admin,
+      'manuscript_dossiers',
+      'id, article_code, year, origin_kind, author_name, author_email, doc_id, faculty_name, campus, title, journal_name, issn, quartile, apc_cost_cop, translation_cost_usd, has_similarity, has_translation, has_apc, in_scopus, has_unisimon_afid, scopus_eid, scopus_doi, scopus_citations, pipeline_stage, payload',
+      { column: 'year', ascending: false }
+    ),
+    fetchAllPgRows<any>(
+      admin,
+      'translation_orders',
+      'id, manuscript_id, assignment_number, service, status, word_count, fee_usd, confirmed_on, delivered_on, turnaround_days, manuscript_title'
+    ).catch(() => []),
+    fetchAllPgRows<any>(
+      admin,
+      'apc_payments',
+      'id, manuscript_id, beneficiario, orden_compra, fecha_autorizacion, fecha_pago, valor_pagado_pesos, moneda, monto_divisa, cuartil, en_scopus, scopus_eid, scopus_doi, scopus_cited_by, sdg_goals, estado_final, articulo'
+    ).catch(() => []),
+    loadCompilatioStore().catch(() => ({ records: [] })),
   ]);
+
+  const transByDossier = new Map<string, any>();
+  const transByTitle = new Map<string, any>();
+  for (const t of transOrders) {
+    if (t.manuscript_id) transByDossier.set(t.manuscript_id, t);
+    if (t.manuscript_title) transByTitle.set(normKey(t.manuscript_title), t);
+  }
+
+  const apcById = new Map<string, any>();
+  const apcByDossier = new Map<string, any>();
+  const apcByTitle = new Map<string, any>();
+  for (const p of apcRows) {
+    apcById.set(p.id, p);
+    if (p.manuscript_id) apcByDossier.set(p.manuscript_id, p);
+    if (p.articulo) apcByTitle.set(normKey(p.articulo), p);
+  }
+
+  const compByHash = new Map<string, any>();
+  const compByTitle = new Map<string, any>();
+  for (const c of compStore.records || []) {
+    if (c.docHash) compByHash.set(c.docHash, c);
+    if (c.id) compByHash.set(c.id, c);
+    if (c.fileName) compByTitle.set(normKey(c.fileName), c);
+  }
+
+  const dossiers360All = allDossiers.map((d: any) => {
+    const tKey = normKey(d.title);
+    const p = d.payload || {};
+    const tr =
+      transByDossier.get(d.id) ||
+      (p.transId ? transOrders.find((x: any) => x.id === p.transId || x.assignment_number === p.transId) : null) ||
+      (d.has_translation && tKey ? transByTitle.get(tKey) : null);
+
+    const apc =
+      apcByDossier.get(d.id) ||
+      (p.apcId ? apcById.get(p.apcId) : null) ||
+      (d.has_apc && tKey ? apcByTitle.get(tKey) : null);
+
+    const comp =
+      (p.simId ? compByHash.get(p.simId) : null) ||
+      (d.has_similarity && tKey ? compByTitle.get(tKey) : null);
+
+    const opSimPct = p.similarityService?.latestPercentage ?? null;
+    const simPct = opSimPct ?? comp?.similarityPct ?? null;
+
+    return {
+      id: d.id,
+      articleCode: d.article_code,
+      year: Number(d.year || 2026),
+      originKind: d.origin_kind as 'operativo' | 'historico_consolidado',
+      authorName: d.author_name || 'Investigador Unisimón',
+      authorEmail: d.author_email || null,
+      docId: d.doc_id || null,
+      faculty: d.faculty_name || 'Ciencias de la Salud',
+      campus: d.campus || 'Barranquilla',
+      title: d.title || 'Manuscrito científico',
+      journalName: d.journal_name || apc?.revista || tr?.journal || 'Por definir',
+      quartile: d.quartile || apc?.cuartil || tr?.quartile || 'S/C',
+      pipelineStage: d.pipeline_stage || 'RADICADO',
+      operationalArticleId: d.origin_kind === 'operativo' ? d.id : null,
+      steps: {
+        similarity: {
+          active: Boolean(d.has_similarity),
+          pct: simPct,
+          aiPct: comp?.aiPct ?? null,
+          reviewer: comp?.reviewerName || p.assignedProfessionalName || null,
+          status: simPct != null ? (Number(simPct) <= 20 ? 'Aprobado ≤20%' : 'Ajustar >20%') : d.has_similarity ? 'Evaluado' : null,
+        },
+        translation: {
+          active: Boolean(d.has_translation || tr),
+          unisilCode: tr?.assignment_number || p.translationService?.unisilCode || null,
+          service: tr?.service || p.translationService?.serviceModality || null,
+          wordCount: tr?.word_count || p.translationService?.wordCount || null,
+          feeUSD: Number(d.translation_cost_usd || tr?.fee_usd || 0),
+          confirmedOn: tr?.confirmed_on || null,
+          deliveredOn: tr?.delivered_on || null,
+          turnaroundDays: tr?.turnaround_days ?? null,
+          status: tr?.status || (d.has_translation ? 'Completado' : null),
+        },
+        apc: {
+          active: Boolean(d.has_apc || apc),
+          apcId: apc?.id || null,
+          publisher: apc?.beneficiario || p.publisher || null,
+          purchaseOrder: apc?.orden_compra || p.apcService?.purchaseOrder || null,
+          paidDate: apc?.fecha_pago || apc?.fecha_autorizacion || null,
+          paidCOP: Number(d.apc_cost_cop || apc?.valor_pagado_pesos || 0),
+          currency: apc?.moneda || null,
+          originalAmount: apc?.monto_divisa || null,
+          status: apc?.estado_final || (d.has_apc ? 'PAGADA' : null),
+        },
+        scopus: {
+          active: Boolean(d.in_scopus || apc?.en_scopus),
+          hasUnisimonAfid: Boolean(d.has_unisimon_afid),
+          eid: d.scopus_eid || apc?.scopus_eid || null,
+          doi: d.scopus_doi || apc?.scopus_doi || null,
+          citations: Number(d.scopus_citations || apc?.scopus_cited_by || 0),
+          sdgGoals: Array.isArray(apc?.sdg_goals) ? apc.sdg_goals : [],
+        },
+      },
+    };
+  });
 
   const visibleArticles =
     caller.role === 'investigador'
@@ -95,7 +221,20 @@ export async function GET(request: NextRequest) {
             a.authorEmail.toLowerCase() === caller.email ||
             (caller.docId && a.docId === caller.docId)
         )
-      : store.articles;
+      : caller.role === 'decano_facultad' && caller.canonicalFaculty
+        ? store.articles.filter((a) => normalizeCanonicalFaculty(a.faculty) === caller.canonicalFaculty)
+        : store.articles;
+
+  const visibleDossiers360 =
+    caller.role === 'investigador'
+      ? dossiers360All.filter(
+          (d) =>
+            (d.authorEmail && d.authorEmail.toLowerCase() === caller.email) ||
+            (caller.docId && d.docId === caller.docId)
+        )
+      : caller.role === 'decano_facultad' && caller.canonicalFaculty
+        ? dossiers360All.filter((d) => normalizeCanonicalFaculty(d.faculty) === caller.canonicalFaculty)
+        : dossiers360All;
 
   return Response.json({
     updatedAt: store.updatedAt,
@@ -103,12 +242,17 @@ export async function GET(request: NextRequest) {
     researchersCount: researchersCount || 334,
     groups: groups || [],
     articles: visibleArticles,
+    dossiers360: visibleDossiers360,
   });
 }
 
 export async function POST(request: NextRequest) {
   const { error, caller } = await resolveCaller();
   if (error || !caller) return error!;
+
+  if (['apoyo_aliado', 'decano_facultad', 'editor_jefe', 'mentor'].includes(caller.role)) {
+    return Response.json({ error: 'Tu rol es consultivo y no permite modificar expedientes de artículos.' }, { status: 403 });
+  }
 
   const contentType = request.headers.get('content-type') || '';
 
@@ -358,6 +502,12 @@ export async function POST(request: NextRequest) {
 
   // 2. Guardar/Actualizar Test de 15 preguntas de Revista Depredadora desde vista interna
   else if (action === 'save_predatory_check') {
+    const isOwner =
+      art.authorEmail.toLowerCase() === caller.email ||
+      (Boolean(caller.docId) && art.docId === caller.docId);
+    if (!canPublicationsEdit && !canProjectsEdit && !(caller.role === 'investigador' && isOwner)) {
+      return Response.json({ error: 'Sin permisos para registrar evaluación de revista en este expediente.' }, { status: 403 });
+    }
     const answers = body.answers || {};
     const evalRes = evaluateJournalSuitability(answers, art.publisher, art.quartile);
     art.predatoryCheck = {
@@ -547,6 +697,19 @@ export async function POST(request: NextRequest) {
 
     updatedArt.updatedAt = now;
     await saveArticlesStore(store, caller.email);
+    if (newStatus === 'ENTREGADA_AUTOR' || newStatus === 'FINALIZADA') {
+      await emitInstitutionalNotification({
+        recipientEmail: updatedArt.authorEmail || null,
+        category: 'traduccion',
+        severity: 'success',
+        title: `🌐 Traducción / Edición ENAGO Finalizada — ${updatedArt.articleCode}`,
+        message: `El servicio ENAGO (${updatedArt.translationService.unisilCode || 'UNISIL'}) para "${updatedArt.title}" está listo en tu Ventanilla Docente.`,
+        actionUrl: '/solicitar?servicio=mis-tramites',
+        entityCode: updatedArt.articleCode,
+        actorName: caller.fullName,
+        actorEmail: caller.email,
+      });
+    }
     return Response.json({ ok: true, article: updatedArt });
   }
 
@@ -718,6 +881,17 @@ export async function POST(request: NextRequest) {
 
     updatedArt.updatedAt = now;
     await saveArticlesStore(store, caller.email);
+    await emitInstitutionalNotification({
+      recipientEmail: updatedArt.authorEmail || null,
+      category: 'apc',
+      severity: 'success',
+      title: `💳 Pago APC Ejecutado por Unisimón — ${updatedArt.articleCode}`,
+      message: `Se registró el desembolso APC por $${paidAmountCOP.toLocaleString('es-CO')} COP para "${updatedArt.title}". Recuerda notificar la publicación apenas aparezca con DOI/Scopus.`,
+      actionUrl: '/solicitar?servicio=mis-tramites',
+      entityCode: updatedArt.articleCode,
+      actorName: caller.fullName,
+      actorEmail: caller.email,
+    });
     return Response.json({ ok: true, article: updatedArt });
   }
 
@@ -763,6 +937,124 @@ export async function POST(request: NextRequest) {
   art.updatedAt = now;
   store.articles[idx] = recomputeArticleCosts(art);
   await saveArticlesStore(store, caller.email);
+
+  // Emit real-time PostgreSQL notification + transactional email for workflow transitions
+  const notifMap: Record<string, () => Promise<void>> = {
+    review_similarity: () =>
+      emitInstitutionalNotification({
+        recipientEmail: art.authorEmail || null,
+        category: 'similitud',
+        severity: art.similarityService.status === 'APROBADO' ? 'success' : 'warning',
+        title:
+          art.similarityService.status === 'APROBADO'
+            ? `✅ Similitud Compilatio Aprobada (${art.similarityService.latestPercentage}%) — ${art.articleCode}`
+            : `⚠️ Similitud Compilatio requiere ajustes (${art.similarityService.latestPercentage}%) — ${art.articleCode}`,
+        message: `El manuscrito "${art.title}" fue evaluado en Compilatio Magister+ (${art.similarityService.latestPercentage}%). Consulta el informe y observaciones en tu Ventanilla Docente.`,
+        actionUrl: '/solicitar?servicio=mis-tramites',
+        entityCode: art.articleCode,
+        actorName: caller.fullName,
+        actorEmail: caller.email,
+      }),
+    quote_translation: () =>
+      emitInstitutionalNotification({
+        recipientRole: 'director',
+        recipientEmail: 'nataly.galan@unisimon.edu.co',
+        category: 'traduccion',
+        severity: 'info',
+        title: `🌐 Cotización ENAGO (${art.translationService.inquiryCode}) pendiente de VoBo — ${art.articleCode}`,
+        message: `Se registró cotización ENAGO por USD ${art.translationService.quotedAmountUSD} para "${art.title}" (${art.authorName}). Lista para aprobación en Bandeja Rápida.`,
+        actionUrl: '/aprobaciones',
+        entityCode: art.articleCode,
+        actorName: caller.fullName,
+        actorEmail: caller.email,
+      }),
+    director_translation_vobo: () =>
+      emitInstitutionalNotification({
+        recipientRole: 'coord_proyectos',
+        recipientEmail: 'fernando.penaranda@unisimon.edu.co',
+        category: 'traduccion',
+        severity: art.translationService.status === 'APROBADA_DIRECCION' ? 'success' : 'warning',
+        title:
+          art.translationService.status === 'APROBADA_DIRECCION'
+            ? `✅ VoBo Dirección Aprobado para Traducción ${art.translationService.inquiryCode}`
+            : `❌ Cotización ENAGO ${art.translationService.inquiryCode} no aprobada`,
+        message: `Dirección de Investigación emitió decisión sobre el encargo ENAGO de "${art.title}" (${art.articleCode}).`,
+        actionUrl: '/articulos',
+        entityCode: art.articleCode,
+        actorName: caller.fullName,
+        actorEmail: caller.email,
+      }),
+    apc_publications_review: () =>
+      emitInstitutionalNotification({
+        recipientRole: art.apcService.status === 'EN_REVISION_PROYECTOS' ? 'coord_proyectos' : undefined,
+        recipientEmail:
+          art.apcService.status === 'EN_REVISION_PROYECTOS'
+            ? 'fernando.penaranda@unisimon.edu.co'
+            : art.authorEmail || null,
+        category: 'apc',
+        severity: art.apcService.status === 'EN_REVISION_PROYECTOS' ? 'info' : 'warning',
+        title:
+          art.apcService.status === 'EN_REVISION_PROYECTOS'
+            ? `🧾 Solicitud APC validada por Publicaciones — ${art.articleCode}`
+            : `⚠️ Solicitud APC devuelta para subsanación — ${art.articleCode}`,
+        message:
+          art.apcService.status === 'EN_REVISION_PROYECTOS'
+            ? `El artículo "${art.title}" (${art.authorName}) superó lineamientos editoriales y pasa a verificación bancaria/factura en Proyectos.`
+            : `Tu solicitud APC para "${art.title}" registra observaciones documentales por subsanar.`,
+        actionUrl: art.apcService.status === 'EN_REVISION_PROYECTOS' ? '/aprobaciones' : '/solicitar?servicio=mis-tramites',
+        entityCode: art.articleCode,
+        actorName: caller.fullName,
+        actorEmail: caller.email,
+      }),
+    apc_projects_review: () =>
+      emitInstitutionalNotification({
+        recipientRole: 'director',
+        recipientEmail: 'nataly.galan@unisimon.edu.co',
+        category: 'apc',
+        severity: 'info',
+        title: `🧾 Pago APC verificado por Proyectos (Pendiente VoBo Dirección) — ${art.articleCode}`,
+        message: `Datos bancarios y factura verificados para "${art.title}" (${art.authorName}). Pendiente Visto Bueno de Dirección.`,
+        actionUrl: '/aprobaciones',
+        entityCode: art.articleCode,
+        actorName: caller.fullName,
+        actorEmail: caller.email,
+      }),
+    director_apc_vobo: () =>
+      emitInstitutionalNotification({
+        recipientRole: 'gestor_firmas',
+        recipientEmail: 'lizyany.coronado@unisimon.edu.co',
+        category: 'apc',
+        severity: art.apcService.status === 'PENDIENTE_AUTORIZACION_VICERRECTORIA' ? 'info' : 'warning',
+        title:
+          art.apcService.status === 'PENDIENTE_AUTORIZACION_VICERRECTORIA'
+            ? `✍️ Pago APC con VoBo Dirección (Pendiente Autorización Vicerrectoría) — ${art.articleCode}`
+            : `❌ Solicitud APC no aprobada en Dirección — ${art.articleCode}`,
+        message: `El expediente "${art.title}" (${art.authorName}) pasó a decisión de Vicerrectoría de Investigación.`,
+        actionUrl: '/aprobaciones',
+        entityCode: art.articleCode,
+        actorName: caller.fullName,
+        actorEmail: caller.email,
+      }),
+    vicerrectoria_apc_authorize: () =>
+      emitInstitutionalNotification({
+        recipientRole: 'coord_proyectos',
+        recipientEmail: 'fernando.penaranda@unisimon.edu.co',
+        category: 'apc',
+        severity: art.apcService.status === 'EN_GESTION_PAGO_TESORERIA' ? 'success' : 'warning',
+        title:
+          art.apcService.status === 'EN_GESTION_PAGO_TESORERIA'
+            ? `✅ Pago APC Autorizado por Vicerrectoría — ${art.articleCode}`
+            : `❌ Pago APC no autorizado en Vicerrectoría — ${art.articleCode}`,
+        message: `Vicerrectoría emitió decisión sobre el desembolso APC de "${art.title}". Habilitado para giro en Tesorería.`,
+        actionUrl: '/aprobaciones',
+        entityCode: art.articleCode,
+        actorName: caller.fullName,
+        actorEmail: caller.email,
+      }),
+  };
+  if (notifMap[action]) {
+    await notifMap[action]();
+  }
 
   return Response.json({ ok: true, article: store.articles[idx] });
 }
