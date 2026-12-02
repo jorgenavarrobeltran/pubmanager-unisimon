@@ -369,6 +369,10 @@ export async function PATCH(req: NextRequest) {
       researcherPatch.scopus_author_id = scopusAuthorId;
       hasResearcherUpdates = true;
     }
+    if (googleScholarUrl !== undefined) {
+      researcherPatch.google_scholar_url = googleScholarUrl || null;
+      hasResearcherUpdates = true;
+    }
     if (phone) {
       researcherPatch.phone = phone;
       hasResearcherUpdates = true;

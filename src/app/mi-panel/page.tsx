@@ -4,8 +4,9 @@ import { useState, useEffect, useCallback, useMemo, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import Link from 'next/link';
-import { readInstantClientCache, writeInstantClientCache } from '@/lib/clientFastCache';
+import { readInstantClientCache, writeInstantClientCache, invalidateInstantClientCache } from '@/lib/clientFastCache';
 import KpiHelpTooltip from '@/components/KpiHelpTooltip';
+import DocenteFirstLoginWizard from '@/components/DocenteFirstLoginWizard';
 import {
   UserCheck,
   GraduationCap,
@@ -31,6 +32,9 @@ import {
   Target,
   Download,
   Camera,
+  Plus,
+  XCircle,
+  Sparkles,
 } from 'lucide-react';
 
 type PanelMode = 'docente' | 'team' | 'faculty';
@@ -42,7 +46,7 @@ const fmtUSD = (n: number) =>
   new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n || 0);
 
 function MiPanelInner() {
-  const { profile } = useAuth();
+  const { profile, refreshProfile } = useAuth();
   const searchParams = useSearchParams();
   const isAdmin = profile?.role === 'admin';
   const isSupervisor = profile?.role === 'admin';
@@ -69,15 +73,27 @@ function MiPanelInner() {
   const [data, setData] = useState<any>(() => readInstantClientCache(baseTeamCacheKey));
   const [loading, setLoading] = useState<boolean>(() => !readInstantClientCache(baseTeamCacheKey));
 
-  // Scopus publications state for Docente
+  // Scopus + Preprints + Non-Scopus Unisimón publications state for Docente
   const [scopusData, setScopusData] = useState<{
     totalResults: number;
     totalCitations: number;
     publications: any[];
+    preprints?: any[];
+    nonScopusWorks?: any[];
+    excludedItems?: Array<{ itemKind: string; itemKey: string; title: string }>;
+    curationMap?: Record<string, 'CONFIRMED' | 'EXCLUDED'>;
     scopusIds: string[];
+    openalexIds?: string[];
+    googleScholarUrl?: string | null;
+    orcid?: string | null;
     syncedAt?: string;
   } | null>(null);
   const [loadingScopus, setLoadingScopus] = useState(false);
+  const [wizardModal, setWizardModal] = useState<{
+    open: boolean;
+    step: 'password' | 'validate' | 'include';
+  }>({ open: false, step: 'include' });
+  const [onboardingDismissedSession, setOnboardingDismissedSession] = useState(false);
 
   // Determine default mode from logged-in user or URL params
   useEffect(() => {
@@ -214,10 +230,12 @@ function MiPanelInner() {
 
   const docDetail = data?.resolvedDocenteDetail;
 
-  // Dynamic available years across Scopus publications, APC, Translations, Books, Mentoring & Certificates
+  // Dynamic available years across Scopus publications, Preprints, Non-Scopus, APC, Translations, Books, Mentoring & Certificates
   const docenteAvailableYears = useMemo(() => {
     const yrs = new Set<number>();
     (scopusData?.publications || []).forEach((p: any) => { if (p.year) yrs.add(Number(p.year)); });
+    (scopusData?.preprints || []).forEach((p: any) => { if (p.year) yrs.add(Number(p.year)); });
+    (scopusData?.nonScopusWorks || []).forEach((p: any) => { if (p.year) yrs.add(Number(p.year)); });
     (docDetail?.apcItems || []).forEach((a: any) => { if (a.year) yrs.add(Number(a.year)); });
     (docDetail?.translationItems || []).forEach((t: any) => { if (t.year) yrs.add(Number(t.year)); });
     (docDetail?.bookItems || []).forEach((b: any) => { if (b.year) yrs.add(Number(b.year)); });
@@ -232,16 +250,23 @@ function MiPanelInner() {
     return Array.from(yrs).filter(y => y >= 1990).sort((a, b) => b - a);
   }, [scopusData, docDetail]);
 
-  // Filtered lists by selectedYear for Docente
+  // Filtered lists by selectedYear for Docente (applying instant curation exclusions too)
   const filteredDocenteView = useMemo(() => {
     if (!docDetail) return null;
     const matchYr = (y?: number | string | null) =>
       selectedYear === 'all' || String(y || '') === selectedYear;
 
+    const curMap = scopusData?.curationMap || {};
     const scopusPubs = (scopusData?.publications || []).filter((p: any) => matchYr(p.year));
+    const preprints = (scopusData?.preprints || []).filter((p: any) => matchYr(p.year));
+    const nonScopusWorks = (scopusData?.nonScopusWorks || []).filter((p: any) => matchYr(p.year));
     const apcItems = (docDetail.apcItems || []).filter((a: any) => matchYr(a.year));
     const translationItems = (docDetail.translationItems || []).filter((t: any) => matchYr(t.year));
-    const bookItems = (docDetail.bookItems || []).filter((b: any) => matchYr(b.year));
+    const bookItems = (docDetail.bookItems || []).filter((b: any) => {
+      const bKey = String(b.bookId || b.isbn || b.title);
+      if (curMap[`book:${bKey}`] === 'EXCLUDED') return false;
+      return matchYr(b.year);
+    });
     const mentoringList = (docDetail.mentoringList || []).filter((m: any) =>
       matchYr(String(m.session_date || '').slice(0, 4))
     );
@@ -262,6 +287,8 @@ function MiPanelInner() {
 
     return {
       scopusPubs,
+      preprints,
+      nonScopusWorks,
       scopusCites,
       apcEids,
       apcItems,
@@ -278,6 +305,46 @@ function MiPanelInner() {
         : apcCOP + transCOP + booksCOP,
     };
   }, [docDetail, scopusData, selectedYear]);
+
+  const isMandatoryFirstLogin = Boolean(
+    profile?.role === 'investigador' &&
+      !profile.custom_password_changed &&
+      !profile.onboarding_completed_at &&
+      !onboardingDismissedSession
+  );
+
+  const canCurateThisDocente = Boolean(
+    docDetail &&
+      (isAdmin ||
+        (profile?.doc_id && String(profile.doc_id) === String(docDetail.docId)) ||
+        (profile?.email && docDetail.email && profile.email.toLowerCase() === docDetail.email.toLowerCase()))
+  );
+
+  const quickExcludeItem = async (
+    itemKind: 'scopus' | 'preprint' | 'non_scopus' | 'book',
+    itemKey: string,
+    itemTitle: string
+  ) => {
+    if (!docDetail?.docId) return;
+    await fetch('/api/scopus-author', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'curate_item',
+        docId: docDetail.docId,
+        itemKind,
+        itemKey,
+        itemTitle,
+        decision: 'EXCLUDED',
+        reason: 'Excluida directamente por el docente desde Mi Panel 360°',
+      }),
+    });
+    invalidateInstantClientCache();
+    await Promise.all([
+      fetchScopusPublications(docDetail.docId, false),
+      fetchPanelData(),
+    ]);
+  };
 
   if (loading && !data) {
     return (
@@ -755,6 +822,85 @@ function MiPanelInner() {
                     </div>
                   </div>
 
+                  {/* Barra de Acceso Rápido: Incluir Producción con Filiación Unisimón + Validar/Excluir + Alerta Multi-ID Scopus */}
+                  {canCurateThisDocente && (
+                    <div
+                      style={{
+                        marginTop: '14px',
+                        padding: '12px 14px',
+                        borderRadius: '12px',
+                        background: 'linear-gradient(135deg, #F0FDF4 0%, #EFF6FF 100%)',
+                        border: '1px solid #BBF7D0',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '10px',
+                      }}
+                    >
+                      <div style={{ fontSize: '12px', color: '#064E24', maxWidth: '540px', lineHeight: 1.45 }}>
+                        <strong>🛡️ Curaduría Científica Unisimón:</strong> Incluye artículos o preprints faltantes con verificación automática en Scopus/OpenAlex o excluye cualquier obra que no sea tuya.
+                        {(scopusData?.scopusIds?.length || 0) > 1 && (
+                          <div style={{ marginTop: '4px', color: '#0369A1', fontWeight: 700 }}>
+                            🔗 Se unificaron <strong>{scopusData!.scopusIds.length} perfiles Scopus</strong> tuyos ({scopusData!.scopusIds.join(', ')}) ·{' '}
+                            <a
+                              href="https://www.scopus.com/oko/authorProfileWizard.uri"
+                              target="_blank"
+                              rel="noreferrer"
+                              style={{ color: '#1D4ED8', textDecoration: 'underline' }}
+                            >
+                              Solicitar fusión oficial en Scopus ↗
+                            </a>
+                          </div>
+                        )}
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => setWizardModal({ open: true, step: 'include' })}
+                          style={{
+                            padding: '8px 14px',
+                            borderRadius: '9px',
+                            border: 'none',
+                            background: '#09843B',
+                            color: 'white',
+                            fontSize: '12px',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                          }}
+                        >
+                          <Plus size={14} /> Incluir Producción Unisimón
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setWizardModal({ open: true, step: 'validate' })}
+                          style={{
+                            padding: '8px 13px',
+                            borderRadius: '9px',
+                            border: '1px solid #09843B',
+                            background: 'white',
+                            color: '#065F46',
+                            fontSize: '12px',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                          }}
+                        >
+                          <ShieldCheck size={14} /> Validar / Excluir Obras
+                          {(scopusData?.excludedItems?.length || 0) > 0
+                            ? ` (${scopusData!.excludedItems!.length} excl.)`
+                            : ''}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Filtro Interactivo de Producción por Años */}
                   <div style={{
                     marginTop: '16px', paddingTop: '14px', borderTop: '1px solid #E2E8F0',
@@ -913,18 +1059,31 @@ function MiPanelInner() {
                   </div>
                 </div>
 
-                {/* 1. HISTORIAL OFICIAL DE ARTÍCULOS PUBLICADOS EN SCOPUS */}
+                {/* 1. HISTORIAL OFICIAL DE ARTÍCULOS PUBLICADOS EN SCOPUS (FILIACIÓN UNISIMÓN) */}
                 <div className="card" style={{ padding: '20px 22px', borderTop: '3px solid #0284C7' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '14px' }}>
                     <div>
                       <h4 style={{ margin: 0, fontSize: '15.5px', fontWeight: 800, color: '#0F172A' }}>
-                        🔬 Historial Oficial de Artículos Indexados en Scopus ({filteredDocenteView.scopusPubs.length}{selectedYear !== 'all' ? ` en ${selectedYear}` : ''})
+                        🔬 Artículos Indexados en Scopus con Filiación Unisimón ({filteredDocenteView.scopusPubs.length}{selectedYear !== 'all' ? ` en ${selectedYear}` : ''})
                       </h4>
                       <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#64748B' }}>
-                        Sincronizado directamente desde Elsevier Scopus API mediante tu identificador de autor ({(scopusData?.scopusIds || []).join(', ') || 'Sin AU-ID registrado'}).
+                        Cruce multi-perfil ({(scopusData?.scopusIds || []).join(', ') || 'Sin AU-ID registrado'}) + ORCID + Google Scholar, filtrando estrictamente filiación <strong>Universidad Simón Bolívar</strong>.
                       </p>
                     </div>
-                    {docDetail.scopusAuthorId && (
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      {canCurateThisDocente && (
+                        <button
+                          type="button"
+                          onClick={() => setWizardModal({ open: true, step: 'include' })}
+                          style={{
+                            display: 'inline-flex', alignItems: 'center', gap: '5px',
+                            padding: '7px 12px', borderRadius: '8px', border: '1px solid #86EFAC',
+                            background: '#F0FDF4', color: '#065F46', fontSize: '12px', fontWeight: 800, cursor: 'pointer',
+                          }}
+                        >
+                          <Plus size={13} /> Incluir DOI / Cruzar Scholar
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={loadingScopus}
@@ -935,9 +1094,9 @@ function MiPanelInner() {
                           background: '#F0F9FF', color: '#0369A1', fontSize: '12px', fontWeight: 700, cursor: 'pointer',
                         }}
                       >
-                        <RefreshCw size={13} /> {loadingScopus ? 'Sincronizando...' : 'Actualizar desde Scopus'}
+                        <RefreshCw size={13} /> {loadingScopus ? 'Sincronizando...' : 'Actualizar Cruce en Vivo'}
                       </button>
-                    )}
+                    </div>
                   </div>
 
                   {loadingScopus ? (
@@ -1020,6 +1179,25 @@ function MiPanelInner() {
                                     >
                                       Scopus ↗
                                     </a>
+                                    {canCurateThisDocente && (
+                                      <button
+                                        type="button"
+                                        title="Excluir si esta publicación no te pertenece"
+                                        onClick={() => quickExcludeItem('scopus', String(pub.workKey || pub.eid), pub.title)}
+                                        style={{
+                                          padding: '3px 8px',
+                                          borderRadius: '6px',
+                                          border: '1px solid #FECACA',
+                                          background: '#FEF2F2',
+                                          color: '#B91C1C',
+                                          fontSize: '11px',
+                                          fontWeight: 700,
+                                          cursor: 'pointer',
+                                        }}
+                                      >
+                                        ✕ No es mía
+                                      </button>
+                                    )}
                                   </div>
                                 </td>
                               </tr>
@@ -1030,6 +1208,160 @@ function MiPanelInner() {
                     </div>
                   )}
                 </div>
+
+                {/* 1B. PREPRINTS CIENTÍFICOS CON FILIACIÓN UNISIMÓN (bioRxiv, Research Square, SSRN, Authorea, arXiv) */}
+                {(filteredDocenteView.preprints?.length || 0) > 0 && (
+                  <div className="card" style={{ padding: '20px 22px', borderTop: '3px solid #D97706' }}>
+                    <div style={{ marginBottom: '12px' }}>
+                      <h4 style={{ margin: 0, fontSize: '15.5px', fontWeight: 800, color: '#0F172A' }}>
+                        🧪 Preprints y Repositorios Científicos con Filiación Unisimón ({filteredDocenteView.preprints.length})
+                      </h4>
+                      <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#64748B' }}>
+                        Manuscritos depositados en servidores internacionales de preprints (Research Square, bioRxiv, medRxiv, SSRN, Authorea, arXiv) con filiación verificada Universidad Simón Bolívar.
+                      </p>
+                    </div>
+                    <div style={{ display: 'grid', gap: '10px' }}>
+                      {filteredDocenteView.preprints.map((pre: any) => (
+                        <div
+                          key={pre.workKey || pre.eid}
+                          style={{
+                            padding: '12px 14px',
+                            borderRadius: '10px',
+                            border: '1px solid #FDE68A',
+                            background: '#FFFBEB',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: '12px',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <div style={{ flex: 1, minWidth: '240px' }}>
+                            <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '4px' }}>
+                              <span style={{ padding: '2px 8px', borderRadius: '999px', background: '#FEF3C7', border: '1px solid #F59E0B', color: '#92400E', fontSize: '10.5px', fontWeight: 800 }}>
+                                {pre.journalOrServer || 'Servidor Preprint'} · {pre.year || '—'}
+                              </span>
+                              {pre.convertedToPublished ? (
+                                <span style={{ padding: '2px 8px', borderRadius: '999px', background: '#DCFCE7', color: '#166534', fontSize: '10.5px', fontWeight: 800 }}>
+                                  🔗 Ya cuenta con versión publicada en revista
+                                </span>
+                              ) : (
+                                <span style={{ padding: '2px 8px', borderRadius: '999px', background: '#E0F2FE', color: '#0369A1', fontSize: '10.5px', fontWeight: 800 }}>
+                                  En Preprint / Evaluación
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ fontWeight: 800, color: '#0F172A', fontSize: '13px', lineHeight: 1.35 }}>
+                              {pre.title}
+                            </div>
+                            <div style={{ fontSize: '11px', color: '#78350F', marginTop: '3px' }}>
+                              ✓ {pre.affiliationEvidence}
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                            {pre.doi && (
+                              <a
+                                href={`https://doi.org/${pre.doi}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                style={{ fontSize: '12px', fontWeight: 800, color: '#B45309', textDecoration: 'none' }}
+                              >
+                                DOI Preprint ↗
+                              </a>
+                            )}
+                            {canCurateThisDocente && (
+                              <button
+                                type="button"
+                                onClick={() => quickExcludeItem('preprint', String(pre.workKey || pre.eid), pre.title)}
+                                style={{
+                                  padding: '4px 9px',
+                                  borderRadius: '6px',
+                                  border: '1px solid #FECACA',
+                                  background: 'white',
+                                  color: '#B91C1C',
+                                  fontSize: '11px',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                ✕ No es mía
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* 1C. PRODUCCIÓN CIENTÍFICA NO-SCOPUS CON FILIACIÓN UNISIMÓN (OpenAlex / SciELO / Publindex / Zenodo) */}
+                {(filteredDocenteView.nonScopusWorks?.length || 0) > 0 && (
+                  <div className="card" style={{ padding: '20px 22px', borderTop: '3px solid #7C3AED' }}>
+                    <div style={{ marginBottom: '12px' }}>
+                      <h4 style={{ margin: 0, fontSize: '15.5px', fontWeight: 800, color: '#0F172A' }}>
+                        🌐 Otras Publicaciones y Productos con Filiación Unisimón — No Scopus ({filteredDocenteView.nonScopusWorks.length})
+                      </h4>
+                      <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#64748B' }}>
+                        Artículos en bases regionales (SciELO, Publindex, Latindex), capítulos externos, datasets y software identificados en OpenAlex/ORCID con filiación Universidad Simón Bolívar.
+                      </p>
+                    </div>
+                    <div style={{ display: 'grid', gap: '9px' }}>
+                      {filteredDocenteView.nonScopusWorks.map((nw: any) => (
+                        <div
+                          key={nw.workKey || nw.eid}
+                          style={{
+                            padding: '11px 14px',
+                            borderRadius: '10px',
+                            border: '1px solid #E2E8F0',
+                            background: '#FAFAFA',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: '12px',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <div style={{ flex: 1, minWidth: '240px' }}>
+                            <div style={{ fontWeight: 700, color: '#0F172A', fontSize: '12.5px' }}>{nw.title}</div>
+                            <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>
+                              <strong>{nw.year || '—'}</strong> · {nw.journalOrServer} · Tipo: {nw.subtype} {nw.citedByCount > 0 ? `· ${nw.citedByCount} citas` : ''}
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                            {nw.externalUrl && (
+                              <a
+                                href={nw.externalUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                style={{ fontSize: '11.5px', fontWeight: 700, color: '#6D28D9', textDecoration: 'none' }}
+                              >
+                                Ver Fuente ↗
+                              </a>
+                            )}
+                            {canCurateThisDocente && (
+                              <button
+                                type="button"
+                                onClick={() => quickExcludeItem('non_scopus', String(nw.workKey || nw.eid), nw.title)}
+                                style={{
+                                  padding: '4px 9px',
+                                  borderRadius: '6px',
+                                  border: '1px solid #FECACA',
+                                  background: '#FEF2F2',
+                                  color: '#B91C1C',
+                                  fontSize: '11px',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                ✕ No es mía
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* 2. Artículos Financiados con APC */}
                 {filteredDocenteView.apcItems.length > 0 && (
@@ -1139,11 +1471,67 @@ function MiPanelInner() {
                             >
                               Solicitar Certificado
                             </Link>
+                            {canCurateThisDocente && (
+                              <button
+                                type="button"
+                                title="Excluir este libro si no te pertenece"
+                                onClick={() =>
+                                  quickExcludeItem('book', String(b.bookId || b.isbn || b.title), b.title)
+                                }
+                                style={{
+                                  padding: '5px 9px',
+                                  borderRadius: '7px',
+                                  border: '1px solid #FECACA',
+                                  background: '#FEF2F2',
+                                  color: '#B91C1C',
+                                  fontSize: '11.5px',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                ✕ No es mía
+                              </button>
+                            )}
                           </div>
                         </div>
                       ))}
                     </div>
                   </div>
+                )}
+
+                {canCurateThisDocente && (
+                  <DocenteFirstLoginWizard
+                    isOpen={isMandatoryFirstLogin || wizardModal.open}
+                    mandatoryFirstLogin={isMandatoryFirstLogin}
+                    initialStep={wizardModal.step}
+                    docId={String(docDetail.docId || '')}
+                    docenteName={docDetail.name}
+                    googleScholarUrl={scopusData?.googleScholarUrl || profile?.google_scholar_url || null}
+                    orcid={scopusData?.orcid || docDetail.orcid || profile?.orcid || null}
+                    scopusPubs={scopusData?.publications || []}
+                    preprints={scopusData?.preprints || []}
+                    nonScopusWorks={scopusData?.nonScopusWorks || []}
+                    bookItems={filteredDocenteView.bookItems || []}
+                    excludedItems={scopusData?.excludedItems || []}
+                    onRefreshAll={async () => {
+                      invalidateInstantClientCache();
+                      await Promise.all([
+                        fetchScopusPublications(docDetail.docId || docDetail.id, false),
+                        fetchPanelData(),
+                      ]);
+                    }}
+                    onCompleted={async () => {
+                      setOnboardingDismissedSession(true);
+                      setWizardModal({ open: false, step: 'include' });
+                      await refreshProfile();
+                      invalidateInstantClientCache();
+                      await Promise.all([
+                        fetchScopusPublications(docDetail.docId || docDetail.id, false),
+                        fetchPanelData(),
+                      ]);
+                    }}
+                    onClose={() => setWizardModal({ open: false, step: 'include' })}
+                  />
                 )}
               </>
             )}

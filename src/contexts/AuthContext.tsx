@@ -30,6 +30,9 @@ export interface UserProfile {
   google_scholar_url?: string | null;
   bio?: string | null;
   notify_email?: boolean;
+  onboarding_completed_at?: string | null;
+  password_changed_at?: string | null;
+  custom_password_changed?: boolean;
 }
 
 interface AuthContextType {
@@ -90,8 +93,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setProfile({
       ...(data as UserProfile),
       role: effectiveRole,
-      doc_id: authUser?.user_metadata?.doc_id || teamMatch?.cedula || null,
-      canonical_faculty: authUser?.user_metadata?.canonical_faculty || facMatch?.facultyName || teamMatch?.assignedFaculty || null,
+      doc_id: authUser?.user_metadata?.doc_id || (data as any).doc_id || teamMatch?.cedula || null,
+      canonical_faculty: authUser?.user_metadata?.canonical_faculty || (data as any).canonical_faculty || facMatch?.facultyName || teamMatch?.assignedFaculty || null,
+      custom_password_changed: Boolean(authUser?.user_metadata?.custom_password_changed || (data as any).password_changed_at),
     });
   }, [supabase]);
 

@@ -1,23 +1,83 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { getArticlesServiceClient } from '@/lib/articlesCloudStore';
-import { elsevierFetchJson } from '@/lib/liveDataEngine';
 import { cleanDigits } from '@/lib/docentesRelationalEngine';
+import { invalidateServerCache } from '@/lib/fastModuleCache';
+import {
+  normalizeTextPlain,
+  syncResearcherUnisimonProduction,
+  verifyAndIncludeWorkForResearcher,
+  type UnifiedVerifiedWork,
+} from '@/lib/unisimonProductionVerifier';
 
-const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 días
+const SYNC_TTL_MS = 3 * 24 * 60 * 60 * 1000; // 3 días
 
-export interface AuthorScopusPublication {
-  eid: string;
-  doi: string | null;
-  title: string;
-  journal: string;
-  issn: string | null;
-  coverDate: string | null;
-  year: number;
-  citedByCount: number;
-  subtypeDescription: string;
-  openAccess: boolean;
-  scopusUrl: string;
+async function resolveTargetDocente(reqUser: any, rawQueryId: string, admin: any) {
+  const appRole = reqUser.user_metadata?.app_role;
+  const isSupervisor =
+    appRole === 'admin' ||
+    appRole === 'director' ||
+    reqUser.email === 'jorge.navarro@unisimon.edu.co';
+
+  const effectiveTarget =
+    isSupervisor && rawQueryId
+      ? rawQueryId
+      : reqUser.user_metadata?.doc_id || reqUser.email || rawQueryId;
+
+  const cleanTarget = String(effectiveTarget || '').trim().toLowerCase();
+  const targetDigits = cleanDigits(cleanTarget);
+
+  let docente: any = null;
+  if (targetDigits) {
+    const { data } = await admin
+      .from('researchers')
+      .select(
+        'id, doc_id, name, legal_name, email, orcid, scopus_author_id, scopus_author_ids, openalex_author_ids, google_scholar_url, books_snapshot'
+      )
+      .or(`doc_id.eq.${targetDigits},doc_id_alt.eq.${targetDigits}`)
+      .limit(1)
+      .maybeSingle();
+    docente = data;
+  }
+  if (!docente && cleanTarget.includes('@')) {
+    const { data } = await admin
+      .from('researchers')
+      .select(
+        'id, doc_id, name, legal_name, email, orcid, scopus_author_id, scopus_author_ids, openalex_author_ids, google_scholar_url, books_snapshot'
+      )
+      .ilike('email', cleanTarget)
+      .limit(1)
+      .maybeSingle();
+    docente = data;
+  }
+
+  // Enrich Google Scholar / ORCID from user_profiles if researcher pasted it in /perfil
+  if (docente) {
+    let profQuery = admin
+      .from('user_profiles')
+      .select('id, email, doc_id, google_scholar_url, orcid, onboarding_completed_at, password_changed_at');
+    if (docente.email) {
+      profQuery = profQuery.ilike('email', docente.email);
+    } else if (docente.doc_id) {
+      profQuery = profQuery.eq('doc_id', docente.doc_id);
+    }
+    const { data: userProf } = await profQuery.limit(1).maybeSingle();
+    if (userProf) {
+      if (userProf.google_scholar_url && !docente.google_scholar_url) {
+        docente.google_scholar_url = userProf.google_scholar_url;
+        await admin
+          .from('researchers')
+          .update({ google_scholar_url: userProf.google_scholar_url })
+          .eq('id', docente.id);
+      }
+      if (userProf.orcid && !docente.orcid) {
+        docente.orcid = userProf.orcid;
+      }
+      docente._userProfile = userProf;
+    }
+  }
+
+  return docente;
 }
 
 export async function GET(req: NextRequest) {
@@ -33,41 +93,132 @@ export async function GET(req: NextRequest) {
     const url = new URL(req.url);
     const forceRefresh = url.searchParams.get('refresh') === '1';
     const rawQueryId = (url.searchParams.get('docId') || '').trim();
-
-    // Non-supervisors can only query their own docId/email
-    const appRole = user.user_metadata?.app_role;
-    const isSupervisor = appRole === 'admin' || appRole === 'director' || user.email === 'jorge.navarro@unisimon.edu.co';
-    const effectiveTarget = isSupervisor && rawQueryId
-      ? rawQueryId
-      : (user.user_metadata?.doc_id || user.email || rawQueryId);
-
-    const cleanTarget = String(effectiveTarget || '').trim().toLowerCase();
-    const targetDigits = cleanDigits(cleanTarget);
     const admin = getArticlesServiceClient();
 
-    let docente: any = null;
-    if (targetDigits) {
-      const { data } = await admin
-        .from('researchers')
-        .select('id, doc_id, name, email, scopus_author_id, scopus_author_ids')
-        .or(`doc_id.eq.${targetDigits},doc_id_alt.eq.${targetDigits}`)
-        .limit(1)
-        .maybeSingle();
-      docente = data;
-    }
-    if (!docente && cleanTarget.includes('@')) {
-      const { data } = await admin
-        .from('researchers')
-        .select('id, doc_id, name, email, scopus_author_id, scopus_author_ids')
-        .ilike('email', cleanTarget)
-        .limit(1)
-        .maybeSingle();
-      docente = data;
+    const docente = await resolveTargetDocente(user, rawQueryId, admin);
+    if (!docente || !docente.doc_id) {
+      return NextResponse.json({
+        found: false,
+        scopusIds: [],
+        openalexIds: [],
+        totalResults: 0,
+        totalCitations: 0,
+        publications: [],
+        preprints: [],
+        nonScopusWorks: [],
+        excludedItems: [],
+        curationMap: {},
+      });
     }
 
-    if (!docente) {
-      return NextResponse.json({ found: false, scopusIds: [], totalResults: 0, totalCitations: 0, publications: [] });
+    const docId = String(docente.doc_id);
+
+    // Check existing verified works in PostgreSQL
+    let { data: verifiedRows } = await admin
+      .from('researcher_verified_works')
+      .select('*')
+      .eq('doc_id', docId)
+      .order('pub_year', { ascending: false });
+
+    const latestSyncTs =
+      verifiedRows && verifiedRows.length > 0
+        ? Math.max(...verifiedRows.map((r: any) => new Date(r.updated_at || 0).getTime()))
+        : 0;
+    const isStale = !latestSyncTs || Date.now() - latestSyncTs > SYNC_TTL_MS;
+
+    let newlyDiscoveredScopusIds: string[] = [];
+    if (forceRefresh || !verifiedRows || verifiedRows.length === 0 || isStale) {
+      const syncRes = await syncResearcherUnisimonProduction({ admin, docente });
+      newlyDiscoveredScopusIds = syncRes.newlyDiscoveredScopusIds;
+      docente.scopus_author_ids = syncRes.scopusIds;
+      docente.openalex_author_ids = syncRes.openalexIds;
+
+      const reloaded = await admin
+        .from('researcher_verified_works')
+        .select('*')
+        .eq('doc_id', docId)
+        .order('pub_year', { ascending: false });
+      verifiedRows = reloaded.data || [];
     }
+
+    // Load curation decisions (CONFIRMED / EXCLUDED)
+    const { data: curationRows } = await admin
+      .from('researcher_production_curation')
+      .select('*')
+      .eq('doc_id', docId);
+
+    const curationMap: Record<string, 'CONFIRMED' | 'EXCLUDED'> = {};
+    const excludedItems: Array<{
+      itemKind: string;
+      itemKey: string;
+      title: string;
+      updatedAt: string;
+    }> = [];
+
+    for (const c of curationRows || []) {
+      curationMap[`${c.item_kind}:${c.item_key}`] = c.decision;
+      if (c.decision === 'EXCLUDED') {
+        excludedItems.push({
+          itemKind: c.item_kind,
+          itemKey: c.item_key,
+          title: c.item_title || c.item_key,
+          updatedAt: c.updated_at,
+        });
+      }
+    }
+
+    const mapWork = (r: any): UnifiedVerifiedWork & { journal: string; coverDate: string | null; subtypeDescription: string; scopusUrl: string } => {
+      const kindKey =
+        r.category === 'scopus_unisimon'
+          ? 'scopus'
+          : r.category === 'preprint_unisimon'
+            ? 'preprint'
+            : 'non_scopus';
+      const decision = curationMap[`${kindKey}:${r.work_key}`] || null;
+      return {
+        workKey: r.work_key,
+        category: r.category,
+        eid: r.eid || r.work_key,
+        doi: r.doi || null,
+        openalexId: r.openalex_id || null,
+        title: r.title,
+        journalOrServer: r.journal_or_server || 'Publicación Científica',
+        journal: r.journal_or_server || 'Publicación Científica',
+        issn: r.issn || null,
+        coverDate: r.pub_year ? `${r.pub_year}-01-01` : null,
+        year: Number(r.pub_year || 0),
+        subtype: r.subtype || 'Article',
+        subtypeDescription: r.subtype || 'Article',
+        citedByCount: Number(r.cited_by_count || 0),
+        openAccess: Boolean(r.open_access),
+        unisimonAffiliationVerified: Boolean(r.unisimon_affiliation_verified),
+        affiliationEvidence: r.affiliation_evidence || 'Filiación Universidad Simón Bolívar verificada',
+        discoveredScopusAuId: r.discovered_scopus_auid || null,
+        sourceOrigin: r.source_origin || 'scopus_api',
+        externalUrl: r.external_url || (r.doi ? `https://doi.org/${r.doi}` : ''),
+        scopusUrl: r.external_url || (r.doi ? `https://doi.org/${r.doi}` : ''),
+        curationDecision: decision,
+      };
+    };
+
+    const allMapped = (verifiedRows || []).map(mapWork);
+    const activeWorks = allMapped.filter((w) => w.curationDecision !== 'EXCLUDED');
+
+    const scopusPublications = activeWorks.filter((w) => w.category === 'scopus_unisimon');
+    const publishedTitleNorms = new Set(
+      activeWorks
+        .filter((w) => w.category === 'scopus_unisimon' || w.category === 'non_scopus_unisimon')
+        .map((w) => normalizeTextPlain(w.title))
+    );
+
+    const preprints = activeWorks
+      .filter((w) => w.category === 'preprint_unisimon')
+      .map((p) => ({
+        ...p,
+        convertedToPublished: publishedTitleNorms.has(normalizeTextPlain(p.title)),
+      }));
+
+    const nonScopusWorks = activeWorks.filter((w) => w.category === 'non_scopus_unisimon');
 
     const scopusIds: string[] = Array.from(
       new Set(
@@ -75,127 +226,223 @@ export async function GET(req: NextRequest) {
           ...(Array.isArray(docente.scopus_author_ids) ? docente.scopus_author_ids : []),
           docente.scopus_author_id,
         ]
-          .map(x => String(x || '').replace(/\D/g, ''))
+          .map((x) => String(x || '').replace(/\D/g, ''))
           .filter(Boolean)
       )
     );
 
-    if (scopusIds.length === 0) {
-      return NextResponse.json({
-        found: true,
-        docenteName: docente.name,
-        scopusIds: [],
-        totalResults: 0,
-        totalCitations: 0,
-        publications: [],
-      });
-    }
+    const totalCitations = scopusPublications.reduce((sum, p) => sum + (p.citedByCount || 0), 0);
 
-    const authorKey = scopusIds.slice().sort().join('_');
-
-    if (!forceRefresh) {
-      const { data: pgCached } = await admin
-        .from('researcher_scopus_cache')
-        .select('*')
-        .eq('author_ids_key', authorKey)
-        .maybeSingle();
-      if (pgCached && Array.isArray(pgCached.publications)) {
-        const ageMs = Date.now() - new Date(pgCached.synced_at || 0).getTime();
-        if (ageMs < CACHE_TTL_MS) {
-          return NextResponse.json({
-            found: true,
-            docenteName: pgCached.docente_name || docente.name,
-            scopusIds: pgCached.scopus_ids || scopusIds,
-            syncedAt: pgCached.synced_at,
-            totalResults: Number(pgCached.total_results || pgCached.publications.length),
-            totalCitations: Number(pgCached.total_citations || 0),
-            publications: pgCached.publications,
-            fromCache: true,
-          });
-        }
-      }
-    }
-
-    const auQuery = scopusIds.map(id => `AU-ID(${id})`).join(' OR ');
-    const encodedQuery = encodeURIComponent(auQuery);
-
-    // Fetch up to 100 publications (4 pages of 25 if needed)
-    const publications: AuthorScopusPublication[] = [];
-    let totalResults = 0;
-    let start = 0;
-    const pageSize = 25;
-
-    while (start < 100) {
-      const res = await elsevierFetchJson(
-        `https://api.elsevier.com/content/search/scopus?query=${encodedQuery}&count=${pageSize}&start=${start}&sort=-coverDate`
-      );
-      if (!res.ok) break;
-
-      const sr = res.data?.['search-results'] || {};
-      if (start === 0) {
-        totalResults = parseInt(String(sr['opensearch:totalResults'] || '0'), 10) || 0;
-      }
-      const entries = Array.isArray(sr.entry) ? sr.entry : [];
-      const validEntries = entries.filter((e: any) => e && !e.error && e['dc:title']);
-      if (validEntries.length === 0) break;
-
-      for (const e of validEntries) {
-        const coverDate = e['prism:coverDate'] || null;
-        const yr = coverDate ? parseInt(String(coverDate).slice(0, 4), 10) || 0 : 0;
-        const eid = String(e.eid || '');
-        publications.push({
-          eid,
-          doi: e['prism:doi'] || null,
-          title: e['dc:title'] || 'Sin título',
-          journal: e['prism:publicationName'] || 'Revista indexada en Scopus',
-          issn: e['prism:eIssn'] || e['prism:issn'] || null,
-          coverDate,
-          year: yr,
-          citedByCount: parseInt(String(e['citedby-count'] || '0'), 10) || 0,
-          subtypeDescription: e.subtypeDescription || 'Article',
-          openAccess: String(e.openaccess) === '1' || e.openaccessFlag === true,
-          scopusUrl: eid
-            ? `https://www.scopus.com/record/display.uri?eid=${encodeURIComponent(eid)}&origin=resultslist`
-            : `https://www.scopus.com/authid/detail.uri?authorId=${scopusIds[0]}`,
-        });
-      }
-
-      start += validEntries.length;
-      if (start >= totalResults || validEntries.length < pageSize) break;
-    }
-
-    const totalCitations = publications.reduce((sum, p) => sum + (p.citedByCount || 0), 0);
-    const payload = {
+    return NextResponse.json({
       found: true,
+      docId,
       docenteName: docente.name,
       scopusIds,
-      syncedAt: new Date().toISOString(),
-      totalResults: Math.max(totalResults, publications.length),
+      hasMultipleScopusProfiles: scopusIds.length > 1,
+      newlyDiscoveredScopusIds,
+      openalexIds: Array.isArray(docente.openalex_author_ids) ? docente.openalex_author_ids : [],
+      googleScholarUrl: docente.google_scholar_url || null,
+      orcid: docente.orcid || null,
+      syncedAt: latestSyncTs ? new Date(latestSyncTs).toISOString() : new Date().toISOString(),
+      totalResults: scopusPublications.length,
       totalCitations,
-      publications,
-    };
-
-    if (publications.length > 0) {
-      await admin.from('researcher_scopus_cache').upsert(
-        {
-          author_ids_key: authorKey,
-          researcher_id: docente.id || null,
-          docente_name: docente.name,
-          scopus_ids: scopusIds,
-          total_results: payload.totalResults,
-          total_citations: payload.totalCitations,
-          publications: payload.publications,
-          synced_at: payload.syncedAt,
-        },
-        { onConflict: 'author_ids_key' }
-      );
-    }
-
-    return NextResponse.json({ ...payload, fromCache: false });
+      publications: scopusPublications,
+      preprints,
+      nonScopusWorks,
+      excludedItems,
+      curationMap,
+    });
   } catch (err: any) {
     console.error('[GET /api/scopus-author] Error:', err);
     return NextResponse.json(
-      { error: err?.message || 'Error consultando publicaciones en Scopus' },
+      { error: err?.message || 'Error consultando producción científica Unisimón' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const supabase = await createServerSupabaseClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+    }
+
+    const body = await req.json();
+    const action = String(body?.action || '').trim();
+    const rawDocId = String(body?.docId || '').trim();
+    const admin = getArticlesServiceClient();
+
+    if (action === 'complete_onboarding') {
+      const nowIso = new Date().toISOString();
+      await admin
+        .from('user_profiles')
+        .update({
+          onboarding_completed_at: nowIso,
+          ...(body.passwordChanged ? { password_changed_at: nowIso } : {}),
+          updated_at: nowIso,
+        })
+        .eq('id', user.id);
+      return NextResponse.json({ ok: true, onboardingCompletedAt: nowIso });
+    }
+
+    const docente = await resolveTargetDocente(user, rawDocId, admin);
+    if (!docente || !docente.doc_id) {
+      return NextResponse.json(
+        { error: 'No se encontró registro de investigador asociado a tu perfil.' },
+        { status: 404 }
+      );
+    }
+
+    // Security check: only self or admin can mutate a researcher's curation/works
+    const appRole = user.user_metadata?.app_role;
+    const isAdmin = appRole === 'admin' || user.email === 'jorge.navarro@unisimon.edu.co';
+    const isSelf =
+      (docente.email && user.email && docente.email.toLowerCase() === user.email.toLowerCase()) ||
+      (user.user_metadata?.doc_id && String(user.user_metadata.doc_id) === String(docente.doc_id));
+
+    if (!isAdmin && !isSelf) {
+      return NextResponse.json({ error: 'Solo el titular del perfil o Administración puede modificar la curaduría.' }, { status: 403 });
+    }
+
+    const docId = String(docente.doc_id);
+
+    // A) Confirmar o Excluir (o Restaurar) una obra del perfil del docente
+    if (action === 'curate_item') {
+      const itemKind = String(body.itemKind || 'scopus');
+      const itemKey = String(body.itemKey || '').trim();
+      const itemTitle = String(body.itemTitle || '').trim();
+      const decision = String(body.decision || '').toUpperCase();
+
+      if (!itemKey) {
+        return NextResponse.json({ error: 'Identificador de obra requerido.' }, { status: 400 });
+      }
+
+      if (decision === 'RESTORE') {
+        await admin
+          .from('researcher_production_curation')
+          .delete()
+          .eq('doc_id', docId)
+          .eq('item_kind', itemKind)
+          .eq('item_key', itemKey);
+      } else if (decision === 'CONFIRMED' || decision === 'EXCLUDED') {
+        await admin.from('researcher_production_curation').upsert(
+          {
+            researcher_id: docente.id,
+            doc_id: docId,
+            item_kind: itemKind,
+            item_key: itemKey,
+            item_title: itemTitle || itemKey,
+            decision,
+            reason: body.reason ? String(body.reason) : null,
+            decided_by_email: user.email || null,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'doc_id,item_kind,item_key' }
+        );
+
+        // If excluding a legacy book from books_snapshot, clean it immediately so Docentes 360° also updates
+        if (itemKind === 'book' && decision === 'EXCLUDED' && docente.books_snapshot?.items) {
+          const filteredBooks = (docente.books_snapshot.items || []).filter(
+            (b: any) => String(b.bookId || b.isbn || b.title) !== itemKey && b.title !== itemTitle
+          );
+          await admin
+            .from('researchers')
+            .update({
+              books_snapshot: {
+                ...docente.books_snapshot,
+                count: filteredBooks.length,
+                items: filteredBooks,
+              },
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', docente.id);
+        }
+      }
+
+      invalidateServerCache(['docentes-360', 'team-360-core']);
+      return NextResponse.json({ ok: true });
+    }
+
+    // B) Confirmar en bloque todas las obras visibles
+    if (action === 'curate_confirm_all') {
+      const items: Array<{ itemKind: string; itemKey: string; itemTitle?: string }> = Array.isArray(body.items)
+        ? body.items
+        : [];
+      if (items.length > 0) {
+        const rows = items.map((it) => ({
+          researcher_id: docente.id,
+          doc_id: docId,
+          item_kind: it.itemKind,
+          item_key: it.itemKey,
+          item_title: it.itemTitle || it.itemKey,
+          decision: 'CONFIRMED',
+          decided_by_email: user.email || null,
+          updated_at: new Date().toISOString(),
+        }));
+        await admin
+          .from('researcher_production_curation')
+          .upsert(rows, { onConflict: 'doc_id,item_kind,item_key' });
+      }
+      return NextResponse.json({ ok: true, confirmedCount: items.length });
+    }
+
+    // C) Guardar enlace de Google Scholar / ORCID y ejecutar sincronización cruzada con filiación Unisimón
+    if (action === 'save_scholar_and_sync') {
+      const scholarUrl = body.googleScholarUrl !== undefined ? String(body.googleScholarUrl || '').trim() : docente.google_scholar_url;
+      const orcidVal = body.orcid !== undefined ? String(body.orcid || '').trim() : docente.orcid;
+
+      await admin
+        .from('researchers')
+        .update({
+          google_scholar_url: scholarUrl || null,
+          ...(orcidVal ? { orcid: orcidVal } : {}),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', docente.id);
+
+      if (docente._userProfile?.id) {
+        await admin
+          .from('user_profiles')
+          .update({
+            google_scholar_url: scholarUrl || null,
+            ...(orcidVal ? { orcid: orcidVal } : {}),
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', docente._userProfile.id);
+      }
+
+      docente.google_scholar_url = scholarUrl || null;
+      if (orcidVal) docente.orcid = orcidVal;
+
+      const syncRes = await syncResearcherUnisimonProduction({ admin, docente });
+      invalidateServerCache(['docentes-360', 'team-360-core']);
+      return NextResponse.json({ ok: true, ...syncRes });
+    }
+
+    // D) Inclusión rápida y verificación automática de una publicación con filiación Unisimón (por DOI, EID o Título)
+    if (action === 'verify_and_include') {
+      const queryInput = String(body.queryInput || '').trim();
+      const result = await verifyAndIncludeWorkForResearcher({
+        admin,
+        docente,
+        queryInput,
+        actorEmail: user.email || '',
+      });
+      if (result.ok) {
+        invalidateServerCache(['docentes-360', 'team-360-core']);
+      }
+      return NextResponse.json(result, { status: result.ok ? 200 : 422 });
+    }
+
+    return NextResponse.json({ error: 'Acción no reconocida.' }, { status: 400 });
+  } catch (err: any) {
+    console.error('[POST /api/scopus-author] Error:', err);
+    return NextResponse.json(
+      { error: err?.message || 'Error procesando curaduría científica' },
       { status: 500 }
     );
   }

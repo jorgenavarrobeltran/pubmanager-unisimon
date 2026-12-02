@@ -200,6 +200,7 @@ async function computeDocentes360FromPgUncached(admin?: SupabaseClient) {
     mentoringRows,
     certRows,
     jornadaRows,
+    curationExclusions,
   ] = await Promise.all([
     fetchAllPgRows<any>(
       client,
@@ -241,7 +242,21 @@ async function computeDocentes360FromPgUncached(admin?: SupabaseClient) {
       'jornada_participants',
       'id, edition_id, researcher_id, documento, nombre, horas_acumuladas, cumple_certificacion'
     ),
+    fetchAllPgRows<any>(
+      client,
+      'researcher_production_curation',
+      'doc_id, item_kind, item_key, decision'
+    ).catch(() => []),
   ]);
+
+  const excludedBookKeysByDocId = new Map<string, Set<string>>();
+  for (const cur of curationExclusions || []) {
+    if (cur.decision === 'EXCLUDED' && cur.item_kind === 'book' && cur.doc_id) {
+      const k = String(cur.doc_id).trim();
+      if (!excludedBookKeysByDocId.has(k)) excludedBookKeysByDocId.set(k, new Set());
+      excludedBookKeysByDocId.get(k)!.add(String(cur.item_key));
+    }
+  }
 
   // Index researchers by UUID, cedula, and normalized name
   const resByUuid = new Map<string, any>();
@@ -363,8 +378,14 @@ async function computeDocentes360FromPgUncached(admin?: SupabaseClient) {
     );
 
     const bSnap = r.books_snapshot && typeof r.books_snapshot === 'object' ? r.books_snapshot : {};
-    const bookItems = Array.isArray(bSnap.items) ? bSnap.items : [];
-    const booksCount = Number(bSnap.count ?? bookItems.length);
+    const exBookSet = r.doc_id ? excludedBookKeysByDocId.get(String(r.doc_id).trim()) : undefined;
+    const rawBookItems = Array.isArray(bSnap.items) ? bSnap.items : [];
+    const bookItems = exBookSet
+      ? rawBookItems.filter(
+          (b: any) => !exBookSet.has(String(b.bookId || b.isbn || b.title)) && !exBookSet.has(String(b.title || ''))
+        )
+      : rawBookItems;
+    const booksCount = exBookSet ? bookItems.length : Number(bSnap.count ?? bookItems.length);
     const booksProRataCOP = Number(bSnap.proRataCostCOP || 0);
     const booksTotalObrasCOP = Number(bSnap.totalObrasCostCOP || 0);
 
