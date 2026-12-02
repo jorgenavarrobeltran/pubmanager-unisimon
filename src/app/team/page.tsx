@@ -6,6 +6,7 @@ import { readInstantClientCache, writeInstantClientCache, invalidateInstantClien
 import Link from 'next/link';
 import { exportTeamPerformanceToExcel } from '@/lib/teamPerformanceExcel';
 import TeamSlaAndGoalsTab from '@/components/TeamSlaAndGoalsTab';
+import KpiHelpTooltip from '@/components/KpiHelpTooltip';
 import {
   BarChart,
   Bar,
@@ -1369,7 +1370,17 @@ export default function TeamPerformancePage() {
                   <tbody>
                     {selectedMember.weightedEvaluation.kpiBreakdown.map((k: any) => (
                       <tr key={k.key} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                        <td style={{ padding: '7px 9px', fontWeight: 600 }}>{k.label}</td>
+                        <td style={{ padding: '7px 9px', fontWeight: 600 }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                            {k.label}
+                            <KpiHelpTooltip
+                              title={k.label}
+                              sourceText={k.helpSource || `Registros 2026: ${k.actual} ${k.unit}.`}
+                              targetText={k.helpTarget || `Meta anual: ${k.target} ${k.unit}.`}
+                              formulaText={k.helpFormula}
+                            />
+                          </span>
+                        </td>
                         <td style={{ padding: '7px 6px', textAlign: 'center', fontWeight: 700 }}>{k.weight}%</td>
                         <td style={{ padding: '7px 6px', textAlign: 'center' }}>
                           <strong>{k.actual}</strong> / {k.target} {k.unit}

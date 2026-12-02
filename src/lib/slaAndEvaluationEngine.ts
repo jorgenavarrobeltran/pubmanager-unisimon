@@ -442,63 +442,180 @@ export function computeWeightedMemberEvaluation(params: {
 
   const slaActual = memberSla.compliancePct ?? 95; // si aún no tiene casos vencidos asignados, parte sin penalización
 
-  const resolveActualForKpi = (kpiKey: string): number => {
-    switch (kpiKey) {
+  const resolveKpiMetaAndActual = (kpi: {
+    key: string;
+    label: string;
+    weight: number;
+    annualTarget: number;
+    unit: string;
+  }) => {
+    const jName = member.journalInfo?.name || member.journalName || 'Revista OJS';
+    const jArts = Number(member.journalInfo?.articles2026 || 0);
+    const facName = member.assignedFaculty || 'tu unidad';
+
+    switch (kpi.key) {
       case 'journal_books': {
-        const jArts = member.journalInfo?.articles2026 || 0;
-        if (member.id === 'team-yessica-munoz') return jArts + booksPublished2026;
-        if (member.id === 'team-danilo-valenzuela') return member.mentoring.uniqueResearchers || 0;
-        return jArts;
+        if (member.id === 'team-yessica-munoz') {
+          const total = jArts + booksPublished2026;
+          return {
+            actual: total,
+            label: `Gestión Editorial (${jName} + Sello Libros)`,
+            unit: 'artículos/obras',
+            helpSource: `Suma en vivo 2026: ${jArts} artículos publicados en OJS (${jName}) + ${booksPublished2026} obras publicadas o en producción editorial 2026 en el catálogo de Libros.`,
+            helpTarget: `Meta anual combinada de ${kpi.annualTarget} productos editoriales entre los 2 números de ${jName} y las obras del Sello Editorial.`,
+          };
+        }
+        if (member.id === 'team-danilo-valenzuela') {
+          const uniq = Number(member.mentoring?.uniqueResearchers || 0);
+          return {
+            actual: uniq,
+            label: 'Investigadores Únicos Acompañados en Metri-K',
+            unit: 'investigadores',
+            helpSource: `Investigadores distintos atendidos por ti en sesiones registradas en el módulo Mentorías (${uniq} docentes únicos).`,
+            helpTarget: `Meta anual referencial de cobertura a ${kpi.annualTarget} investigadores distintos acompañados en Metri-K (al no tener revista OJS asignada).`,
+          };
+        }
+        return {
+          actual: jArts,
+          label: `Artículos Publicados 2026 — Revista ${jName}`,
+          unit: 'artículos OJS',
+          helpSource: `Conteo automático desde OJS de los artículos ya publicados con año 2026 en tu revista a cargo (${jName}: ${jArts} artículos en lo corrido de 2026).`,
+          helpTarget: `Meta anual editorial de ${kpi.annualTarget} artículos publicados en el año (equivalente a 2 números/fascículos semestrales × ~${Math.round(kpi.annualTarget / 2)} artículos por número).`,
+        };
       }
-      case 'mentoring':
-        return member.mentoring.y2026 || 0;
+      case 'mentoring': {
+        const m26 = Number(member.mentoring?.y2026 || 0);
+        return {
+          actual: m26,
+          label: kpi.label,
+          unit: kpi.unit,
+          helpSource: `Sesiones de acompañamiento con fecha 2026 registradas a tu nombre en el módulo Mentorías (${m26} sesiones en 2026; ${member.mentoring?.completed || 0} completadas históricas).`,
+          helpTarget: `Meta anual de ${kpi.annualTarget} sesiones de mentoría científica y acompañamiento Metri-K (~1,5 sesiones por mes).`,
+        };
+      }
       case 'apc_translations': {
-        const tr = member.assignedFaculty
-          ? Math.max(member.translationsDirect.y2026, member.translationsFaculty.y2026)
-          : member.translationsDirect.y2026;
-        return tr + (member.apc?.y2026 || 0) + (member.articlesTraceability?.y2026 || 0);
+        const trDir = Number(member.translationsDirect?.y2026 || 0);
+        const trFac = Number(member.translationsFaculty?.y2026 || 0);
+        const tr = member.assignedFaculty ? Math.max(trDir, trFac) : trDir;
+        const apc26 = Number(member.apc?.y2026 || 0);
+        const exp26 = Number(member.articlesTraceability?.y2026 || 0);
+        return {
+          actual: tr + apc26 + exp26,
+          label: `Apoyos Publicación 2026 (${facName})`,
+          unit: kpi.unit,
+          helpSource: `Suma 2026 en ${facName}: ${apc26} Pagos APC + ${tr} Traducciones ENAGO + ${exp26} Expedientes activos en Ventanilla = ${tr + apc26 + exp26} apoyos.`,
+          helpTarget: `Meta anual referencial de ${kpi.annualTarget} apoyos de publicación acompañados para docentes de ${facName}.`,
+        };
       }
-      case 'compilatio':
-        return member.compilatio.y2026 || 0;
-      case 'sla_compliance':
-        return slaActual;
-      case 'tasks_training':
-        return (
-          (member.planner?.completed || 0) +
-          (member.training?.editorsSchoolFacilitator ? 4 : 0) +
-          (member.training?.jornadasCoordinator ? 4 : 0)
-        );
+      case 'compilatio': {
+        const c26 = Number(member.compilatio?.y2026 || 0);
+        return {
+          actual: c26,
+          label: kpi.label,
+          unit: kpi.unit,
+          helpSource: `Informes de similitud e integridad evaluados bajo tu nombre en Compilatio Magister+ durante 2026 (${c26} revisiones; ${member.compilatio?.approvedLe20 || 0} aprobadas ≤20%).`,
+          helpTarget: `Meta anual referencial de ${kpi.annualTarget} evaluaciones de originalidad registradas en el módulo Similitud.`,
+        };
+      }
+      case 'sla_compliance': {
+        const evalCnt = memberSla.evaluatedCount || 0;
+        return {
+          actual: slaActual,
+          label: kpi.label,
+          unit: kpi.unit,
+          helpSource:
+            evalCnt > 0
+              ? `Porcentaje de trámites cerrados dentro de los días hábiles meta en Colombia (excluyendo sábados, domingos y festivos) sobre ${evalCnt} solicitudes evaluadas.`
+              : `Sin trámites vencidos pendientes (base inicial ${slaActual}% mientras se acumulan cierres con fecha SLA).`,
+          helpTarget: `Estándar institucional de oportunidad: atender al menos el ${kpi.annualTarget}% de las solicitudes dentro del plazo hábil máximo.`,
+        };
+      }
+      case 'tasks_training': {
+        const tDone = Number(member.planner?.completed || 0);
+        const bonusEd = member.training?.editorsSchoolFacilitator ? 4 : 0;
+        const bonusJo = member.training?.jornadasCoordinator ? 4 : 0;
+        return {
+          actual: tDone + bonusEd + bonusJo,
+          label: kpi.label,
+          unit: kpi.unit,
+          helpSource: `Suma de ${tDone} tareas completadas en el Planificador + ${bonusEd + bonusJo} entregables acreditados como facilitador(a) en Escuela de Editores / Jornadas.`,
+          helpTarget: `Meta anual de ${kpi.annualTarget} tareas operativas y entregables de formación/divulgación completados.`,
+        };
+      }
       case 'ojs_all_journals':
-        return totalOjsArticles2026;
-      case 'apc_global':
-        return member.apc?.y2026 || 0;
-      case 'enago_global':
-        return member.translationsFaculty?.y2026 || member.translationsDirect?.y2026 || 0;
-      case 'certificates':
-        return member.certificatesHandled || 0;
+        return {
+          actual: totalOjsArticles2026,
+          label: kpi.label,
+          unit: kpi.unit,
+          helpSource: `Total consolidado de artículos publicados y marcados con metadatos/DOI en las 5 Revistas Científicas OJS durante 2026 (${totalOjsArticles2026} artículos).`,
+          helpTarget: `Meta anual transversal de ${kpi.annualTarget} artículos publicados entre las 5 revistas institucionales (~22 artículos anuales por revista).`,
+        };
+      case 'apc_global': {
+        const a26 = Number(member.apc?.y2026 || 0);
+        return {
+          actual: a26,
+          label: kpi.label,
+          unit: kpi.unit,
+          helpSource: `Total institucional de solicitudes de Pago APC gestionadas/aprobadas en la vigencia 2026 (${a26} artículos en tabla apc_payments).`,
+          helpTarget: `Meta anual proyectada de ${kpi.annualTarget} apoyos APC tramitados con verificación financiera y seguimiento AF-ID.`,
+        };
+      }
+      case 'enago_global': {
+        const e26 = Number(member.translationsFaculty?.y2026 || member.translationsDirect?.y2026 || 0);
+        return {
+          actual: e26,
+          label: kpi.label,
+          unit: kpi.unit,
+          helpSource: `Total institucional de órdenes de traducción y edición científica ENAGO (UNISIL) tramitadas en 2026 (${e26} encargos).`,
+          helpTarget: `Meta anual proyectada de ${kpi.annualTarget} encargos gestionados sobre el paquete prepagado ENAGO.`,
+        };
+      }
+      case 'certificates': {
+        const certs = Number(member.certificatesHandled || 0);
+        return {
+          actual: certs,
+          label: kpi.label,
+          unit: kpi.unit,
+          helpSource: `Certificados y avales bibliográficos Minciencias revisados, en firma o expedidos en la tabla certificates (${certs} registros).`,
+          helpTarget: `Meta anual referencial de ${kpi.annualTarget} avales y certificados gestionados con verificación QR.`,
+        };
+      }
       default:
-        return 0;
+        return {
+          actual: 0,
+          label: kpi.label,
+          unit: kpi.unit,
+          helpSource: 'Conteo automático desde registros en PostgreSQL de la vigencia 2026.',
+          helpTarget: `Meta anual referencial de ${kpi.annualTarget} ${kpi.unit}.`,
+        };
     }
   };
 
   let weightedScore = 0;
   const kpiBreakdown = (profile.kpis || []).map((k) => {
-    const actual = resolveActualForKpi(k.key);
+    const resolved = resolveKpiMetaAndActual(k);
+    const actual = resolved.actual;
     const target = Math.max(1, Number(k.annualTarget || 1));
     const rawPct = Math.round((actual / target) * 1000) / 10;
     const cappedPct = Math.min(130, rawPct); // tope 130% por dimensión para exigir equilibrio integral
     const points = Math.round(((cappedPct * Number(k.weight || 0)) / 100) * 10) / 10;
     weightedScore += points;
 
+    const actualRounded = Math.round(actual * 10) / 10;
+    const helpFormula = `(${actualRounded} ÷ ${target}) = ${rawPct}% de avance${rawPct > 130 ? ' (tope máx. 130%)' : ''} × ${Number(k.weight || 0)} pts de peso = ${points} pts.`;
+
     return {
       key: k.key,
-      label: k.label,
+      label: resolved.label,
       weight: Number(k.weight || 0),
       target,
-      actual: Math.round(actual * 10) / 10,
-      unit: k.unit,
+      actual: actualRounded,
+      unit: resolved.unit,
       achievementPct: rawPct,
       weightedPoints: points,
+      helpSource: resolved.helpSource,
+      helpTarget: resolved.helpTarget,
+      helpFormula,
     };
   });
 

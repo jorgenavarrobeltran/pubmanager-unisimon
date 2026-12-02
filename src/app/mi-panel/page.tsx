@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import Link from 'next/link';
 import { readInstantClientCache, writeInstantClientCache } from '@/lib/clientFastCache';
+import KpiHelpTooltip from '@/components/KpiHelpTooltip';
 import {
   UserCheck,
   GraduationCap,
@@ -1076,8 +1077,14 @@ function MiPanelInner() {
                 <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
                   {activeTeamMember.weightedEvaluation && (
                     <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#EFF6FF', border: '1px solid #BFDBFE', textAlign: 'right' }}>
-                      <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#1E40AF', textTransform: 'uppercase' }}>
+                      <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#1E40AF', textTransform: 'uppercase', display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end' }}>
                         Evaluación Ponderada de tu Rol
+                        <KpiHelpTooltip
+                          title="Puntaje Ponderado Anual (Base 100 pts)"
+                          sourceText="Suma los puntos obtenidos en los indicadores propios de tu cargo según tus registros reales de 2026 en PostgreSQL."
+                          targetText="≥95 pts Sobresaliente · 80–94 Cumplimiento Sólido · 65–79 En Avance Semestral."
+                          formulaText="Σ (Avance % con tope 130% × Peso del indicador)."
+                        />
                       </div>
                       <div style={{ fontSize: '24px', fontWeight: 900, color: '#1D4ED8' }}>
                         {activeTeamMember.weightedEvaluation.weightedScore} pts
@@ -1090,8 +1097,14 @@ function MiPanelInner() {
 
                   {activeTeamMember.benchmark?.isOperationalCohort && (
                     <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#ECFDF5', border: '1px solid #A7F3D0', textAlign: 'right' }}>
-                      <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#065F46', textTransform: 'uppercase' }}>
+                      <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#065F46', textTransform: 'uppercase', display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end' }}>
                         Índice vs. Media del Equipo (Base 100)
+                        <KpiHelpTooltip
+                          title="Índice Comparativo frente a la Media Grupal"
+                          sourceText={`Tu volumen operativo 2026 (${activeTeamMember.workload.operational2026} gestiones: Mentorías + Similitud + Traducciones + APC + Expedientes + Tareas completadas) frente al promedio de los ${gm?.operationalTeamSize || 8} profesionales operativos (${gm?.operationalWorkload2026}).`}
+                          targetText="100 pts equivale exactamente al promedio actual del equipo operativo."
+                          formulaText={`(${activeTeamMember.workload.operational2026} ÷ ${gm?.operationalWorkload2026 || 1}) × 100 = ${activeTeamMember.benchmark.performanceIndex} pts.`}
+                        />
                       </div>
                       <div style={{ fontSize: '24px', fontWeight: 900, color: '#09843B' }}>
                         {activeTeamMember.benchmark.performanceIndex} pts ({activeTeamMember.benchmark.diffVsGroupMeanPct >= 0 ? `+${activeTeamMember.benchmark.diffVsGroupMeanPct}%` : `${activeTeamMember.benchmark.diffVsGroupMeanPct}%`})
@@ -1109,7 +1122,13 @@ function MiPanelInner() {
               <div className="stat-card">
                 <div className="stat-icon" style={{ background: '#ECFDF5' }}><BookOpen size={22} color="#09843B" /></div>
                 <div className="stat-info">
-                  <h4>Revista a Cargo</h4>
+                  <h4>
+                    Revista a Cargo
+                    <KpiHelpTooltip
+                      title="Revista Científica Asignada"
+                      sourceText="Muestra el cuartil Scopus, categoría Publindex, índice h y los artículos publicados en OJS durante 2026 en tu revista asignada."
+                    />
+                  </h4>
                   <div className="stat-value" style={{ fontSize: '16px' }}>{activeTeamMember.journalInfo?.name || 'Apoyo Transversal'}</div>
                   <div className="stat-subtitle">
                     {activeTeamMember.journalInfo
@@ -1122,7 +1141,13 @@ function MiPanelInner() {
               <div className="stat-card">
                 <div className="stat-icon" style={{ background: '#EFF6FF' }}><Handshake size={22} color="#2563EB" /></div>
                 <div className="stat-info">
-                  <h4>Mis Mentorías (2026)</h4>
+                  <h4>
+                    Mis Mentorías (2026)
+                    <KpiHelpTooltip
+                      title="Mentorías Investigativas 2026"
+                      sourceText={`Sesiones registradas a tu nombre en el módulo Mentorías durante 2026 (${activeTeamMember.mentoring.y2026}) comparadas con el promedio del equipo operativo (${gm?.mentoring2026}).`}
+                    />
+                  </h4>
                   <div className="stat-value">{activeTeamMember.mentoring.y2026}</div>
                   <div className="stat-subtitle">
                     {activeTeamMember.mentoring.completed} completadas · Media equipo: {gm?.mentoring2026}
@@ -1133,7 +1158,13 @@ function MiPanelInner() {
               <div className="stat-card">
                 <div className="stat-icon" style={{ background: '#F3E8FF' }}><FileSearch size={22} color="#7C3AED" /></div>
                 <div className="stat-info">
-                  <h4>Similitud Compilatio</h4>
+                  <h4>
+                    Similitud Compilatio
+                    <KpiHelpTooltip
+                      title="Revisiones en Compilatio Magister+"
+                      sourceText={`Informes de similitud evaluados por ti en 2026 (${activeTeamMember.compilatio.y2026}), indicando cuántos cumplieron el umbral institucional ≤20% (${activeTeamMember.compilatio.approvedLe20}).`}
+                    />
+                  </h4>
                   <div className="stat-value">{activeTeamMember.compilatio.y2026}</div>
                   <div className="stat-subtitle">
                     {activeTeamMember.compilatio.approvedLe20} aprobados ≤20% · Media: {gm?.compilatio2026}
@@ -1144,7 +1175,13 @@ function MiPanelInner() {
               <div className="stat-card">
                 <div className="stat-icon" style={{ background: '#FEF3C7' }}><Languages size={22} color="#D97706" /></div>
                 <div className="stat-info">
-                  <h4>Traducciones ENAGO</h4>
+                  <h4>
+                    Traducciones ENAGO
+                    <KpiHelpTooltip
+                      title="Encargos de Traducción y Estilo ENAGO"
+                      sourceText={`Total histórico gestionado directamente por ti (${activeTeamMember.translationsDirect.total}), más el desglose 2026 directo (${activeTeamMember.translationsDirect.y2026}) y de los investigadores de tu facultad asignada (${activeTeamMember.translationsFaculty.y2026}).`}
+                    />
+                  </h4>
                   <div className="stat-value">{activeTeamMember.translationsDirect.total} <span style={{ fontSize: '13px', color: '#64748B' }}>hist.</span></div>
                   <div className="stat-subtitle">
                     Directas 2026: {activeTeamMember.translationsDirect.y2026} · Facultad: {activeTeamMember.translationsFaculty.y2026}
@@ -1155,7 +1192,13 @@ function MiPanelInner() {
               <div className="stat-card">
                 <div className="stat-icon" style={{ background: '#E0F2FE' }}><Receipt size={22} color="#0284C7" /></div>
                 <div className="stat-info">
-                  <h4>Pagos APC ({activeTeamMember.apc.scopeLabel})</h4>
+                  <h4>
+                    Pagos APC ({activeTeamMember.apc.scopeLabel})
+                    <KpiHelpTooltip
+                      title="Pagos APC (Evolución 2025 → 2026)"
+                      sourceText={`Comparativo de artículos financiados con APC en ${activeTeamMember.apc.scopeLabel}: ${activeTeamMember.apc.y2025} en 2025 vs. ${activeTeamMember.apc.y2026} en 2026 (${activeTeamMember.apc.scopusCount} ya indexados en Scopus de ${activeTeamMember.apc.total} históricos).`}
+                    />
+                  </h4>
                   <div className="stat-value">{activeTeamMember.apc.y2025} → {activeTeamMember.apc.y2026}</div>
                   <div className="stat-subtitle">
                     {activeTeamMember.apc.total} históricos ({activeTeamMember.apc.scopusCount} en Scopus)
@@ -1166,7 +1209,13 @@ function MiPanelInner() {
               <div className="stat-card">
                 <div className="stat-icon" style={{ background: '#FCE7F3' }}><Award size={22} color="#DB2777" /></div>
                 <div className="stat-info">
-                  <h4>Planificador & Evolución YoY</h4>
+                  <h4>
+                    Planificador & Evolución YoY
+                    <KpiHelpTooltip
+                      title="Tareas del Planificador y Serie Comparable"
+                      sourceText={`Tareas completadas sobre asignadas en el Planificador (${activeTeamMember.planner.completed}/${activeTeamMember.planner.total}) y evolución interanual 2025→2026 de apoyos de publicación (${activeTeamMember.workload.comparable2025} → ${activeTeamMember.workload.comparable2026}).`}
+                    />
+                  </h4>
                   <div className="stat-value">
                     {activeTeamMember.planner.completed}/{activeTeamMember.planner.total} <span style={{ fontSize: '13px', color: '#64748B' }}>tareas</span>
                   </div>
@@ -1224,7 +1273,15 @@ function MiPanelInner() {
                         {(activeTeamMember.weightedEvaluation.kpiBreakdown || []).map((k: any) => (
                           <tr key={k.key} style={{ borderBottom: '1px solid #F1F5F9' }}>
                             <td style={{ padding: '8px' }}>
-                              <div style={{ fontWeight: 700, color: '#0F172A' }}>{k.label}</div>
+                              <div style={{ fontWeight: 700, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '2px' }}>
+                                <span>{k.label}</span>
+                                <KpiHelpTooltip
+                                  title={k.label}
+                                  sourceText={k.helpSource || `Registros contabilizados en 2026: ${k.actual} ${k.unit}.`}
+                                  targetText={k.helpTarget || `Meta anual definida para este perfil: ${k.target} ${k.unit}.`}
+                                  formulaText={k.helpFormula || `(${k.actual} ÷ ${k.target}) × ${k.weight} pts = ${k.weightedPoints} pts.`}
+                                />
+                              </div>
                               <div style={{ marginTop: '4px', height: '5px', width: '100%', background: '#E2E8F0', borderRadius: '999px', overflow: 'hidden' }}>
                                 <div
                                   style={{
@@ -1313,7 +1370,20 @@ function MiPanelInner() {
                       <tbody>
                         {(activeTeamMember.sla.byService || []).map((s: any) => (
                           <tr key={s.serviceKey} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                            <td style={{ padding: '8px', fontWeight: 700, color: '#0F172A' }}>{s.serviceLabel}</td>
+                            <td style={{ padding: '8px', fontWeight: 700, color: '#0F172A' }}>
+                              <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                                {s.serviceLabel}
+                                <KpiHelpTooltip
+                                  title={`SLA — ${s.serviceLabel}`}
+                                  sourceText={
+                                    s.evaluatedCount > 0
+                                      ? `Se evaluaron ${s.evaluatedCount} trámites asignados a ti o a tu facultad: ${s.withinSlaCount} cerrados dentro del plazo (promedio ${s.avgDays ?? 0} días).`
+                                      : 'Aún no registras trámites con marcas de inicio/cierre evaluables en este servicio.'
+                                  }
+                                  targetText={`Plazo máximo institucional: ≤ ${s.maxDays} ${s.unitLabel} (descontando sábados, domingos y festivos de Colombia).`}
+                                />
+                              </span>
+                            </td>
                             <td style={{ padding: '8px', textAlign: 'center', whiteSpace: 'nowrap', color: '#334155', fontWeight: 700 }}>
                               ≤ {s.maxDays} {s.unitLabel}
                             </td>
