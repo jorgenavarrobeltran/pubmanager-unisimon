@@ -70,7 +70,7 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  // If logged in and on login page, redirect to their personalized panel or dashboard
+  // If logged in and on login page, redirect to their personalized panel, articulos, or dashboard
   const rolesWithoutGlobalDashboard = new Set([
     'director',
     'investigador',
@@ -81,7 +81,19 @@ export async function updateSession(request: NextRequest) {
   ]);
   if (user && request.nextUrl.pathname.startsWith('/login')) {
     const url = request.nextUrl.clone();
-    url.pathname = metaAppRole && rolesWithoutGlobalDashboard.has(metaAppRole) ? '/mi-panel' : '/';
+    url.pathname =
+      metaAppRole === 'coord_proyectos'
+        ? '/articulos'
+        : metaAppRole && rolesWithoutGlobalDashboard.has(metaAppRole)
+          ? '/mi-panel'
+          : '/';
+    return NextResponse.redirect(url);
+  }
+
+  // Redirect coord_proyectos (sin Dashboard ni Mi Panel 360°) desde `/` o `/mi-panel` hacia `/articulos`
+  if (user && metaAppRole === 'coord_proyectos' && (pathname === '/' || pathname.startsWith('/mi-panel'))) {
+    const url = request.nextUrl.clone();
+    url.pathname = '/articulos';
     return NextResponse.redirect(url);
   }
 

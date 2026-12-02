@@ -69,11 +69,11 @@ export const ACCESS_MATRIX: Record<Role, Record<string, 'full' | 'read' | false>
     aprobaciones: false, certificates: false, 'solicitar-certificado': false, policies: false, 'editors-school': false, jornadas: false,
     reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false,
   },
-  // Fernando Alberto Peñaranda — Coordinador de Proyectos (APC, Traducciones ENAGO y Control de Gasto por Docente; Finanzas exclusivo de Jefatura)
+  // Fernando Alberto Peñaranda — Coordinador de Proyectos (Expedientes, Similitud, Traducciones ENAGO, Pagos APC e Informes IA de APC/Similitud/Traducción)
   coord_proyectos: {
-    'mi-panel': 'full', solicitar: 'read', dashboard: 'read', scopus: 'full', articulos: 'full', similitud: 'read', planner: 'full', journals: false, books: false, finances: false,
-    aprobaciones: 'full', certificates: false, 'solicitar-certificado': 'read', policies: 'read', 'editors-school': false, jornadas: false,
-    reports: 'read', settings: false, team: false, mentorias: false, apc: 'full', traducciones: 'full', docentes: 'read',
+    'mi-panel': false, solicitar: false, dashboard: false, scopus: false, articulos: 'full', similitud: 'read', planner: 'full', journals: false, books: false, finances: false,
+    aprobaciones: false, certificates: false, 'solicitar-certificado': false, policies: false, 'editors-school': false, jornadas: false,
+    reports: 'read', settings: false, team: false, mentorias: false, apc: 'full', traducciones: 'full', docentes: false,
   },
   // Lizyany Coronado Martínez — Gestión de Firmas y Autorizaciones Vicerrectoría
   gestor_firmas: {

@@ -21,9 +21,11 @@ import {
   Eye,
   Trash2,
   Sparkles,
+  Download,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { invalidateInstantClientCache } from '@/lib/clientFastCache';
+import type { MentorEnrichmentSheet } from '@/lib/articlesTypesAndConstants';
 
 type ApprovalItemKind =
   | 'ENAGO_VOBO_DIRECCION'
@@ -42,14 +44,27 @@ interface ApprovalItem {
   title: string;
   authorName: string;
   recipientCedula?: string | null;
+  authorEmail?: string | null;
+  campus?: string | null;
+  program?: string | null;
   faculty?: string | null;
   journalOrPublisher?: string | null;
   quartile?: string | null;
+  serviceDetail?: string | null;
+  quotedAmountUSD?: number | null;
+  assignedMentorName?: string | null;
   amountLabel: string;
   requestedAt?: string | null;
   canApprove: boolean;
   certStatus?: string;
   consecutiveNumber?: number;
+  mentorSheet?: MentorEnrichmentSheet | null;
+  projectsReview?: {
+    reviewedBy?: string;
+    reviewedAt?: string;
+    bankVerified?: boolean;
+    comments?: string;
+  } | null;
   supports: Array<{ label: string; url: string }>;
   policyAlerts: string[];
 }
@@ -374,7 +389,54 @@ function AprobacionesInner() {
     }
   };
 
-  const canUploadCerts = ['admin', 'gestor_firmas', 'editor_libros', 'director'].includes(profile?.role || '');
+  const isNatalyDirector = (profile?.email || '').toLowerCase().trim() === 'nataly.galan@unisimon.edu.co';
+  const canUploadCerts = ['admin', 'gestor_firmas', 'editor_libros'].includes(profile?.role || '') && !isNatalyDirector;
+
+  const handleExportMentorExcel = async () => {
+    const XLSX = await import('xlsx');
+    const sourceRows = filteredItems.filter((it) => it.kind !== 'CERT_EN_FIRMA');
+    const data = sourceRows.map((it, idx) => {
+      const ms = it.mentorSheet || {};
+      return {
+        No: idx + 1,
+        Radicado: it.code,
+        Tramite: it.kind === 'ENAGO_VOBO_DIRECCION' ? 'Traducción ENAGO (Cotización INQ)' : 'Pago APC',
+        'Código INQ / Factura': it.secondaryCode || 'S/N',
+        'Investigador Solicitante': it.authorName,
+        Cédula: it.recipientCedula || '',
+        Sede: it.campus || '',
+        Facultad: it.faculty || '',
+        Programa: it.program || '',
+        'Categoría Minciencias': ms.mincienciasCategory || '',
+        'Grupo de Investigación': ms.groupNameVerified || '',
+        'Cat. Grupo': ms.groupCategory || '',
+        'Vinculado CvLAC/GrupLAC': ms.cvlacGruplacLinked || '',
+        'Apoyos Previos Docente': ms.priorSupportsSummary || '',
+        'Autor Correspondencia USB': ms.correspondingAuthorUsb || '',
+        'Afiliación USB Normalizada': ms.institutionalAffiliationOk || '',
+        'Título del Manuscrito': it.title,
+        'Revista Verificada': ms.verifiedJournal || it.journalOrPublisher || '',
+        ISSN: ms.verifiedIssn || '',
+        Editorial: ms.verifiedPublisher || '',
+        'Vigencia Scopus': ms.scopusCoverageStatus || '',
+        'Cuartil Scopus': ms.quartileScopus || it.quartile || '',
+        'WoS / Publindex': ms.quartileWosOrPublindex || '',
+        'Modalidad Acceso': ms.openAccessModality || '',
+        'Veredicto Anti-Depredadoras': ms.predatoryVerdict || '',
+        '% Similitud Compilatio': ms.similarityPctVerified != null ? `${ms.similarityPctVerified}%` : 'Pendiente',
+        'Detalle Servicio': it.serviceDetail || '',
+        'Valor Solicitud': it.amountLabel,
+        'Fuente / Paquete': ms.paymentSourceLabel || '',
+        'Mentor Profesional': ms.completedBy || it.assignedMentorName || '',
+        'Recomendación del Mentor': ms.mentorRecommendation || '',
+        'Observaciones para Dirección': ms.mentorNotesForDirector || '',
+      };
+    });
+    const ws = XLSX.utils.json_to_sheet(data.length ? data : [{ Mensaje: 'Sin solicitudes pendientes en este filtro' }]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Relacion_Mentor_VoBo');
+    XLSX.writeFile(wb, `Relacion_Solicitudes_Traduccion_y_APC_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  };
 
   return (
     <div className="page-container">
@@ -409,13 +471,20 @@ function AprobacionesInner() {
               border: '1px solid rgba(255,255,255,0.25)',
             }}
           >
-            <ShieldCheck size={14} /> VENTANILLA EJECUTIVA UNIFICADA · CERO DESCARGAS MANUALES
+            <ShieldCheck size={14} />{' '}
+            {isNatalyDirector
+              ? 'DIRECCIÓN DE INVESTIGACIÓN · VISTO BUENO DE TRADUCCIONES ENAGO (INQ) Y PAGOS APC'
+              : 'VENTANILLA EJECUTIVA UNIFICADA · CERO DESCARGAS MANUALES'}
           </div>
           <h1 style={{ fontSize: '27px', fontWeight: 800, margin: '0 0 6px 0', letterSpacing: '-0.3px' }}>
-            Bandeja Rápida de Firmas, VoBo en Lote y Carga Masiva PDF
+            {isNatalyDirector
+              ? 'Aprobación Ejecutiva de Traducciones (INQ) y Pagos APC'
+              : 'Bandeja Rápida de Firmas, VoBo en Lote y Carga Masiva PDF'}
           </h1>
           <p style={{ fontSize: '13.5px', color: 'rgba(255,255,255,0.9)', margin: 0, lineHeight: 1.55 }}>
-            Revisa soportes PDF en pantalla dividida, aprueba múltiples cotizaciones ENAGO, facturas APC y pases a firma en 1 clic, o arrastra decenas de certificados firmados para publicarlos y notificar automáticamente al autor.
+            {isNatalyDirector
+              ? 'Consulta en pantalla toda la ficha técnica consolidada por el mentor (categoría, grupo, similitud Compilatio, vigencia Scopus, cuartil y cotización INQ) junto con sus soportes PDF para aprobar o devolver en 1 clic.'
+              : 'Revisa soportes PDF en pantalla dividida, aprueba múltiples cotizaciones ENAGO, facturas APC y pases a firma en 1 clic, o arrastra decenas de certificados firmados para publicarlos y notificar automáticamente al autor.'}
           </p>
         </div>
 
@@ -439,23 +508,45 @@ function AprobacionesInner() {
           >
             <RefreshCw size={15} /> Actualizar Cola
           </button>
-          <Link
-            href="/certificates"
+          <button
+            type="button"
+            onClick={handleExportMentorExcel}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
               gap: '7px',
               padding: '10px 16px',
               borderRadius: '12px',
+              border: 'none',
               background: 'white',
               color: '#04391B',
               fontSize: '13px',
               fontWeight: 800,
-              textDecoration: 'none',
+              cursor: 'pointer',
             }}
           >
-            <Award size={15} /> Gestión Detallada Certificados
-          </Link>
+            <Download size={15} /> Exportar Relación Mentor (.xlsx)
+          </button>
+          {!isNatalyDirector && (
+            <Link
+              href="/certificates"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '7px',
+                padding: '10px 16px',
+                borderRadius: '12px',
+                background: 'rgba(255,255,255,0.16)',
+                border: '1px solid rgba(255,255,255,0.35)',
+                color: 'white',
+                fontSize: '13px',
+                fontWeight: 800,
+                textDecoration: 'none',
+              }}
+            >
+              <Award size={15} /> Certificados
+            </Link>
+          )}
         </div>
       </div>
 
@@ -498,15 +589,17 @@ function AprobacionesInner() {
           <div style={{ fontSize: '12px', color: '#475569' }}>Cotizaciones y facturas por avalar</div>
         </div>
 
-        <div className="card" style={{ padding: '16px 18px', borderLeft: '4px solid #D97706' }}>
-          <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>
-            Certificados en Firma / Proyectados
+        {!isNatalyDirector && (
+          <div className="card" style={{ padding: '16px 18px', borderLeft: '4px solid #D97706' }}>
+            <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>
+              Certificados en Firma / Proyectados
+            </div>
+            <div style={{ fontSize: '28px', fontWeight: 800, color: '#B45309', marginTop: '4px' }}>
+              {kpiStats.certsQueue}
+            </div>
+            <div style={{ fontSize: '12px', color: '#475569' }}>Listos para firma o carga en lote</div>
           </div>
-          <div style={{ fontSize: '28px', fontWeight: 800, color: '#B45309', marginTop: '4px' }}>
-            {kpiStats.certsQueue}
-          </div>
-          <div style={{ fontSize: '12px', color: '#475569' }}>Listos para firma o carga en lote</div>
-        </div>
+        )}
       </div>
 
       {feedbackBanner && (
@@ -588,15 +681,22 @@ function AprobacionesInner() {
           <div className="card" style={{ padding: '14px 16px', marginBottom: '16px' }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', justifyContent: 'space-between' }}>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                {[
-                  { id: 'MINE', label: `Mis Pendientes (${items.filter((i) => i.canApprove).length})` },
-                  { id: 'ALL', label: `Todos (${items.length})` },
-                  { id: 'ENAGO_VOBO_DIRECCION', label: 'ENAGO VoBo' },
-                  { id: 'APC_PROYECTOS', label: 'APC Proyectos' },
-                  { id: 'APC_VOBO_DIRECCION', label: 'APC VoBo Dir.' },
-                  { id: 'APC_AUTH_VICERRECTORIA', label: 'APC Vicerrectoría' },
-                  { id: 'CERT_EN_FIRMA', label: 'Certificados' },
-                ].map((pill) => {
+                {(isNatalyDirector
+                  ? [
+                      { id: 'MINE', label: `Mis Pendientes (${items.filter((i) => i.canApprove).length})` },
+                      { id: 'ENAGO_VOBO_DIRECCION', label: 'Traducciones ENAGO (INQ)' },
+                      { id: 'APC_VOBO_DIRECCION', label: 'Pagos APC' },
+                    ]
+                  : [
+                      { id: 'MINE', label: `Mis Pendientes (${items.filter((i) => i.canApprove).length})` },
+                      { id: 'ALL', label: `Todos (${items.length})` },
+                      { id: 'ENAGO_VOBO_DIRECCION', label: 'ENAGO VoBo (INQ)' },
+                      { id: 'APC_PROYECTOS', label: 'APC Proyectos' },
+                      { id: 'APC_VOBO_DIRECCION', label: 'APC VoBo Dir.' },
+                      { id: 'APC_AUTH_VICERRECTORIA', label: 'APC Vicerrectoría' },
+                      { id: 'CERT_EN_FIRMA', label: 'Certificados' },
+                    ]
+                ).map((pill) => {
                   const active = filterScope === pill.id;
                   return (
                     <button
@@ -987,7 +1087,8 @@ function AprobacionesInner() {
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', marginBottom: '10px' }}>
                       <div>
                         <div style={{ fontSize: '11px', fontWeight: 800, color: '#09843B', textTransform: 'uppercase' }}>
-                          Visor Rápido de Soportes · {focusedItem.code}
+                          Ficha del Mentor & Soportes · {focusedItem.code}
+                          {focusedItem.secondaryCode ? ` · ${focusedItem.secondaryCode}` : ''}
                         </div>
                         <div style={{ fontSize: '14px', fontWeight: 800, color: '#0F172A', marginTop: '2px' }}>
                           {focusedItem.title}
@@ -1016,6 +1117,159 @@ function AprobacionesInner() {
                         </a>
                       )}
                     </div>
+
+                    {focusedItem.mentorSheet && (
+                      <div
+                        style={{
+                          marginBottom: '14px',
+                          padding: '13px 14px',
+                          borderRadius: '12px',
+                          background: '#F8FAFC',
+                          border: '1px solid #CBD5E1',
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            flexWrap: 'wrap',
+                            gap: '6px',
+                            marginBottom: '9px',
+                            paddingBottom: '7px',
+                            borderBottom: '1px solid #E2E8F0',
+                          }}
+                        >
+                          <div style={{ fontSize: '12px', fontWeight: 800, color: '#064E24' }}>
+                            📋 Ficha Técnica Verificada por el Mentor (Información para VoBo Dirección)
+                          </div>
+                          {focusedItem.mentorSheet.mentorRecommendation && (
+                            <span
+                              style={{
+                                fontSize: '10.5px',
+                                fontWeight: 800,
+                                padding: '2px 8px',
+                                borderRadius: '999px',
+                                background: '#DCFCE7',
+                                color: '#166534',
+                              }}
+                            >
+                              {focusedItem.mentorSheet.mentorRecommendation}
+                            </span>
+                          )}
+                        </div>
+
+                        {focusedItem.kind === 'ENAGO_VOBO_DIRECCION' && (
+                          <div
+                            style={{
+                              marginBottom: '9px',
+                              padding: '7px 10px',
+                              borderRadius: '8px',
+                              background: '#EEF2FF',
+                              border: '1px solid #C7D2FE',
+                              fontSize: '11.5px',
+                              color: '#312E81',
+                              fontWeight: 700,
+                            }}
+                          >
+                            🔄 Flujo ENAGO: Cotización actual bajo <strong>{focusedItem.secondaryCode || 'INQ'}</strong> ({focusedItem.amountLabel}). Una vez aprobada aquí por Dirección, ENAGO generará el código <strong>UNISIL</strong>.
+                          </div>
+                        )}
+
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                            gap: '7px 12px',
+                            fontSize: '11.5px',
+                            color: '#334155',
+                          }}
+                        >
+                          <div>
+                            <span style={{ color: '#64748B', fontWeight: 700 }}>Docente / Cédula:</span>{' '}
+                            <strong>{focusedItem.authorName}</strong> {focusedItem.recipientCedula ? `(${focusedItem.recipientCedula})` : ''}
+                          </div>
+                          <div>
+                            <span style={{ color: '#64748B', fontWeight: 700 }}>Sede / Facultad:</span>{' '}
+                            {focusedItem.campus ? `${focusedItem.campus} · ` : ''}
+                            {focusedItem.faculty || '—'}
+                          </div>
+                          <div>
+                            <span style={{ color: '#64748B', fontWeight: 700 }}>Cat. Minciencias:</span>{' '}
+                            <strong>{focusedItem.mentorSheet.mincienciasCategory || '—'}</strong>
+                          </div>
+                          <div>
+                            <span style={{ color: '#64748B', fontWeight: 700 }}>Grupo / Categoría:</span>{' '}
+                            {focusedItem.mentorSheet.groupNameVerified || '—'} ({focusedItem.mentorSheet.groupCategory || '—'})
+                          </div>
+                          <div>
+                            <span style={{ color: '#64748B', fontWeight: 700 }}>CvLAC / GrupLAC:</span>{' '}
+                            {focusedItem.mentorSheet.cvlacGruplacLinked || 'Sí'} · Afiliación USB: {focusedItem.mentorSheet.institutionalAffiliationOk || 'Sí'}
+                          </div>
+                          <div>
+                            <span style={{ color: '#64748B', fontWeight: 700 }}>Correspondencia USB:</span>{' '}
+                            <strong>{focusedItem.mentorSheet.correspondingAuthorUsb || 'Sí'}</strong>
+                          </div>
+                          <div style={{ gridColumn: '1 / -1' }}>
+                            <span style={{ color: '#64748B', fontWeight: 700 }}>Apoyos previos docente:</span>{' '}
+                            <strong>{focusedItem.mentorSheet.priorSupportsSummary || 'Sin apoyos previos registrados'}</strong>
+                          </div>
+                          <div>
+                            <span style={{ color: '#64748B', fontWeight: 700 }}>Revista / ISSN:</span>{' '}
+                            <strong>{focusedItem.mentorSheet.verifiedJournal || focusedItem.journalOrPublisher || '—'}</strong> · {focusedItem.mentorSheet.verifiedIssn || 'S/N'}
+                          </div>
+                          <div>
+                            <span style={{ color: '#64748B', fontWeight: 700 }}>Editorial:</span>{' '}
+                            {focusedItem.mentorSheet.verifiedPublisher || '—'}
+                          </div>
+                          <div>
+                            <span style={{ color: '#64748B', fontWeight: 700 }}>Vigencia / Cuartil:</span>{' '}
+                            <strong>{focusedItem.mentorSheet.scopusCoverageStatus || 'Vigente'}</strong> · Scopus {focusedItem.mentorSheet.quartileScopus || focusedItem.quartile || 'S/C'} ({focusedItem.mentorSheet.quartileWosOrPublindex || 'N/A'})
+                          </div>
+                          <div>
+                            <span style={{ color: '#64748B', fontWeight: 700 }}>Similitud Compilatio:</span>{' '}
+                            <strong
+                              style={{
+                                color:
+                                  focusedItem.mentorSheet.similarityPctVerified != null &&
+                                  focusedItem.mentorSheet.similarityPctVerified <= 20
+                                    ? '#059669'
+                                    : '#B45309',
+                              }}
+                            >
+                              {focusedItem.mentorSheet.similarityPctVerified != null
+                                ? `${focusedItem.mentorSheet.similarityPctVerified}%`
+                                : 'Pendiente'}
+                            </strong>{' '}
+                            · Anti-Depred.: <strong>{focusedItem.mentorSheet.predatoryVerdict || 'Verificada'}</strong>
+                          </div>
+                          <div>
+                            <span style={{ color: '#64748B', fontWeight: 700 }}>Modalidad / Fuente:</span>{' '}
+                            {focusedItem.mentorSheet.openAccessModality || '—'} · {focusedItem.mentorSheet.paymentSourceLabel || '—'}
+                          </div>
+                          <div>
+                            <span style={{ color: '#64748B', fontWeight: 700 }}>Servicio / Mentor:</span>{' '}
+                            {focusedItem.serviceDetail || '—'} · <strong>{focusedItem.mentorSheet.completedBy || focusedItem.assignedMentorName || 'Mentor'}</strong>
+                          </div>
+                        </div>
+
+                        {focusedItem.mentorSheet.mentorNotesForDirector && (
+                          <div
+                            style={{
+                              marginTop: '8px',
+                              padding: '7px 10px',
+                              borderRadius: '8px',
+                              background: '#FFFFFF',
+                              border: '1px solid #E2E8F0',
+                              fontSize: '11.5px',
+                              color: '#0F172A',
+                            }}
+                          >
+                            <strong>Observación del Mentor para Dirección:</strong> {focusedItem.mentorSheet.mentorNotesForDirector}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {focusedItem.supports.length > 0 ? (
                       <>

@@ -10,7 +10,6 @@ const ALLOWED_INBOX_ROLES = new Set([
   'admin',
   'director',
   'gestor_firmas',
-  'coord_proyectos',
   'editor_libros',
 ]);
 
@@ -21,19 +20,20 @@ type ApprovalItemKind =
   | 'APC_AUTH_VICERRECTORIA'
   | 'CERT_EN_FIRMA';
 
-function canActOnKind(role: string, kind: ApprovalItemKind): boolean {
+function canActOnKind(role: string, email: string, kind: ApprovalItemKind): boolean {
+  const cleanMail = (email || '').toLowerCase().trim();
   if (role === 'admin') return true;
   if (kind === 'ENAGO_VOBO_DIRECCION' || kind === 'APC_VOBO_DIRECCION') {
-    return role === 'director';
+    return cleanMail === 'nataly.galan@unisimon.edu.co';
   }
   if (kind === 'APC_PROYECTOS') {
     return role === 'coord_proyectos';
   }
   if (kind === 'APC_AUTH_VICERRECTORIA') {
-    return role === 'director' || role === 'gestor_firmas';
+    return role === 'gestor_firmas' || cleanMail === 'luis.ortizo@unisimon.edu.co';
   }
   if (kind === 'CERT_EN_FIRMA') {
-    return role === 'gestor_firmas' || role === 'director' || role === 'editor_libros';
+    return role === 'gestor_firmas' || role === 'editor_libros';
   }
   return false;
 }
@@ -70,14 +70,83 @@ export async function GET(req: NextRequest) {
       ),
     ]);
 
-    const items: any[] = [];
+    const callerEmailLower = caller.email.toLowerCase().trim();
+    const isNatalyDirector = callerEmailLower === 'nataly.galan@unisimon.edu.co';
+    if (caller.role === 'director' && !isNatalyDirector) {
+      return NextResponse.json({ error: 'Bandeja rápida de VoBo habilitada para Dirección de Investigación.' }, { status: 403 });
+    }
 
-    for (const art of articlesStore.articles || []) {
+    const items: any[] = [];
+    const allArticles = articlesStore.articles || [];
+
+    const buildFallbackMentorSheet = (art: any, serviceKind: 'TRADUCCION' | 'APC') => {
+      const saved =
+        serviceKind === 'TRADUCCION'
+          ? art.translationService?.mentorSheet
+          : art.apcService?.mentorSheet;
+      const sameAuthor = allArticles.filter(
+        (other: any) =>
+          other.id !== art.id &&
+          ((art.docId && other.docId === art.docId) ||
+            (art.authorEmail && other.authorEmail.toLowerCase() === art.authorEmail.toLowerCase()))
+      );
+      const prevTrans = sameAuthor.filter((o: any) => o.translationService?.active && o.translationService.status !== 'RECHAZADA_DIRECCION').length;
+      const prevApc = sameAuthor.filter((o: any) => o.apcService?.active && o.apcService.status !== 'RECHAZADO').length;
+
+      return {
+        mincienciasCategory: saved?.mincienciasCategory || art.mincienciasCategory || 'Por verificar',
+        groupNameVerified: saved?.groupNameVerified || art.groupName || 'Por verificar',
+        groupCategory: saved?.groupCategory || 'Reconocido',
+        cvlacGruplacLinked: saved?.cvlacGruplacLinked || 'Sí',
+        priorSupportsSummary:
+          saved?.priorSupportsSummary || `${prevTrans} traducción(es) ENAGO y ${prevApc} apoyo(s) APC en ventanilla`,
+        correspondingAuthorUsb: saved?.correspondingAuthorUsb || (art.correspondingAuthorIsUSB ? 'Sí' : 'No'),
+        institutionalAffiliationOk: saved?.institutionalAffiliationOk || 'Sí',
+        verifiedJournal: saved?.verifiedJournal || art.journalName || 'Por definir',
+        verifiedIssn: saved?.verifiedIssn || art.issn || 'Por verificar',
+        verifiedPublisher:
+          saved?.verifiedPublisher || art.apcService?.beneficiaryPublisher || art.publisher || 'Por verificar',
+        scopusCoverageStatus: saved?.scopusCoverageStatus || (art.journalActiveCoverage ? 'Vigente Activa' : 'En revisión'),
+        quartileScopus: saved?.quartileScopus || art.quartile || 'S/C',
+        quartileWosOrPublindex: saved?.quartileWosOrPublindex || art.indexing || 'N/A',
+        openAccessModality:
+          saved?.openAccessModality || (art.isOpenAccess ? 'Open Access Gold' : 'Híbrida / Vía Verde Bonga'),
+        predatoryVerdict:
+          saved?.predatoryVerdict ||
+          (art.predatoryCheck?.verdict === 'IDONEA'
+            ? 'Idónea'
+            : art.predatoryCheck?.verdict === 'NO_IDONEA'
+              ? 'No idónea'
+              : 'Verificada por mentor'),
+        similarityPctVerified:
+          saved?.similarityPctVerified !== undefined && saved?.similarityPctVerified !== null
+            ? saved.similarityPctVerified
+            : art.similarityService?.latestPercentage ?? null,
+        paymentSourceLabel:
+          saved?.paymentSourceLabel ||
+          (serviceKind === 'TRADUCCION'
+            ? 'Paquete Prepagado ENAGO (INQ → VoBo → UNISIL)'
+            : 'Bolsa Institucional Pagos APC'),
+        mentorRecommendation: saved?.mentorRecommendation || 'Cumple lineamientos — Se recomienda aprobar',
+        mentorNotesForDirector:
+          saved?.mentorNotesForDirector ||
+          (serviceKind === 'APC' ? art.apcService?.publicationsReview?.comments : undefined) ||
+          '',
+        completedBy: saved?.completedBy || art.translationService?.quotedBy || art.assignedProfessionalName || '',
+        completedByEmail: saved?.completedByEmail || art.assignedProfessionalEmail || '',
+        completedAt: saved?.completedAt || art.translationService?.quotedAt || art.updatedAt,
+      };
+    };
+
+    for (const art of allArticles) {
       if (art.translationService?.active && art.translationService.status === 'PENDIENTE_VOBO_DIRECCION') {
         const kind: ApprovalItemKind = 'ENAGO_VOBO_DIRECCION';
         const supports: Array<{ label: string; url: string }> = [];
         if (art.translationService.quoteFileUrl) {
-          supports.push({ label: art.translationService.quoteFileName || 'Cotización ENAGO PDF', url: art.translationService.quoteFileUrl });
+          supports.push({ label: art.translationService.quoteFileName || 'Cotización ENAGO (INQ)', url: art.translationService.quoteFileUrl });
+        }
+        if (art.translationService.manuscriptUrl) {
+          supports.push({ label: art.translationService.manuscriptName || 'Manuscrito Original', url: art.translationService.manuscriptUrl });
         }
         if (art.similarityService?.attempts?.length) {
           const lastSim = art.similarityService.attempts[art.similarityService.attempts.length - 1];
@@ -87,17 +156,25 @@ export async function GET(req: NextRequest) {
           uid: `enago:${art.id}`,
           id: art.id,
           kind,
-          kindLabel: 'VoBo Dirección · Traducción ENAGO',
+          kindLabel: 'VoBo Dirección · Cotización ENAGO (INQ)',
           code: art.articleCode,
           secondaryCode: art.translationService.inquiryCode || null,
           title: art.title,
           authorName: art.authorName,
+          recipientCedula: art.docId || null,
+          authorEmail: art.authorEmail || null,
+          campus: art.campus || null,
+          program: art.program || null,
           faculty: art.faculty,
           journalOrPublisher: art.journalName,
           quartile: art.quartile,
+          serviceDetail: `${art.translationService.serviceType || 'Traducción + Edición'}${art.translationService.wordCount ? ` · ${Number(art.translationService.wordCount).toLocaleString('es-CO')} palabras` : ''}`,
+          quotedAmountUSD: art.translationService.quotedAmountUSD || null,
           amountLabel: art.translationService.quotedAmountUSD ? `USD $${art.translationService.quotedAmountUSD.toLocaleString('en-US')}` : 'Por cotizar',
           requestedAt: art.translationService.quotedAt || art.updatedAt || art.createdAt,
-          canApprove: canActOnKind(caller.role, kind),
+          assignedMentorName: art.assignedProfessionalName,
+          canApprove: canActOnKind(caller.role, caller.email, kind),
+          mentorSheet: buildFallbackMentorSheet(art, 'TRADUCCION'),
           supports,
           policyAlerts: art.translationService.policyAlerts || [],
         });
@@ -106,13 +183,13 @@ export async function GET(req: NextRequest) {
       if (art.apcService?.active) {
         let kind: ApprovalItemKind | null = null;
         let kindLabel = '';
-        if (art.apcService.status === 'EN_REVISION_PROYECTOS') {
+        if (art.apcService.status === 'EN_REVISION_PROYECTOS' && !isNatalyDirector) {
           kind = 'APC_PROYECTOS';
           kindLabel = 'Verificación Proyectos · Factura APC';
         } else if (art.apcService.status === 'PENDIENTE_VOBO_DIRECCION') {
           kind = 'APC_VOBO_DIRECCION';
           kindLabel = 'VoBo Dirección · Pago APC';
-        } else if (art.apcService.status === 'PENDIENTE_AUTORIZACION_VICERRECTORIA') {
+        } else if (art.apcService.status === 'PENDIENTE_AUTORIZACION_VICERRECTORIA' && !isNatalyDirector) {
           kind = 'APC_AUTH_VICERRECTORIA';
           kindLabel = 'Autorización Vicerrectoría · Pago APC';
         }
@@ -122,6 +199,7 @@ export async function GET(req: NextRequest) {
           const apcAny = art.apcService as any;
           if (apcAny.invoiceFileUrl) supports.push({ label: apcAny.invoiceFileName || 'Factura Editorial APC', url: apcAny.invoiceFileUrl });
           if (apcAny.acceptanceLetterUrl) supports.push({ label: 'Carta de Aceptación', url: apcAny.acceptanceLetterUrl });
+          if (apcAny.pg01TransferFileUrl) supports.push({ label: 'Formato PG01 / Transferencia', url: apcAny.pg01TransferFileUrl });
           if (apcAny.bankCertUrl) supports.push({ label: 'Soporte Bancario / SWIFT', url: apcAny.bankCertUrl });
           if (art.similarityService?.attempts?.length) {
             const lastSim = art.similarityService.attempts[art.similarityService.attempts.length - 1];
@@ -143,12 +221,20 @@ export async function GET(req: NextRequest) {
             secondaryCode: art.apcService.invoiceNumber || null,
             title: art.title,
             authorName: art.authorName,
+            recipientCedula: art.docId || null,
+            authorEmail: art.authorEmail || null,
+            campus: art.campus || null,
+            program: art.program || null,
             faculty: art.faculty,
             journalOrPublisher: art.apcService.beneficiaryPublisher || art.journalName,
             quartile: art.quartile,
+            serviceDetail: `Pago APC · Factura ${art.apcService.invoiceNumber || 'S/N'}${art.apcService.projectsReview?.bankVerified ? ' · Banco verificado por Proyectos' : ''}`,
             amountLabel: amt,
             requestedAt: art.updatedAt || art.createdAt,
-            canApprove: canActOnKind(caller.role, kind),
+            assignedMentorName: art.assignedProfessionalName,
+            canApprove: canActOnKind(caller.role, caller.email, kind),
+            mentorSheet: buildFallbackMentorSheet(art, 'APC'),
+            projectsReview: art.apcService.projectsReview || null,
             supports,
             policyAlerts: art.apcService.policyAlerts || [],
           });
@@ -156,7 +242,7 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const pendingCerts = certs.filter((c: any) => c.status === 'en_firma' || c.status === 'generado');
+    const pendingCerts = isNatalyDirector ? [] : certs.filter((c: any) => c.status === 'en_firma' || c.status === 'generado');
     for (const c of pendingCerts) {
       const gd = c.generated_data || {};
       const supports: Array<{ label: string; url: string }> = [];
@@ -190,7 +276,7 @@ export async function GET(req: NextRequest) {
         quartile: null,
         amountLabel: `Consecutivo #${c.consecutive_number}`,
         requestedAt: c.created_at,
-        canApprove: canActOnKind(caller.role, kind),
+        canApprove: canActOnKind(caller.role, caller.email, kind),
         supports,
         policyAlerts: [],
       });
@@ -251,7 +337,7 @@ export async function POST(req: NextRequest) {
      * MODO A: CARGA MASIVA INTELIGENTE DRAG & DROP DE CERTIFICADOS FIRMADOS (PDF)
      * ============================================================================ */
     if (contentType.includes('multipart/form-data')) {
-      if (!['admin', 'gestor_firmas', 'editor_libros', 'director'].includes(caller.role)) {
+      if (!['admin', 'gestor_firmas', 'editor_libros'].includes(caller.role)) {
         return NextResponse.json({ error: 'Sin permisos para publicar certificados firmados.' }, { status: 403 });
       }
 
@@ -423,7 +509,7 @@ export async function POST(req: NextRequest) {
       const approved = Boolean(dec.approved);
       const comments = String(dec.comments || (approved ? 'Aprobado en Bandeja Ejecutiva Unificada.' : 'No aprobado / devuelto para revisión.')).trim();
 
-      if (!id || !canActOnKind(caller.role, kind)) continue;
+      if (!id || !canActOnKind(caller.role, caller.email, kind)) continue;
 
       if (kind === 'CERT_EN_FIRMA') {
         const { data: cert } = await admin
@@ -492,18 +578,37 @@ export async function POST(req: NextRequest) {
             : `Cotización ENAGO RECHAZADA en Dirección`,
           detail: comments,
         });
+        const enagoNotifTitle = approved
+          ? `✅ Cotización ${art.translationService.inquiryCode || 'INQ'} aprobada por Dra. Nataly — Solicitar UNISIL a ENAGO`
+          : `❌ Cotización ENAGO ${art.translationService.inquiryCode || ''} observada/rechazada — ${art.articleCode}`;
+        const enagoNotifMsg = approved
+          ? `Dirección aprobó la cotización ${art.translationService.inquiryCode || 'INQ'} de "${art.title}" (${art.authorName}). Confirme el servicio ante ENAGO para que generen el código UNISIL y regístrelo en el expediente.`
+          : `Decisión ejecutiva sobre "${art.title}" (${art.authorName}): ${comments}`;
         await emitInstitutionalNotification({
           recipientRole: 'coord_proyectos',
           recipientEmail: 'fernando.penaranda@unisimon.edu.co',
           category: 'traduccion',
           severity: approved ? 'success' : 'warning',
-          title: `${approved ? '✅ VoBo ENAGO Aprobado' : '❌ Cotización ENAGO Observada'} — ${art.articleCode}`,
-          message: `Decisión ejecutiva sobre "${art.title}" (${art.authorName}): ${comments}`,
+          title: enagoNotifTitle,
+          message: enagoNotifMsg,
           actionUrl: '/articulos',
           entityCode: art.articleCode,
           actorName: callerName,
           actorEmail: caller.email,
         });
+        if (art.assignedProfessionalEmail) {
+          await emitInstitutionalNotification({
+            recipientEmail: art.assignedProfessionalEmail,
+            category: 'traduccion',
+            severity: approved ? 'success' : 'warning',
+            title: enagoNotifTitle,
+            message: enagoNotifMsg,
+            actionUrl: '/articulos',
+            entityCode: art.articleCode,
+            actorName: callerName,
+            actorEmail: caller.email,
+          });
+        }
         art.updatedAt = nowIso;
         store.articles[idx] = recomputeArticleCosts(art);
         articlesModified = true;

@@ -34,6 +34,7 @@ import {
   OFFICIAL_FACULTY_ASSIGNMENTS,
   normalizeCanonicalFaculty,
   type ComplianceValue,
+  type MentorEnrichmentSheet,
   type ScientificArticle,
 } from '@/lib/articlesTypesAndConstants';
 
@@ -83,6 +84,7 @@ export default function ArticulosTraceabilityPage() {
   const [inqAmountInput, setInqAmountInput] = useState('');
   const [inqServiceType, setInqServiceType] = useState('Traducción + Edición');
   const [inqQuoteFile, setInqQuoteFile] = useState<{ url: string; fileName: string } | null>(null);
+  const [mentorSheetForm, setMentorSheetForm] = useState<MentorEnrichmentSheet>({});
 
   const [unisilInput, setUnisilInput] = useState('');
   const [transStatusInput, setTransStatusInput] = useState('FINALIZADA');
@@ -184,6 +186,68 @@ export default function ArticulosTraceabilityPage() {
     );
     setInqServiceType(selectedArticle.translationService?.serviceType || 'Traducción + Edición');
     setInqQuoteFile(null);
+
+    const savedSheet =
+      selectedArticle.translationService?.mentorSheet ||
+      selectedArticle.apcService?.mentorSheet ||
+      {};
+    const sameAuthor = articles.filter(
+      (o) =>
+        o.id !== selectedArticle.id &&
+        ((selectedArticle.docId && o.docId === selectedArticle.docId) ||
+          (selectedArticle.authorEmail &&
+            o.authorEmail.toLowerCase() === selectedArticle.authorEmail.toLowerCase()))
+    );
+    const prevTrans = sameAuthor.filter(
+      (o) => o.translationService?.active && o.translationService.status !== 'RECHAZADA_DIRECCION'
+    ).length;
+    const prevApc = sameAuthor.filter(
+      (o) => o.apcService?.active && o.apcService.status !== 'RECHAZADO'
+    ).length;
+
+    setMentorSheetForm({
+      mincienciasCategory: savedSheet.mincienciasCategory || selectedArticle.mincienciasCategory || 'Por verificar',
+      groupNameVerified: savedSheet.groupNameVerified || selectedArticle.groupName || '',
+      groupCategory: savedSheet.groupCategory || 'Reconocido',
+      cvlacGruplacLinked: savedSheet.cvlacGruplacLinked || 'Sí',
+      priorSupportsSummary:
+        savedSheet.priorSupportsSummary ||
+        `${prevTrans} traducción(es) ENAGO y ${prevApc} apoyo(s) APC previos en ventanilla`,
+      correspondingAuthorUsb:
+        savedSheet.correspondingAuthorUsb || (selectedArticle.correspondingAuthorIsUSB ? 'Sí' : 'No'),
+      institutionalAffiliationOk: savedSheet.institutionalAffiliationOk || 'Sí',
+      verifiedJournal: savedSheet.verifiedJournal || selectedArticle.journalName || '',
+      verifiedIssn: savedSheet.verifiedIssn || selectedArticle.issn || '',
+      verifiedPublisher:
+        savedSheet.verifiedPublisher ||
+        selectedArticle.apcService?.beneficiaryPublisher ||
+        selectedArticle.publisher ||
+        '',
+      scopusCoverageStatus:
+        savedSheet.scopusCoverageStatus ||
+        (selectedArticle.journalActiveCoverage ? 'Vigente Activa' : 'En revisión'),
+      quartileScopus: savedSheet.quartileScopus || selectedArticle.quartile || 'Q2',
+      quartileWosOrPublindex: savedSheet.quartileWosOrPublindex || selectedArticle.indexing || 'Scopus',
+      openAccessModality:
+        savedSheet.openAccessModality ||
+        (selectedArticle.isOpenAccess ? 'Open Access Gold' : 'Híbrida / Vía Verde Bonga'),
+      predatoryVerdict:
+        savedSheet.predatoryVerdict ||
+        (selectedArticle.predatoryCheck?.verdict === 'IDONEA'
+          ? 'Idónea'
+          : selectedArticle.predatoryCheck?.verdict === 'NO_IDONEA'
+            ? 'No idónea'
+            : 'Idónea (Verificada por mentor)'),
+      similarityPctVerified:
+        savedSheet.similarityPctVerified !== undefined && savedSheet.similarityPctVerified !== null
+          ? savedSheet.similarityPctVerified
+          : selectedArticle.similarityService?.latestPercentage ?? null,
+      paymentSourceLabel:
+        savedSheet.paymentSourceLabel || 'Paquete Prepagado ENAGO (Descuento UNISIL post-VoBo)',
+      mentorRecommendation:
+        savedSheet.mentorRecommendation || 'Cumple lineamientos — Se recomienda aprobar',
+      mentorNotesForDirector: savedSheet.mentorNotesForDirector || '',
+    });
 
     setUnisilInput(selectedArticle.translationService?.unisilCode || '');
     setTransStatusInput(
@@ -419,8 +483,9 @@ export default function ArticulosTraceabilityPage() {
 
   const canPublicationsEdit = ['admin', 'editor_libros', 'editor_revista', 'asistente'].includes(role);
   const canProjectsEdit = ['admin', 'coord_proyectos'].includes(role);
-  const canDirectorApprove = role === 'admin' || role === 'director';
-  const canVicerrectoriaAuth = role === 'admin' || role === 'director' || role === 'gestor_firmas';
+  const canDirectorApprove = role === 'admin' || myEmail === 'nataly.galan@unisimon.edu.co';
+  const canVicerrectoriaAuth =
+    role === 'admin' || role === 'gestor_firmas' || myEmail === 'luis.ortizo@unisimon.edu.co';
 
   return (
     <div className="page-content">
@@ -1455,12 +1520,181 @@ export default function ArticulosTraceabilityPage() {
                   )}
                 </div>
 
-                {/* Paso A: Cotización Manual ENAGO (INQ) */}
+                {/* Paso A: Ficha Técnica del Mentor + Cotización Inicial ENAGO (INQ) */}
                 {(canPublicationsEdit || canProjectsEdit) && (
-                  <div style={{ padding: '16px', borderRadius: '14px', border: '1px solid #CBD5E1' }}>
-                    <h4 style={{ margin: '0 0 10px', fontSize: '14px', fontWeight: 800 }}>
-                      Paso 1: Registrar Cotización Manual Proveedor ENAGO y Enviar a VoBo Dirección
+                  <div style={{ padding: '16px', borderRadius: '14px', border: '1px solid #CBD5E1', background: '#FFFFFF' }}>
+                    <h4 style={{ margin: '0 0 4px', fontSize: '14px', fontWeight: 800, color: '#0F172A' }}>
+                      Paso 1 (Mentor): Ficha Técnica de Verificación + Cotización Inicial ENAGO (INQ)
                     </h4>
+                    <p style={{ margin: '0 0 12px', fontSize: '12px', color: '#475569' }}>
+                      Diligencie la información técnica que el docente no posee al radicar (categoría, grupo, revista verificada, % Compilatio y cotización <strong>INQ</strong>). La Dra. Nataly Galán leerá esta ficha completa para decidir el VoBo.
+                    </p>
+
+                    <div style={{ padding: '12px', borderRadius: '10px', background: '#F8FAFC', border: '1px solid #E2E8F0', marginBottom: '12px' }}>
+                      <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#064E24', marginBottom: '8px', textTransform: 'uppercase' }}>
+                        A. Información Verificada por el Mentor (Consolidado tipo Excel para Dirección)
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '9px' }}>
+                        <div>
+                          <label style={{ fontSize: '11px', fontWeight: 700 }}>Categoría Minciencias</label>
+                          <select
+                            value={mentorSheetForm.mincienciasCategory || ''}
+                            onChange={(e) => setMentorSheetForm((p) => ({ ...p, mincienciasCategory: e.target.value }))}
+                            style={{ width: '100%', padding: '7px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
+                          >
+                            <option value="Investigador Senior">Investigador Senior</option>
+                            <option value="Investigador Asociado">Investigador Asociado</option>
+                            <option value="Investigador Junior">Investigador Junior</option>
+                            <option value="Sin categoría vigente">Sin categoría vigente</option>
+                            <option value="Por verificar">Por verificar</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label style={{ fontSize: '11px', fontWeight: 700 }}>Grupo de Investigación</label>
+                          <input
+                            value={mentorSheetForm.groupNameVerified || ''}
+                            onChange={(e) => setMentorSheetForm((p) => ({ ...p, groupNameVerified: e.target.value }))}
+                            placeholder="Nombre del grupo USB"
+                            style={{ width: '100%', padding: '7px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: '11px', fontWeight: 700 }}>Cat. Grupo Minciencias</label>
+                          <select
+                            value={mentorSheetForm.groupCategory || 'Reconocido'}
+                            onChange={(e) => setMentorSheetForm((p) => ({ ...p, groupCategory: e.target.value }))}
+                            style={{ width: '100%', padding: '7px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
+                          >
+                            <option value="A1">A1</option>
+                            <option value="A">A</option>
+                            <option value="B">B</option>
+                            <option value="C">C</option>
+                            <option value="Reconocido">Reconocido</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label style={{ fontSize: '11px', fontWeight: 700 }}>Vinculado CvLAC / GrupLAC</label>
+                          <select
+                            value={mentorSheetForm.cvlacGruplacLinked || 'Sí'}
+                            onChange={(e) => setMentorSheetForm((p) => ({ ...p, cvlacGruplacLinked: e.target.value }))}
+                            style={{ width: '100%', padding: '7px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
+                          >
+                            <option value="Sí">Sí</option>
+                            <option value="En verificación">En verificación</option>
+                            <option value="No">No</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label style={{ fontSize: '11px', fontWeight: 700 }}>ISSN Verificado</label>
+                          <input
+                            value={mentorSheetForm.verifiedIssn || ''}
+                            onChange={(e) => setMentorSheetForm((p) => ({ ...p, verifiedIssn: e.target.value }))}
+                            placeholder="Ej: 1872-8286"
+                            style={{ width: '100%', padding: '7px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: '11px', fontWeight: 700 }}>Editorial Revista</label>
+                          <input
+                            value={mentorSheetForm.verifiedPublisher || ''}
+                            onChange={(e) => setMentorSheetForm((p) => ({ ...p, verifiedPublisher: e.target.value }))}
+                            placeholder="Ej: Elsevier, Springer, MDPI..."
+                            style={{ width: '100%', padding: '7px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: '11px', fontWeight: 700 }}>Vigencia en Scopus</label>
+                          <select
+                            value={mentorSheetForm.scopusCoverageStatus || 'Vigente Activa'}
+                            onChange={(e) => setMentorSheetForm((p) => ({ ...p, scopusCoverageStatus: e.target.value }))}
+                            style={{ width: '100%', padding: '7px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
+                          >
+                            <option value="Vigente Activa">Vigente Activa</option>
+                            <option value="En revisión">En revisión</option>
+                            <option value="Discontinuada — No elegible">Discontinuada — No elegible</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label style={{ fontSize: '11px', fontWeight: 700 }}>Cuartil Verificado (Scopus)</label>
+                          <select
+                            value={mentorSheetForm.quartileScopus || 'Q2'}
+                            onChange={(e) => setMentorSheetForm((p) => ({ ...p, quartileScopus: e.target.value }))}
+                            style={{ width: '100%', padding: '7px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
+                          >
+                            <option value="Q1">Q1</option>
+                            <option value="Q2">Q2</option>
+                            <option value="Q3">Q3</option>
+                            <option value="Q4">Q4</option>
+                            <option value="S/C">S/C</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label style={{ fontSize: '11px', fontWeight: 700 }}>% Similitud Compilatio</label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            value={mentorSheetForm.similarityPctVerified ?? ''}
+                            onChange={(e) =>
+                              setMentorSheetForm((p) => ({
+                                ...p,
+                                similarityPctVerified: e.target.value === '' ? null : Number(e.target.value),
+                              }))
+                            }
+                            placeholder="Ej: 10"
+                            style={{ width: '100%', padding: '7px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: '11px', fontWeight: 700 }}>Protocolo Anti-Depredadoras</label>
+                          <select
+                            value={mentorSheetForm.predatoryVerdict || 'Idónea (Verificada por mentor)'}
+                            onChange={(e) => setMentorSheetForm((p) => ({ ...p, predatoryVerdict: e.target.value }))}
+                            style={{ width: '100%', padding: '7px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
+                          >
+                            <option value="Idónea (Verificada por mentor)">Idónea (Verificada por mentor)</option>
+                            <option value="Segunda verificación requerida">Segunda verificación requerida</option>
+                            <option value="No idónea — Alerta depredadora">No idónea — Alerta depredadora</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label style={{ fontSize: '11px', fontWeight: 700 }}>Autor Correspondencia USB</label>
+                          <select
+                            value={mentorSheetForm.correspondingAuthorUsb || 'Sí'}
+                            onChange={(e) => setMentorSheetForm((p) => ({ ...p, correspondingAuthorUsb: e.target.value }))}
+                            style={{ width: '100%', padding: '7px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
+                          >
+                            <option value="Sí">Sí (Filiación Unisimón)</option>
+                            <option value="No">No (Externa)</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label style={{ fontSize: '11px', fontWeight: 700 }}>Recomendación del Mentor</label>
+                          <select
+                            value={mentorSheetForm.mentorRecommendation || 'Cumple lineamientos — Se recomienda aprobar'}
+                            onChange={(e) => setMentorSheetForm((p) => ({ ...p, mentorRecommendation: e.target.value }))}
+                            style={{ width: '100%', padding: '7px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
+                          >
+                            <option value="Cumple lineamientos — Se recomienda aprobar">Cumple lineamientos — Se recomienda aprobar</option>
+                            <option value="Excepción justificada — Sujeto a criterio Dirección">Excepción justificada — Sujeto a criterio Dirección</option>
+                            <option value="No cumple lineamiento — Se recomienda devolver">No cumple lineamiento — Se recomienda devolver</option>
+                          </select>
+                        </div>
+                        <div style={{ gridColumn: '1 / -1' }}>
+                          <label style={{ fontSize: '11px', fontWeight: 700 }}>Histórico de Apoyos Previos del Docente / Observaciones para la Dra. Nataly</label>
+                          <input
+                            value={mentorSheetForm.mentorNotesForDirector || ''}
+                            onChange={(e) => setMentorSheetForm((p) => ({ ...p, mentorNotesForDirector: e.target.value }))}
+                            placeholder={`Apoyos previos: ${mentorSheetForm.priorSupportsSummary || '0'} · Agregue nota técnica para la Dra. Nataly...`}
+                            style={{ width: '100%', padding: '7px 10px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#312E81', marginBottom: '8px', textTransform: 'uppercase' }}>
+                      B. Cotización Inicial ENAGO bajo Código INQ (Antes de generar UNISIL)
+                    </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px', marginBottom: '10px' }}>
                       <div>
                         <label style={{ fontSize: '11.5px', fontWeight: 700 }}>Código Cotización (INQ) *</label>
@@ -1484,7 +1718,7 @@ export default function ArticulosTraceabilityPage() {
                       </div>
                     </div>
                     <div style={{ marginBottom: '10px' }}>
-                      <label style={{ fontSize: '11.5px', fontWeight: 700, display: 'block' }}>Adjuntar Soporte Cotización ENAGO (Opcional)</label>
+                      <label style={{ fontSize: '11.5px', fontWeight: 700, display: 'block' }}>Adjuntar Soporte Cotización ENAGO PDF (Opcional)</label>
                       <input
                         type="file"
                         onChange={(e) =>
@@ -1507,78 +1741,137 @@ export default function ArticulosTraceabilityPage() {
                             serviceType: inqServiceType,
                             quoteFileUrl: inqQuoteFile?.url,
                             quoteFileName: inqQuoteFile?.fileName,
+                            mentorSheet: mentorSheetForm,
                           },
-                          'Cotización ENAGO enviada a bandeja de Dirección de Investigación'
+                          'Ficha del mentor y cotización INQ enviadas a VoBo de la Dra. Nataly Galán'
                         )
                       }
                       style={{ padding: '9px 16px', borderRadius: '9px', border: 'none', background: '#4F46E5', color: 'white', fontWeight: 800, cursor: 'pointer' }}
                     >
-                      Enviar Cotización INQ a VoBo Dirección (Dra. Nataly)
+                      Enviar Ficha del Mentor + Cotización INQ a VoBo Dirección (Dra. Nataly)
                     </button>
                   </div>
                 )}
 
-                {/* Paso B: Visto Bueno Dra. Nataly Galán */}
-                {canDirectorApprove && selectedArticle.translationService.inquiryCode && (
+                {/* Resumen Ficha del Mentor + Paso B: Visto Bueno Dra. Nataly Galán */}
+                {selectedArticle.translationService.inquiryCode && (
                   <div style={{ padding: '16px', borderRadius: '14px', border: '2px solid #8B5CF6', background: '#FAF5FF' }}>
                     <h4 style={{ margin: '0 0 8px', fontSize: '14px', fontWeight: 800, color: '#5B21B6' }}>
-                      Paso 2: Decisión Dirección de Investigación (Cotización {selectedArticle.translationService.inquiryCode} · {usd(selectedArticle.translationService.quotedAmountUSD || 0)})
+                      Paso 2: Visto Bueno Dirección de Investigación (Dra. Nataly Galán) · Cotización {selectedArticle.translationService.inquiryCode} ({usd(selectedArticle.translationService.quotedAmountUSD || 0)})
                     </h4>
-                    <input
-                      value={decisionComments}
-                      onChange={(e) => setDecisionComments(e.target.value)}
-                      placeholder="Observaciones de Dirección de Investigación..."
-                      style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1', marginBottom: '10px' }}
-                    />
-                    <div style={{ display: 'flex', gap: '10px' }}>
-                      <button
-                        type="button"
-                        disabled={busyAction}
-                        onClick={() =>
-                          runArticleAction(
-                            { articleId: selectedArticle.id, action: 'director_translation_vobo', approved: true, comments: decisionComments },
-                            'Cotización ENAGO aprobada'
-                          )
-                        }
-                        style={{ padding: '8px 16px', borderRadius: '8px', border: 'none', background: '#059669', color: 'white', fontWeight: 800, cursor: 'pointer' }}
+
+                    {selectedArticle.translationService.mentorSheet && (
+                      <div
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: '10px',
+                          background: '#FFFFFF',
+                          border: '1px solid #DDD6FE',
+                          marginBottom: '10px',
+                          fontSize: '11.5px',
+                          color: '#334155',
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+                          gap: '6px 12px',
+                        }}
                       >
-                        ✓ Aprobar Traducción
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyAction}
-                        onClick={() =>
-                          runArticleAction(
-                            { articleId: selectedArticle.id, action: 'director_translation_vobo', approved: false, comments: decisionComments },
-                            'Cotización ENAGO rechazada'
-                          )
-                        }
-                        style={{ padding: '8px 16px', borderRadius: '8px', border: '1px solid #DC2626', background: 'white', color: '#DC2626', fontWeight: 800, cursor: 'pointer' }}
-                      >
-                        ✕ No Aprobar
-                      </button>
-                    </div>
+                        <div><strong>Cat. Minciencias:</strong> {selectedArticle.translationService.mentorSheet.mincienciasCategory || '—'}</div>
+                        <div><strong>Grupo:</strong> {selectedArticle.translationService.mentorSheet.groupNameVerified || '—'} ({selectedArticle.translationService.mentorSheet.groupCategory || '—'})</div>
+                        <div><strong>Revista / ISSN:</strong> {selectedArticle.translationService.mentorSheet.verifiedJournal || selectedArticle.journalName} · {selectedArticle.translationService.mentorSheet.verifiedIssn || 'S/N'}</div>
+                        <div><strong>Vigencia / Cuartil:</strong> {selectedArticle.translationService.mentorSheet.scopusCoverageStatus} · {selectedArticle.translationService.mentorSheet.quartileScopus}</div>
+                        <div><strong>% Similitud Compilatio:</strong> {selectedArticle.translationService.mentorSheet.similarityPctVerified != null ? `${selectedArticle.translationService.mentorSheet.similarityPctVerified}%` : 'Pendiente'}</div>
+                        <div><strong>Anti-Depredadoras:</strong> {selectedArticle.translationService.mentorSheet.predatoryVerdict}</div>
+                        <div><strong>Correspondencia USB:</strong> {selectedArticle.translationService.mentorSheet.correspondingAuthorUsb} · CvLAC: {selectedArticle.translationService.mentorSheet.cvlacGruplacLinked}</div>
+                        <div><strong>Apoyos previos:</strong> {selectedArticle.translationService.mentorSheet.priorSupportsSummary}</div>
+                        <div style={{ gridColumn: '1 / -1', color: '#065F46', fontWeight: 700 }}>
+                          Concepto Mentor ({selectedArticle.translationService.mentorSheet.completedBy || selectedArticle.assignedProfessionalName}): {selectedArticle.translationService.mentorSheet.mentorRecommendation}
+                          {selectedArticle.translationService.mentorSheet.mentorNotesForDirector ? ` — "${selectedArticle.translationService.mentorSheet.mentorNotesForDirector}"` : ''}
+                        </div>
+                      </div>
+                    )}
+
+                    {selectedArticle.translationService.directorDecision ? (
+                      <div style={{ fontSize: '12px', fontWeight: 700, color: selectedArticle.translationService.directorDecision.approved ? '#065F46' : '#991B1B', marginBottom: canDirectorApprove ? '10px' : '0' }}>
+                        {selectedArticle.translationService.directorDecision.approved ? '✅ Cotización INQ APROBADA' : '❌ Cotización INQ NO APROBADA'} por {selectedArticle.translationService.directorDecision.decidedBy}
+                        {selectedArticle.translationService.directorDecision.comments ? ` · "${selectedArticle.translationService.directorDecision.comments}"` : ''}
+                      </div>
+                    ) : null}
+
+                    {canDirectorApprove && (
+                      <>
+                        <input
+                          value={decisionComments}
+                          onChange={(e) => setDecisionComments(e.target.value)}
+                          placeholder="Observaciones de Dirección de Investigación..."
+                          style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1', marginBottom: '10px' }}
+                        />
+                        <div style={{ display: 'flex', gap: '10px' }}>
+                          <button
+                            type="button"
+                            disabled={busyAction}
+                            onClick={() =>
+                              runArticleAction(
+                                { articleId: selectedArticle.id, action: 'director_translation_vobo', approved: true, comments: decisionComments },
+                                'Cotización ENAGO (INQ) aprobada — habilitado para generar UNISIL'
+                              )
+                            }
+                            style={{ padding: '8px 16px', borderRadius: '8px', border: 'none', background: '#059669', color: 'white', fontWeight: 800, cursor: 'pointer' }}
+                          >
+                            ✓ Aprobar Cotización INQ
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyAction}
+                            onClick={() =>
+                              runArticleAction(
+                                { articleId: selectedArticle.id, action: 'director_translation_vobo', approved: false, comments: decisionComments },
+                                'Cotización ENAGO rechazada'
+                              )
+                            }
+                            style={{ padding: '8px 16px', borderRadius: '8px', border: '1px solid #DC2626', background: 'white', color: '#DC2626', fontWeight: 800, cursor: 'pointer' }}
+                          >
+                            ✕ No Aprobar
+                          </button>
+                        </div>
+                      </>
+                    )}
                   </div>
                 )}
 
-                {/* Paso C: Entrega final y Código UNISIL -> Sincroniza con /traducciones */}
+                {/* Paso C: Post-VoBo — Confirmación ante ENAGO, Código UNISIL generado y Entrega Final */}
                 {(canPublicationsEdit || canProjectsEdit) && (
-                  <div style={{ padding: '16px', borderRadius: '14px', border: '1px solid #CBD5E1' }}>
-                    <h4 style={{ margin: '0 0 10px', fontSize: '14px', fontWeight: 800 }}>
-                      Paso 3: Entrega al Autor, Código UNISIL y Sincronización con Módulo Traducciones
+                  <div style={{ padding: '16px', borderRadius: '14px', border: '1px solid #CBD5E1', opacity: selectedArticle.translationService.directorDecision?.approved || role === 'admin' ? 1 : 0.72 }}>
+                    <h4 style={{ margin: '0 0 6px', fontSize: '14px', fontWeight: 800 }}>
+                      Paso 3 (Post-VoBo): Registrar Código UNISIL Generado por ENAGO y Entrega al Autor
                     </h4>
+                    {!selectedArticle.translationService.directorDecision?.approved && (
+                      <div style={{ marginBottom: '10px', padding: '8px 11px', borderRadius: '8px', background: '#FFFBEB', border: '1px solid #FDE68A', fontSize: '12px', color: '#92400E', fontWeight: 700 }}>
+                        ⏳ Pendiente aprobación de la cotización <strong>{selectedArticle.translationService.inquiryCode || 'INQ'}</strong> por la Dra. Nataly Galán. Recuerde que ENAGO primero cotiza bajo <strong>INQ</strong> y solo genera el código <strong>UNISIL</strong> después de aprobada la cotización.
+                      </div>
+                    )}
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px' }}>
                       <div>
-                        <label style={{ fontSize: '11.5px', fontWeight: 700 }}>Código Asignación Paquete (UNISIL)</label>
-                        <input value={unisilInput} onChange={(e) => setUnisilInput(e.target.value)} placeholder="Ej: UNISIL-415" style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1' }} />
+                        <label style={{ fontSize: '11.5px', fontWeight: 700 }}>Código Asignación ENAGO (UNISIL)</label>
+                        <input
+                          value={unisilInput}
+                          disabled={!selectedArticle.translationService.directorDecision?.approved && role !== 'admin'}
+                          onChange={(e) => setUnisilInput(e.target.value)}
+                          placeholder="Ej: UNISIL-415 (generado post-aprobación INQ)"
+                          style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1' }}
+                        />
                       </div>
                       <div>
-                        <label style={{ fontSize: '11.5px', fontWeight: 700 }}>Estado de Entrega</label>
-                        <select value={transStatusInput} onChange={(e) => setTransStatusInput(e.target.value)} style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1' }}>
-                          <option value="EN_TRADUCCION_PROVEEDOR">En traducción con proveedor ENAGO</option>
+                        <label style={{ fontSize: '11.5px', fontWeight: 700 }}>Estado de Ejecución / Entrega</label>
+                        <select
+                          value={transStatusInput}
+                          disabled={!selectedArticle.translationService.directorDecision?.approved && role !== 'admin'}
+                          onChange={(e) => setTransStatusInput(e.target.value)}
+                          style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1' }}
+                        >
+                          <option value="EN_TRADUCCION_PROVEEDOR">Confirmado con UNISIL · En traducción ENAGO</option>
                           <option value="ENTREGADA_AUTOR">Entregada al autor</option>
                           <option value="REQUIERE_AJUSTE_PROVEEDOR">Solicita ajuste de calidad a ENAGO</option>
-                          <option value="FINALIZADA">Finalizada y cerrada</option>
+                          <option value="FINALIZADA">Finalizada y descontada del paquete</option>
                         </select>
                       </div>
                     </div>
@@ -1586,6 +1879,7 @@ export default function ArticulosTraceabilityPage() {
                       <label style={{ fontSize: '11.5px', fontWeight: 700, display: 'block' }}>Subir Manuscrito Traducido / Certificado ENAGO</label>
                       <input
                         type="file"
+                        disabled={!selectedArticle.translationService.directorDecision?.approved && role !== 'admin'}
                         onChange={(e) =>
                           e.target.files?.[0] &&
                           uploadInternalSupport(selectedArticle.articleCode, 'translated_doc', e.target.files[0], setTransDeliveredFile)
@@ -1594,7 +1888,7 @@ export default function ArticulosTraceabilityPage() {
                     </div>
                     <button
                       type="button"
-                      disabled={busyAction}
+                      disabled={busyAction || (!selectedArticle.translationService.directorDecision?.approved && role !== 'admin')}
                       onClick={() =>
                         runArticleAction(
                           {
@@ -1607,12 +1901,20 @@ export default function ArticulosTraceabilityPage() {
                             translatedFileUrl: transDeliveredFile?.url,
                             translatedFileName: transDeliveredFile?.fileName,
                           },
-                          'Traducción actualizada y sincronizada con el módulo de Traducciones'
+                          'Código UNISIL y estado actualizados y sincronizados con /traducciones'
                         )
                       }
-                      style={{ padding: '9px 16px', borderRadius: '9px', border: 'none', background: '#09843B', color: 'white', fontWeight: 800, cursor: 'pointer' }}
+                      style={{
+                        padding: '9px 16px',
+                        borderRadius: '9px',
+                        border: 'none',
+                        background: !selectedArticle.translationService.directorDecision?.approved && role !== 'admin' ? '#94A3B8' : '#09843B',
+                        color: 'white',
+                        fontWeight: 800,
+                        cursor: !selectedArticle.translationService.directorDecision?.approved && role !== 'admin' ? 'not-allowed' : 'pointer',
+                      }}
                     >
-                      Guardar Entrega y Sincronizar con /traducciones
+                      Guardar Código UNISIL / Entrega y Sincronizar con /traducciones
                     </button>
                   </div>
                 )}
@@ -1653,27 +1955,96 @@ export default function ArticulosTraceabilityPage() {
 
                 {canPublicationsEdit && (
                   <div style={{ padding: '14px', borderRadius: '12px', border: '1px solid #CBD5E1' }}>
-                    <div style={{ fontSize: '13px', fontWeight: 800, marginBottom: '8px' }}>1. Revisión Departamento de Publicaciones</div>
+                    <div style={{ fontSize: '13px', fontWeight: 800, marginBottom: '6px' }}>1. Revisión Técnica del Mentor (Publicaciones) y Ficha para Dirección</div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '8px', marginBottom: '10px' }}>
+                      <div>
+                        <label style={{ fontSize: '11px', fontWeight: 700 }}>Categoría Minciencias</label>
+                        <input
+                          value={mentorSheetForm.mincienciasCategory || ''}
+                          onChange={(e) => setMentorSheetForm((p) => ({ ...p, mincienciasCategory: e.target.value }))}
+                          style={{ width: '100%', padding: '6px 8px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ fontSize: '11px', fontWeight: 700 }}>Vigencia Scopus</label>
+                        <select
+                          value={mentorSheetForm.scopusCoverageStatus || 'Vigente Activa'}
+                          onChange={(e) => setMentorSheetForm((p) => ({ ...p, scopusCoverageStatus: e.target.value }))}
+                          style={{ width: '100%', padding: '6px 8px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
+                        >
+                          <option value="Vigente Activa">Vigente Activa</option>
+                          <option value="En revisión">En revisión</option>
+                          <option value="Discontinuada — No elegible">Discontinuada — No elegible</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label style={{ fontSize: '11px', fontWeight: 700 }}>% Similitud Compilatio</label>
+                        <input
+                          type="number"
+                          value={mentorSheetForm.similarityPctVerified ?? ''}
+                          onChange={(e) =>
+                            setMentorSheetForm((p) => ({
+                              ...p,
+                              similarityPctVerified: e.target.value === '' ? null : Number(e.target.value),
+                            }))
+                          }
+                          style={{ width: '100%', padding: '6px 8px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ fontSize: '11px', fontWeight: 700 }}>Recomendación del Mentor</label>
+                        <select
+                          value={mentorSheetForm.mentorRecommendation || 'Cumple lineamientos — Se recomienda aprobar'}
+                          onChange={(e) => setMentorSheetForm((p) => ({ ...p, mentorRecommendation: e.target.value }))}
+                          style={{ width: '100%', padding: '6px 8px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
+                        >
+                          <option value="Cumple lineamientos — Se recomienda aprobar">Cumple lineamientos — Se recomienda aprobar</option>
+                          <option value="Excepción justificada — Sujeto a criterio Dirección">Excepción justificada</option>
+                          <option value="No cumple lineamiento — Se recomienda devolver">No cumple lineamiento</option>
+                        </select>
+                      </div>
+                      <div style={{ gridColumn: '1 / -1' }}>
+                        <label style={{ fontSize: '11px', fontWeight: 700 }}>Concepto / Observaciones del Mentor para Proyectos y Dra. Nataly</label>
+                        <input
+                          value={mentorSheetForm.mentorNotesForDirector || ''}
+                          onChange={(e) => setMentorSheetForm((p) => ({ ...p, mentorNotesForDirector: e.target.value }))}
+                          placeholder={`Apoyos previos: ${mentorSheetForm.priorSupportsSummary || '0'} · Observaciones técnicas...`}
+                          style={{ width: '100%', padding: '6px 10px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
+                        />
+                      </div>
+                    </div>
                     <div style={{ display: 'flex', gap: '8px' }}>
                       <button
                         type="button"
                         disabled={busyAction}
                         onClick={() =>
                           runArticleAction(
-                            { articleId: selectedArticle.id, action: 'apc_publications_review', approved: true, comments: 'Cumple revisión documental en Publicaciones.' },
-                            'Remitido a Coordinación de Proyectos (Fernando Peñaranda)'
+                            {
+                              articleId: selectedArticle.id,
+                              action: 'apc_publications_review',
+                              approved: true,
+                              comments: mentorSheetForm.mentorNotesForDirector || 'Cumple revisión documental en Publicaciones.',
+                              mentorSheet: mentorSheetForm,
+                            },
+                            'Ficha del mentor guardada y remitida a Coordinación de Proyectos (Fernando Peñaranda)'
                           )
                         }
                         style={{ padding: '8px 14px', borderRadius: '8px', border: 'none', background: '#09843B', color: 'white', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
                       >
-                        ✓ Avalar y Remitir a Proyectos (Fernando)
+                        ✓ Avalar Ficha y Remitir a Proyectos (Fernando)
                       </button>
                       <button
                         type="button"
                         disabled={busyAction}
                         onClick={() =>
                           runArticleAction(
-                            { articleId: selectedArticle.id, action: 'apc_publications_review', approved: false, comments: 'Faltan soportes o subsanación.' },
+                            {
+                              articleId: selectedArticle.id,
+                              action: 'apc_publications_review',
+                              approved: false,
+                              comments: mentorSheetForm.mentorNotesForDirector || 'Faltan soportes o subsanación.',
+                              mentorSheet: mentorSheetForm,
+                            },
                             'Devuelto al autor para corrección'
                           )
                         }
@@ -1706,20 +2077,67 @@ export default function ArticulosTraceabilityPage() {
 
                 {canDirectorApprove && (
                   <div style={{ padding: '14px', borderRadius: '12px', border: '1px solid #8B5CF6', background: '#FAF5FF' }}>
-                    <div style={{ fontSize: '13px', fontWeight: 800, color: '#5B21B6', marginBottom: '8px' }}>3. Visto Bueno Dirección de Investigación (Dra. Nataly Galán)</div>
+                    <div style={{ fontSize: '13px', fontWeight: 800, color: '#5B21B6', marginBottom: '8px' }}>
+                      3. Visto Bueno Dirección de Investigación (Dra. Nataly Galán)
+                    </div>
+                    {selectedArticle.apcService.mentorSheet && (
+                      <div
+                        style={{
+                          padding: '9px 11px',
+                          borderRadius: '9px',
+                          background: '#FFFFFF',
+                          border: '1px solid #DDD6FE',
+                          marginBottom: '9px',
+                          fontSize: '11.5px',
+                          color: '#334155',
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                          gap: '5px 12px',
+                        }}
+                      >
+                        <div><strong>Cat. Minciencias:</strong> {selectedArticle.apcService.mentorSheet.mincienciasCategory || '—'}</div>
+                        <div><strong>Revista / Cuartil:</strong> {selectedArticle.apcService.mentorSheet.verifiedJournal || selectedArticle.journalName} ({selectedArticle.apcService.mentorSheet.quartileScopus || selectedArticle.quartile})</div>
+                        <div><strong>Vigencia Scopus:</strong> {selectedArticle.apcService.mentorSheet.scopusCoverageStatus || 'Vigente'}</div>
+                        <div><strong>% Similitud Compilatio:</strong> {selectedArticle.apcService.mentorSheet.similarityPctVerified != null ? `${selectedArticle.apcService.mentorSheet.similarityPctVerified}%` : 'Pendiente'}</div>
+                        <div style={{ gridColumn: '1 / -1' }}><strong>Apoyos previos:</strong> {selectedArticle.apcService.mentorSheet.priorSupportsSummary}</div>
+                        <div style={{ gridColumn: '1 / -1', color: '#065F46', fontWeight: 700 }}>
+                          Recomendación Mentor: {selectedArticle.apcService.mentorSheet.mentorRecommendation}
+                          {selectedArticle.apcService.mentorSheet.mentorNotesForDirector ? ` — "${selectedArticle.apcService.mentorSheet.mentorNotesForDirector}"` : ''}
+                        </div>
+                      </div>
+                    )}
+                    <input
+                      value={decisionComments}
+                      onChange={(e) => setDecisionComments(e.target.value)}
+                      placeholder="Observaciones de Dirección de Investigación para APC..."
+                      style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1', marginBottom: '8px', fontSize: '12px' }}
+                    />
                     <div style={{ display: 'flex', gap: '8px' }}>
                       <button
                         type="button"
                         disabled={busyAction}
                         onClick={() =>
                           runArticleAction(
-                            { articleId: selectedArticle.id, action: 'director_apc_vobo', approved: true, comments: 'VoBo Dirección otorgado.' },
+                            { articleId: selectedArticle.id, action: 'director_apc_vobo', approved: true, comments: decisionComments || 'VoBo Dirección otorgado.' },
                             'Enviado a Autorización Final de Vicerrectoría'
                           )
                         }
                         style={{ padding: '8px 14px', borderRadius: '8px', border: 'none', background: '#059669', color: 'white', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
                       >
                         ✓ Otorgar Visto Bueno Dirección
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyAction}
+                        onClick={() =>
+                          runArticleAction(
+                            { articleId: selectedArticle.id, action: 'director_apc_vobo', approved: false, comments: decisionComments || 'No aprobado en Dirección de Investigación.' },
+                            'Solicitud APC rechazada en Dirección'
+                          )
+                        }
+                        style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid #DC2626', background: 'white', color: '#DC2626', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
+                      >
+                        ✕ No Aprobar APC
                       </button>
                     </div>
                   </div>

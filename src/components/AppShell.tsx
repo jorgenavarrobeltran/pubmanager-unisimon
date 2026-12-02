@@ -63,7 +63,7 @@ function ProtectedLayout({ children }: { children: React.ReactNode }) {
       if (hasAccess('scopus') && !readInstantClientCache('scopus-catalog')) {
         warmQueue.push(['scopus-catalog', '/api/scopus-catalog']);
       }
-      if (hasAccess('reports') && !readInstantClientCache(`exec-intel:${uid}`)) {
+      if (hasAccess('reports') && profile.role !== 'coord_proyectos' && !readInstantClientCache(`exec-intel:${uid}`)) {
         warmQueue.push([`exec-intel:${uid}`, '/api/executive-intelligence']);
       }
       if (hasAccess('editors-school') && !readInstantClientCache('cloud-store:editors-school')) {
@@ -120,10 +120,18 @@ function ProtectedLayout({ children }: { children: React.ReactNode }) {
     );
   }
 
-  // Redirect roles without global Dashboard directly to Mi Panel 360°
+  // Redirect roles without global Dashboard directly to Mi Panel 360° (or /articulos if Mi Panel is disabled)
   if (profile && pathname === '/' && !hasAccess('dashboard')) {
+    const fallbackPath = hasAccess('mi-panel') ? '/mi-panel' : '/articulos';
     if (typeof window !== 'undefined') {
-      window.location.replace('/mi-panel');
+      window.location.replace(fallbackPath);
+    }
+    return null;
+  }
+
+  if (profile && pathname.startsWith('/mi-panel') && !hasAccess('mi-panel')) {
+    if (typeof window !== 'undefined') {
+      window.location.replace('/articulos');
     }
     return null;
   }
@@ -138,13 +146,18 @@ function ProtectedLayout({ children }: { children: React.ReactNode }) {
     Boolean(profile.journal_id) &&
     journalSubId !== profile.journal_id;
 
-  // Allow any authenticated user to access /solicitar-certificado even if they also have /certificates
+  const isNatalyDirector = (profile?.email || '').toLowerCase().trim() === 'nataly.galan@unisimon.edu.co';
+
+  // Allow any authenticated user to access /solicitar-certificado even if they also have /certificates,
+  // and allow Dra. Nataly Galán (Directora de Investigación) to access /aprobaciones for ENAGO & APC VoBo
   const effectiveAccess =
     requiredModule === 'solicitar-certificado'
       ? Boolean(hasAccess('solicitar-certificado') || hasAccess('certificates'))
-      : requiredModule !== null
-        ? hasAccess(requiredModule)
-        : true;
+      : requiredModule === 'aprobaciones'
+        ? Boolean(hasAccess('aprobaciones') || isNatalyDirector)
+        : requiredModule !== null
+          ? hasAccess(requiredModule)
+          : true;
 
   const isDenied = !effectiveAccess || isOtherJournalBlocked;
 

@@ -178,7 +178,12 @@ export async function POST(req: NextRequest) {
           password: pwd,
         });
         if (signOk?.user) {
-          const redirectTo = matchedTeam.appRole === 'admin' ? '/team' : '/mi-panel';
+          const redirectTo =
+            matchedTeam.appRole === 'admin'
+              ? '/team'
+              : matchedTeam.appRole === 'coord_proyectos'
+                ? '/articulos'
+                : '/mi-panel';
           return NextResponse.json({
             ok: true,
             resolvedEmail: matchedTeam.email,
@@ -244,7 +249,12 @@ export async function POST(req: NextRequest) {
             ok: true,
             resolvedEmail: matchedTeam.email,
             authPassword: safePwd,
-            redirectTo: matchedTeam.appRole === 'admin' ? '/team' : '/mi-panel',
+            redirectTo:
+              matchedTeam.appRole === 'admin'
+                ? '/team'
+                : matchedTeam.appRole === 'coord_proyectos'
+                  ? '/articulos'
+                  : '/mi-panel',
             accountKind: 'equipo',
             displayName: matchedTeam.canonicalName,
           });

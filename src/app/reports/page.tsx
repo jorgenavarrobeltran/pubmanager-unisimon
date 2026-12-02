@@ -120,10 +120,12 @@ function ReportsTabSync({ onTab }: { onTab: (t: ReportsTab) => void }) {
 }
 
 export default function ReportsPage() {
-  const { allowedReportTypes } = useAuth();
+  const { profile, allowedReportTypes } = useAuth();
+  const isAiOnlyReports = profile?.role === 'coord_proyectos';
   const visibleReports = REPORTS.filter(r => allowedReportTypes.includes(r.aiType));
-  const canGenerateExecutive = allowedReportTypes.includes('executive');
+  const canGenerateExecutive = !isAiOnlyReports && allowedReportTypes.includes('executive');
   const [activeTab, setActiveTab] = useState<ReportsTab>('ejecutivo');
+  const effectiveTab: ReportsTab = isAiOnlyReports ? 'ia' : activeTab;
   const [aiOpen, setAiOpen] = useState(false);
   const [selectedType, setSelectedType] = useState('apc');
   const [selectedPeriod, setSelectedPeriod] = useState<number>(1);
@@ -179,89 +181,96 @@ export default function ReportsPage() {
               border: '1px solid rgba(255,255,255,0.26)',
             }}
           >
-            <BarChart3 size={14} /> INTELIGENCIA INSTITUCIONAL · VICERRECTORÍA, CNA & AGENDA 2030
+            <BarChart3 size={14} /> {isAiOnlyReports ? 'INFORMES CON IA · APC, SIMILITUD Y TRADUCCIONES' : 'INTELIGENCIA INSTITUCIONAL · VICERRECTORÍA, CNA & AGENDA 2030'}
           </div>
           <h1 style={{ fontSize: '29px', fontWeight: 800, margin: '0 0 8px 0', lineHeight: 1.2, letterSpacing: '-0.4px' }}>
-            Centro de Informes Ejecutivos, Vicerrectoría y CNA
+            {isAiOnlyReports ? 'Informes con IA: Pagos APC, Similitud y Traducciones' : 'Centro de Informes Ejecutivos, Vicerrectoría y CNA'}
           </h1>
           <p style={{ fontSize: '13.5px', color: 'rgba(255,255,255,0.9)', margin: 0, lineHeight: 1.55 }}>
-            Informes oficiales para Vicerrectoría de Investigación (consolidado Word/Excel y Boletín Ejecutivo diagramado de 8 páginas), dossiers CNA para los 34 programas académicos, radar de los 17 ODS e informes con IA.
+            {isAiOnlyReports
+              ? 'Generador de informes ejecutivos asistidos por IA para el seguimiento de Pagos APC, revisiones de Similitud Compilatio y Traducciones ENAGO.'
+              : 'Informes oficiales para Vicerrectoría de Investigación (consolidado Word/Excel y Boletín Ejecutivo diagramado de 8 páginas), dossiers CNA para los 34 programas académicos, radar de los 17 ODS e informes con IA.'}
           </p>
         </div>
 
         {/* Tarjeta Informe Destacado de Vicerrectoría */}
-        <div
-          style={{
-            zIndex: 1,
-            background: 'rgba(255, 255, 255, 0.14)',
-            backdropFilter: 'blur(12px)',
-            border: '1px solid rgba(255, 255, 255, 0.28)',
-            borderRadius: '16px',
-            padding: '16px 20px',
-            minWidth: '305px',
-          }}
-        >
-          <div style={{ fontSize: '10.5px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.8px', color: '#A7F3D0', marginBottom: '6px' }}>
-            ENTREGABLE VICERRECTORÍA DE INVESTIGACIÓN
+        {!isAiOnlyReports && (
+          <div
+            style={{
+              zIndex: 1,
+              background: 'rgba(255, 255, 255, 0.14)',
+              backdropFilter: 'blur(12px)',
+              border: '1px solid rgba(255, 255, 255, 0.28)',
+              borderRadius: '16px',
+              padding: '16px 20px',
+              minWidth: '305px',
+            }}
+          >
+            <div style={{ fontSize: '10.5px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.8px', color: '#A7F3D0', marginBottom: '6px' }}>
+              ENTREGABLE VICERRECTORÍA DE INVESTIGACIÓN
+            </div>
+            <div style={{ fontSize: '14.5px', fontWeight: 800, color: '#FFFFFF', marginBottom: '10px' }}>
+              Boletín Ejecutivo de Gestión Editorial · 8 Págs.
+            </div>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => setActiveTab('boletin_vice')}
+                style={{
+                  padding: '7px 12px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: '#FFFFFF',
+                  color: '#064E24',
+                  fontWeight: 800,
+                  fontSize: '12px',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                }}
+              >
+                <BookOpen size={13} /> Abrir Informe Diagramado
+              </button>
+              <a
+                href="/boletin/Boletin_Gestion_Editorial_Unisimon_2026.pdf"
+                download="Informe_Boletin_Editorial_Vicerrectoria_2026.pdf"
+                style={{
+                  padding: '7px 12px',
+                  borderRadius: '8px',
+                  background: 'rgba(255,255,255,0.16)',
+                  border: '1px solid rgba(255,255,255,0.32)',
+                  color: '#FFFFFF',
+                  fontWeight: 700,
+                  fontSize: '12px',
+                  textDecoration: 'none',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                }}
+              >
+                <Download size={13} /> PDF Oficial
+              </a>
+            </div>
           </div>
-          <div style={{ fontSize: '14.5px', fontWeight: 800, color: '#FFFFFF', marginBottom: '10px' }}>
-            Boletín Ejecutivo de Gestión Editorial · 8 Págs.
-          </div>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              onClick={() => setActiveTab('boletin_vice')}
-              style={{
-                padding: '7px 12px',
-                borderRadius: '8px',
-                border: 'none',
-                background: '#FFFFFF',
-                color: '#064E24',
-                fontWeight: 800,
-                fontSize: '12px',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-              }}
-            >
-              <BookOpen size={13} /> Abrir Informe Diagramado
-            </button>
-            <a
-              href="/boletin/Boletin_Gestion_Editorial_Unisimon_2026.pdf"
-              download="Informe_Boletin_Editorial_Vicerrectoria_2026.pdf"
-              style={{
-                padding: '7px 12px',
-                borderRadius: '8px',
-                background: 'rgba(255,255,255,0.16)',
-                border: '1px solid rgba(255,255,255,0.32)',
-                color: '#FFFFFF',
-                fontWeight: 700,
-                fontSize: '12px',
-                textDecoration: 'none',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-              }}
-            >
-              <Download size={13} /> PDF Oficial
-            </a>
-          </div>
-        </div>
+        )}
       </div>
 
       {/* ─── PESTAÑAS SEGMENTADAS + ACCIÓN RÁPIDA IA ─── */}
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '14px', marginBottom: '20px' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', background: 'var(--gray-100)', padding: '4px', borderRadius: '12px', gap: '4px' }}>
-          {[
-            { id: 'ejecutivo' as const, label: 'Informes Vicerrectoría & Simulador', icon: FileText },
-            { id: 'minciencias_audit' as const, label: 'Auditor Preventivo Minciencias & Metri-K', icon: ShieldCheck },
-            { id: 'boletin_vice' as const, label: 'Boletín Ejecutivo Vicerrectoría (8 Págs.)', icon: BookOpen },
-            { id: 'cna_ods' as const, label: 'Dossiers CNA (34 Prog.) & 17 ODS', icon: Globe },
-            { id: 'ia' as const, label: `Informes con IA (${visibleReports.length})`, icon: Sparkles },
-          ].map((t) => {
+          {(isAiOnlyReports
+            ? [{ id: 'ia' as const, label: `Informes con IA (${visibleReports.length})`, icon: Sparkles }]
+            : [
+                { id: 'ejecutivo' as const, label: 'Informes Vicerrectoría & Simulador', icon: FileText },
+                { id: 'minciencias_audit' as const, label: 'Auditor Preventivo Minciencias & Metri-K', icon: ShieldCheck },
+                { id: 'boletin_vice' as const, label: 'Boletín Ejecutivo Vicerrectoría (8 Págs.)', icon: BookOpen },
+                { id: 'cna_ods' as const, label: 'Dossiers CNA (34 Prog.) & 17 ODS', icon: Globe },
+                { id: 'ia' as const, label: `Informes con IA (${visibleReports.length})`, icon: Sparkles },
+              ]
+          ).map((t) => {
             const Icon = t.icon;
-            const active = activeTab === t.id;
+            const active = effectiveTab === t.id;
             return (
               <button
                 key={t.id}
@@ -335,17 +344,17 @@ export default function ReportsPage() {
       </div>
 
       <div>
-        {activeTab === 'ejecutivo' && (
+        {effectiveTab === 'ejecutivo' && (
           <ExecutiveIntelligenceCenter onOpenBoletinVicerrectoria={() => setActiveTab('boletin_vice')} />
         )}
 
-        {activeTab === 'minciencias_audit' && <MincienciasPreventiveAuditor defaultKind="ALL" />}
+        {effectiveTab === 'minciencias_audit' && <MincienciasPreventiveAuditor defaultKind="ALL" />}
 
-        {activeTab === 'boletin_vice' && <BoletinEditorial2026 />}
+        {effectiveTab === 'boletin_vice' && <BoletinEditorial2026 />}
 
-        {activeTab === 'cna_ods' && <CnaAndSdgIntelligencePanel />}
+        {effectiveTab === 'cna_ods' && <CnaAndSdgIntelligencePanel />}
 
-        {activeTab === 'ia' && (
+        {effectiveTab === 'ia' && (
           <div
             style={{
               display: 'grid',

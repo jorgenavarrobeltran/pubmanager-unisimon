@@ -37,10 +37,10 @@ interface NotificationItem {
   created_at: string;
 }
 
-const APPROVAL_ROLES = new Set(['admin', 'gestor_firmas', 'coord_proyectos', 'editor_libros']);
+const APPROVAL_ROLES = new Set(['admin', 'gestor_firmas', 'editor_libros']);
 
 export default function NotificationBellBar() {
-  const { profile, user, signOut } = useAuth();
+  const { profile, user, hasAccess, signOut } = useAuth();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -53,7 +53,8 @@ export default function NotificationBellBar() {
   const dropdownRef = useRef<HTMLDivElement | null>(null);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
 
-  const canUseApprovalsInbox = Boolean(profile?.role && APPROVAL_ROLES.has(profile.role));
+  const isNatalyDirector = (profile?.email || '').toLowerCase().trim() === 'nataly.galan@unisimon.edu.co';
+  const canUseApprovalsInbox = Boolean((profile?.role && APPROVAL_ROLES.has(profile.role)) || isNatalyDirector);
   const canSeeTrm = Boolean(
     profile?.role && ['admin', 'director', 'coord_proyectos'].includes(profile.role)
   );
@@ -270,7 +271,7 @@ export default function NotificationBellBar() {
           }}
         >
           <FileSignature size={14} />
-          Firmas y VoBo en Lote
+          {isNatalyDirector ? 'Aprobar APC y Traducciones' : 'Firmas y VoBo en Lote'}
           {pendingApprovalsCount > 0 && (
             <span
               style={{
@@ -676,26 +677,28 @@ export default function NotificationBellBar() {
                 <span>Mi Perfil y Subir Foto</span>
               </Link>
 
-              <Link
-                href="/mi-panel"
-                onClick={() => setProfileMenuOpen(false)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '9px',
-                  padding: '9px 11px',
-                  borderRadius: '10px',
-                  color: '#334155',
-                  fontSize: '12.5px',
-                  fontWeight: 700,
-                  textDecoration: 'none',
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.background = '#F8FAFC')}
-                onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-              >
-                <UserCheck size={15} color="#0284C7" />
-                <span>Mi Panel 360°</span>
-              </Link>
+              {hasAccess('mi-panel') && (
+                <Link
+                  href="/mi-panel"
+                  onClick={() => setProfileMenuOpen(false)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '9px',
+                    padding: '9px 11px',
+                    borderRadius: '10px',
+                    color: '#334155',
+                    fontSize: '12.5px',
+                    fontWeight: 700,
+                    textDecoration: 'none',
+                  }}
+                  onMouseEnter={(e) => (e.currentTarget.style.background = '#F8FAFC')}
+                  onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                >
+                  <UserCheck size={15} color="#0284C7" />
+                  <span>Mi Panel 360°</span>
+                </Link>
+              )}
 
               <Link
                 href="/ayuda"

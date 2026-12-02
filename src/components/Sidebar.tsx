@@ -113,6 +113,7 @@ const NAV_ITEMS = [
   { key: 'certificado-dual', label: 'Solicitar Certificado', icon: 'Award', href: '/solicitar-certificado', module: 'solicitar-certificado', dualDocenteOnly: true },
 
   { section: 'Artículos y Apoyos' },
+  { key: 'aprobaciones-nataly', label: 'Aprobar APC y Traducciones', icon: 'ShieldCheck', href: '/aprobaciones', badge: 'VoBo', natalyOnly: true },
   { key: 'articulos', label: 'Expedientes Artículos', icon: 'GitBranch', href: '/articulos', module: 'articulos' },
   { key: 'similitud', label: 'Similitud Compilatio', icon: 'FileSearch', href: '/similitud', module: 'similitud' },
   { key: 'traducciones', label: 'Traducciones', icon: 'Languages', href: '/traducciones', module: 'traducciones' },
@@ -200,6 +201,10 @@ export default function Sidebar() {
           if ('section' in item && !('key' in item)) return true;
           if (loading || !profile) return 'key' in item && item.key === 'mi-panel';
           const isDualDocente = profile.role === 'editor_jefe' || profile.role === 'director';
+          const isNatalyDirector = (profile.email || '').toLowerCase().trim() === 'nataly.galan@unisimon.edu.co';
+          if ('natalyOnly' in item && (item as any).natalyOnly) {
+            return isNatalyDirector;
+          }
           if ('dualDocenteOnly' in item && (item as any).dualDocenteOnly && !isDualDocente) {
             return false;
           }

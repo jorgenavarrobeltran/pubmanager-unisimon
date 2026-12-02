@@ -6,7 +6,6 @@ import { getOrComputeServerCache } from '@/lib/fastModuleCache';
 
 const ALLOWED_ROLES = new Set([
   'admin',
-  'coord_proyectos',
   'decano_facultad',
   'editor_jefe',
   'editor_revista',

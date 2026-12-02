@@ -13,7 +13,7 @@ const COMPACT_ALLOWED_ROLES = new Set([
   'apoyo_aliado',
 ]);
 
-const FULL_360_ALLOWED_ROLES = new Set(['admin', 'director', 'coord_proyectos']);
+const FULL_360_ALLOWED_ROLES = new Set(['admin', 'director']);
 
 export async function GET(req: NextRequest) {
   try {

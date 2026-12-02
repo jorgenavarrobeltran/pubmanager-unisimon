@@ -3,9 +3,11 @@
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { Search, X, ArrowRight, Command } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
 
 export default function GlobalCommandPalette() {
   const router = useRouter();
+  const { hasAccess } = useAuth();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<any[]>([]);
@@ -122,10 +124,12 @@ export default function GlobalCommandPalette() {
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '12px' }}>
                     {[
-                      { label: '📷 Mi Perfil y Subir Foto', href: '/perfil' },
-                      { label: '📊 Mi Panel 360°', href: '/mi-panel' },
-                      { label: '❓ Ayuda y Metodología', href: '/ayuda' },
-                    ].map((quick) => (
+                      { label: '📷 Mi Perfil y Subir Foto', href: '/perfil', show: true },
+                      { label: '📊 Mi Panel 360°', href: '/mi-panel', show: hasAccess('mi-panel') },
+                      { label: '❓ Ayuda y Metodología', href: '/ayuda', show: true },
+                    ]
+                      .filter((q) => q.show)
+                      .map((quick) => (
                       <button
                         key={quick.href}
                         type="button"

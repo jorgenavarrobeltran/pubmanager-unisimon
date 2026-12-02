@@ -99,6 +99,34 @@ export interface SimilarityServiceRecord {
   attempts: SimilarityAttempt[];
 }
 
+export interface MentorEnrichmentSheet {
+  // Información adicional del Investigador, Grupo y Histórico (diligenciada/verificada por el Mentor)
+  mincienciasCategory?: string; // Senior | Asociado | Junior | Sin categoría
+  groupNameVerified?: string;
+  groupCategory?: string; // A1 | A | B | C | Reconocido
+  cvlacGruplacLinked?: string; // Sí | No | En verificación
+  priorSupportsSummary?: string; // Ej: "0 traducciones y 1 APC previos en la vigencia"
+  correspondingAuthorUsb?: string; // Sí | No
+  institutionalAffiliationOk?: string; // Sí | No
+  // Verificación Técnica de la Revista y Manuscrito (Mentor)
+  verifiedJournal?: string;
+  verifiedIssn?: string;
+  verifiedPublisher?: string;
+  scopusCoverageStatus?: string; // Vigente Activa | En revisión | Discontinuada
+  quartileScopus?: string; // Q1 | Q2 | Q3 | Q4 | S/C
+  quartileWosOrPublindex?: string; // Q1 | Q2 | A1 | A2 | N/A
+  openAccessModality?: string; // Open Access Gold | Híbrida / Vía Verde Bonga | Suscripción
+  predatoryVerdict?: string; // Idónea | Segunda verificación | No idónea
+  similarityPctVerified?: number | null;
+  // Concepto y Recomendación del Mentor para Dirección de Investigación (Dra. Nataly Galán)
+  paymentSourceLabel?: string; // Paquete Prepagado ENAGO | Bolsa Institucional APC | Proyecto Externo
+  mentorRecommendation?: string; // Cumple lineamientos — Se recomienda aprobar | Excepción justificada | No cumple
+  mentorNotesForDirector?: string;
+  completedBy?: string;
+  completedByEmail?: string;
+  completedAt?: string;
+}
+
 export interface TranslationServiceRecord {
   active: boolean;
   status: TranslationStatus;
@@ -107,13 +135,14 @@ export interface TranslationServiceRecord {
   manuscriptUrl?: string;
   manuscriptName?: string;
   authorNotes?: string;
-  inquiryCode?: string; // Código cotización ENAGO (INQ-...)
+  inquiryCode?: string; // Etapa 1: Código cotización inicial ENAGO (INQ-...)
   wordCount?: number | null;
   quotedAmountUSD?: number | null;
   quoteFileUrl?: string;
   quoteFileName?: string;
   quotedBy?: string;
   quotedAt?: string;
+  mentorSheet?: MentorEnrichmentSheet;
   directorDecision?: {
     decidedBy: string;
     decidedByEmail: string;
@@ -121,7 +150,8 @@ export interface TranslationServiceRecord {
     approved: boolean;
     comments?: string;
   };
-  unisilCode?: string; // Código UNISIL-XXX descuento paquete prepagado
+  unisilCode?: string; // Etapa 2 (post-aprobación cotización INQ): Código UNISIL-XXX generado por ENAGO
+  unisilConfirmedAt?: string;
   translatedFileUrl?: string;
   translatedFileName?: string;
   deliveredAt?: string;
@@ -150,6 +180,7 @@ export interface ApcServiceRecord {
   paymentSupportUrl?: string;
   paymentSupportName?: string;
   authorNotes?: string;
+  mentorSheet?: MentorEnrichmentSheet;
   publicationsReview?: {
     reviewedBy: string;
     reviewedByEmail: string;
