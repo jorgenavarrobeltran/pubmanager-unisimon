@@ -108,8 +108,9 @@ const NAV_ITEMS = [
   { key: 'journals', label: 'Revistas', icon: 'BookOpen', href: '/journals', module: 'journals' },
 
   { section: 'Servicios como Docente' },
-  { key: 'solicitar-jefe', label: 'Ventanilla Docente (7 Serv.)', icon: 'Sparkles', href: '/solicitar', module: 'solicitar', editorJefeOnly: true },
-  { key: 'tramites-jefe', label: 'Mis Solicitudes Docente', icon: 'ClipboardList', href: '/solicitar?servicio=mis-tramites', module: 'solicitar', editorJefeOnly: true },
+  { key: 'solicitar-jefe', label: 'Ventanilla Docente (7 Serv.)', icon: 'Sparkles', href: '/solicitar', module: 'solicitar', dualDocenteOnly: true },
+  { key: 'tramites-jefe', label: 'Mis Solicitudes Docente', icon: 'ClipboardList', href: '/solicitar?servicio=mis-tramites', module: 'solicitar', dualDocenteOnly: true },
+  { key: 'certificado-dual', label: 'Solicitar Certificado', icon: 'Award', href: '/solicitar-certificado', module: 'solicitar-certificado', dualDocenteOnly: true },
 
   { section: 'Artículos y Apoyos' },
   { key: 'articulos', label: 'Expedientes Artículos', icon: 'GitBranch', href: '/articulos', module: 'articulos' },
@@ -198,10 +199,11 @@ export default function Sidebar() {
       : NAV_ITEMS.filter(item => {
           if ('section' in item && !('key' in item)) return true;
           if (loading || !profile) return 'key' in item && item.key === 'mi-panel';
-          if ('editorJefeOnly' in item && item.editorJefeOnly && profile.role !== 'editor_jefe') {
+          const isDualDocente = profile.role === 'editor_jefe' || profile.role === 'director';
+          if ('dualDocenteOnly' in item && (item as any).dualDocenteOnly && !isDualDocente) {
             return false;
           }
-          if ('key' in item && item.key === 'solicitar-certificado' && hasAccess('certificates')) {
+          if ('key' in item && item.key === 'solicitar-certificado' && (hasAccess('certificates') || isDualDocente)) {
             return false;
           }
           if ('alwaysVisible' in item && item.alwaysVisible) {

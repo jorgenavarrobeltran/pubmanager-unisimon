@@ -57,10 +57,10 @@ export const ACCESS_MATRIX: Record<Role, Record<string, 'full' | 'read' | false>
     aprobaciones: 'full', certificates: 'full', 'solicitar-certificado': 'full', policies: 'full', 'editors-school': 'full', jornadas: 'full',
     reports: 'full', settings: 'full', team: 'full', mentorias: 'full', apc: 'full', traducciones: 'full', docentes: 'full',
   },
-  // Dr. Luis Ortiz (Vicerrector) y Dra. Nataly Galán (Directora de Investigación) — Menú Ejecutivo de Investigación, Artículos, Apoyos y Analítica (sin Dashboard, Sello Editorial ni Administración/Avales)
+  // Dr. Luis Ortiz (Vicerrector) y Dra. Nataly Galán (Directora de Investigación) — Doble rol: Directivo + Profesor Investigador (su propio Panel 360° docente + Servicios/Certificados como Docente + consulta de Artículos/Apoyos/Docentes/Informes)
   director: {
-    'mi-panel': 'full', solicitar: false, dashboard: false, scopus: 'read', articulos: 'full', similitud: false, planner: false, journals: false, books: false, finances: false,
-    aprobaciones: false, certificates: false, 'solicitar-certificado': false, policies: false, 'editors-school': false, jornadas: false,
+    'mi-panel': 'full', solicitar: 'full', dashboard: false, scopus: 'read', articulos: 'full', similitud: false, planner: false, journals: false, books: false, finances: false,
+    aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: false, 'editors-school': false, jornadas: false,
     reports: 'read', settings: false, team: false, mentorias: false, apc: 'read', traducciones: 'read', docentes: 'read',
   },
   // Decanatura / Dirección de las 6 Facultades y Departamento Oficiales (ve únicamente su facultad en Mi Panel 360°)

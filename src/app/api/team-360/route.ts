@@ -807,13 +807,13 @@ export async function GET(req: NextRequest) {
       callerProfile?.role ||
       'investigador';
     const isTeamAdmin = callerAppRole === 'admin';
-    const isSupervisor = callerAppRole === 'admin' || callerAppRole === 'director';
+    const isSupervisor = callerAppRole === 'admin';
 
-    // Security Guard: non-supervisors can ONLY request their own docente/faculty/team scope
+    // Security Guard: non-supervisors (including director) ONLY receive their own docente/faculty/team scope in /mi-panel
     const requestedDocenteQuery =
       isSupervisor && targetType === 'docente' && targetId
         ? targetId
-        : callerAppRole === 'investigador' || callerAppRole === 'editor_jefe'
+        : callerAppRole === 'investigador' || callerAppRole === 'editor_jefe' || callerAppRole === 'director'
           ? callerTeamCanonical?.cedula || user.user_metadata?.doc_id || user.email
           : null;
 

@@ -45,14 +45,24 @@ function MiPanelInner() {
   const { profile } = useAuth();
   const searchParams = useSearchParams();
   const isAdmin = profile?.role === 'admin';
-  const isSupervisor = profile?.role === 'admin' || profile?.role === 'director';
+  const isSupervisor = profile?.role === 'admin';
   const isEditorJefe = profile?.role === 'editor_jefe';
 
   const qpViewType = searchParams.get('viewType') as PanelMode | null;
   const qpId = searchParams.get('id');
 
-  const [mode, setMode] = useState<PanelMode>('team');
-  const [selectedTargetId, setSelectedTargetId] = useState<string>('');
+  const [mode, setMode] = useState<PanelMode>(() =>
+    profile?.role === 'investigador' || profile?.role === 'director'
+      ? 'docente'
+      : profile?.role === 'decano_facultad'
+        ? 'faculty'
+        : 'team'
+  );
+  const [selectedTargetId, setSelectedTargetId] = useState<string>(() =>
+    profile?.role === 'investigador' || profile?.role === 'director'
+      ? profile.doc_id || profile.email || ''
+      : profile?.canonical_faculty || profile?.email || ''
+  );
   const [docenteSearch, setDocenteSearch] = useState('');
   const [selectedYear, setSelectedYear] = useState<string>('all');
   const baseTeamCacheKey = `team-360:main:${profile?.id || 'anon'}`;
@@ -81,10 +91,10 @@ function MiPanelInner() {
       return;
     }
     if (!profile) return;
-    if (profile.role === 'investigador') {
+    if (profile.role === 'investigador' || profile.role === 'director') {
       setMode('docente');
       setSelectedTargetId(profile.doc_id || profile.email);
-    } else if (profile.role === 'decano_facultad' || profile.role === 'director') {
+    } else if (profile.role === 'decano_facultad') {
       setMode('faculty');
       setSelectedTargetId(profile.canonical_faculty || '');
     } else {
@@ -94,6 +104,7 @@ function MiPanelInner() {
   }, [profile, isSupervisor, isAdmin, qpViewType, qpId]);
 
   const fetchPanelData = useCallback(async () => {
+    if (!profile) return;
     const qs = new URLSearchParams();
     const isDocenteQuery = Boolean(mode === 'docente' && selectedTargetId);
     if (isDocenteQuery) {

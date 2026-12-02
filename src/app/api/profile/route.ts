@@ -103,7 +103,8 @@ export async function GET() {
       profileRow?.role ||
       'investigador';
 
-    const isProfessorProfile = effectiveRole === 'investigador' || effectiveRole === 'editor_jefe';
+    const isProfessorProfile =
+      effectiveRole === 'investigador' || effectiveRole === 'editor_jefe' || effectiveRole === 'director';
     const isStaffProfile = effectiveRole !== 'investigador';
 
     const defaultAdheredToPub =

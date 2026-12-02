@@ -54,7 +54,7 @@ function ProtectedLayout({ children }: { children: React.ReactNode }) {
       if (hasAccess('dashboard') && !readInstantClientCache(`command-center:${uid}`)) {
         warmQueue.push([`command-center:${uid}`, '/api/command-center']);
       }
-      if ((hasAccess('team') || hasAccess('mi-panel')) && profile.role !== 'investigador' && !readInstantClientCache(`team-360:main:${uid}`)) {
+      if ((hasAccess('team') || hasAccess('mi-panel')) && !['investigador', 'director'].includes(profile.role) && !readInstantClientCache(`team-360:main:${uid}`)) {
         warmQueue.push([`team-360:main:${uid}`, '/api/team-360']);
       }
       if (hasAccess('docentes') && !readInstantClientCache('docentes-360')) {
