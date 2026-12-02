@@ -138,6 +138,7 @@ export async function GET(req: NextRequest) {
           slaPoliciesDb,
           roleProfilesDb,
           baselinesDb,
+          ojsIssueStatsRes,
         ] = await Promise.all([
           admin.from('user_profiles').select('id, email, full_name, role, journal_id, avatar_url, active'),
           admin.from('journals').select('id, name, type, issn_print, issn_online, editor_name, editor_email, h_index, status'),
@@ -160,6 +161,7 @@ export async function GET(req: NextRequest) {
           fetchAllPgRows<SlaPolicyRow>(admin, 'editorial_sla_policies', '*', { column: 'service_key', ascending: true }),
           fetchAllPgRows<RoleProfileDefinition>(admin, 'editorial_role_profiles', '*', { column: 'profile_key', ascending: true }),
           fetchAllPgRows<any>(admin, 'team_historical_baselines', '*'),
+          admin.from('journal_ojs_issue_stats').select('*'),
         ]);
 
         return {
@@ -184,6 +186,7 @@ export async function GET(req: NextRequest) {
           slaPoliciesDb,
           roleProfilesDb,
           baselinesDb,
+          ojsIssueStatsRes,
         };
       },
       { forceRefresh }
@@ -211,7 +214,13 @@ export async function GET(req: NextRequest) {
       slaPoliciesDb,
       roleProfilesDb,
       baselinesDb,
+      ojsIssueStatsRes,
     } = core;
+
+    const ojsIssueStatsByJournalId = new Map<string, any>();
+    for (const row of ojsIssueStatsRes?.data || []) {
+      ojsIssueStatsByJournalId.set(row.journal_id, row);
+    }
 
     const profiles = profilesRes.data || [];
     const journals = journalsRes.data || [];
@@ -268,6 +277,13 @@ export async function GET(req: NextRequest) {
         if (yr === prevYear) arts2025++;
         if (yr === currentYear) arts2026++;
       }
+      const ojsStat = ojsIssueStatsByJournalId.get(j.id);
+      const effective2025 = ojsStat ? Number(ojsStat.articles_published_2025 || 0) : arts2025;
+      const effective2026 = ojsStat ? Number(ojsStat.articles_published_2026 || 0) : arts2026;
+      const issuesPerYear = ojsStat ? Number(ojsStat.issues_per_year || 2) : 2;
+      const avgArticlesPerIssue = ojsStat ? Number(ojsStat.avg_articles_per_issue || 12) : 12;
+      const annualExpectedArticles = ojsStat ? Number(ojsStat.annual_expected_articles || 24) : 24;
+
       journalMap.set(normStr(j.name), {
         id: j.id,
         name: j.name,
@@ -278,9 +294,13 @@ export async function GET(req: NextRequest) {
         hIndex: j.h_index || 0,
         scopusQuartile: bestScopus,
         publindexCategory: publindex,
-        totalOjsArticles: arts.length,
-        articles2025: arts2025,
-        articles2026: arts2026,
+        totalOjsArticles: Math.max(arts.length, effective2025 + effective2026),
+        articles2025: effective2025,
+        articles2026: effective2026,
+        issuesPerYear,
+        avgArticlesPerIssue,
+        annualExpectedArticles,
+        issues2026Summary: ojsStat?.issues_2026_summary || null,
       });
     }
 
@@ -289,6 +309,7 @@ export async function GET(req: NextRequest) {
       totalOjsArticles: allJournalsSummary.reduce((s, j) => s + j.totalOjsArticles, 0),
       articles2025: allJournalsSummary.reduce((s, j) => s + j.articles2025, 0),
       articles2026: allJournalsSummary.reduce((s, j) => s + j.articles2026, 0),
+      annualExpectedArticles: allJournalsSummary.reduce((s, j) => s + (j.annualExpectedArticles || 24), 0),
       avgHIndex: allJournalsSummary.length
         ? Math.round(allJournalsSummary.reduce((s, j) => s + (j.hIndex || 0), 0) / allJournalsSummary.length)
         : 0,
@@ -343,6 +364,7 @@ export async function GET(req: NextRequest) {
           totalOjsArticles: totalOjsAllJournals.totalOjsArticles,
           articles2025: totalOjsAllJournals.articles2025,
           articles2026: totalOjsAllJournals.articles2026,
+          annualExpectedArticles: totalOjsAllJournals.annualExpectedArticles,
         };
       } else if (member.journalName) {
         const jm = journalMap.get(normStr(member.journalName));

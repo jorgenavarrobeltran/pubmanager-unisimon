@@ -455,20 +455,29 @@ export function computeWeightedMemberEvaluation(params: {
 
     switch (kpi.key) {
       case 'journal_books': {
+        const issPerYr = Number(member.journalInfo?.issuesPerYear || 2);
+        const avgPerIss = Number(member.journalInfo?.avgArticlesPerIssue || 12);
+        const jExpected = Number(member.journalInfo?.annualExpectedArticles || kpi.annualTarget);
+        const issSummary26 = member.journalInfo?.issues2026Summary;
+
         if (member.id === 'team-yessica-munoz') {
           const total = jArts + booksPublished2026;
+          const booksTarget = 8;
+          const combinedTarget = jExpected + booksTarget;
           return {
             actual: total,
+            customTarget: combinedTarget,
             label: `Gestión Editorial (${jName} + Sello Libros)`,
             unit: 'artículos/obras',
-            helpSource: `Suma en vivo 2026: ${jArts} artículos publicados en OJS (${jName}) + ${booksPublished2026} obras publicadas o en producción editorial 2026 en el catálogo de Libros.`,
-            helpTarget: `Meta anual combinada de ${kpi.annualTarget} productos editoriales entre los 2 números de ${jName} y las obras del Sello Editorial.`,
+            helpSource: `Suma en vivo 2026: ${jArts} artículos publicados en OJS en ${jName}${issSummary26 ? ` (${issSummary26})` : ''} + ${booksPublished2026} obras publicadas/en producción 2026 en el catálogo de Libros.`,
+            helpTarget: `Meta propia ajustada por histórico OJS: ${jExpected} artículos anuales en ${jName} (promedio real OJS de ${avgPerIss} art./número × ${issPerYr} números/año, 2023–2025) + ${booksTarget} obras del Sello Editorial = ${combinedTarget}.`,
           };
         }
         if (member.id === 'team-danilo-valenzuela') {
           const uniq = Number(member.mentoring?.uniqueResearchers || 0);
           return {
             actual: uniq,
+            customTarget: kpi.annualTarget,
             label: 'Investigadores Únicos Acompañados en Metri-K',
             unit: 'investigadores',
             helpSource: `Investigadores distintos atendidos por ti en sesiones registradas en el módulo Mentorías (${uniq} docentes únicos).`,
@@ -477,10 +486,11 @@ export function computeWeightedMemberEvaluation(params: {
         }
         return {
           actual: jArts,
+          customTarget: jExpected,
           label: `Artículos Publicados 2026 — Revista ${jName}`,
           unit: 'artículos OJS',
-          helpSource: `Conteo automático desde OJS de los artículos ya publicados con año 2026 en tu revista a cargo (${jName}: ${jArts} artículos en lo corrido de 2026).`,
-          helpTarget: `Meta anual editorial de ${kpi.annualTarget} artículos publicados en el año (equivalente a 2 números/fascículos semestrales × ~${Math.round(kpi.annualTarget / 2)} artículos por número).`,
+          helpSource: `Extraído en vivo del API de fascículos de OJS (${jName}): ${jArts} artículos publicados en 2026${issSummary26 ? ` [${issSummary26}]` : ''}.`,
+          helpTarget: `Meta propia de ${jName} calculada con su promedio histórico real en OJS (2023–2025): ${avgPerIss} artículos por número × ${issPerYr} números al año = ${jExpected} artículos anuales.`,
         };
       }
       case 'mentoring': {
@@ -542,14 +552,17 @@ export function computeWeightedMemberEvaluation(params: {
           helpTarget: `Meta anual de ${kpi.annualTarget} tareas operativas y entregables de formación/divulgación completados.`,
         };
       }
-      case 'ojs_all_journals':
+      case 'ojs_all_journals': {
+        const expectedAll5 = Number(member.journalInfo?.annualExpectedArticles || kpi.annualTarget);
         return {
           actual: totalOjsArticles2026,
+          customTarget: expectedAll5,
           label: kpi.label,
           unit: kpi.unit,
-          helpSource: `Total consolidado de artículos publicados y marcados con metadatos/DOI en las 5 Revistas Científicas OJS durante 2026 (${totalOjsArticles2026} artículos).`,
-          helpTarget: `Meta anual transversal de ${kpi.annualTarget} artículos publicados entre las 5 revistas institucionales (~22 artículos anuales por revista).`,
+          helpSource: `Total consolidado en vivo desde OJS de artículos publicados en los fascículos 2026 de las 5 Revistas Científicas (${totalOjsArticles2026} artículos).`,
+          helpTarget: `Suma de las metas anuales individuales calculadas según el promedio histórico real por número de cada una de las 5 revistas en OJS (${expectedAll5} artículos anuales).`,
         };
+      }
       case 'apc_global': {
         const a26 = Number(member.apc?.y2026 || 0);
         return {
@@ -593,9 +606,16 @@ export function computeWeightedMemberEvaluation(params: {
 
   let weightedScore = 0;
   const kpiBreakdown = (profile.kpis || []).map((k) => {
-    const resolved = resolveKpiMetaAndActual(k);
+    const resolved = resolveKpiMetaAndActual(k) as {
+      actual: number;
+      customTarget?: number;
+      label: string;
+      unit: string;
+      helpSource: string;
+      helpTarget: string;
+    };
     const actual = resolved.actual;
-    const target = Math.max(1, Number(k.annualTarget || 1));
+    const target = Math.max(1, Number(resolved.customTarget ?? k.annualTarget ?? 1));
     const rawPct = Math.round((actual / target) * 1000) / 10;
     const cappedPct = Math.min(130, rawPct); // tope 130% por dimensión para exigir equilibrio integral
     const points = Math.round(((cappedPct * Number(k.weight || 0)) / 100) * 10) / 10;

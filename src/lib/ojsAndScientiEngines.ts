@@ -345,12 +345,119 @@ export async function syncAllOjsJournalsViaRestApi(submissionsLimit = 100, views
     await admin.from('journal_ojs_editorial_stats').upsert(ojsRows, { onConflict: 'journal_id' });
   }
 
+  await syncOjsIssueBenchmarksLive().catch(() => null);
+
   return {
     enabled: true,
     syncedAt: new Date().toISOString(),
     journalsSynced: details.length,
     details,
   };
+}
+
+/**
+ * Sincroniza fascículo por fascículo (`/api/v1/issues` + `/api/v1/issues/{id}`) en las 5 revistas OJS
+ * para obtener el promedio empírico real de artículos publicados por número (ventana cerrada 2023-2025)
+ * y el conteo exacto de artículos publicados en los fascículos de 2024, 2025 y 2026.
+ */
+export async function syncOjsIssueBenchmarksLive() {
+  const token = (process.env.OJS_API_TOKEN || '').trim();
+  if (!token) return { enabled: false, rows: [] };
+
+  const admin = getArticlesServiceClient();
+  const { data: journals } = await admin.from('journals').select('id, name, ojs_url');
+  if (!journals || journals.length === 0) return { enabled: true, rows: [] };
+
+  const currentYear = new Date().getFullYear();
+  const upserts: any[] = [];
+
+  for (const j of journals) {
+    const slug = extractOjsSlug(j.ojs_url);
+    if (!slug) continue;
+
+    const listRes = await fetchOjsApi(slug, 'issues', '&isPublished=true&count=12');
+    if (!listRes.ok || !Array.isArray(listRes.data?.items)) continue;
+
+    const topIssues = listRes.data.items.slice(0, 10);
+    const detailedIssues = await Promise.all(
+      topIssues.map(async (iss: any) => {
+        const detRes = await fetchOjsApi(slug, `issues/${iss.id}`);
+        const det = detRes.ok && detRes.data ? detRes.data : iss;
+        const articlesCount = Array.isArray(det.articles) ? det.articles.length : 0;
+        return {
+          id: Number(iss.id),
+          year: Number(iss.year || 0),
+          volume: iss.volume ?? null,
+          number: String(iss.number ?? ''),
+          datePublished: iss.datePublished ? String(iss.datePublished).slice(0, 10) : null,
+          articlesCount,
+        };
+      })
+    );
+
+    // Calcular promedio empírico sobre los fascículos cerrados de los últimos 3 años previos (ej. 2023-2025)
+    const closedBaselineIssues = detailedIssues.filter(
+      (x) => x.year >= currentYear - 3 && x.year <= currentYear - 1 && x.articlesCount > 0
+    );
+    const issuesByClosedYear = new Map<number, number>();
+    for (const x of closedBaselineIssues) {
+      issuesByClosedYear.set(x.year, (issuesByClosedYear.get(x.year) || 0) + 1);
+    }
+    const issuesPerYear =
+      issuesByClosedYear.size > 0
+        ? Math.max(
+            1,
+            Math.round(
+              Array.from(issuesByClosedYear.values()).reduce((a, b) => a + b, 0) / issuesByClosedYear.size
+            )
+          )
+        : 2;
+
+    const avgPerIssue =
+      closedBaselineIssues.length > 0
+        ? Math.round(
+            (closedBaselineIssues.reduce((acc, x) => acc + x.articlesCount, 0) / closedBaselineIssues.length) * 10
+          ) / 10
+        : 12;
+
+    const annualExpected = Math.max(issuesPerYear, Math.round(avgPerIssue * issuesPerYear));
+
+    const pub2024 = detailedIssues
+      .filter((x) => x.year === 2024)
+      .reduce((acc, x) => acc + x.articlesCount, 0);
+    const pub2025 = detailedIssues
+      .filter((x) => x.year === 2025)
+      .reduce((acc, x) => acc + x.articlesCount, 0);
+    const issues2026 = detailedIssues.filter((x) => x.year === 2026);
+    const pub2026 = issues2026.reduce((acc, x) => acc + x.articlesCount, 0);
+
+    const issues2026Summary = issues2026
+      .slice()
+      .reverse()
+      .map((x) => `Vol. ${x.volume || ''} Núm. ${x.number} (${x.articlesCount} art.)`)
+      .join(' + ');
+
+    upserts.push({
+      journal_id: j.id,
+      journal_name: j.name,
+      slug,
+      issues_per_year: issuesPerYear,
+      avg_articles_per_issue: avgPerIssue,
+      annual_expected_articles: annualExpected,
+      articles_published_2024: pub2024,
+      articles_published_2025: pub2025,
+      articles_published_2026: pub2026,
+      issues_2026_summary: issues2026Summary || null,
+      recent_issues: detailedIssues,
+      synced_at: new Date().toISOString(),
+    });
+  }
+
+  if (upserts.length > 0) {
+    await admin.from('journal_ojs_issue_stats').upsert(upserts, { onConflict: 'journal_id' });
+  }
+
+  return { enabled: true, rows: upserts };
 }
 
 /* ============================================================================
