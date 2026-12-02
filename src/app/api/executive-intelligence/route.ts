@@ -6,14 +6,12 @@ import { getOrComputeServerCache } from '@/lib/fastModuleCache';
 
 const ALLOWED_ROLES = new Set([
   'admin',
-  'director',
   'coord_proyectos',
   'decano_facultad',
   'editor_jefe',
   'editor_revista',
   'editor_libros',
   'asistente',
-  'apoyo_aliado',
 ]);
 
 export async function GET(req: NextRequest) {

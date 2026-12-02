@@ -57,11 +57,11 @@ export const ACCESS_MATRIX: Record<Role, Record<string, 'full' | 'read' | false>
     aprobaciones: 'full', certificates: 'full', 'solicitar-certificado': 'full', policies: 'full', 'editors-school': 'full', jornadas: 'full',
     reports: 'full', settings: 'full', team: 'full', mentorias: 'full', apc: 'full', traducciones: 'full', docentes: 'full',
   },
-  // Dr. Luis Ortiz (Vicerrector) y Dra. Nataly Galán (Directora de Investigación) — Doble rol: Directivo + Profesor Investigador (su propio Panel 360° docente + Servicios/Certificados como Docente + consulta de Artículos/Apoyos/Docentes/Informes)
+  // Dr. Luis Ortiz (Vicerrector) y Dra. Nataly Galán (Directora de Investigación) — Doble rol: Directivo + Profesor Investigador (su propio Panel 360° docente + Servicios/Certificados como Docente + consulta de Artículos/Apoyos/Docentes, sin Informes)
   director: {
     'mi-panel': 'full', solicitar: 'full', dashboard: false, scopus: 'read', articulos: 'full', similitud: false, planner: false, journals: false, books: false, finances: false,
     aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: false, 'editors-school': false, jornadas: false,
-    reports: 'read', settings: false, team: false, mentorias: false, apc: 'read', traducciones: 'read', docentes: 'read',
+    reports: false, settings: false, team: false, mentorias: false, apc: 'read', traducciones: 'read', docentes: 'read',
   },
   // Decanatura / Dirección de las 6 Facultades y Departamento Oficiales (ve únicamente su facultad en Mi Panel 360°)
   decano_facultad: {
@@ -151,7 +151,7 @@ export const ACCESS_MATRIX: Record<Role, Record<string, 'full' | 'read' | false>
 
 export const ALLOWED_REPORTS_BY_ROLE: Record<Role, string[]> = {
   admin: ['articulos', 'apc', 'translations', 'jornadas', 'books', 'journals', 'mentoring', 'finances', 'certificates', 'team', 'editors_school', 'executive', 'custom'],
-  director: ['articulos', 'apc', 'translations', 'executive'],
+  director: [],
   decano_facultad: ['articulos', 'apc', 'translations', 'jornadas', 'mentoring'],
   coord_proyectos: ['articulos', 'apc', 'translations'],
   gestor_firmas: ['certificates'],
