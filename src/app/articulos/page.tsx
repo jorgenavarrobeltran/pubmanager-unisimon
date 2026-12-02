@@ -43,7 +43,7 @@ const usd = (n: number) =>
   new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(n || 0);
 
 export default function ArticulosTraceabilityPage() {
-  const { profile } = useAuth();
+  const { profile, hasAccess } = useAuth();
   const role = profile?.role || 'asistente';
   const myEmail = (profile?.email || '').toLowerCase().trim();
 
@@ -107,9 +107,16 @@ export default function ArticulosTraceabilityPage() {
     [myEmail]
   );
 
+  // Consolidado Metri-K exclusivo para quienes tienen facultad a cargo, mentorías habilitadas o Jefatura (admin)
+  const canSeeConsolidadoMetrik =
+    role === 'admin' || hasAccess('mentorias') || Boolean(myAssignment);
+
   useEffect(() => {
-    if (role === 'director' || role === 'gestor_firmas') {
+    if (role === 'gestor_firmas') {
       setActiveTab('aprobaciones');
+    }
+    if (!canSeeConsolidadoMetrik && activeTab === 'metrik') {
+      setActiveTab('historico');
     }
     if (role === 'editor_revista' || role === 'editor_libros') {
       if (myAssignment) setOnlyMyAssigned(true);
@@ -117,7 +124,7 @@ export default function ArticulosTraceabilityPage() {
         setFacultyFilter(profile.canonical_faculty);
       }
     }
-  }, [role, myAssignment, profile?.canonical_faculty]);
+  }, [role, myAssignment, profile?.canonical_faculty, canSeeConsolidadoMetrik, activeTab]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -552,7 +559,7 @@ export default function ArticulosTraceabilityPage() {
             { id: 'historico', label: `Histórico 360° (${dossiers360.length})`, icon: Clock },
             { id: 'expedientes', label: `Ventanilla en Curso (${articles.length})`, icon: FileSearch },
             { id: 'aprobaciones', label: `Aprobaciones y Pagos (${approvalQueue.length})`, icon: CheckCircle2 },
-            { id: 'metrik', label: 'Consolidado Metri-K', icon: Award },
+            ...(canSeeConsolidadoMetrik ? [{ id: 'metrik', label: 'Consolidado Metri-K', icon: Award }] : []),
             { id: 'verificador', label: 'Evaluador de Revistas', icon: ShieldCheck },
           ].map((t) => {
             const Icon = t.icon;
@@ -1058,7 +1065,7 @@ export default function ArticulosTraceabilityPage() {
       )}
 
       {/* ==================== PESTAÑA 3: CONSOLIDADO Y EXPORTACIÓN METRI-K ==================== */}
-      {activeTab === 'metrik' && (
+      {canSeeConsolidadoMetrik && activeTab === 'metrik' && (
         <div style={{ background: 'white', borderRadius: '18px', border: '1px solid #E2E8F0', padding: '24px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '20px' }}>
             <div>
