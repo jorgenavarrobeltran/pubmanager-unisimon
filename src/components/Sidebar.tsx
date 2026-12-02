@@ -88,7 +88,7 @@ const DOCENTE_NAV_ITEMS = [
   { key: 'doc-apc', label: 'Solicitar Pago APC', icon: 'Receipt', href: '/solicitar?servicio=apc' },
   { key: 'doc-publicacion', label: 'Notificar Publicación', icon: 'Megaphone', href: '/solicitar?servicio=publicacion' },
   { key: 'doc-mentoria', label: 'Agendar Mentoría', icon: 'Handshake', href: '/solicitar?servicio=mentoria' },
-  { key: 'doc-revista', label: 'Evaluar Revista', icon: 'ShieldCheck', href: '/solicitar?servicio=revista' },
+  { key: 'doc-revista', label: 'Evaluador de Revistas', icon: 'ShieldCheck', href: '/verificar-revista' },
   { key: 'doc-libro', label: 'Postular Libro / Cap.', icon: 'Library', href: '/solicitar?servicio=libro' },
   { key: 'doc-certificado', label: 'Solicitar Certificado', icon: 'Award', href: '/solicitar-certificado' },
 
@@ -108,8 +108,8 @@ const NAV_ITEMS = [
   { key: 'journals', label: 'Revistas', icon: 'BookOpen', href: '/journals', module: 'journals' },
 
   { section: 'Servicios como Docente' },
-  { key: 'solicitar-jefe', label: 'Ventanilla Docente (7 Serv.)', icon: 'Sparkles', href: '/solicitar', module: 'solicitar', dualDocenteOnly: true },
-  { key: 'tramites-jefe', label: 'Mis Solicitudes Docente', icon: 'ClipboardList', href: '/solicitar?servicio=mis-tramites', module: 'solicitar', dualDocenteOnly: true },
+  { key: 'solicitar-jefe', label: 'Ventanilla Docente', icon: 'Sparkles', href: '/solicitar', module: 'solicitar', dualDocenteOnly: true },
+  { key: 'evaluador-revista-dual', label: 'Evaluador de Revistas', icon: 'ShieldCheck', href: '/verificar-revista', module: 'solicitar', dualDocenteOnly: true },
   { key: 'certificado-dual', label: 'Solicitar Certificado', icon: 'Award', href: '/solicitar-certificado', module: 'solicitar-certificado', dualDocenteOnly: true },
 
   { section: 'Artículos y Apoyos' },

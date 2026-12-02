@@ -6,8 +6,8 @@ import JournalPredatoryChecker from '@/components/JournalPredatoryChecker';
 
 export default function VerificarRevistaPublicPage() {
   return (
-    <div style={{ minHeight: '100vh', background: '#F1F5F9', padding: '28px 18px 60px' }}>
-      <div style={{ maxWidth: '1080px', margin: '0 auto' }}>
+    <div className="page-container">
+      <div>
         <div
           style={{
             background: 'linear-gradient(135deg, #064E24 0%, #09843B 58%, #0F766E 100%)',
@@ -34,13 +34,13 @@ export default function VerificarRevistaPublicPage() {
                   marginBottom: '10px',
                 }}
               >
-                <ShieldCheck size={15} /> PROTOCOLO INSTITUCIONAL DE REPUTACIÓN EDITORIAL · UNISIMÓN
+                <ShieldCheck size={15} /> EVALUADOR DE REVISTAS CIENTÍFICAS · UNISIMÓN
               </div>
               <h1 style={{ margin: '0 0 8px', fontSize: '26px', fontWeight: 900 }}>
-                Verificador de Idoneidad de Revistas Científicas (Anti-Depredadoras)
+                Evaluador de Idoneidad de Revistas (Scopus / SCImago / DOAJ / Anti-Depredadoras)
               </h1>
               <p style={{ margin: 0, fontSize: '13.5px', opacity: 0.92, lineHeight: 1.55 }}>
-                Herramienta oficial de autoevaluación de 15 criterios dicotómicos para prevenir la postulación en revistas depredadoras, secuestradas (hijacked) o sin vigencia activa en Scopus / Web of Science.
+                Consulta cobertura activa en Scopus, cuartil SCImago, registro DOAJ y autoevaluación de 15 criterios dicotómicos para prevenir revistas depredadoras o secuestradas antes de someter o pagar APC.
               </p>
             </div>
 
@@ -63,7 +63,7 @@ export default function VerificarRevistaPublicPage() {
                 <FileText size={15} /> Ir a Ventanilla Docente
               </Link>
               <Link
-                href="/login"
+                href="/mi-panel"
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -78,7 +78,7 @@ export default function VerificarRevistaPublicPage() {
                   textDecoration: 'none',
                 }}
               >
-                <ArrowLeft size={15} /> PubManager Interno
+                <ArrowLeft size={15} /> Mi Panel 360°
               </Link>
             </div>
           </div>

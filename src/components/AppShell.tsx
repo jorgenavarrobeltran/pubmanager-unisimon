@@ -17,7 +17,7 @@ function resolveModuleFromPath(pathname: string): string | null {
   if (pathname.startsWith('/scopus')) return 'scopus';
   if (pathname.startsWith('/articulos')) return 'articulos';
   if (pathname.startsWith('/portal-investigador')) return 'articulos';
-  if (pathname.startsWith('/verificar-revista')) return 'articulos';
+  if (pathname.startsWith('/verificar-revista')) return null;
   if (pathname.startsWith('/similitud')) return 'similitud';
   if (pathname.startsWith('/planner')) return 'planner';
   if (pathname.startsWith('/journals')) return 'journals';
