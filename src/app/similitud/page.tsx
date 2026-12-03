@@ -209,11 +209,20 @@ function classifyDocType(docTitle: string, sourceFile: string): string {
 export default function SimilitudModulePage() {
   const { profile, accessLevel } = useAuth();
   const canEdit = accessLevel('similitud') === 'full';
+  const canCreateEncargo = canEdit || profile?.role === 'coord_proyectos';
   const myEmail = (profile?.email || '').toLowerCase().trim();
 
   // Tabs: Compilatio Analytics (default), Compilatio Directory, Trazabilidad ART Inbox, Indicadores ART
   const [activeTab, setActiveTab] = useState<'compilatio_dashboard' | 'compilatio_list' | 'bandeja' | 'indicadores'>('compilatio_dashboard');
   const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location.search);
+    const t = (sp.get('tab') || '').toLowerCase();
+    if (t === 'bandeja' || t === 'encargos' || t === 'solicitudes') setActiveTab('bandeja');
+    else if (t === 'registro' || t === 'list') setActiveTab('compilatio_list');
+  }, []);
 
   // Compilatio Store State (loaded directly from PostgreSQL via /api/cloud-store?module=compilatio)
   const [compRecords, setCompRecords] = useState<CompilatioRecord[]>([]);
@@ -251,10 +260,13 @@ export default function SimilitudModulePage() {
 
   // Create modal state
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [createMode, setCreateMode] = useState<'new_article' | 'existing_article'>('new_article');
+  const [createMode, setCreateMode] = useState<'new_article' | 'existing_article' | 'direct_compilatio'>('new_article');
   const [existingTargetId, setExistingTargetId] = useState('');
   const [lookupInput, setLookupInput] = useState('');
   const [lookingUp, setLookingUp] = useState(false);
+  const [directDocType, setDirectDocType] = useState<string>('Tesis Posgrado / Doctoral');
+  const [directAiPct, setDirectAiPct] = useState<string>('');
+  const [directSuspiciousPct, setDirectSuspiciousPct] = useState<string>('');
   const [form, setForm] = useState({
     docId: '',
     authorName: '',
@@ -827,6 +839,32 @@ export default function SimilitudModulePage() {
       });
       const data = await res.json();
       if (res.ok) {
+        const mirrorRec: CompilatioRecord = {
+          id: selectedArticle.articleCode,
+          docHash: selectedArticle.articleCode,
+          year: new Date().getFullYear(),
+          sourceFile: 'Bandeja PubManager ART',
+          collectionId: `art_${selectedArticle.faculty.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_2026`,
+          collectionLabel: `${shortFaculty(selectedArticle.faculty)} — Solicitudes ART`,
+          faculty: selectedArticle.faculty,
+          docType: 'Artículo Científico',
+          fileName: `${selectedArticle.articleCode} — ${selectedArticle.title}`,
+          inferredAuthor: selectedArticle.authorName,
+          depositorRaw: profile?.full_name || selectedArticle.assignedProfessionalName || 'Equipo Editorial',
+          reviewerName: normalizeReviewerName(profile?.full_name || selectedArticle.assignedProfessionalName || ''),
+          suspiciousPct: null,
+          similarityPct: pct,
+          aiPct: null,
+          unrecognizedLangPct: null,
+          status: pct <= 20 ? 'APROBADO_SIMILITUD' : 'REQUIERE_AJUSTES',
+          software: 'Compilatio Magister+',
+        };
+        await fetch('/api/cloud-store', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ module: 'compilatio', newRecords: [mirrorRec] }),
+        }).catch(() => {});
+
         setToast(
           pct <= 20
             ? `✅ Similitud aprobada (${pct}% ≤ 20%) para ${selectedArticle.articleCode}.`
@@ -904,6 +942,64 @@ export default function SimilitudModulePage() {
   const handleCreateRequest = async () => {
     setBusy(true);
     try {
+      if (createMode === 'direct_compilatio') {
+        if (!form.title.trim()) {
+          setToast('⚠️ Ingresa el título o nombre del documento / tesis.');
+          setBusy(false);
+          return;
+        }
+        const simVal = form.similarityPct !== '' ? Number(form.similarityPct) : null;
+        const aiVal = directAiPct !== '' ? Number(directAiPct) : null;
+        const suspVal = directSuspiciousPct !== '' ? Number(directSuspiciousPct) : null;
+        const assignedProf =
+          OFFICIAL_FACULTY_ASSIGNMENTS.find((f) => f.canonicalFaculty === form.faculty)?.professionalName ||
+          profile?.full_name ||
+          'Juan Fernando Piñerez Pérez';
+        const newRec: CompilatioRecord = {
+          id: `comp-manual-${Date.now()}`,
+          docHash: `MANUAL-${Date.now().toString(36).toUpperCase()}`,
+          year: new Date().getFullYear(),
+          sourceFile: 'Registro Manual PubManager',
+          collectionId: `manual_${form.faculty.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_2026`,
+          collectionLabel: `${shortFaculty(form.faculty)} — Encargos Directos`,
+          faculty: form.faculty,
+          docType: directDocType,
+          fileName: form.title.trim(),
+          inferredAuthor: form.authorName.trim() || null,
+          depositorRaw: assignedProf,
+          reviewerName: normalizeReviewerName(assignedProf),
+          suspiciousPct: suspVal != null && !isNaN(suspVal) ? suspVal : null,
+          similarityPct: simVal != null && !isNaN(simVal) ? simVal : null,
+          aiPct: aiVal != null && !isNaN(aiVal) ? aiVal : null,
+          unrecognizedLangPct: null,
+          status:
+            simVal == null
+              ? 'EN_PROCESO'
+              : simVal <= 20
+                ? 'APROBADO_SIMILITUD'
+                : 'REQUIERE_AJUSTES',
+          software: 'Compilatio Magister+',
+        };
+        const res = await fetch('/api/cloud-store', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ module: 'compilatio', newRecords: [newRec] }),
+        });
+        const saved = await res.json();
+        if (!res.ok) {
+          setToast(`⚠️ ${saved.error || 'No se pudo guardar el encargo directo en Compilatio'}`);
+          return;
+        }
+        if (Array.isArray(saved.records)) setCompRecords(saved.records);
+        setShowCreateModal(false);
+        setActiveTab('compilatio_list');
+        setToast(`✅ Encargo directo "${newRec.fileName}" registrado en el Registro Maestro de Compilatio.`);
+        setForm((prev) => ({ ...prev, title: '', similarityPct: '', observations: '' }));
+        setDirectAiPct('');
+        setDirectSuspiciousPct('');
+        return;
+      }
+
       if (createMode === 'existing_article') {
         if (!existingTargetId) {
           setToast('⚠️ Selecciona el expediente ART existente.');
@@ -927,6 +1023,7 @@ export default function SimilitudModulePage() {
           return;
         }
         setShowCreateModal(false);
+        setActiveTab('bandeja');
         setToast(`✅ Solicitud de Similitud activada en ${data.article.articleCode}.`);
         await loadData();
         setSelectedId(data.article.id);
@@ -953,8 +1050,37 @@ export default function SimilitudModulePage() {
       });
       const data = await res.json();
       if (res.ok) {
+        // Also mirror into Compilatio Master Store so Analytics & Master Directory stay in sync
+        const simVal = form.similarityPct !== '' ? Number(form.similarityPct) : null;
+        const mirrorRec: CompilatioRecord = {
+          id: data.article.articleCode,
+          docHash: data.article.articleCode,
+          year: new Date().getFullYear(),
+          sourceFile: 'Bandeja PubManager ART',
+          collectionId: `art_${form.faculty.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_2026`,
+          collectionLabel: `${shortFaculty(form.faculty)} — Solicitudes ART`,
+          faculty: form.faculty,
+          docType: 'Artículo Científico',
+          fileName: `${data.article.articleCode} — ${form.title.trim()}`,
+          inferredAuthor: form.authorName.trim(),
+          depositorRaw: data.article.assignedProfessionalName || 'Equipo Editorial',
+          reviewerName: normalizeReviewerName(data.article.assignedProfessionalName || ''),
+          suspiciousPct: null,
+          similarityPct: simVal != null && !isNaN(simVal) ? simVal : null,
+          aiPct: null,
+          unrecognizedLangPct: null,
+          status: simVal == null ? 'EN_PROCESO' : simVal <= 20 ? 'APROBADO_SIMILITUD' : 'REQUIERE_AJUSTES',
+          software: 'Compilatio Magister+',
+        };
+        await fetch('/api/cloud-store', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ module: 'compilatio', newRecords: [mirrorRec] }),
+        }).catch(() => {});
+
         setShowCreateModal(false);
-        setToast(`✅ Solicitud ${data.article.articleCode} creada y asignada a ${data.article.assignedProfessionalName}.`);
+        setActiveTab('bandeja');
+        setToast(`✅ Encargo ${data.article.articleCode} creado y asignado a ${data.article.assignedProfessionalName}.`);
         setForm({
           docId: '',
           authorName: '',
@@ -1118,11 +1244,12 @@ export default function SimilitudModulePage() {
         </div>
       </div>
 
-      {/* ─── BARRA DE PESTAÑAS SEGMENTADAS (SIN PESTAÑAS DUPLICADAS DE ARTÍCULOS) ─── */}
+      {/* ─── BARRA DE PESTAÑAS SEGMENTADAS + ACCIONES OPERATIVAS (+ NUEVO ENCARGO) ─── */}
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '14px', marginBottom: '16px' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', background: 'var(--gray-100)', padding: '4px', borderRadius: '12px', gap: '4px' }}>
           {[
             { id: 'compilatio_dashboard', label: 'Analítica & Métricas', icon: BarChart3 },
+            { id: 'bandeja', label: `Solicitudes / Encargos (${similarityRequests.length})`, icon: List },
             { id: 'compilatio_list', label: `Registro Maestro (${compFilteredRecords.length})`, icon: FolderOpen },
           ].map((t) => {
             const Icon = t.icon;
@@ -1149,6 +1276,20 @@ export default function SimilitudModulePage() {
                 }}
               >
                 <Icon size={15} /> {t.label}
+                {t.id === 'bandeja' && stats.pending > 0 && (
+                  <span
+                    style={{
+                      padding: '1px 7px',
+                      borderRadius: '999px',
+                      fontSize: '10.5px',
+                      fontWeight: 800,
+                      background: '#DBEAFE',
+                      color: '#1D4ED8',
+                    }}
+                  >
+                    {stats.pending} en cola
+                  </span>
+                )}
               </button>
             );
           })}
@@ -1178,7 +1319,7 @@ export default function SimilitudModulePage() {
 
           <button
             type="button"
-            onClick={handleExportCompilatioExcel}
+            onClick={activeTab === 'bandeja' ? handleExportArticlesExcel : handleExportCompilatioExcel}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -1193,7 +1334,7 @@ export default function SimilitudModulePage() {
               cursor: 'pointer',
             }}
           >
-            <Download size={15} color="#059669" /> Excel ({compFilteredRecords.length})
+            <Download size={15} color="#059669" /> Excel ({activeTab === 'bandeja' ? filteredRequests.length : compFilteredRecords.length})
           </button>
 
           {canEdit && (
@@ -1203,16 +1344,16 @@ export default function SimilitudModulePage() {
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '7px',
-                padding: '9px 16px',
+                padding: '9px 14px',
                 borderRadius: '10px',
-                background: '#09843B',
-                color: 'white',
+                border: '1px solid #CBD5E1',
+                background: 'white',
+                color: '#0F172A',
                 fontSize: '13px',
                 fontWeight: 700,
-                boxShadow: '0 4px 12px rgba(9,132,59,0.22)',
               }}
             >
-              <Upload size={15} /> {importingCsv ? 'Importando...' : 'Importar CSV Compilatio'}
+              <Upload size={15} color="#0E7490" /> {importingCsv ? 'Importando...' : 'Importar CSV'}
               <input
                 type="file"
                 accept=".csv"
@@ -1225,6 +1366,29 @@ export default function SimilitudModulePage() {
                 }}
               />
             </label>
+          )}
+
+          {canCreateEncargo && (
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(true)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '9px 16px',
+                borderRadius: '10px',
+                border: 'none',
+                background: '#09843B',
+                color: 'white',
+                fontSize: '13px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                boxShadow: '0 4px 12px rgba(9,132,59,0.24)',
+              }}
+            >
+              <Plus size={16} /> Nuevo encargo
+            </button>
           )}
         </div>
       </div>
@@ -2363,20 +2527,20 @@ export default function SimilitudModulePage() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 style={{ margin: 0 }}>🔍 Nueva Solicitud de Similitud (Compilatio / Trazabilidad)</h3>
+              <h3 style={{ margin: 0 }}>🔍 Nuevo Encargo de Similitud (Compilatio Magister+)</h3>
               <button type="button" className="btn btn-ghost btn-icon" onClick={() => setShowCreateModal(false)}>
                 <X size={18} />
               </button>
             </div>
 
             <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div className="flex gap-2">
+              <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   className={`btn btn-sm ${createMode === 'new_article' ? 'btn-primary' : 'btn-secondary'}`}
                   onClick={() => setCreateMode('new_article')}
                 >
-                  📄 Nuevo manuscrito (crea expediente ART)
+                  📄 Nuevo manuscrito científico (crea expediente ART)
                 </button>
                 {articlesWithoutSimilarity.length > 0 && (
                   <button
@@ -2387,7 +2551,36 @@ export default function SimilitudModulePage() {
                     🔗 Activar sobre expediente ART existente ({articlesWithoutSimilarity.length})
                   </button>
                 )}
+                <button
+                  type="button"
+                  className={`btn btn-sm ${createMode === 'direct_compilatio' ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => setCreateMode('direct_compilatio')}
+                >
+                  🎓 Tesis / Capítulo / Registro directo
+                </button>
               </div>
+
+              {createMode === 'direct_compilatio' && (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px', padding: '12px 14px', borderRadius: '10px', background: '#EFF6FF', border: '1px solid #BFDBFE' }}>
+                  <div>
+                    <label className="form-label">Tipo de Obra *</label>
+                    <select className="form-select" value={directDocType} onChange={(e) => setDirectDocType(e.target.value)}>
+                      <option value="Tesis Posgrado / Doctoral">Tesis Posgrado / Doctoral</option>
+                      <option value="Trabajo de Grado / Proyecto">Trabajo de Grado / Proyecto</option>
+                      <option value="Capítulo de Libro">Capítulo de Libro</option>
+                      <option value="Artículo Científico">Artículo Científico</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="form-label">% Textos IA (opcional)</label>
+                    <input type="number" min={0} max={100} step="0.1" className="form-input" placeholder="Ej: 14.2" value={directAiPct} onChange={(e) => setDirectAiPct(e.target.value)} />
+                  </div>
+                  <div>
+                    <label className="form-label">% Textos Sospechosos (opcional)</label>
+                    <input type="number" min={0} max={100} step="0.1" className="form-input" placeholder="Ej: 4.5" value={directSuspiciousPct} onChange={(e) => setDirectSuspiciousPct(e.target.value)} />
+                  </div>
+                </div>
+              )}
 
               {createMode === 'existing_article' ? (
                 <div>

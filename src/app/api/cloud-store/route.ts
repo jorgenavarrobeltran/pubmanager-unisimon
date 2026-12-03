@@ -17,7 +17,7 @@ const READ_ROLES_BY_MODULE: Record<string, Set<ServerRole>> = {
   apc: new Set(['admin', 'director', 'coord_proyectos']),
   traducciones: new Set(['admin', 'director', 'coord_proyectos']),
   'editors-school': new Set(['admin', 'director', 'editor_libros', 'editor_revista', 'editor_jefe', 'asistente', 'apoyo_aliado']),
-  compilatio: new Set(['admin', 'director', 'coord_proyectos', 'editor_libros', 'editor_revista', 'coord_libros', 'asistente', 'apoyo_aliado']),
+  compilatio: new Set(['admin', 'director', 'coord_proyectos', 'editor_libros', 'editor_revista', 'admin_ojs', 'coord_libros', 'asistente', 'apoyo_aliado']),
   'finances-datawave': new Set(['admin', 'director']),
 };
 
@@ -25,7 +25,7 @@ const WRITE_ROLES_BY_MODULE: Record<string, Set<ServerRole>> = {
   apc: new Set(['admin', 'coord_proyectos']),
   traducciones: new Set(['admin', 'coord_proyectos']),
   'editors-school': new Set(['admin', 'editor_libros', 'editor_revista', 'asistente']),
-  compilatio: new Set(['admin', 'editor_libros', 'editor_revista', 'asistente']),
+  compilatio: new Set(['admin', 'coord_proyectos', 'editor_libros', 'editor_revista', 'admin_ojs', 'asistente']),
   'finances-datawave': new Set(['admin']),
 };
 

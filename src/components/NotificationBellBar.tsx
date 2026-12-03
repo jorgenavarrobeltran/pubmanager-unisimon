@@ -176,7 +176,15 @@ export default function NotificationBellBar() {
     }
     setOpen(false);
     if (n.action_url) {
-      router.push(n.action_url);
+      let targetUrl = n.action_url;
+      // Ensure mentoring alerts always land directly in Mentorías -> Registro (and highlight/open the notified request)
+      if (targetUrl === '/mentorias' || (n.category === 'mentorias' && targetUrl.startsWith('/mentorias') && !targetUrl.includes('tab='))) {
+        const qPart = n.actor_name ? `&q=${encodeURIComponent(n.actor_name)}` : '';
+        targetUrl = `/mentorias?tab=registro${qPart}&t=${Date.now()}`;
+      } else if (n.category === 'mentorias' && targetUrl.startsWith('/mentorias')) {
+        targetUrl = `${targetUrl}${targetUrl.includes('?') ? '&' : '?'}t=${Date.now()}`;
+      }
+      router.push(targetUrl);
     }
   };
 

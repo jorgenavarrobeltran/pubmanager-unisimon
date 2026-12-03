@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { OFFICIAL_UNISIMON_FACULTIES, normalizeUnisimonFaculty } from '@/lib/unisimonFaculties';
@@ -8,7 +9,7 @@ import {
   Handshake, Plus, Search, BarChart3, TrendingUp,
   ChevronLeft, ChevronRight, X, GraduationCap, Building2,
   UserCheck, ClipboardList, Phone, Users, Filter,
-  PieChart, BarChart2, Activity, RefreshCw, ExternalLink,
+  PieChart, BarChart2, Activity, RefreshCw, ExternalLink, CheckCircle2, Eye,
 } from 'lucide-react';
 
 /* ---------- types ---------- */
@@ -136,9 +137,41 @@ function StackedBar({ label, segments, max }: { label: string; segments: { value
   );
 }
 
+function parseDocenteRequestObservations(obs: string | null): {
+  isDocenteRequest: boolean;
+  topic: string | null;
+  researcherNotes: string;
+  mentorNotes: string;
+} {
+  const raw = (obs || '').trim();
+  if (!raw) return { isDocenteRequest: false, topic: null, researcherNotes: '', mentorNotes: '' };
+  const parts = raw.split(/\n*\[Bitácora Mentor\]:\s*/i);
+  const head = parts[0] || '';
+  const mentorNotes = parts.slice(1).join('\n').trim();
+  const m = head.match(/^\[Solicitud Docente\s*[—-]\s*Tema:\s*([^\]]+)\]\s*([\s\S]*)$/i);
+  if (m) {
+    return {
+      isDocenteRequest: true,
+      topic: m[1].trim(),
+      researcherNotes: (m[2] || '').trim(),
+      mentorNotes,
+    };
+  }
+  return { isDocenteRequest: false, topic: null, researcherNotes: head, mentorNotes };
+}
+
 /* ========== MAIN PAGE ========== */
 export default function MentoriasPage() {
+  return (
+    <Suspense fallback={<div className="page-container" style={{ padding: '48px', textAlign: 'center', color: 'var(--gray-400)' }}>Cargando Mentorías...</div>}>
+      <MentoriasPageContent />
+    </Suspense>
+  );
+}
+
+function MentoriasPageContent() {
   const { profile, hasAccess, isReadOnly } = useAuth();
+  const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState<'dashboard' | 'registro' | 'investigadores' | 'grupos'>('dashboard');
   const [sessions, setSessions] = useState<MentoringSession[]>([]);
   const [researchers, setResearchers] = useState<Researcher[]>([]);
@@ -147,12 +180,34 @@ export default function MentoriasPage() {
   const [showForm, setShowForm] = useState(false);
   const [search, setSearch] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
+  const [highlightedSessionId, setHighlightedSessionId] = useState<string | null>(null);
+  const lastHandledAlertKey = useRef<string>('');
+
+  // Selected session detail & status management modal
+  const [selectedSession, setSelectedSession] = useState<MentoringSession | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editForm, setEditForm] = useState({
+    session_date: '',
+    action: 'Mentoría agendada',
+    contact_method: 'Teams',
+    mentor_name: '',
+    platform_status: 'Pendiente',
+    researcher_link: '',
+    group_code: '',
+    group_name: '',
+    mentor_notes: '',
+    raw_observations: '',
+  });
 
   // Filters (simple dropdowns like Books module)
   const [filterAction, setFilterAction] = useState('all');
   const [filterMentor, setFilterMentor] = useState('all');
   const [filterFaculty, setFilterFaculty] = useState('all');
   const [filterPlatform, setFilterPlatform] = useState('all');
+
+  const [syncingScienti, setSyncingScienti] = useState(false);
+  const [scientiMsg, setScientiMsg] = useState<string | null>(null);
+  const [scientiMeta, setScientiMeta] = useState<Record<string, { leaderName: string; gruplacUrl: string | null }>>({});
 
   // Form
   const [formData, setFormData] = useState({
@@ -162,11 +217,28 @@ export default function MentoriasPage() {
     group_name: '', group_code: '', platform_status: 'Pendiente', observations: '',
   });
 
+  const openSessionDetail = useCallback((s: MentoringSession) => {
+    const parsed = parseDocenteRequestObservations(s.observations);
+    setSelectedSession(s);
+    setEditForm({
+      session_date: s.session_date || new Date().toISOString().split('T')[0],
+      action: s.action || 'Mentoría agendada',
+      contact_method: s.contact_method || 'Teams',
+      mentor_name: s.mentor_name || profile?.full_name || '',
+      platform_status: s.platform_status || 'Pendiente',
+      researcher_link: s.researcher_link || '',
+      group_code: s.group_code || '',
+      group_name: s.group_name || '',
+      mentor_notes: parsed.mentorNotes,
+      raw_observations: parsed.isDocenteRequest ? '' : (s.observations || ''),
+    });
+  }, [profile?.full_name]);
+
   const loadData = useCallback(async () => {
     setLoading(true);
     const supabase = createClient();
     const [sR, rR, gR] = await Promise.all([
-      supabase.from('mentoring_sessions').select('*').order('session_date', { ascending: false }),
+      supabase.from('mentoring_sessions').select('*').order('session_date', { ascending: false }).order('created_at', { ascending: false }),
       supabase.from('researchers').select('*').order('name'),
       supabase.from('research_groups').select('*').order('name'),
     ]);
@@ -177,6 +249,44 @@ export default function MentoriasPage() {
   }, []);
 
   useEffect(() => { loadData(); }, [loadData]);
+
+  // React to URL query params (?tab=registro&sessionId=...&q=...) from top Alertas menu!
+  useEffect(() => {
+    const tabParam = (searchParams.get('tab') || '').toLowerCase();
+    const sessionIdParam = searchParams.get('sessionId') || '';
+    const qParam = searchParams.get('q') || '';
+    const tParam = searchParams.get('t') || '';
+    if (tabParam === 'registro' || tabParam === 'registros' || sessionIdParam || qParam) {
+      setActiveTab('registro');
+    }
+    if (sessions.length === 0) return;
+
+    const alertKey = `${tabParam}|${sessionIdParam}|${qParam}|${tParam}`;
+    if (!sessionIdParam && !qParam) return;
+    if (lastHandledAlertKey.current === alertKey) return;
+
+    if (sessionIdParam) {
+      const target = sessions.find((s) => s.id === sessionIdParam);
+      if (target) {
+        lastHandledAlertKey.current = alertKey;
+        setHighlightedSessionId(target.id);
+        openSessionDetail(target);
+      }
+      return;
+    }
+
+    if (qParam) {
+      const normQ = qParam.toLowerCase().trim();
+      const target =
+        sessions.find((s) => s.action === 'Mentoría agendada' && s.researcher_name?.toLowerCase().includes(normQ)) ||
+        sessions.find((s) => s.researcher_name?.toLowerCase().includes(normQ));
+      if (target) {
+        lastHandledAlertKey.current = alertKey;
+        setHighlightedSessionId(target.id);
+        openSessionDetail(target);
+      }
+    }
+  }, [searchParams, sessions, openSessionDetail]);
 
   /* ---------- derived data ---------- */
   const mentorNames = useMemo(() => [...new Set(sessions.map(s => s.mentor_name))].sort(), [sessions]);
@@ -316,27 +426,75 @@ export default function MentoriasPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const supabase = createClient();
-    const { error } = await supabase.from('mentoring_sessions').insert({ ...formData, created_by: profile?.id });
-    if (error) { alert('Error: ' + error.message); return; }
+    const res = await fetch('/api/mentorias', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(formData),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setScientiMsg(`⚠️ ${data.error || 'No se pudo registrar la mentoría'}`);
+      return;
+    }
     setShowForm(false);
+    setScientiMsg('✅ Nueva sesión de mentoría registrada exitosamente.');
     setFormData({
       session_date: new Date().toISOString().split('T')[0], action: 'Mentoría completada',
       contact_method: '', mentor_name: profile?.full_name || '', researcher_name: '',
       researcher_faculty: '', researcher_category: '', researcher_link: '',
       group_name: '', group_code: '', platform_status: 'Pendiente', observations: '',
     });
-    loadData();
+    await loadData();
   };
 
-  if (!hasAccess('mentorias')) {
-    return <div className="page-container"><h2>Sin acceso</h2></div>;
-  }
+  const handleSaveSessionEdit = async (overrideAction?: string) => {
+    if (!selectedSession) return;
+    setSavingEdit(true);
+    try {
+      const parsed = parseDocenteRequestObservations(selectedSession.observations);
+      let composedObservations = '';
+      if (parsed.isDocenteRequest) {
+        const header = `[Solicitud Docente — Tema: ${parsed.topic}]${parsed.researcherNotes ? ` ${parsed.researcherNotes}` : ''}`;
+        composedObservations = editForm.mentor_notes.trim()
+          ? `${header}\n[Bitácora Mentor]: ${editForm.mentor_notes.trim()}`
+          : header;
+      } else {
+        composedObservations = editForm.raw_observations.trim();
+      }
 
-  const readOnly = isReadOnly('mentorias');
-  const [syncingScienti, setSyncingScienti] = useState(false);
-  const [scientiMsg, setScientiMsg] = useState<string | null>(null);
-  const [scientiMeta, setScientiMeta] = useState<Record<string, { leaderName: string; gruplacUrl: string | null }>>({});
+      const finalAction = overrideAction || editForm.action;
+      const res = await fetch('/api/mentorias', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: selectedSession.id,
+          action: finalAction,
+          session_date: editForm.session_date,
+          contact_method: editForm.contact_method,
+          mentor_name: editForm.mentor_name,
+          platform_status: editForm.platform_status,
+          researcher_link: editForm.researcher_link,
+          group_code: editForm.group_code,
+          group_name: editForm.group_name,
+          observations: composedObservations || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setScientiMsg(`⚠️ ${data.error || 'No se pudo actualizar la mentoría'}`);
+        return;
+      }
+      setScientiMsg(
+        finalAction === 'Mentoría completada'
+          ? `✅ Mentoría de ${selectedSession.researcher_name || 'investigador'} marcada como COMPLETADA.`
+          : `✅ Encargo de mentoría actualizado (${finalAction}).`
+      );
+      setSelectedSession(null);
+      await loadData();
+    } finally {
+      setSavingEdit(false);
+    }
+  };
 
   useEffect(() => {
     fetch('/api/live-sync?action=scienti-groups-meta', { cache: 'no-store' })
@@ -344,6 +502,12 @@ export default function MentoriasPage() {
       .then((m) => setScientiMeta(m || {}))
       .catch(() => {});
   }, [scientiMsg]);
+
+  if (!hasAccess('mentorias')) {
+    return <div className="page-container"><h2>Sin acceso</h2></div>;
+  }
+
+  const readOnly = isReadOnly('mentorias');
 
   const handleSyncScienti = async () => {
     try {
@@ -820,32 +984,112 @@ export default function MentoriasPage() {
           {/* ==================== REGISTRO ==================== */}
           {activeTab === 'registro' && (
             <div>
-              <div className="flex items-center gap-3" style={{ flexWrap: 'wrap', marginBottom: '16px' }}>
-                <div className="search-bar" style={{ flex: 1, maxWidth: '350px' }}>
-                  <Search size={18} className="search-icon" />
-                  <input type="text" placeholder="Buscar por investigador, mentor, grupo..." value={search} onChange={e => setSearch(e.target.value)} />
+              <div className="flex items-center gap-3" style={{ flexWrap: 'wrap', marginBottom: '16px', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', flex: 1 }}>
+                  <div className="search-bar" style={{ flex: '1 1 260px', maxWidth: '360px' }}>
+                    <Search size={18} className="search-icon" />
+                    <input type="text" placeholder="Buscar por investigador, mentor, grupo..." value={search} onChange={e => setSearch(e.target.value)} />
+                  </div>
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                    {[
+                      { id: 'all', label: `Todas (${sessions.length})` },
+                      { id: 'Mentoría agendada', label: `⏳ Agendadas (${sessions.filter(x => x.action === 'Mentoría agendada').length})` },
+                      { id: 'Mentoría completada', label: `✅ Completadas (${sessions.filter(x => x.action === 'Mentoría completada').length})` },
+                      { id: 'Invitación enviada', label: `📨 Invitaciones (${sessions.filter(x => x.action === 'Invitación enviada').length})` },
+                    ].map((pill) => (
+                      <button
+                        key={pill.id}
+                        type="button"
+                        onClick={() => setFilterAction(pill.id)}
+                        className={`btn btn-sm ${filterAction === pill.id ? 'btn-primary' : 'btn-secondary'}`}
+                      >
+                        {pill.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <span style={{ fontSize: '12px', color: 'var(--gray-500)' }}>{filteredSessions.length} registros</span>
+                <span style={{ fontSize: '12px', color: 'var(--gray-500)', fontWeight: 600 }}>{filteredSessions.length} registros</span>
               </div>
               <div className="card">
                 <div style={{ overflowX: 'auto' }}>
                   <table className="data-table">
-                    <thead><tr><th>Fecha</th><th>Acción</th><th>Medio</th><th>Mentor</th><th>Investigador</th><th>Categoría</th><th>Facultad</th><th>Grupo</th><th>Metrik</th><th>Observaciones</th></tr></thead>
+                    <thead>
+                      <tr>
+                        <th>Fecha</th>
+                        <th>Acción / Estado</th>
+                        <th>Medio</th>
+                        <th>Mentor</th>
+                        <th>Investigador</th>
+                        <th>Categoría</th>
+                        <th>Facultad</th>
+                        <th>Grupo</th>
+                        <th>Metrik</th>
+                        <th>Observaciones / Solicitud</th>
+                        <th style={{ textAlign: 'right' }}>Gestión</th>
+                      </tr>
+                    </thead>
                     <tbody>
-                      {paginatedSessions.map(s => (
-                        <tr key={s.id}>
-                          <td style={{ whiteSpace: 'nowrap', fontSize: '12px' }}>{s.session_date ? new Date(s.session_date + 'T12:00:00').toLocaleDateString('es-CO') : '—'}</td>
-                          <td><span style={{ padding: '2px 8px', borderRadius: '12px', fontSize: '10px', fontWeight: 600, background: `${ACTION_COLORS[s.action] || '#999'}20`, color: ACTION_COLORS[s.action] || '#999' }}>{s.action}</span></td>
-                          <td style={{ fontSize: '11px' }}>{s.contact_method || '—'}</td>
-                          <td style={{ fontSize: '12px', fontWeight: 500 }}>{s.mentor_name}</td>
-                          <td style={{ fontSize: '12px' }}>{s.researcher_name || '—'}</td>
-                          <td style={{ fontSize: '11px', color: 'var(--gray-500)' }}>{s.researcher_category || '—'}</td>
-                          <td style={{ fontSize: '11px', color: 'var(--gray-500)' }}>{s.researcher_faculty ? normalizeUnisimonFaculty(s.researcher_faculty, s.researcher_program, { fallback: s.researcher_faculty }) : '—'}</td>
-                          <td style={{ fontSize: '11px', color: 'var(--gray-500)' }}>{s.group_name || '—'}</td>
-                          <td><span style={{ padding: '2px 6px', borderRadius: '10px', fontSize: '9px', fontWeight: 600, background: `${PLATFORM_COLORS[s.platform_status || ''] || '#ccc'}20`, color: PLATFORM_COLORS[s.platform_status || ''] || '#999' }}>{s.platform_status || '—'}</span></td>
-                          <td style={{ fontSize: '11px', color: 'var(--gray-500)', maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.observations || '—'}</td>
-                        </tr>
-                      ))}
+                      {paginatedSessions.map(s => {
+                        const isHighlighted = highlightedSessionId === s.id;
+                        const isPending = s.action === 'Mentoría agendada' || s.action === 'Invitación enviada';
+                        return (
+                          <tr
+                            key={s.id}
+                            onClick={() => openSessionDetail(s)}
+                            style={{
+                              cursor: 'pointer',
+                              background: isHighlighted ? '#ECFDF5' : undefined,
+                              transition: 'background 0.2s',
+                            }}
+                          >
+                            <td style={{ whiteSpace: 'nowrap', fontSize: '12px' }}>{s.session_date ? new Date(s.session_date + 'T12:00:00').toLocaleDateString('es-CO') : '—'}</td>
+                            <td>
+                              <span style={{ padding: '3px 9px', borderRadius: '12px', fontSize: '10.5px', fontWeight: 700, background: `${ACTION_COLORS[s.action] || '#999'}20`, color: ACTION_COLORS[s.action] || '#999', whiteSpace: 'nowrap' }}>
+                                {s.action}
+                              </span>
+                            </td>
+                            <td style={{ fontSize: '11px' }}>{s.contact_method || '—'}</td>
+                            <td style={{ fontSize: '12px', fontWeight: 600 }}>{s.mentor_name}</td>
+                            <td style={{ fontSize: '12px', fontWeight: 600 }}>{s.researcher_name || '—'}</td>
+                            <td style={{ fontSize: '11px', color: 'var(--gray-500)' }}>{s.researcher_category || '—'}</td>
+                            <td style={{ fontSize: '11px', color: 'var(--gray-500)' }}>{s.researcher_faculty ? normalizeUnisimonFaculty(s.researcher_faculty, s.researcher_program, { fallback: s.researcher_faculty }) : '—'}</td>
+                            <td style={{ fontSize: '11px', color: 'var(--gray-500)' }}>{s.group_name || '—'}</td>
+                            <td><span style={{ padding: '2px 6px', borderRadius: '10px', fontSize: '9.5px', fontWeight: 700, background: `${PLATFORM_COLORS[s.platform_status || ''] || '#ccc'}20`, color: PLATFORM_COLORS[s.platform_status || ''] || '#999' }}>{s.platform_status || '—'}</span></td>
+                            <td style={{ fontSize: '11.5px', color: 'var(--gray-600)', maxWidth: '210px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={s.observations || ''}>
+                              {s.observations || '—'}
+                            </td>
+                            <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }} onClick={(e) => e.stopPropagation()}>
+                              <button
+                                type="button"
+                                onClick={() => openSessionDetail(s)}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '5px',
+                                  padding: '5px 10px',
+                                  borderRadius: '8px',
+                                  border: isPending && !readOnly ? '1px solid #A7F3D0' : '1px solid #CBD5E1',
+                                  background: isPending && !readOnly ? '#ECFDF5' : 'white',
+                                  color: isPending && !readOnly ? '#065F46' : '#334155',
+                                  fontSize: '11.5px',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {isPending && !readOnly ? (
+                                  <>
+                                    <CheckCircle2 size={13} /> Atender / Completar
+                                  </>
+                                ) : (
+                                  <>
+                                    <Eye size={13} /> {readOnly ? 'Ver detalle' : 'Gestionar'}
+                                  </>
+                                )}
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -975,6 +1219,281 @@ export default function MentoriasPage() {
           )}
         </>
       )}
+
+      {/* ==================== MODAL DETALLE Y GESTIÓN DEL ENCARGO DE MENTORÍA ==================== */}
+      {selectedSession && (() => {
+        const parsedReq = parseDocenteRequestObservations(selectedSession.observations);
+        const isNotCompleted = selectedSession.action !== 'Mentoría completada';
+        return (
+          <div
+            style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.55)', zIndex: 1050, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}
+            onClick={() => setSelectedSession(null)}
+          >
+            <div
+              className="card"
+              style={{ width: '100%', maxWidth: '680px', maxHeight: '90vh', overflowY: 'auto', padding: '26px' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', marginBottom: '16px' }}>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', flexWrap: 'wrap' }}>
+                    <span
+                      style={{
+                        padding: '4px 10px',
+                        borderRadius: '999px',
+                        fontSize: '11.5px',
+                        fontWeight: 800,
+                        background: `${ACTION_COLORS[selectedSession.action] || '#64748B'}20`,
+                        color: ACTION_COLORS[selectedSession.action] || '#334155',
+                      }}
+                    >
+                      {selectedSession.action}
+                    </span>
+                    <span style={{ fontSize: '12px', color: '#64748B', fontWeight: 600 }}>
+                      Fecha: {selectedSession.session_date ? new Date(selectedSession.session_date + 'T12:00:00').toLocaleDateString('es-CO') : '—'} · Medio: {selectedSession.contact_method || 'Por definir'}
+                    </span>
+                  </div>
+                  <h2 style={{ fontSize: '18.5px', fontWeight: 800, margin: 0, color: '#0F172A' }}>
+                    Detalle del Encargo de Mentoría
+                  </h2>
+                </div>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSelectedSession(null)}>
+                  <X size={18} />
+                </button>
+              </div>
+
+              {/* Resumen del Investigador y Tema Solicitado */}
+              <div
+                style={{
+                  background: '#F8FAFC',
+                  border: '1px solid #E2E8F0',
+                  borderRadius: '12px',
+                  padding: '14px 16px',
+                  marginBottom: '16px',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+                  gap: '10px',
+                  fontSize: '12.5px',
+                }}
+              >
+                <div>
+                  <span style={{ color: '#64748B', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', display: 'block' }}>Investigador Solicitante</span>
+                  <strong style={{ color: '#0F172A', fontSize: '13.5px' }}>{selectedSession.researcher_name || '—'}</strong>
+                  {selectedSession.researcher_email && (
+                    <div style={{ color: '#0369A1', fontSize: '11.5px' }}>{selectedSession.researcher_email}</div>
+                  )}
+                </div>
+                <div>
+                  <span style={{ color: '#64748B', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', display: 'block' }}>Facultad / Categoría</span>
+                  <strong style={{ color: '#0F172A' }}>
+                    {selectedSession.researcher_faculty
+                      ? normalizeUnisimonFaculty(selectedSession.researcher_faculty, selectedSession.researcher_program, { fallback: selectedSession.researcher_faculty })
+                      : '—'}
+                  </strong>
+                  <div style={{ color: '#64748B', fontSize: '11.5px' }}>{selectedSession.researcher_category || 'Docente Investigador'}</div>
+                </div>
+                <div>
+                  <span style={{ color: '#64748B', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', display: 'block' }}>Grupo Scienti</span>
+                  <strong style={{ color: '#0F172A' }}>{selectedSession.group_name || 'Sin grupo registrado'}</strong>
+                  {selectedSession.group_code && <div style={{ color: '#64748B', fontSize: '11px', fontFamily: 'monospace' }}>{selectedSession.group_code}</div>}
+                </div>
+                <div>
+                  <span style={{ color: '#64748B', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', display: 'block' }}>Mentor Asignado</span>
+                  <strong style={{ color: '#09843B' }}>{selectedSession.mentor_name}</strong>
+                </div>
+              </div>
+
+              {parsedReq.isDocenteRequest ? (
+                <div
+                  style={{
+                    background: '#FFFBEB',
+                    border: '1px solid #FDE68A',
+                    borderRadius: '12px',
+                    padding: '14px 16px',
+                    marginBottom: '16px',
+                  }}
+                >
+                  <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#92400E', textTransform: 'uppercase', marginBottom: '4px' }}>
+                    📌 Solicitud Radicada por el Docente desde Mi Panel 360°
+                  </div>
+                  <div style={{ fontSize: '14px', fontWeight: 800, color: '#78350F', marginBottom: parsedReq.researcherNotes ? '6px' : 0 }}>
+                    Tema requerido: {parsedReq.topic}
+                  </div>
+                  {parsedReq.researcherNotes && (
+                    <div style={{ fontSize: '13px', color: '#92400E', lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
+                      <strong>Notas del investigador:</strong> {parsedReq.researcherNotes}
+                    </div>
+                  )}
+                </div>
+              ) : selectedSession.observations ? (
+                <div
+                  style={{
+                    background: '#F1F5F9',
+                    border: '1px solid #CBD5E1',
+                    borderRadius: '12px',
+                    padding: '12px 14px',
+                    marginBottom: '16px',
+                    fontSize: '12.5px',
+                    color: '#334155',
+                    whiteSpace: 'pre-wrap',
+                  }}
+                >
+                  <strong>Observaciones registradas:</strong> {selectedSession.observations}
+                </div>
+              ) : null}
+
+              {!readOnly ? (
+                <>
+                  {isNotCompleted && (
+                    <div
+                      style={{
+                        background: '#ECFDF5',
+                        border: '1px solid #A7F3D0',
+                        borderRadius: '12px',
+                        padding: '14px 16px',
+                        marginBottom: '16px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '12px',
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#065F46' }}>
+                          ¿Ya realizaste esta sesión de acompañamiento?
+                        </div>
+                        <div style={{ fontSize: '12px', color: '#047857' }}>
+                          Registra tu bitácora abajo (opcional) y márcala como <strong>Mentoría completada</strong> en 1 clic.
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={savingEdit}
+                        onClick={() => handleSaveSessionEdit('Mentoría completada')}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '9px 16px',
+                          borderRadius: '10px',
+                          border: 'none',
+                          background: '#09843B',
+                          color: 'white',
+                          fontSize: '13px',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                          boxShadow: '0 4px 12px rgba(9,132,59,0.25)',
+                        }}
+                      >
+                        <CheckCircle2 size={16} />
+                        {savingEdit ? 'Guardando...' : 'Marcar como Mentoría completada'}
+                      </button>
+                    </div>
+                  )}
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                    <div>
+                      <label style={{ fontSize: '12px', fontWeight: 700, marginBottom: '4px', display: 'block' }}>Estado / Acción *</label>
+                      <select
+                        value={editForm.action}
+                        onChange={(e) => setEditForm({ ...editForm, action: e.target.value })}
+                        style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid var(--gray-300)', fontSize: '13px', fontWeight: 600 }}
+                      >
+                        {ACTIONS.map((a) => (
+                          <option key={a} value={a}>{a}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ fontSize: '12px', fontWeight: 700, marginBottom: '4px', display: 'block' }}>Fecha de la sesión *</label>
+                      <input
+                        type="date"
+                        value={editForm.session_date}
+                        onChange={(e) => setEditForm({ ...editForm, session_date: e.target.value })}
+                        style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid var(--gray-300)', fontSize: '13px' }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: '12px', fontWeight: 700, marginBottom: '4px', display: 'block' }}>Medio efectivo</label>
+                      <select
+                        value={editForm.contact_method}
+                        onChange={(e) => setEditForm({ ...editForm, contact_method: e.target.value })}
+                        style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid var(--gray-300)', fontSize: '13px' }}
+                      >
+                        <option value="">Seleccionar...</option>
+                        {CONTACT_METHODS.map((c) => (
+                          <option key={c} value={c}>{c}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ fontSize: '12px', fontWeight: 700, marginBottom: '4px', display: 'block' }}>Registro en Plataforma Metri-K</label>
+                      <select
+                        value={editForm.platform_status}
+                        onChange={(e) => setEditForm({ ...editForm, platform_status: e.target.value })}
+                        style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid var(--gray-300)', fontSize: '13px' }}
+                      >
+                        {PLATFORM_STATUSES.map((s) => (
+                          <option key={s} value={s}>{s}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div style={{ gridColumn: '1 / -1' }}>
+                      <label style={{ fontSize: '12px', fontWeight: 700, marginBottom: '4px', display: 'block' }}>Mentor Responsable</label>
+                      <select
+                        value={editForm.mentor_name}
+                        onChange={(e) => setEditForm({ ...editForm, mentor_name: e.target.value })}
+                        style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid var(--gray-300)', fontSize: '13px' }}
+                      >
+                        {Array.from(new Set([...mentorNames, editForm.mentor_name].filter(Boolean))).map((n) => (
+                          <option key={n} value={n}>{n}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div style={{ gridColumn: '1 / -1' }}>
+                      <label style={{ fontSize: '12px', fontWeight: 700, marginBottom: '4px', display: 'block' }}>
+                        {parsedReq.isDocenteRequest ? 'Bitácora / Compromisos / Acta del Mentor' : 'Observaciones de la sesión'}
+                      </label>
+                      <textarea
+                        rows={3}
+                        placeholder="Ej: Se revisó selección de revista Q1 en Scopus, estructura IMRyD y actualización de perfil en Metri-K..."
+                        value={parsedReq.isDocenteRequest ? editForm.mentor_notes : editForm.raw_observations}
+                        onChange={(e) =>
+                          parsedReq.isDocenteRequest
+                            ? setEditForm({ ...editForm, mentor_notes: e.target.value })
+                            : setEditForm({ ...editForm, raw_observations: e.target.value })
+                        }
+                        style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--gray-300)', fontSize: '13px', resize: 'vertical' }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end gap-2" style={{ marginTop: '18px' }}>
+                    <button type="button" className="btn btn-secondary" onClick={() => setSelectedSession(null)}>
+                      Cerrar
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={savingEdit}
+                      onClick={() => handleSaveSessionEdit()}
+                    >
+                      {savingEdit ? 'Guardando...' : 'Guardar Cambios'}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="flex justify-end" style={{ marginTop: '12px' }}>
+                  <button type="button" className="btn btn-secondary" onClick={() => setSelectedSession(null)}>
+                    Cerrar
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ==================== MODAL ==================== */}
       {showForm && (

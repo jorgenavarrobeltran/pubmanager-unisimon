@@ -202,8 +202,8 @@ export async function POST(req: NextRequest) {
         severity: 'info',
         title: `🤝 Nueva Solicitud de Mentoría — ${researcherName}`,
         message: `${researcherName} (${faculty}) agendó mentoría sobre "${topic}" para el ${preferredDate}.`,
-        actionUrl: '/mentorias',
-        entityCode: `MEN-${preferredDate}`,
+        actionUrl: `/mentorias?tab=registro&sessionId=${encodeURIComponent(inserted.id)}`,
+        entityCode: `MEN-${String(inserted.id).slice(0, 8).toUpperCase()}`,
         actorName: researcherName,
         actorEmail: researcherEmail,
       });

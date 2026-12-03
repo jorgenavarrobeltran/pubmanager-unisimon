@@ -278,7 +278,7 @@ export async function POST(request: NextRequest) {
   const store = await loadArticlesStore();
   const now = new Date().toISOString();
 
-  const canPublicationsEdit = ['admin', 'editor_libros', 'editor_revista', 'asistente'].includes(caller.role);
+  const canPublicationsEdit = ['admin', 'editor_libros', 'editor_revista', 'admin_ojs', 'asistente'].includes(caller.role);
   const canProjectsEdit = ['admin', 'coord_proyectos'].includes(caller.role);
 
   // Case B0: Crear internamente una nueva Solicitud de Similitud (crea el expediente ART-YYYY-XXXX + activa Similitud intento 1)
