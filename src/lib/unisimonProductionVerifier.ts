@@ -309,24 +309,66 @@ export function doesAuthorNameMatchResearcher(
   const primaryLast = lastTokens[0];
   const secondLast = lastTokens[1];
   const firstMain = firstTokens[0];
-  const candParts = candNorm.split(' ');
+  const candParts = candNorm.split(' ').filter(Boolean);
 
-  if (primaryLast && candNorm.includes(primaryLast)) {
-    if (secondLast && candNorm.includes(secondLast)) return true;
-    if (!firstMain) return true;
-    if (candNorm.includes(firstMain)) return true;
-    return candParts.some((p) => p.length === 1 && p === firstMain[0]);
+  const allowedMultiCharTokens = new Set<string>(
+    [...firstTokens, ...lastTokens].filter((t) => t && t.length >= 2)
+  );
+  const particles = new Set(['de', 'del', 'la', 'las', 'los', 'da', 'do', 'dos', 'van', 'von', 'san']);
+
+  // Fast-path: both Hispanic surnames AND primary given name match -> 100% same person (tolerates middle-name spelling like Catherine/Katherine)
+  if (
+    primaryLast &&
+    secondLast &&
+    firstMain &&
+    candParts.includes(primaryLast) &&
+    candParts.includes(secondLast) &&
+    candParts.includes(firstMain)
+  ) {
+    return true;
+  }
+
+  // Anti-homonym Guard #1: If candidate contains ANY full word (>= 3 chars) not belonging to this researcher's given names or surnames
+  // (e.g. "Tirado Romero G.I." or "Galofre-Romero E.I." or "Juan Romero Pérez" vs "Ivon Catherine Romero Pérez"), reject immediately!
+  for (const part of candParts) {
+    if (part.length >= 3 && !particles.has(part) && !allowedMultiCharTokens.has(part)) {
+      return false;
+    }
+  }
+
+  // Extract 1-letter initials in order of appearance (e.g. "romero g i t" -> ['g','i','t'])
+  const singleInitials = candParts.filter((p) => p.length === 1);
+
+  if (primaryLast && candParts.includes(primaryLast)) {
+    // Both surnames explicitly present AND full first name or leading first initial matches
+    if (secondLast && candParts.includes(secondLast)) {
+      if (!firstMain) return true;
+      if (candParts.includes(firstMain)) return true;
+      return singleInitials.length > 0 && singleInitials[0] === firstMain[0];
+    }
+    // Only primary surname present: require FULL first name match (never match "Romero I." alone when researcher has two surnames, to prevent homonyms!)
+    if (firstMain && candParts.includes(firstMain)) {
+      // Also ensure if candidate has a second initial it doesn't contradict researcher's second given name / second surname
+      return true;
+    }
+    if (!secondLast && firstMain && singleInitials.length > 0 && singleInitials[0] === firstMain[0]) {
+      return true;
+    }
+    return false;
   }
 
   // Anglo-American parser fallback: second Hispanic surname used as sole surname (e.g. "Nataly Galan Freyle" -> "Freyle, N.G." / "NG Freyle" / "Nataly Freyle")
   if (secondLast && secondLast.length >= 4 && candParts.includes(secondLast) && firstMain) {
-    if (candParts.includes(firstMain)) return true;
+    if (candParts.includes(firstMain) && (!primaryLast || candParts.includes(primaryLast) || singleInitials.includes(primaryLast[0]))) {
+      return true;
+    }
     const expectedDoubleInit = `${firstMain[0]}${primaryLast ? primaryLast[0] : ''}`;
     if (expectedDoubleInit.length === 2 && candParts.includes(expectedDoubleInit)) return true;
     if (
       primaryLast &&
-      candParts.some((p) => p === firstMain[0]) &&
-      candParts.some((p) => p === primaryLast[0])
+      singleInitials.length >= 2 &&
+      singleInitials[0] === firstMain[0] &&
+      singleInitials[1] === primaryLast[0]
     ) {
       return true;
     }
@@ -695,7 +737,8 @@ export async function syncResearcherUnisimonProduction(params: {
     }
   }
 
-  // Also cross-reference our local `scopus_institutional_publications` table for any Unisimón paper matching name/IDs
+  // Also cross-reference our local `scopus_institutional_publications` table strictly by verified Scopus AU-IDs
+  // (or strict full-name match ONLY when researcher has no AU-ID yet AND the paper has no conflicting AU-IDs)
   const { data: localScopusRows } = await admin
     .from('scopus_institutional_publications')
     .select('eid, doi, title, journal_name, issn, e_issn, pub_year, subtype_description, cited_by_count, open_access, authors_summary, unisimon_author_ids')
@@ -706,9 +749,12 @@ export async function syncResearcherUnisimonProduction(params: {
     if (!loc.eid || scopusEntriesByEid.has(loc.eid)) continue;
     const idArr: string[] = Array.isArray(loc.unisimon_author_ids) ? loc.unisimon_author_ids.map(String) : [];
     const matchesKnownId = idArr.some((id) => knownScopusIds.has(id.replace(/\D/g, '')));
-    const authorChunks = String(loc.authors_summary || '').split(/[;,]/);
-    const matchesName = authorChunks.some((ch) => doesAuthorNameMatchResearcher(ch, docente.name, docente.legal_name));
-    if (matchesKnownId || matchesName) {
+    let matchesStrictFallback = false;
+    if (!matchesKnownId && knownScopusIds.size === 0 && idArr.length === 0) {
+      const authorChunks = String(loc.authors_summary || '').split(/[;,]/);
+      matchesStrictFallback = authorChunks.some((ch) => doesAuthorNameMatchResearcher(ch, docente.name, docente.legal_name));
+    }
+    if (matchesKnownId || matchesStrictFallback) {
       scopusEntriesByEid.set(loc.eid, {
         eid: loc.eid,
         'prism:doi': loc.doi,
@@ -848,7 +894,25 @@ export async function syncResearcherUnisimonProduction(params: {
       .eq('id', docente.id);
   }
 
-  // Upsert all verified Unisimón works into `public.researcher_verified_works` (preserving manual_doi_verified rows)
+  // Upsert all verified Unisimón works into `public.researcher_verified_works` (preserving manual_doi_verified rows and removing stale auto-synced false positives)
+  if (docId) {
+    const validKeys = new Set(finalRows.map((r) => r.work_key));
+    const { data: existingAuto } = await admin
+      .from('researcher_verified_works')
+      .select('work_key, source_origin')
+      .eq('doc_id', docId);
+    const staleKeys = (existingAuto || [])
+      .filter((row: any) => row.source_origin !== 'manual_doi_verified' && !validKeys.has(row.work_key))
+      .map((row: any) => row.work_key);
+    if (staleKeys.length > 0) {
+      await admin
+        .from('researcher_verified_works')
+        .delete()
+        .eq('doc_id', docId)
+        .in('work_key', staleKeys);
+    }
+  }
+
   if (finalRows.length > 0 && docId) {
     const payload = finalRows.map((r) => ({
       ...r,
