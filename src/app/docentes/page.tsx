@@ -221,7 +221,7 @@ export default function Docentes360Page() {
   const [selectedFaculty, setSelectedFaculty] = useState('all');
   const [selectedCampus, setSelectedCampus] = useState('all');
   const [selectedService, setSelectedService] = useState('con_actividad');
-  const [sortBy, setSortBy] = useState<'inversion' | 'apc' | 'libros' | 'traducciones' | 'citas' | 'nombre'>('inversion');
+  const [sortBy, setSortBy] = useState<'inversion' | 'h_index' | 'apc' | 'libros' | 'traducciones' | 'citas' | 'nombre'>('inversion');
   const [currentPage, setCurrentPage] = useState(1);
 
   // Selected Docente 360 Modal
@@ -289,6 +289,7 @@ export default function Docentes360Page() {
       if (selectedService === 'certificados' && (d.certificados?.count || 0) === 0) return false;
       if (selectedService === 'jornadas' && (d.jornadas?.count || 0) === 0) return false;
       if (selectedService === 'similitud' && (d.similitud?.count || 0) === 0) return false;
+      if (selectedService === 'con_h_index' && (d.authorMetrics?.hIndexScopus || d.authorMetrics?.hIndexUnisimon || 0) <= 0) return false;
 
       if (qTokens.length > 0) {
         const hay = normText([
@@ -313,10 +314,15 @@ export default function Docentes360Page() {
       if (sortBy === 'inversion') {
         return (b.totals?.investmentCOP || 0) - (a.totals?.investmentCOP || 0) || (b.totals?.totalProducts || 0) - (a.totals?.totalProducts || 0);
       }
+      if (sortBy === 'h_index') {
+        const ha = a.authorMetrics?.hIndexScopus ?? a.authorMetrics?.hIndexUnisimon ?? 0;
+        const hb = b.authorMetrics?.hIndexScopus ?? b.authorMetrics?.hIndexUnisimon ?? 0;
+        return hb - ha || (b.authorMetrics?.scopusCitationsTotal || 0) - (a.authorMetrics?.scopusCitationsTotal || 0);
+      }
       if (sortBy === 'apc') return (b.apc?.count || 0) - (a.apc?.count || 0) || (b.totals?.apcCOP || 0) - (a.totals?.apcCOP || 0);
       if (sortBy === 'libros') return (b.books?.count || 0) - (a.books?.count || 0);
       if (sortBy === 'traducciones') return (b.translations?.count || 0) - (a.translations?.count || 0) || (b.totals?.translationsCOP || 0) - (a.totals?.translationsCOP || 0);
-      if (sortBy === 'citas') return (b.apc?.citations || 0) - (a.apc?.citations || 0);
+      if (sortBy === 'citas') return (b.authorMetrics?.scopusCitationsTotal || b.apc?.citations || 0) - (a.authorMetrics?.scopusCitationsTotal || a.apc?.citations || 0);
       return String(a.name || '').localeCompare(String(b.name || ''), 'es');
     });
   }, [yearScopedDocentes, searchTerm, selectedFaculty, selectedCampus, selectedService, sortBy]);
@@ -783,6 +789,7 @@ export default function Docentes360Page() {
               <option value="certificados">Con Certificados Minciencias</option>
               <option value="jornadas">Con Jornadas Capacitación</option>
               <option value="similitud">Con Revisión Compilatio</option>
+              <option value="con_h_index">Con Índice h Scopus (&gt; 0)</option>
             </select>
 
             <select
@@ -791,6 +798,7 @@ export default function Docentes360Page() {
               style={{ padding: '8px 12px', borderRadius: '10px', border: '1px solid var(--gray-300)', fontSize: '13px', background: 'white' }}
             >
               <option value="inversion">Ordenar: Mayor Inversión COP</option>
+              <option value="h_index">Ordenar: Mayor Índice h Scopus</option>
               <option value="apc">Ordenar: Más Artículos APC</option>
               <option value="libros">Ordenar: Más Libros Unisimón</option>
               <option value="traducciones">Ordenar: Más Traducciones</option>
@@ -807,6 +815,7 @@ export default function Docentes360Page() {
                   <th style={{ padding: '13px 14px', width: '48px' }}>#</th>
                   <th style={{ padding: '13px 14px' }}>Docente / Identificadores</th>
                   <th style={{ padding: '13px 14px' }}>Facultad / Sede</th>
+                  <th style={{ padding: '13px 14px', textAlign: 'center' }}>Impacto / Índice h</th>
                   <th style={{ padding: '13px 14px', textAlign: 'center' }}>Artículos APC / Scopus</th>
                   <th style={{ padding: '13px 14px', textAlign: 'center' }}>Traducciones</th>
                   <th style={{ padding: '13px 14px', textAlign: 'center' }}>Libros USB</th>
@@ -818,7 +827,7 @@ export default function Docentes360Page() {
               <tbody>
                 {paginatedDocentes.length === 0 ? (
                   <tr>
-                    <td colSpan={9} style={{ padding: '42px', textAlign: 'center', color: 'var(--gray-400)' }}>
+                    <td colSpan={10} style={{ padding: '42px', textAlign: 'center', color: 'var(--gray-400)' }}>
                       No se encontraron docentes con los criterios seleccionados.
                     </td>
                   </tr>
@@ -865,6 +874,31 @@ export default function Docentes360Page() {
                           <div style={{ fontSize: '11px', color: 'var(--gray-500)' }}>
                             {d.campus}{d.groupName ? ` • ${d.groupName.slice(0, 32)}${d.groupName.length > 32 ? '…' : ''}` : ''}
                           </div>
+                        </td>
+                        <td style={{ padding: '13px 14px', textAlign: 'center' }}>
+                          {(d.authorMetrics?.hIndexScopus != null || (d.authorMetrics?.unisimonDocsTotal || 0) > 0) ? (
+                            <div>
+                              <span
+                                style={{
+                                  background: '#E0F2FE',
+                                  color: '#0369A1',
+                                  fontWeight: 800,
+                                  padding: '2px 8px',
+                                  borderRadius: '10px',
+                                  fontSize: '12px',
+                                  whiteSpace: 'nowrap',
+                                }}
+                                title={`Índice h Scopus: ${d.authorMetrics?.hIndexScopus ?? d.authorMetrics?.hIndexUnisimon ?? 0} | Índice h Unisimón: ${d.authorMetrics?.hIndexUnisimon ?? 0} | i10 Unisimón: ${d.authorMetrics?.i10IndexUnisimon ?? 0}`}
+                              >
+                                h = {d.authorMetrics?.hIndexScopus ?? d.authorMetrics?.hIndexUnisimon ?? 0}
+                              </span>
+                              <div style={{ fontSize: '10.5px', color: 'var(--gray-500)', marginTop: '2px', whiteSpace: 'nowrap' }}>
+                                h USB: {d.authorMetrics?.hIndexUnisimon ?? 0} • {(d.authorMetrics?.scopusCitationsTotal || 0).toLocaleString('es-CO')} citas
+                              </div>
+                            </div>
+                          ) : (
+                            <span style={{ color: 'var(--gray-300)' }}>—</span>
+                          )}
                         </td>
                         <td style={{ padding: '13px 14px', textAlign: 'center' }}>
                           {d.apc?.count > 0 ? (
@@ -1277,6 +1311,57 @@ export default function Docentes360Page() {
                 )}
               </div>
             </div>
+
+            {/* Author Bibliometric Impact Banner inside Modal */}
+            {(selectedDocente.authorMetrics && (selectedDocente.authorMetrics.hIndexScopus != null || selectedDocente.authorMetrics.unisimonDocsTotal > 0)) && (
+              <div
+                style={{
+                  background: 'linear-gradient(135deg, #F0F9FF 0%, #FFFFFF 60%, #ECFDF5 100%)',
+                  border: '1px solid #BAE6FD',
+                  borderRadius: '14px',
+                  padding: '12px 16px',
+                  marginBottom: '14px',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+                  gap: '10px',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#0369A1', textTransform: 'uppercase' }}>Índice h Oficial Scopus</div>
+                  <div style={{ fontSize: '20px', fontWeight: 900, color: '#0F172A' }}>
+                    {selectedDocente.authorMetrics.hIndexScopus ?? selectedDocente.authorMetrics.hIndexUnisimon}
+                    <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#09843B', marginLeft: '6px' }}>
+                      (h USB: {selectedDocente.authorMetrics.hIndexUnisimon})
+                    </span>
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#065F46', textTransform: 'uppercase' }}>Índice i10 Unisimón</div>
+                  <div style={{ fontSize: '20px', fontWeight: 900, color: '#065F46' }}>
+                    {selectedDocente.authorMetrics.i10IndexUnisimon}
+                    <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#64748B', marginLeft: '5px' }}>
+                      obras ≥10 citas
+                    </span>
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#4338CA', textTransform: 'uppercase' }}>Citas Scopus & Media</div>
+                  <div style={{ fontSize: '18px', fontWeight: 900, color: '#3730A3' }}>
+                    {(selectedDocente.authorMetrics.scopusCitationsTotal || 0).toLocaleString('es-CO')} citas
+                    <span style={{ fontSize: '11px', fontWeight: 600, color: '#64748B', marginLeft: '6px' }}>
+                      ({selectedDocente.authorMetrics.citesPerDocUnisimon} c/art.)
+                    </span>
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#92400E', textTransform: 'uppercase' }}>Red & Trayectoria</div>
+                  <div style={{ fontSize: '15px', fontWeight: 800, color: '#B45309', marginTop: '2px' }}>
+                    {selectedDocente.authorMetrics.coauthorsCount ? `${selectedDocente.authorMetrics.coauthorsCount} coautores` : `${selectedDocente.authorMetrics.unisimonDocsTotal} art. USB`}
+                    {selectedDocente.authorMetrics.pubRange ? ` · ${selectedDocente.authorMetrics.pubRange}` : ''}
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Financial & Scientific Summary Cards */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '12px', marginBottom: '18px' }}>

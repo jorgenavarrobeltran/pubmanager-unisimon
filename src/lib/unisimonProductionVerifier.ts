@@ -12,6 +12,170 @@ export type VerifiedWorkCategory =
   | 'non_scopus_unisimon'
   | 'pending_affiliation_review';
 
+export interface AuthorImpactMetrics {
+  hIndexScopus: number | null;
+  hIndexUnisimon: number;
+  i10IndexUnisimon: number;
+  scopusDocsTotal: number | null;
+  scopusCitationsTotal: number | null;
+  unisimonDocsTotal: number;
+  unisimonCitationsTotal: number;
+  citesPerPaperUnisimon: number;
+  openAccessPctUnisimon: number;
+  scopusCoauthorsCount: number | null;
+  scopusPubRange: string | null;
+  hIndexOpenAlex: number | null;
+  i10IndexOpenAlex: number | null;
+  citedness2yr: number | null;
+  syncedAt: string | null;
+}
+
+export function computeBibliometricIndices(citationCounts: number[]): { hIndex: number; i10Index: number } {
+  const sorted = citationCounts.map((c) => Math.max(0, Number(c) || 0)).sort((a, b) => b - a);
+  let h = 0;
+  for (let i = 0; i < sorted.length; i++) {
+    if (sorted[i] >= i + 1) h = i + 1;
+    else break;
+  }
+  const i10 = sorted.filter((c) => c >= 10).length;
+  return { hIndex: h, i10Index: i10 };
+}
+
+export async function fetchAndPersistAuthorImpactMetrics(params: {
+  admin: SupabaseClient;
+  researcherId: string;
+  scopusIds: string[];
+  openalexIds: string[];
+  unisimonScopusCitationsList?: number[];
+}): Promise<{
+  hIndexScopus: number | null;
+  scopusDocsTotal: number | null;
+  scopusCitationsTotal: number | null;
+  scopusCoauthorsCount: number | null;
+  scopusPubRange: string | null;
+  hIndexOpenAlex: number | null;
+  i10IndexOpenAlex: number | null;
+  citedness2yr: number | null;
+}> {
+  const { admin, researcherId, scopusIds, openalexIds, unisimonScopusCitationsList } = params;
+  let hIndexScopus: number | null = null;
+  let scopusDocsTotal: number | null = null;
+  let scopusCitationsTotal: number | null = null;
+  let scopusCoauthorsCount: number | null = null;
+  let scopusPubRange: string | null = null;
+
+  const cleanScopusIds = Array.from(new Set(scopusIds.map((s) => String(s || '').replace(/\D/g, '')).filter((s) => s.length >= 6)));
+  if (cleanScopusIds.length > 0) {
+    const res = await elsevierFetchJson(
+      `https://api.elsevier.com/content/author/author_id/${cleanScopusIds.slice(0, 10).join(',')}?view=ENHANCED`
+    );
+    if (res.ok) {
+      const rawArr =
+        res.data?.['author-retrieval-response-list']?.['author-retrieval-response'] ||
+        res.data?.['author-retrieval-response'] ||
+        [];
+      const arr = Array.isArray(rawArr) ? rawArr : [rawArr];
+      let sumDocs = 0;
+      let sumCites = 0;
+      let maxH = 0;
+      let maxCoauth = 0;
+      let minStart = 9999;
+      let maxEnd = 0;
+      let anyFound = false;
+
+      for (const a of arr) {
+        if (!a || a['@status'] === 'not_found') continue;
+        anyFound = true;
+        const h = parseInt(String(a['h-index'] ?? '0'), 10);
+        if (!isNaN(h) && h > maxH) maxH = h;
+        const co = parseInt(String(a['coauthor-count'] ?? '0'), 10);
+        if (!isNaN(co) && co > maxCoauth) maxCoauth = co;
+        sumDocs += parseInt(String(a.coredata?.['document-count'] ?? '0'), 10) || 0;
+        sumCites += parseInt(String(a.coredata?.['citation-count'] ?? '0'), 10) || 0;
+        const pr = a['author-profile']?.['publication-range'];
+        const st = parseInt(String(pr?.['@start'] ?? ''), 10);
+        const en = parseInt(String(pr?.['@end'] ?? ''), 10);
+        if (!isNaN(st) && st > 1950 && st < minStart) minStart = st;
+        if (!isNaN(en) && en > maxEnd) maxEnd = en;
+      }
+
+      if (anyFound) {
+        hIndexScopus = maxH;
+        scopusDocsTotal = sumDocs;
+        scopusCitationsTotal = sumCites;
+        scopusCoauthorsCount = maxCoauth || null;
+        scopusPubRange = minStart < 9999 && maxEnd > 0 ? (minStart === maxEnd ? `${maxEnd}` : `${minStart}–${maxEnd}`) : null;
+      }
+    }
+  }
+
+  let hIndexOpenAlex: number | null = null;
+  let i10IndexOpenAlex: number | null = null;
+  let citedness2yr: number | null = null;
+
+  const cleanOaIds = openalexIds.map((x) => String(x || '').split('/').pop() || '').filter((x) => /^A\d+$/.test(x));
+  if (cleanOaIds.length > 0) {
+    let maxOaH = 0;
+    let maxOaI10 = 0;
+    let maxCit2yr = 0;
+    let oaFound = false;
+    for (const oid of cleanOaIds.slice(0, 3)) {
+      const oa = await fetchJsonSafe(`https://api.openalex.org/authors/${oid}`, 6000);
+      const st = oa?.summary_stats;
+      if (st) {
+        oaFound = true;
+        if (Number(st.h_index || 0) > maxOaH) maxOaH = Number(st.h_index);
+        if (Number(st.i10_index || 0) > maxOaI10) maxOaI10 = Number(st.i10_index);
+        if (Number(st['2yr_mean_citedness'] || 0) > maxCit2yr) maxCit2yr = Number(st['2yr_mean_citedness']);
+      }
+    }
+    if (oaFound) {
+      hIndexOpenAlex = maxOaH;
+      i10IndexOpenAlex = maxOaI10;
+      citedness2yr = Number(maxCit2yr.toFixed(2));
+    }
+  }
+
+  const updatePayload: Record<string, any> = {
+    author_metrics_synced_at: new Date().toISOString(),
+  };
+
+  if (unisimonScopusCitationsList) {
+    const { hIndex, i10Index } = computeBibliometricIndices(unisimonScopusCitationsList);
+    updatePayload.h_index_unisimon = hIndex;
+    updatePayload.i10_index_unisimon = i10Index;
+    updatePayload.unisimon_docs_total = unisimonScopusCitationsList.length;
+    updatePayload.unisimon_citations_total = unisimonScopusCitationsList.reduce((s, c) => s + (Number(c) || 0), 0);
+    if (hIndexScopus != null && hIndex > hIndexScopus) {
+      hIndexScopus = hIndex;
+    }
+  }
+
+  if (hIndexScopus != null) updatePayload.h_index_scopus = hIndexScopus;
+  if (scopusDocsTotal != null) updatePayload.scopus_docs_total = scopusDocsTotal;
+  if (scopusCitationsTotal != null) updatePayload.scopus_citations_total = scopusCitationsTotal;
+  if (scopusCoauthorsCount != null) updatePayload.scopus_coauthors_count = scopusCoauthorsCount;
+  if (scopusPubRange != null) updatePayload.scopus_pub_range = scopusPubRange;
+  if (hIndexOpenAlex != null) updatePayload.h_index_openalex = hIndexOpenAlex;
+  if (i10IndexOpenAlex != null) updatePayload.i10_index_openalex = i10IndexOpenAlex;
+  if (citedness2yr != null) updatePayload.citedness_2yr = citedness2yr;
+
+  if (researcherId) {
+    await admin.from('researchers').update(updatePayload).eq('id', researcherId);
+  }
+
+  return {
+    hIndexScopus,
+    scopusDocsTotal,
+    scopusCitationsTotal,
+    scopusCoauthorsCount,
+    scopusPubRange,
+    hIndexOpenAlex,
+    i10IndexOpenAlex,
+    citedness2yr,
+  };
+}
+
 export interface UnifiedVerifiedWork {
   workKey: string;
   category: VerifiedWorkCategory;
@@ -706,6 +870,19 @@ export async function syncResearcherUnisimonProduction(params: {
         .in('doi', Array.from(scopusDois));
     }
   }
+
+  // Also fetch and persist live Author Impact Metrics (Elsevier h-index, coauthors, citations + OpenAlex i10 & 2yr citedness)
+  const unisimonScopusCites = finalRows
+    .filter((r) => r.category === 'scopus_unisimon')
+    .map((r) => Number(r.cited_by_count || 0));
+
+  await fetchAndPersistAuthorImpactMetrics({
+    admin,
+    researcherId: docente.id,
+    scopusIds: mergedScopusArr,
+    openalexIds: mergedOpenAlexArr,
+    unisimonScopusCitationsList: unisimonScopusCites,
+  }).catch(() => {});
 
   return {
     scopusIds: mergedScopusArr,

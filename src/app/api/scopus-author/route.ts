@@ -4,9 +4,12 @@ import { getArticlesServiceClient } from '@/lib/articlesCloudStore';
 import { cleanDigits } from '@/lib/docentesRelationalEngine';
 import { invalidateServerCache } from '@/lib/fastModuleCache';
 import {
+  computeBibliometricIndices,
+  fetchAndPersistAuthorImpactMetrics,
   normalizeTextPlain,
   syncResearcherUnisimonProduction,
   verifyAndIncludeWorkForResearcher,
+  type AuthorImpactMetrics,
   type UnifiedVerifiedWork,
 } from '@/lib/unisimonProductionVerifier';
 
@@ -27,13 +30,14 @@ async function resolveTargetDocente(reqUser: any, rawQueryId: string, admin: any
   const cleanTarget = String(effectiveTarget || '').trim().toLowerCase();
   const targetDigits = cleanDigits(cleanTarget);
 
+  const RES_SELECT =
+    'id, doc_id, name, legal_name, email, orcid, scopus_author_id, scopus_author_ids, openalex_author_ids, google_scholar_url, books_snapshot, h_index_scopus, h_index_unisimon, i10_index_unisimon, scopus_docs_total, scopus_citations_total, unisimon_docs_total, unisimon_citations_total, scopus_coauthors_count, scopus_pub_range, h_index_openalex, i10_index_openalex, citedness_2yr, author_metrics_synced_at';
+
   let docente: any = null;
   if (targetDigits) {
     const { data } = await admin
       .from('researchers')
-      .select(
-        'id, doc_id, name, legal_name, email, orcid, scopus_author_id, scopus_author_ids, openalex_author_ids, google_scholar_url, books_snapshot'
-      )
+      .select(RES_SELECT)
       .or(`doc_id.eq.${targetDigits},doc_id_alt.eq.${targetDigits}`)
       .limit(1)
       .maybeSingle();
@@ -42,9 +46,7 @@ async function resolveTargetDocente(reqUser: any, rawQueryId: string, admin: any
   if (!docente && cleanTarget.includes('@')) {
     const { data } = await admin
       .from('researchers')
-      .select(
-        'id, doc_id, name, legal_name, email, orcid, scopus_author_id, scopus_author_ids, openalex_author_ids, google_scholar_url, books_snapshot'
-      )
+      .select(RES_SELECT)
       .ilike('email', cleanTarget)
       .limit(1)
       .maybeSingle();
@@ -232,6 +234,55 @@ export async function GET(req: NextRequest) {
     );
 
     const totalCitations = scopusPublications.reduce((sum, p) => sum + (p.citedByCount || 0), 0);
+    const oaCount = scopusPublications.filter((p) => p.openAccess).length;
+    const { hIndex: hIndexUnisimon, i10Index: i10IndexUnisimon } = computeBibliometricIndices(
+      scopusPublications.map((p) => Number(p.citedByCount || 0))
+    );
+
+    const openalexIds: string[] = Array.isArray(docente.openalex_author_ids) ? docente.openalex_author_ids : [];
+
+    // Fetch live profile-level metrics (Elsevier h-index, coauthors, pubRange + OpenAlex 2yr citedness) if not yet populated
+    if (
+      (forceRefresh || !docente.author_metrics_synced_at) &&
+      (scopusIds.length > 0 || openalexIds.length > 0)
+    ) {
+      const liveM = await fetchAndPersistAuthorImpactMetrics({
+        admin,
+        researcherId: docente.id,
+        scopusIds,
+        openalexIds,
+        unisimonScopusCitationsList: scopusPublications.map((p) => Number(p.citedByCount || 0)),
+      }).catch(() => null);
+      if (liveM) {
+        if (liveM.hIndexScopus != null) docente.h_index_scopus = liveM.hIndexScopus;
+        if (liveM.scopusDocsTotal != null) docente.scopus_docs_total = liveM.scopusDocsTotal;
+        if (liveM.scopusCitationsTotal != null) docente.scopus_citations_total = liveM.scopusCitationsTotal;
+        if (liveM.scopusCoauthorsCount != null) docente.scopus_coauthors_count = liveM.scopusCoauthorsCount;
+        if (liveM.scopusPubRange != null) docente.scopus_pub_range = liveM.scopusPubRange;
+        if (liveM.hIndexOpenAlex != null) docente.h_index_openalex = liveM.hIndexOpenAlex;
+        if (liveM.i10IndexOpenAlex != null) docente.i10_index_openalex = liveM.i10IndexOpenAlex;
+        if (liveM.citedness2yr != null) docente.citedness_2yr = liveM.citedness2yr;
+        docente.author_metrics_synced_at = new Date().toISOString();
+      }
+    }
+
+    const authorMetrics: AuthorImpactMetrics = {
+      hIndexScopus: docente.h_index_scopus != null ? Math.max(Number(docente.h_index_scopus), hIndexUnisimon) : (scopusPublications.length > 0 ? hIndexUnisimon : null),
+      hIndexUnisimon,
+      i10IndexUnisimon,
+      scopusDocsTotal: docente.scopus_docs_total != null ? Number(docente.scopus_docs_total) : (scopusPublications.length || null),
+      scopusCitationsTotal: docente.scopus_citations_total != null ? Math.max(Number(docente.scopus_citations_total), totalCitations) : totalCitations,
+      unisimonDocsTotal: scopusPublications.length,
+      unisimonCitationsTotal: totalCitations,
+      citesPerPaperUnisimon: scopusPublications.length > 0 ? Number((totalCitations / scopusPublications.length).toFixed(1)) : 0,
+      openAccessPctUnisimon: scopusPublications.length > 0 ? Math.round((oaCount / scopusPublications.length) * 100) : 0,
+      scopusCoauthorsCount: docente.scopus_coauthors_count != null ? Number(docente.scopus_coauthors_count) : null,
+      scopusPubRange: docente.scopus_pub_range || null,
+      hIndexOpenAlex: docente.h_index_openalex != null ? Number(docente.h_index_openalex) : null,
+      i10IndexOpenAlex: docente.i10_index_openalex != null ? Number(docente.i10_index_openalex) : null,
+      citedness2yr: docente.citedness_2yr != null ? Number(docente.citedness_2yr) : null,
+      syncedAt: docente.author_metrics_synced_at || null,
+    };
 
     return NextResponse.json({
       found: true,
@@ -240,12 +291,13 @@ export async function GET(req: NextRequest) {
       scopusIds,
       hasMultipleScopusProfiles: scopusIds.length > 1,
       newlyDiscoveredScopusIds,
-      openalexIds: Array.isArray(docente.openalex_author_ids) ? docente.openalex_author_ids : [],
+      openalexIds,
       googleScholarUrl: docente.google_scholar_url || null,
       orcid: docente.orcid || null,
       syncedAt: latestSyncTs ? new Date(latestSyncTs).toISOString() : new Date().toISOString(),
       totalResults: scopusPublications.length,
       totalCitations,
+      authorMetrics,
       publications: scopusPublications,
       preprints,
       nonScopusWorks,

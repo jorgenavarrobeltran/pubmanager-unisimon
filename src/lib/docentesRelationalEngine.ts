@@ -201,11 +201,12 @@ async function computeDocentes360FromPgUncached(admin?: SupabaseClient) {
     certRows,
     jornadaRows,
     curationExclusions,
+    scopusInstPubs,
   ] = await Promise.all([
     fetchAllPgRows<any>(
       client,
       'researchers',
-      'id, doc_id, doc_id_alt, name, legal_name, email, faculty, program, campus, group_name, group_code, category_2024, orcid, scopus_author_id, scopus_author_ids, sources, books_snapshot'
+      'id, doc_id, doc_id_alt, name, legal_name, email, faculty, program, campus, group_name, group_code, category_2024, orcid, scopus_author_id, scopus_author_ids, sources, books_snapshot, h_index_scopus, h_index_unisimon, i10_index_unisimon, scopus_docs_total, scopus_citations_total, unisimon_docs_total, unisimon_citations_total, scopus_coauthors_count, scopus_pub_range, h_index_openalex, i10_index_openalex, citedness_2yr'
     ),
     fetchAllPgRows<any>(
       client,
@@ -247,7 +248,28 @@ async function computeDocentes360FromPgUncached(admin?: SupabaseClient) {
       'researcher_production_curation',
       'doc_id, item_kind, item_key, decision'
     ).catch(() => []),
+    fetchAllPgRows<any>(
+      client,
+      'scopus_institutional_publications',
+      'eid, cited_by_count, open_access, unisimon_author_ids'
+    ).catch(() => []),
   ]);
+
+  // Index institutional Scopus papers by Scopus AU-ID for instant fallback Unisimón H-index / i10-index
+  const instPubsByAuId = new Map<string, Array<{ eid: string; cites: number; oa: boolean }>>();
+  for (const sp of scopusInstPubs || []) {
+    const auids: string[] = Array.isArray(sp.unisimon_author_ids) ? sp.unisimon_author_ids : [];
+    for (const rawId of auids) {
+      const cleanId = String(rawId || '').replace(/\D/g, '');
+      if (!cleanId) continue;
+      if (!instPubsByAuId.has(cleanId)) instPubsByAuId.set(cleanId, []);
+      instPubsByAuId.get(cleanId)!.push({
+        eid: String(sp.eid || ''),
+        cites: Number(sp.cited_by_count || 0),
+        oa: Boolean(sp.open_access),
+      });
+    }
+  }
 
   const excludedBookKeysByDocId = new Map<string, Set<string>>();
   for (const cur of curationExclusions || []) {
@@ -420,6 +442,52 @@ async function computeDocentes360FromPgUncached(admin?: SupabaseClient) {
     sumTranslationsUSD += transUSD;
     sumBooksProRataCOP += booksProRataCOP;
 
+    // Compute live fallback Unisimón bibliometric indices across all known Scopus AU-IDs of this researcher
+    const allAuIds = Array.from(
+      new Set(
+        [
+          ...(Array.isArray(r.scopus_author_ids) ? r.scopus_author_ids : []),
+          r.scopus_author_id,
+        ]
+          .map((x) => String(x || '').replace(/\D/g, ''))
+          .filter(Boolean)
+      )
+    );
+    const uniqueInstByEid = new Map<string, { cites: number; oa: boolean }>();
+    for (const auid of allAuIds) {
+      for (const p of instPubsByAuId.get(auid) || []) {
+        if (p.eid) uniqueInstByEid.set(p.eid, { cites: p.cites, oa: p.oa });
+      }
+    }
+    const instCiteList = Array.from(uniqueInstByEid.values())
+      .map((x) => x.cites)
+      .sort((a, b) => b - a);
+    let calcHUsb = 0;
+    for (let i = 0; i < instCiteList.length; i++) {
+      if (instCiteList[i] >= i + 1) calcHUsb = i + 1;
+      else break;
+    }
+    const calcI10Usb = instCiteList.filter((c) => c >= 10).length;
+    const calcUsbDocs = instCiteList.length;
+    const calcUsbCites = instCiteList.reduce((s, c) => s + c, 0);
+
+    const hIndexUnisimon = r.h_index_unisimon != null ? Math.max(Number(r.h_index_unisimon), calcHUsb) : calcHUsb;
+    const i10IndexUnisimon = r.i10_index_unisimon != null ? Math.max(Number(r.i10_index_unisimon), calcI10Usb) : calcI10Usb;
+    const unisimonDocsTotal = r.unisimon_docs_total != null ? Math.max(Number(r.unisimon_docs_total), calcUsbDocs) : calcUsbDocs;
+    const unisimonCitationsTotal = r.unisimon_citations_total != null ? Math.max(Number(r.unisimon_citations_total), calcUsbCites) : calcUsbCites;
+    const hIndexScopus =
+      r.h_index_scopus != null
+        ? Math.max(Number(r.h_index_scopus), hIndexUnisimon)
+        : allAuIds.length > 0 && hIndexUnisimon > 0
+          ? hIndexUnisimon
+          : null;
+    const scopusDocsTotal =
+      r.scopus_docs_total != null ? Math.max(Number(r.scopus_docs_total), unisimonDocsTotal) : (unisimonDocsTotal || null);
+    const scopusCitationsTotal =
+      r.scopus_citations_total != null
+        ? Math.max(Number(r.scopus_citations_total), unisimonCitationsTotal, apcCitations)
+        : Math.max(unisimonCitationsTotal, apcCitations);
+
     return {
       id: r.doc_id || r.id,
       docId: r.doc_id || null,
@@ -435,8 +503,23 @@ async function computeDocentes360FromPgUncached(admin?: SupabaseClient) {
       groupCode: r.group_code || null,
       categoryMinciencias: r.category_2024 || null,
       orcid: r.orcid || null,
-      scopusAuthorId: r.scopus_author_id || null,
-      scopusAuthorIds: Array.isArray(r.scopus_author_ids) ? r.scopus_author_ids : [],
+      scopusAuthorId: r.scopus_author_id || allAuIds[0] || null,
+      scopusAuthorIds: allAuIds,
+      authorMetrics: {
+        hIndexScopus,
+        hIndexUnisimon,
+        i10IndexUnisimon,
+        scopusDocsTotal,
+        scopusCitationsTotal,
+        unisimonDocsTotal,
+        unisimonCitationsTotal,
+        citesPerDocUnisimon: unisimonDocsTotal > 0 ? Number((unisimonCitationsTotal / unisimonDocsTotal).toFixed(1)) : 0,
+        coauthorsCount: r.scopus_coauthors_count != null ? Number(r.scopus_coauthors_count) : null,
+        pubRange: r.scopus_pub_range || null,
+        hIndexOpenAlex: r.h_index_openalex != null ? Number(r.h_index_openalex) : null,
+        i10IndexOpenAlex: r.i10_index_openalex != null ? Number(r.i10_index_openalex) : null,
+        citedness2yr: r.citedness_2yr != null ? Number(r.citedness_2yr) : null,
+      },
       sources: Array.isArray(r.sources) && r.sources.length > 0 ? r.sources : ['researchers_pg'],
       apc: {
         count: myApc.length,

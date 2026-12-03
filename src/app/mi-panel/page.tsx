@@ -33,6 +33,7 @@ import {
   Download,
   Camera,
   Plus,
+  TrendingUp,
   XCircle,
   Sparkles,
 } from 'lucide-react';
@@ -87,6 +88,22 @@ function MiPanelInner() {
     googleScholarUrl?: string | null;
     orcid?: string | null;
     syncedAt?: string;
+    authorMetrics?: {
+      hIndexScopus: number | null;
+      hIndexUnisimon: number;
+      i10IndexUnisimon: number;
+      scopusDocsTotal: number | null;
+      scopusCitationsTotal: number | null;
+      unisimonDocsTotal: number;
+      unisimonCitationsTotal: number;
+      citesPerPaperUnisimon: number;
+      openAccessPctUnisimon: number;
+      scopusCoauthorsCount: number | null;
+      scopusPubRange: string | null;
+      hIndexOpenAlex: number | null;
+      i10IndexOpenAlex: number | null;
+      citedness2yr: number | null;
+    };
   } | null>(null);
   const [loadingScopus, setLoadingScopus] = useState(false);
   const [wizardModal, setWizardModal] = useState<{
@@ -993,6 +1010,105 @@ function MiPanelInner() {
                     ))}
                   </div>
                 </div>
+
+                {/* MÉTRICAS BIBLIOMÉTRICAS DE IMPACTO DEL AUTOR (SCOPUS + UNISIMÓN + OPENALEX) */}
+                {(scopusData?.authorMetrics && (scopusData.authorMetrics.hIndexScopus != null || scopusData.authorMetrics.unisimonDocsTotal > 0 || scopusData.authorMetrics.hIndexOpenAlex != null)) && (() => {
+                  const am = scopusData.authorMetrics!;
+                  return (
+                    <div
+                      className="card"
+                      style={{
+                        padding: '16px 20px',
+                        background: 'linear-gradient(135deg, #F0F9FF 0%, #FFFFFF 55%, #ECFDF5 100%)',
+                        border: '1px solid #BAE6FD',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <TrendingUp size={17} color="#0284C7" />
+                          <span style={{ fontSize: '13.5px', fontWeight: 900, color: '#0F172A' }}>
+                            Métricas de Impacto Bibliométrico del Autor (Scopus & OpenAlex)
+                          </span>
+                        </div>
+                        {am.scopusPubRange && (
+                          <span style={{ fontSize: '11px', fontWeight: 700, color: '#0369A1', background: '#E0F2FE', padding: '3px 10px', borderRadius: '999px' }}>
+                            Trayectoria activa Scopus: {am.scopusPubRange}
+                          </span>
+                        )}
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: '12px' }}>
+                        <div style={{ background: 'white', borderRadius: '12px', padding: '12px 14px', border: '1px solid #BAE6FD', borderLeft: '4px solid #0284C7' }}>
+                          <div style={{ fontSize: '11px', fontWeight: 800, color: '#0369A1', textTransform: 'uppercase' }}>
+                            Índice h Oficial Scopus
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', marginTop: '4px' }}>
+                            <span style={{ fontSize: '25px', fontWeight: 900, color: '#0F172A', lineHeight: 1 }}>
+                              {am.hIndexScopus ?? am.hIndexUnisimon}
+                            </span>
+                            <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#09843B' }}>
+                              h Unisimón: {am.hIndexUnisimon}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: '11px', color: '#64748B', marginTop: '4px' }}>
+                            {am.hIndexOpenAlex != null ? `Índice h ampliado OpenAlex: ${am.hIndexOpenAlex}` : 'Consolidado multi-perfil Scopus'}
+                          </div>
+                        </div>
+
+                        <div style={{ background: 'white', borderRadius: '12px', padding: '12px 14px', border: '1px solid #A7F3D0', borderLeft: '4px solid #09843B' }}>
+                          <div style={{ fontSize: '11px', fontWeight: 800, color: '#065F46', textTransform: 'uppercase' }}>
+                            Índice i10 (≥ 10 Citas)
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', marginTop: '4px' }}>
+                            <span style={{ fontSize: '25px', fontWeight: 900, color: '#065F46', lineHeight: 1 }}>
+                              {am.i10IndexUnisimon}
+                            </span>
+                            <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#475569' }}>
+                              artículos USB
+                            </span>
+                          </div>
+                          <div style={{ fontSize: '11px', color: '#64748B', marginTop: '4px' }}>
+                            {am.i10IndexOpenAlex != null ? `i10 global (OpenAlex): ${am.i10IndexOpenAlex}` : 'Obras con filiación Unisimón'}
+                          </div>
+                        </div>
+
+                        <div style={{ background: 'white', borderRadius: '12px', padding: '12px 14px', border: '1px solid #C7D2FE', borderLeft: '4px solid #4F46E5' }}>
+                          <div style={{ fontSize: '11px', fontWeight: 800, color: '#3730A3', textTransform: 'uppercase' }}>
+                            Citas por Artículo (USB)
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', marginTop: '4px' }}>
+                            <span style={{ fontSize: '25px', fontWeight: 900, color: '#4338CA', lineHeight: 1 }}>
+                              {am.citesPerPaperUnisimon}
+                            </span>
+                            <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#475569' }}>
+                              citas/obra
+                            </span>
+                          </div>
+                          <div style={{ fontSize: '11px', color: '#64748B', marginTop: '4px' }}>
+                            {(am.scopusCitationsTotal ?? am.unisimonCitationsTotal).toLocaleString('es-CO')} citas Scopus totales ({am.unisimonCitationsTotal.toLocaleString('es-CO')} USB)
+                          </div>
+                        </div>
+
+                        <div style={{ background: 'white', borderRadius: '12px', padding: '12px 14px', border: '1px solid #FDE68A', borderLeft: '4px solid #D97706' }}>
+                          <div style={{ fontSize: '11px', fontWeight: 800, color: '#92400E', textTransform: 'uppercase' }}>
+                            Red & Velocidad de Impacto
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', marginTop: '4px' }}>
+                            <span style={{ fontSize: '24px', fontWeight: 900, color: '#B45309', lineHeight: 1 }}>
+                              {am.scopusCoauthorsCount != null ? am.scopusCoauthorsCount : `${am.openAccessPctUnisimon}%`}
+                            </span>
+                            <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#475569' }}>
+                              {am.scopusCoauthorsCount != null ? 'coautores' : 'Open Access'}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: '11px', color: '#64748B', marginTop: '4px' }}>
+                            {am.openAccessPctUnisimon}% Acceso Abierto{am.citedness2yr != null ? ` · Media 2 años: ${am.citedness2yr}` : ''}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Docente KPIs (reactivos al año seleccionado) */}
                 <div className="stats-grid">
