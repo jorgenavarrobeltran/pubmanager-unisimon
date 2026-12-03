@@ -403,20 +403,26 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 4. Direct fallback for any standard email account in Supabase Auth
-    if (cleanLower.includes('@')) {
+    // 4. Direct fallback for any standard email / username / doc_id account in Supabase Auth
+    let fallbackEmail: string | null = cleanLower.includes('@') ? cleanLower : `${cleanLower}@unisimon.edu.co`;
+    if (digitsOnly.length >= 6 && adminClient && !cleanLower.includes('@')) {
+      const allUsers = await listAllAuthUsers(adminClient);
+      const byDoc = allUsers.find((u: any) => String(u.user_metadata?.doc_id || '') === digitsOnly);
+      if (byDoc?.email) fallbackEmail = byDoc.email.toLowerCase();
+    }
+    if (fallbackEmail && fallbackEmail.includes('@')) {
       const { data: directOk, error: directErr } = await anonClient.auth.signInWithPassword({
-        email: cleanLower,
+        email: fallbackEmail,
         password: rawPassword,
       });
       if (!directErr && directOk?.user) {
         return NextResponse.json({
           ok: true,
-          resolvedEmail: cleanLower,
+          resolvedEmail: fallbackEmail,
           authPassword: rawPassword,
           redirectTo: '/mi-panel',
           accountKind: 'general',
-          displayName: directOk.user.user_metadata?.full_name || cleanLower,
+          displayName: directOk.user.user_metadata?.full_name || fallbackEmail,
         });
       }
     }
