@@ -110,17 +110,17 @@ function ProtectedLayout({ children }: { children: React.ReactNode }) {
             Cuenta inactiva
           </h2>
           <p style={{ fontSize: '14px', color: 'var(--gray-500)', marginBottom: '24px', lineHeight: 1.6 }}>
-            Tu cuenta se encuentra temporalmente desactivada. Comunícate con la Jefatura del Departamento de Publicaciones para habilitar el acceso.
+            Tu cuenta se encuentra temporalmente desactivada. ComunÃ­cate con la Jefatura del Departamento de Publicaciones para habilitar el acceso.
           </p>
           <button className="btn btn-primary" onClick={signOut} style={{ width: '100%', justifyContent: 'center' }}>
-            <LogOut size={16} /> Cerrar sesión
+            <LogOut size={16} /> Cerrar sesiÃ³n
           </button>
         </div>
       </div>
     );
   }
 
-  // Redirect roles without global Dashboard directly to Mi Panel 360° (or /articulos if Mi Panel is disabled)
+  // Redirect roles without global Dashboard directly to Mi Panel 360Â° (or /articulos if Mi Panel is disabled)
   if (profile && pathname === '/' && !hasAccess('dashboard')) {
     const fallbackPath = hasAccess('mi-panel') ? '/mi-panel' : '/articulos';
     if (typeof window !== 'undefined') {
@@ -146,13 +146,12 @@ function ProtectedLayout({ children }: { children: React.ReactNode }) {
     Boolean(profile.journal_id) &&
     journalSubId !== profile.journal_id;
 
-  const isJournalEvaluatorBlocked =
-    pathname.startsWith('/verificar-revista') && profile?.role === 'coord_proyectos';
+  const isJournalEvaluatorBlocked = false;
 
   const isNatalyDirector = (profile?.email || '').toLowerCase().trim() === 'nataly.galan@unisimon.edu.co';
 
   // Allow any authenticated user to access /solicitar-certificado even if they also have /certificates,
-  // and allow Dra. Nataly Galán (Directora de Investigación) to access /aprobaciones for ENAGO & APC VoBo
+  // and allow Dra. Nataly GalÃ¡n (Directora de InvestigaciÃ³n) to access /aprobaciones for ENAGO & APC VoBo
   const effectiveAccess =
     requiredModule === 'solicitar-certificado'
       ? Boolean(hasAccess('solicitar-certificado') || hasAccess('certificates'))
@@ -177,10 +176,10 @@ function ProtectedLayout({ children }: { children: React.ReactNode }) {
                 Acceso restringido
               </h2>
               <p style={{ fontSize: '14px', color: 'var(--gray-500)', marginBottom: '24px', lineHeight: 1.6 }}>
-                Tu perfil actual no incluye acceso a este módulo interno. Puedes regresar a tu panel personalizado.
+                Tu perfil actual no incluye acceso a este mÃ³dulo interno. Puedes regresar a tu panel personalizado.
               </p>
               <Link href="/mi-panel" className="btn btn-primary" style={{ justifyContent: 'center' }}>
-                Ir a Mi Panel 360°
+                Ir a Mi Panel 360Â°
               </Link>
             </div>
           </div>

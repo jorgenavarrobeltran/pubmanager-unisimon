@@ -109,10 +109,10 @@ export default function ArticulosTraceabilityPage() {
     [myEmail]
   );
 
-  // Consolidado Metri-K exclusivo para quienes tienen facultad a cargo, mentorías habilitadas o Jefatura (admin)
+  // Consolidado Metri-K exclusivo para quienes tienen facultad a cargo, Coordinación de Proyectos, mentorías habilitadas o Jefatura (admin)
   const canSeeConsolidadoMetrik =
-    role === 'admin' || hasAccess('mentorias') || Boolean(myAssignment);
-  const canSeeJournalEvaluator = role !== 'coord_proyectos';
+    role === 'admin' || role === 'coord_proyectos' || hasAccess('mentorias') || Boolean(myAssignment);
+  const canSeeJournalEvaluator = true;
 
   useEffect(() => {
     if (role === 'gestor_firmas') {
@@ -485,7 +485,7 @@ export default function ArticulosTraceabilityPage() {
     );
   }
 
-  const canPublicationsEdit = ['admin', 'editor_libros', 'editor_revista', 'asistente'].includes(role);
+  const canPublicationsEdit = ['admin', 'coord_proyectos', 'editor_libros', 'editor_revista', 'asistente'].includes(role);
   const canProjectsEdit = ['admin', 'coord_proyectos'].includes(role);
   const canDirectorApprove = role === 'admin' || myEmail === 'nataly.galan@unisimon.edu.co';
   const canVicerrectoriaAuth =

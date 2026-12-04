@@ -551,8 +551,8 @@ export async function POST(request: NextRequest) {
 
   // 3. Servicio 1: Revisión de Similitud iThenticate (<= 20% aprueba; > 20% pide ajustes hasta 3 intentos)
   else if (action === 'review_similarity') {
-    if (!canPublicationsEdit) {
-      return Response.json({ error: 'Solo los profesionales de Publicaciones o Administración gestionan Similitud.' }, { status: 403 });
+    if (!canPublicationsEdit && !canProjectsEdit) {
+      return Response.json({ error: 'Solo los profesionales de Publicaciones, Proyectos o Administración gestionan Similitud.' }, { status: 403 });
     }
     const pct = Number(body.similarityPct);
     if (isNaN(pct) || pct < 0 || pct > 100) {
@@ -790,7 +790,7 @@ export async function POST(request: NextRequest) {
 
   // 7. Servicio 3 (Paso A): Profesional/Mentor revisa lineamientos de APC, registra ficha técnica y remite a Fernando (Proyectos)
   else if (action === 'apc_publications_review') {
-    if (!canPublicationsEdit) {
+    if (!canPublicationsEdit && !canProjectsEdit) {
       return Response.json({ error: 'Sin permisos de revisión editorial APC.' }, { status: 403 });
     }
     const approved = Boolean(body.approved);

@@ -98,9 +98,9 @@ export const PUBLICACIONES_TEAM_MASTER: CanonicalTeamMember[] = [
     journalName: null,
     journalRole: null,
     responsibilities: [
-      'Líder operativo del Fondo Institucional de Pagos APC',
+      'Líder operativo del bloque Artículos y Apoyos (Expedientes, Similitud, Traducciones ENAGO, Pagos APC y Producción Scopus / AF-ID)',
       'Control del paquete prepagado y órdenes de Traducción ENAGO (UNISIL)',
-      'Seguimiento cambiario TRM y trazabilidad financiera de apoyos',
+      'Seguimiento cambiario TRM, trazabilidad financiera de apoyos y recuperación AF-ID en Scopus',
     ],
     aliases: [
       'fernando alberto penaranda',

@@ -14,7 +14,7 @@ const ROLE_OPTIONS = [
   { value: 'admin', label: '🛡️ Administrador (Jefatura)', desc: 'Control total de módulos operativos, Finanzas DataWave, Equipo SLA y Configuración' },
   { value: 'director', label: '🏛️ Vista Ejecutiva (Vicerrectoría / Dirección)', desc: 'Menú ejecutivo limpio + Bandeja de Firmas/VoBo (sin Finanzas ni evaluación interna del equipo)' },
   { value: 'decano_facultad', label: '🏛️ Decanatura / Dirección de Facultad', desc: 'Panel 360° exclusivo de su propia facultad asignada' },
-  { value: 'coord_proyectos', label: '📊 Coordinador de Proyectos', desc: 'Edición total en Pagos APC, Traducciones ENAGO y Bandeja 1-Clic (sin Finanzas)' },
+  { value: 'coord_proyectos', label: '📊 Coordinador de Proyectos', desc: 'Edición total en todo el bloque Artículos y Apoyos (Expedientes, Similitud Compilatio, Traducciones ENAGO, Pagos APC y Producción Scopus / AF-ID)' },
   { value: 'gestor_firmas', label: '✍️ Gestión de Firmas (Vicerrectoría)', desc: 'Bandeja 1-Clic, carga masiva de certificados firmados y consulta de Libros/Expedientes' },
   { value: 'editor_libros', label: '📚 Gestora Editorial', desc: 'Libros, Certificados, su revista asignada, Expedientes y lectura en APC/Traducciones prefiltrados a su Facultad' },
   { value: 'editor_revista', label: '📰 Coeditor(a) / Gestor(a) de Facultad', desc: 'Su revista asignada, Expedientes, Mentorías y lectura en APC/Traducciones prefiltrados a su Facultad' },
