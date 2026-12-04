@@ -51,7 +51,7 @@ export async function GET(req: NextRequest) {
     const forceRefresh = new URL(req.url).searchParams.get('refresh') === '1';
 
     const cachedData = await getOrComputeServerCache(
-      'pipeline-afid',
+      'pipeline-afid-v3',
       facultyScope || 'ALL',
       async () => {
         const [dossiersAll, recoveriesAll, apcAll, staffRows] = await Promise.all([
@@ -69,12 +69,41 @@ export async function GET(req: NextRequest) {
       fetchAllPgRows<any>(
         admin,
         'apc_payments',
-        'id, year, investigador, cedula, facultad, articulo, revista, issn, cuartil, valor_pagado_pesos, es_proyectado, estado_final, estado_solicitud, fecha_pago, fecha_autorizacion, en_scopus, en_scopus_afid_unisimon, scopus_eid, scopus_doi, scopus_cited_by'
+        'id, year, investigador, cedula, facultad, articulo, revista, issn, cuartil, valor_pagado_pesos, es_proyectado, estado_final, estado_solicitud, fecha_pago, fecha_autorizacion, en_scopus, en_scopus_afid_unisimon, scopus_eid, scopus_doi, scopus_cited_by, payload'
       ),
       fetchAllPgRows<any>(admin, 'editorial_staff', 'id, canonical_name, short_name, email'),
     ]);
 
     const staffMap = new Map<string, any>(staffRows.map((s) => [s.id, s]));
+    const apcById = new Map<string, any>(apcAll.map((a) => [a.id, a]));
+
+    // Build reusable journal audit lookup across apcAll payloads (by sourceId, compact ISSN, or normalized title)
+    const journalAuditByIssn = new Map<string, any>();
+    const journalAuditByTitle = new Map<string, any>();
+    for (const row of apcAll) {
+      const ja = row?.payload?.scopus_journal_audit;
+      if (!ja) continue;
+      for (const ii of Array.isArray(ja.issns) ? ja.issns : []) {
+        const clean = String(ii).replace(/[^0-9Xx]/g, '').toUpperCase();
+        if (clean) journalAuditByIssn.set(clean, ja);
+      }
+      const rawTitleKey = String(row.revista || '').trim().toLowerCase();
+      if (rawTitleKey) journalAuditByTitle.set(rawTitleKey, ja);
+      const offTitleKey = String(ja.officialTitle || '').trim().toLowerCase();
+      if (offTitleKey) journalAuditByTitle.set(offTitleKey, ja);
+    }
+
+    const extractNormalizedIssns = (raw?: string | null): string[] => {
+      if (!raw) return [];
+      const matches = String(raw).toUpperCase().replace(/\s*-\s*/g, '-').match(/\b\d{4}-?\d{3}[\dX]\b|\b\d{7}[\dX]\b/g) || [];
+      const out = new Set<string>();
+      for (const m of matches) {
+        let c = m.replace(/[^0-9X]/g, '');
+        if (c.length === 7) c = '0' + c;
+        if (c.length === 8) out.add(c);
+      }
+      return Array.from(out);
+    };
 
     const dossiers = facultyScope
       ? dossiersAll.filter((d) => d.faculty_name === facultyScope)
@@ -86,12 +115,31 @@ export async function GET(req: NextRequest) {
     )
       .map((r) => {
         const st = r.assigned_staff_id ? staffMap.get(r.assigned_staff_id) : null;
+        const linkedApc = r.apc_payment_id ? apcById.get(r.apc_payment_id) : null;
+        const afidAudit = linkedApc?.payload?.scopus_afid_audit || null;
+        const cleanDoi = String(r.scopus_doi || '').replace(/^https?:\/\/doi\.org\//i, '').trim().toLowerCase();
+        const profAff = String(afidAudit?.authorCurrentProfileAffiliation || '');
+        const profileHealth =
+          profAff.includes('60106970') || profAff.includes('60112687')
+            ? 'UNISIMON_OK'
+            : profAff.includes('60026438')
+              ? 'USB_CARACAS'
+              : 'OTRA_EXTERNA';
+        const issueCategory =
+          afidAudit?.issueType === 'HOMONIMIA_USB_VENEZUELA'
+            ? 'HOMONIMIA_USB_VENEZUELA'
+            : 'AFID_TEMPORAL';
         return {
           ...r,
           paid_cop: Number(r.paid_cop || 0),
           citations: Number(r.citations || 0),
           assigned_staff_name: st?.short_name || st?.canonical_name || 'Coordinación APC',
           assigned_staff_email: st?.email || 'fernando.penaranda@unisimon.edu.co',
+          scopus_author_id: afidAudit?.scopusAuthorId || linkedApc?.payload?.scopus_author_id || null,
+          scopus_afid_audit: afidAudit,
+          isMdpi: cleanDoi.startsWith('10.3390/'),
+          profileHealth,
+          issueCategory,
         };
       })
       .sort((a, b) => b.year - a.year || b.paid_cop - a.paid_cop);
@@ -102,24 +150,162 @@ export async function GET(req: NextRequest) {
         !isExcludedApc(p.estado_solicitud) &&
         (!facultyScope || p.facultad === facultyScope)
     );
+    const executedApc = validApc.filter((p) => !p.es_proyectado);
+    const executedConsolidatedAfid = executedApc.filter((p) => p.en_scopus && p.en_scopus_afid_unisimon);
 
-    const pendingScopusWatchlist = validApc
-      .filter((p) => !p.en_scopus && !p.es_proyectado)
-      .map((p) => ({
-        id: p.id,
-        year: p.year,
-        authorName: p.investigador,
-        cedula: p.cedula,
-        faculty: p.facultad,
-        title: p.articulo,
-        journal: p.revista,
-        issn: p.issn,
-        quartile: p.cuartil || 'S/C',
-        paidCOP: Number(p.valor_pagado_pesos || 0),
-        paidDate: p.fecha_pago || p.fecha_autorizacion || null,
-        status: p.estado_final || 'PAGADA',
-      }))
+    const pendingScopusWatchlist = executedApc
+      .filter((p) => !p.en_scopus)
+      .map((p) => {
+        let ja = p?.payload?.scopus_journal_audit || null;
+        if (!ja) {
+          for (const ii of extractNormalizedIssns(p.issn)) {
+            if (journalAuditByIssn.has(ii)) {
+              ja = journalAuditByIssn.get(ii);
+              break;
+            }
+          }
+          if (!ja && p.revista) {
+            ja = journalAuditByTitle.get(String(p.revista).trim().toLowerCase()) || null;
+          }
+        }
+        const payYear = Number(p.year || 0);
+        const rawPayDate = p.fecha_pago || p.fecha_autorizacion || null;
+        const effectivePayDate = String(rawPayDate || `${payYear}-12-31`).slice(0, 10);
+        const cutoffDate =
+          ja?.latestScopusDocDate || (ja?.coverageEndYear ? `${ja.coverageEndYear}-12-31` : null);
+        const paidAfterCutoff = Boolean(
+          ja?.status === 'DESCONTINUADA_SCOPUS' && cutoffDate && effectivePayDate > cutoffDate
+        );
+        const isF1000 = /f1000/i.test(String(ja?.officialTitle || p.revista || ''));
+        let forensicBucket = 'NO_SCOPUS_O_LIBRO';
+        if (ja?.status === 'VIGENTE_SCOPUS') {
+          if (ja.hijackAlert) forensicBucket = 'ALERTA_CLONACION';
+          else if (isF1000) forensicBucket = 'OPEN_PEER_REVIEW';
+          else if (payYear >= 2025) forensicBucket = 'TRANSITO_RECIENTE';
+          else forensicBucket = 'REZAGADO_VIGENTE';
+        } else if (ja?.status === 'DESCONTINUADA_SCOPUS') {
+          forensicBucket = paidAfterCutoff ? 'DESCONTINUADA_TRAS_CORTE' : 'DESCONTINUADA_ANTES_CORTE';
+        }
+        return {
+          id: p.id,
+          year: payYear,
+          authorName: p.investigador,
+          cedula: p.cedula,
+          faculty: p.facultad,
+          title: p.articulo,
+          journal: p.revista,
+          issn: p.issn,
+          quartile: p.cuartil || 'S/C',
+          paidCOP: Number(p.valor_pagado_pesos || 0),
+          paidDate: rawPayDate,
+          cutoffDate,
+          paidAfterCutoff,
+          forensicBucket,
+          status: p.estado_final || 'PAGADA',
+          journalAudit: ja,
+        };
+      })
       .sort((a, b) => (b.year || 0) - (a.year || 0) || b.paidCOP - a.paidCOP);
+
+    // Aggregate journal status breakdown across pendingScopusWatchlist
+    const journalGroupMap = new Map<string, {
+      key: string;
+      officialTitle: string;
+      publisher: string | null;
+      issns: string[];
+      sourceId: string | null;
+      scopusSourceUrl: string | null;
+      status: string;
+      discontinuedDateLabel: string | null;
+      latestScopusDocDate: string | null;
+      coverageStartYear: number | null;
+      coverageEndYear: number | null;
+      citeScoreCurrent: string | null;
+      citeScoreTracker: string | null;
+      citeScoreTrackerYear: number | null;
+      statusReason: string | null;
+      hijackAlert: string | null;
+      articlesCount: number;
+      paidAfterCutoffCount: number;
+      paidBeforeCutoffCount: number;
+      totalCOP: number;
+      years: number[];
+      faculties: string[];
+      forensicBuckets: string[];
+    }>();
+
+    for (const item of pendingScopusWatchlist) {
+      const ja = item.journalAudit;
+      const gKey = ja?.sourceId || ja?.officialTitle || String(item.journal || 'Sin revista').trim();
+      const st = ja?.status || 'SIN_VERIFICAR';
+      if (!journalGroupMap.has(gKey)) {
+        journalGroupMap.set(gKey, {
+          key: gKey,
+          officialTitle: ja?.officialTitle || item.journal || 'Sin revista',
+          publisher: ja?.publisher || null,
+          issns: Array.isArray(ja?.issns) && ja.issns.length > 0 ? ja.issns : extractNormalizedIssns(item.issn).map((x) => `${x.slice(0, 4)}-${x.slice(4)}`),
+          sourceId: ja?.sourceId || null,
+          scopusSourceUrl: ja?.scopusSourceUrl || null,
+          status: st,
+          discontinuedDateLabel: ja?.discontinuedDateLabel || null,
+          latestScopusDocDate: ja?.latestScopusDocDate || null,
+          coverageStartYear: ja?.coverageStartYear ?? null,
+          coverageEndYear: ja?.coverageEndYear ?? null,
+          citeScoreCurrent: ja?.citeScoreCurrent || null,
+          citeScoreTracker: ja?.citeScoreTracker || null,
+          citeScoreTrackerYear: ja?.citeScoreTrackerYear ?? null,
+          statusReason: ja?.statusReason || null,
+          hijackAlert: ja?.hijackAlert || null,
+          articlesCount: 0,
+          paidAfterCutoffCount: 0,
+          paidBeforeCutoffCount: 0,
+          totalCOP: 0,
+          years: [],
+          faculties: [],
+          forensicBuckets: [],
+        });
+      }
+      const grp = journalGroupMap.get(gKey)!;
+      grp.articlesCount += 1;
+      if (st === 'DESCONTINUADA_SCOPUS') {
+        if (item.paidAfterCutoff) grp.paidAfterCutoffCount += 1;
+        else grp.paidBeforeCutoffCount += 1;
+      }
+      grp.totalCOP += item.paidCOP;
+      if (item.year && !grp.years.includes(Number(item.year))) {
+        grp.years.push(Number(item.year));
+        grp.years.sort((a, b) => a - b);
+      }
+      if (item.faculty && !grp.faculties.includes(item.faculty)) {
+        grp.faculties.push(item.faculty);
+      }
+      if (item.forensicBucket && !grp.forensicBuckets.includes(item.forensicBucket)) {
+        grp.forensicBuckets.push(item.forensicBucket);
+      }
+    }
+
+    const pendingJournalSummary = Array.from(journalGroupMap.values()).sort((a, b) => {
+      if (a.status !== b.status) {
+        const order: Record<string, number> = {
+          DESCONTINUADA_SCOPUS: 1,
+          VIGENTE_SCOPUS: 2,
+          NO_INDEXADA_SCOPUS: 3,
+          CAPITULO_LIBRO: 4,
+          SIN_VERIFICAR: 5,
+        };
+        return (order[a.status] || 9) - (order[b.status] || 9);
+      }
+      if (a.status === 'DESCONTINUADA_SCOPUS') {
+        return String(b.latestScopusDocDate || '').localeCompare(String(a.latestScopusDocDate || ''));
+      }
+      return b.totalCOP - a.totalCOP;
+    });
+
+    const discontinuedWatchItems = pendingScopusWatchlist.filter((p) => p.journalAudit?.status === 'DESCONTINUADA_SCOPUS');
+    const activeWatchItems = pendingScopusWatchlist.filter((p) => p.journalAudit?.status === 'VIGENTE_SCOPUS');
+    const nonScopusWatchItems = pendingScopusWatchlist.filter(
+      (p) => p.journalAudit?.status !== 'DESCONTINUADA_SCOPUS' && p.journalAudit?.status !== 'VIGENTE_SCOPUS'
+    );
 
     // Funnel & Cross-Service Metrics
     const withSimilarity = dossiers.filter((d) => d.has_similarity).length;
@@ -187,10 +373,37 @@ export async function GET(req: NextRequest) {
               inScopusDossiers.length > 0 ? Math.round((q1q2Published / inScopusDossiers.length) * 1000) / 10 : 0,
             pendingScopusCount: pendingScopusWatchlist.length,
             pendingScopusCOP: pendingScopusWatchlist.reduce((s, p) => s + p.paidCOP, 0),
+            pendingDiscontinuedArticlesCount: discontinuedWatchItems.length,
+            pendingDiscontinuedJournalsCount: pendingJournalSummary.filter((j) => j.status === 'DESCONTINUADA_SCOPUS').length,
+            pendingDiscontinuedCOP: discontinuedWatchItems.reduce((s, p) => s + p.paidCOP, 0),
+            pendingActiveArticlesCount: activeWatchItems.length,
+            pendingActiveJournalsCount: pendingJournalSummary.filter((j) => j.status === 'VIGENTE_SCOPUS').length,
+            pendingActiveCOP: activeWatchItems.reduce((s, p) => s + p.paidCOP, 0),
+            pendingNonScopusArticlesCount: nonScopusWatchItems.length,
+            pendingNonScopusCOP: nonScopusWatchItems.reduce((s, p) => s + p.paidCOP, 0),
             missingAfidActiveCount: activeMissingAfid.length,
             recoveredAfidCount: recoveredAfid.length,
             atRiskCOP: activeMissingAfid.reduce((s, r) => s + r.paid_cop, 0),
             atRiskCitations: activeMissingAfid.reduce((s, r) => s + r.citations, 0),
+            overlapAfidVsPendingCount: activeMissingAfid.filter((r) =>
+              pendingScopusWatchlist.some((p) => p.id === r.apc_payment_id)
+            ).length,
+          },
+          apcPortfolio: {
+            totalExecutedCount: executedApc.length,
+            totalExecutedCOP: executedApc.reduce((s, p) => s + Number(p.valor_pagado_pesos || 0), 0),
+            consolidatedAfidCount: executedConsolidatedAfid.length,
+            consolidatedAfidCOP: executedConsolidatedAfid.reduce((s, p) => s + Number(p.valor_pagado_pesos || 0), 0),
+            consolidatedAfidCitations: executedConsolidatedAfid.reduce((s, p) => s + Number(p.scopus_cited_by || 0), 0),
+            missingAfidCount: activeMissingAfid.length,
+            missingAfidCOP: activeMissingAfid.reduce((s, r) => s + r.paid_cop, 0),
+            missingAfidCitations: activeMissingAfid.reduce((s, r) => s + r.citations, 0),
+            pendingActiveCount: activeWatchItems.length,
+            pendingActiveCOP: activeWatchItems.reduce((s, p) => s + p.paidCOP, 0),
+            pendingClosedOrNonScopusCount: discontinuedWatchItems.length + nonScopusWatchItems.length,
+            pendingClosedOrNonScopusCOP:
+              discontinuedWatchItems.reduce((s, p) => s + p.paidCOP, 0) +
+              nonScopusWatchItems.reduce((s, p) => s + p.paidCOP, 0),
           },
           byFaculty,
           byYear,
@@ -198,7 +411,8 @@ export async function GET(req: NextRequest) {
             .sort((a, b) => (b.year || 0) - (a.year || 0) || Number(b.apc_cost_cop || 0) - Number(a.apc_cost_cop || 0))
             .slice(0, 60),
           afidRecoveries: recoveries,
-          pendingScopusWatchlist: pendingScopusWatchlist.slice(0, 100),
+          pendingScopusWatchlist,
+          pendingJournalSummary,
         };
       },
       { forceRefresh }
@@ -291,6 +505,7 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      invalidateServerCache(['pipeline-afid-v3', 'pipeline-afid-v2', 'pipeline-afid', 'command-center', 'team-360-core']);
       return NextResponse.json({ ok: true });
     }
 
@@ -365,7 +580,7 @@ export async function POST(req: NextRequest) {
             .eq('id', rec.manuscript_id);
         }
 
-        invalidateServerCache(['pipeline-afid', 'command-center', 'team-360-core']);
+        invalidateServerCache(['pipeline-afid-v3', 'pipeline-afid-v2', 'pipeline-afid', 'command-center', 'team-360-core']);
         return NextResponse.json({
           ok: true,
           verifiedInScopus: true,
