@@ -4,13 +4,16 @@ import { getArticlesServiceClient } from '@/lib/articlesCloudStore';
 import { cleanDigits } from '@/lib/docentesRelationalEngine';
 import { invalidateServerCache } from '@/lib/fastModuleCache';
 import {
+  auditExistingResearcherWorksViaDoiOjs,
   computeBibliometricIndices,
   fetchAndPersistAuthorImpactMetrics,
   normalizeTextPlain,
+  recomputeResearcherUnisimonMetricsFromDb,
   syncResearcherUnisimonProduction,
   verifyAndIncludeWorkForResearcher,
   type AuthorImpactMetrics,
   type UnifiedVerifiedWork,
+  type WorkConfidenceStatus,
 } from '@/lib/unisimonProductionVerifier';
 
 const SYNC_TTL_MS = 3 * 24 * 60 * 60 * 1000; // 3 días
@@ -108,6 +111,7 @@ export async function GET(req: NextRequest) {
         publications: [],
         preprints: [],
         nonScopusWorks: [],
+        pendingConfirmationWorks: [],
         excludedItems: [],
         curationMap: {},
       });
@@ -135,12 +139,32 @@ export async function GET(req: NextRequest) {
       docente.scopus_author_ids = syncRes.scopusIds;
       docente.openalex_author_ids = syncRes.openalexIds;
 
+      // Also enrich Bonga books on full sync
+      await auditExistingResearcherWorksViaDoiOjs({ admin, docente, forceRefresh }).catch(() => {});
+
       const reloaded = await admin
         .from('researcher_verified_works')
         .select('*')
         .eq('doc_id', docId)
         .order('pub_year', { ascending: false });
       verifiedRows = reloaded.data || [];
+    } else {
+      // First-pass OJS/Crossref verification for existing cached rows that predate Ruta 3
+      const hasUnauditedDoi = (verifiedRows || []).some(
+        (r: any) => r.doi && (r.original_authors_summary === null || r.original_authors_summary === undefined)
+      );
+      const hasUnauditedBonga = (docente.books_snapshot?.items || []).some(
+        (b: any) => b?.bongaUrl && b.bongaAuthorsSummary === undefined
+      );
+      if (hasUnauditedDoi || hasUnauditedBonga) {
+        await auditExistingResearcherWorksViaDoiOjs({ admin, docente, forceRefresh: false }).catch(() => {});
+        const reloaded = await admin
+          .from('researcher_verified_works')
+          .select('*')
+          .eq('doc_id', docId)
+          .order('pub_year', { ascending: false });
+        verifiedRows = reloaded.data || [];
+      }
     }
 
     // Load curation decisions (CONFIRMED / EXCLUDED)
@@ -169,8 +193,16 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const mapWork = (r: any): UnifiedVerifiedWork & { journal: string; coverDate: string | null; subtypeDescription: string; scopusUrl: string } => {
-      const kindKey =
+    const mapWork = (
+      r: any
+    ): UnifiedVerifiedWork & {
+      curationKind: 'scopus' | 'preprint' | 'non_scopus';
+      journal: string;
+      coverDate: string | null;
+      subtypeDescription: string;
+      scopusUrl: string;
+    } => {
+      const kindKey: 'scopus' | 'preprint' | 'non_scopus' =
         r.category === 'scopus_unisimon'
           ? 'scopus'
           : r.category === 'preprint_unisimon'
@@ -179,6 +211,7 @@ export async function GET(req: NextRequest) {
       const decision = curationMap[`${kindKey}:${r.work_key}`] || null;
       return {
         workKey: r.work_key,
+        curationKind: kindKey,
         category: r.category,
         eid: r.eid || r.work_key,
         doi: r.doi || null,
@@ -199,6 +232,8 @@ export async function GET(req: NextRequest) {
         sourceOrigin: r.source_origin || 'scopus_api',
         externalUrl: r.external_url || (r.doi ? `https://doi.org/${r.doi}` : ''),
         scopusUrl: r.external_url || (r.doi ? `https://doi.org/${r.doi}` : ''),
+        confidenceStatus: ((r.confidence_status as WorkConfidenceStatus) || 'CONFIRMED_AUTO'),
+        originalAuthorsSummary: r.original_authors_summary || null,
         curationDecision: decision,
       };
     };
@@ -206,21 +241,29 @@ export async function GET(req: NextRequest) {
     const allMapped = (verifiedRows || []).map(mapWork);
     const activeWorks = allMapped.filter((w) => w.curationDecision !== 'EXCLUDED');
 
-    const scopusPublications = activeWorks.filter((w) => w.category === 'scopus_unisimon');
+    // 🟡 Obras en zona gris (metadato parcial en origen) esperan confirmación explícita del docente antes de sumar métricas
+    const pendingConfirmationWorks = activeWorks.filter(
+      (w) => w.confidenceStatus === 'PENDING_CONFIRMATION' && w.curationDecision !== 'CONFIRMED'
+    );
+    const confirmedActiveWorks = activeWorks.filter(
+      (w) => w.confidenceStatus !== 'PENDING_CONFIRMATION' || w.curationDecision === 'CONFIRMED'
+    );
+
+    const scopusPublications = confirmedActiveWorks.filter((w) => w.category === 'scopus_unisimon');
     const publishedTitleNorms = new Set(
-      activeWorks
+      confirmedActiveWorks
         .filter((w) => w.category === 'scopus_unisimon' || w.category === 'non_scopus_unisimon')
         .map((w) => normalizeTextPlain(w.title))
     );
 
-    const preprints = activeWorks
+    const preprints = confirmedActiveWorks
       .filter((w) => w.category === 'preprint_unisimon')
       .map((p) => ({
         ...p,
         convertedToPublished: publishedTitleNorms.has(normalizeTextPlain(p.title)),
       }));
 
-    const nonScopusWorks = activeWorks.filter((w) => w.category === 'non_scopus_unisimon');
+    const nonScopusWorks = confirmedActiveWorks.filter((w) => w.category === 'non_scopus_unisimon');
 
     const scopusIds: string[] = Array.from(
       new Set(
@@ -301,6 +344,7 @@ export async function GET(req: NextRequest) {
       publications: scopusPublications,
       preprints,
       nonScopusWorks,
+      pendingConfirmationWorks,
       excludedItems,
       curationMap,
     });
@@ -396,6 +440,14 @@ export async function POST(req: NextRequest) {
           { onConflict: 'doc_id,item_kind,item_key' }
         );
 
+        if (decision === 'CONFIRMED' && itemKind !== 'book') {
+          await admin
+            .from('researcher_verified_works')
+            .update({ confidence_status: 'CONFIRMED_AUTO', updated_at: new Date().toISOString() })
+            .eq('doc_id', docId)
+            .eq('work_key', itemKey);
+        }
+
         // If excluding a legacy book from books_snapshot, clean it immediately so Docentes 360° also updates
         if (itemKind === 'book' && decision === 'EXCLUDED' && docente.books_snapshot?.items) {
           const filteredBooks = (docente.books_snapshot.items || []).filter(
@@ -413,6 +465,14 @@ export async function POST(req: NextRequest) {
             })
             .eq('id', docente.id);
         }
+      }
+
+      if (itemKind !== 'book') {
+        await recomputeResearcherUnisimonMetricsFromDb({
+          admin,
+          researcherId: docente.id,
+          docId,
+        }).catch(() => {});
       }
 
       invalidateServerCache(['docentes-360', 'team-360-core']);
@@ -438,8 +498,34 @@ export async function POST(req: NextRequest) {
         await admin
           .from('researcher_production_curation')
           .upsert(rows, { onConflict: 'doc_id,item_kind,item_key' });
+
+        const nonBookKeys = items.filter((it) => it.itemKind !== 'book').map((it) => it.itemKey);
+        if (nonBookKeys.length > 0) {
+          await admin
+            .from('researcher_verified_works')
+            .update({ confidence_status: 'CONFIRMED_AUTO', updated_at: new Date().toISOString() })
+            .eq('doc_id', docId)
+            .in('work_key', nonBookKeys);
+          await recomputeResearcherUnisimonMetricsFromDb({
+            admin,
+            researcherId: docente.id,
+            docId,
+          }).catch(() => {});
+        }
       }
+      invalidateServerCache(['docentes-360', 'team-360-core']);
       return NextResponse.json({ ok: true, confirmedCount: items.length });
+    }
+
+    // B2) Auditar bajo demanda las publicaciones contra su DOI original (Crossref / DataCite / OJS / Bonga)
+    if (action === 'audit_dois_ojs') {
+      const auditRes = await auditExistingResearcherWorksViaDoiOjs({
+        admin,
+        docente,
+        forceRefresh: Boolean(body.forceRefresh),
+      });
+      invalidateServerCache(['docentes-360', 'team-360-core']);
+      return NextResponse.json({ ok: true, ...auditRes });
     }
 
     // C) Guardar enlace de Google Scholar / ORCID y ejecutar sincronización cruzada con filiación Unisimón

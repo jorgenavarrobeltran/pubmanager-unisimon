@@ -81,6 +81,7 @@ function MiPanelInner() {
     publications: any[];
     preprints?: any[];
     nonScopusWorks?: any[];
+    pendingConfirmationWorks?: any[];
     excludedItems?: Array<{ itemKind: string; itemKey: string; title: string }>;
     curationMap?: Record<string, 'CONFIRMED' | 'EXCLUDED'>;
     scopusIds: string[];
@@ -336,6 +337,32 @@ function MiPanelInner() {
         (profile?.doc_id && String(profile.doc_id) === String(docDetail.docId)) ||
         (profile?.email && docDetail.email && profile.email.toLowerCase() === docDetail.email.toLowerCase()))
   );
+
+  const quickConfirmItem = async (
+    itemKind: 'scopus' | 'preprint' | 'non_scopus' | 'book',
+    itemKey: string,
+    itemTitle: string
+  ) => {
+    if (!docDetail?.docId) return;
+    await fetch('/api/scopus-author', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'curate_item',
+        docId: docDetail.docId,
+        itemKind,
+        itemKey,
+        itemTitle,
+        decision: 'CONFIRMED',
+        reason: 'Confirmada directamente por el docente en Mi Panel 360° (verificación de autoría OJS/DOI)',
+      }),
+    });
+    invalidateInstantClientCache();
+    await Promise.all([
+      fetchScopusPublications(docDetail.docId, false),
+      fetchPanelData(),
+    ]);
+  };
 
   const quickExcludeItem = async (
     itemKind: 'scopus' | 'preprint' | 'non_scopus' | 'book',
@@ -1175,6 +1202,131 @@ function MiPanelInner() {
                   </div>
                 </div>
 
+                {/* 0. BANDEJA AMARILLA — PUBLICACIONES POR CONFIRMAR (METADATO PARCIAL EN PUBLICACIÓN ORIGINAL OJS / CROSSREF) */}
+                {(scopusData?.pendingConfirmationWorks?.length || 0) > 0 && (
+                  <div
+                    className="card"
+                    style={{
+                      padding: '18px 22px',
+                      background: 'linear-gradient(135deg, #FFFBEB 0%, #FEF3C7 100%)',
+                      border: '1px solid #F59E0B',
+                      borderLeft: '5px solid #D97706',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap', marginBottom: '12px' }}>
+                      <div>
+                        <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 900, color: '#78350F' }}>
+                          🟡 Publicaciones por Confirmar ({scopusData!.pendingConfirmationWorks!.length}) — Metadato Parcial en Origen
+                        </h4>
+                        <p style={{ margin: '3px 0 0', fontSize: '12px', color: '#92400E', lineHeight: 1.45 }}>
+                          En estas obras con filiación Universidad Simón Bolívar, la publicación original (OJS / Crossref) registró únicamente iniciales o un apellido parcial sin ORCID. Confirma si te pertenecen para sumarlas a tus indicadores.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'grid', gap: '10px' }}>
+                      {scopusData!.pendingConfirmationWorks!.map((pw: any) => (
+                        <div
+                          key={pw.workKey}
+                          style={{
+                            padding: '12px 14px',
+                            borderRadius: '11px',
+                            background: 'white',
+                            border: '1px solid #FCD34D',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: '14px',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <div style={{ flex: 1, minWidth: '260px' }}>
+                            <div style={{ display: 'flex', gap: '7px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '4px' }}>
+                              <span style={{ padding: '2px 8px', borderRadius: '999px', background: '#FEF3C7', color: '#92400E', fontSize: '10.5px', fontWeight: 800 }}>
+                                {pw.year || '—'} · {pw.journalOrServer || pw.journal}
+                              </span>
+                              {pw.citedByCount > 0 && (
+                                <span style={{ padding: '2px 8px', borderRadius: '999px', background: '#E0F2FE', color: '#0369A1', fontSize: '10.5px', fontWeight: 800 }}>
+                                  {pw.citedByCount} citas
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ fontWeight: 800, color: '#0F172A', fontSize: '13px', lineHeight: 1.35 }}>
+                              {pw.title}
+                            </div>
+                            {pw.originalAuthorsSummary && (
+                              <div style={{ fontSize: '11.5px', color: '#78350F', marginTop: '4px' }}>
+                                👥 <strong>Autores en la publicación original:</strong> {pw.originalAuthorsSummary}
+                              </div>
+                            )}
+                          </div>
+
+                          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                            {(pw.doi || pw.externalUrl) && (
+                              <a
+                                href={pw.doi ? `https://doi.org/${pw.doi}` : pw.externalUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                style={{ fontSize: '11.5px', fontWeight: 800, color: '#2563EB', textDecoration: 'none' }}
+                              >
+                                Ver Publicación ↗
+                              </a>
+                            )}
+                            {canCurateThisDocente && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    quickConfirmItem(
+                                      (pw.curationKind || 'scopus') as 'scopus' | 'preprint' | 'non_scopus',
+                                      String(pw.workKey),
+                                      pw.title
+                                    )
+                                  }
+                                  style={{
+                                    padding: '5px 11px',
+                                    borderRadius: '7px',
+                                    border: 'none',
+                                    background: '#09843B',
+                                    color: 'white',
+                                    fontSize: '11.5px',
+                                    fontWeight: 800,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  ✓ Sí es mía
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    quickExcludeItem(
+                                      (pw.curationKind || 'scopus') as 'scopus' | 'preprint' | 'non_scopus',
+                                      String(pw.workKey),
+                                      pw.title
+                                    )
+                                  }
+                                  style={{
+                                    padding: '5px 10px',
+                                    borderRadius: '7px',
+                                    border: '1px solid #FECACA',
+                                    background: '#FEF2F2',
+                                    color: '#B91C1C',
+                                    fontSize: '11.5px',
+                                    fontWeight: 800,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  ✕ No es mía
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {/* 1. HISTORIAL OFICIAL DE ARTÍCULOS PUBLICADOS EN SCOPUS (FILIACIÓN UNISIMÓN) */}
                 <div className="card" style={{ padding: '20px 22px', borderTop: '3px solid #0284C7' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '14px' }}>
@@ -1258,6 +1410,14 @@ function MiPanelInner() {
                                     {fundedApc && (
                                       <span style={{ padding: '1px 7px', borderRadius: '999px', background: '#DCFCE7', color: '#15803D', fontSize: '10.5px', fontWeight: 800 }}>
                                         Financiado APC Unisimón
+                                      </span>
+                                    )}
+                                    {pub.affiliationEvidence && /^(OJS|DOI Crossref|Repositorio Bonga)/i.test(pub.affiliationEvidence) && (
+                                      <span
+                                        title={pub.originalAuthorsSummary ? `Autores verificados en publicación original: ${pub.originalAuthorsSummary}` : pub.affiliationEvidence}
+                                        style={{ padding: '1px 7px', borderRadius: '999px', background: '#ECFDF5', border: '1px solid #A7F3D0', color: '#065F46', fontSize: '10.5px', fontWeight: 700 }}
+                                      >
+                                        ✓ {String(pub.affiliationEvidence).split(':')[0]}
                                       </span>
                                     )}
                                   </div>
@@ -1439,8 +1599,18 @@ function MiPanelInner() {
                         >
                           <div style={{ flex: 1, minWidth: '240px' }}>
                             <div style={{ fontWeight: 700, color: '#0F172A', fontSize: '12.5px' }}>{nw.title}</div>
-                            <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>
-                              <strong>{nw.year || '—'}</strong> · {nw.journalOrServer} · Tipo: {nw.subtype} {nw.citedByCount > 0 ? `· ${nw.citedByCount} citas` : ''}
+                            <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px', display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                              <span>
+                                <strong>{nw.year || '—'}</strong> · {nw.journalOrServer} · Tipo: {nw.subtype} {nw.citedByCount > 0 ? `· ${nw.citedByCount} citas` : ''}
+                              </span>
+                              {nw.affiliationEvidence && /^(OJS|DOI Crossref|Repositorio Bonga)/i.test(nw.affiliationEvidence) && (
+                                <span
+                                  title={nw.originalAuthorsSummary ? `Autores verificados en publicación original: ${nw.originalAuthorsSummary}` : nw.affiliationEvidence}
+                                  style={{ padding: '1px 7px', borderRadius: '999px', background: '#ECFDF5', border: '1px solid #A7F3D0', color: '#065F46', fontSize: '10px', fontWeight: 700 }}
+                                >
+                                  ✓ {String(nw.affiliationEvidence).split(':')[0]}
+                                </span>
+                              )}
                             </div>
                           </div>
                           <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
@@ -1568,8 +1738,18 @@ function MiPanelInner() {
                         <div key={idx} style={{ padding: '12px 14px', borderRadius: '10px', border: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                           <div>
                             <div style={{ fontWeight: 800, color: '#0F172A' }}>{b.title}</div>
-                            <div style={{ fontSize: '11.5px', color: '#64748B' }}>
-                              Rol: <strong>{b.role}</strong> · Año: {b.year || '—'} {b.isbn ? `· ISBN: ${b.isbn}` : ''}
+                            <div style={{ fontSize: '11.5px', color: '#64748B', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', marginTop: '2px' }}>
+                              <span>
+                                Rol: <strong>{b.role}</strong> · Año: {b.year || '—'} {b.isbn ? `· ISBN: ${b.isbn}` : ''}
+                              </span>
+                              {b.bongaVerified && (
+                                <span
+                                  title={b.bongaAuthorsSummary ? `Autores en Bonga: ${b.bongaAuthorsSummary}` : 'Autor verificado en Repositorio Bonga'}
+                                  style={{ padding: '1px 7px', borderRadius: '999px', background: '#ECFDF5', border: '1px solid #A7F3D0', color: '#065F46', fontSize: '10px', fontWeight: 700 }}
+                                >
+                                  ✓ Autor verificado en Bonga
+                                </span>
+                              )}
                             </div>
                           </div>
                           <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>

@@ -176,6 +176,8 @@ export async function fetchAndPersistAuthorImpactMetrics(params: {
   };
 }
 
+export type WorkConfidenceStatus = 'CONFIRMED_AUTO' | 'PENDING_CONFIRMATION' | 'REJECTED_HOMONYM';
+
 export interface UnifiedVerifiedWork {
   workKey: string;
   category: VerifiedWorkCategory;
@@ -194,6 +196,8 @@ export interface UnifiedVerifiedWork {
   discoveredScopusAuId?: string | null;
   sourceOrigin: string;
   externalUrl: string;
+  confidenceStatus?: WorkConfidenceStatus;
+  originalAuthorsSummary?: string | null;
   curationDecision?: 'CONFIRMED' | 'EXCLUDED' | null;
   convertedToPublished?: boolean;
 }
@@ -298,6 +302,58 @@ function extractResearcherTokens(fullName: string, legalName?: string | null): {
   };
 }
 
+function phoneticSpanishKey(word: string): string {
+  return word
+    .replace(/ph/g, 'f')
+    .replace(/th/g, 't')
+    .replace(/ch/g, 'c')
+    .replace(/jh/g, 'j')
+    .replace(/^h+/, '')
+    .replace(/([bcdfgjklmnprstvz])h/g, '$1')
+    .replace(/k/g, 'c')
+    .replace(/qu/g, 'c')
+    .replace(/z/g, 's')
+    .replace(/v/g, 'b')
+    .replace(/y/g, 'i')
+    .replace(/(.)\1+/g, '$1');
+}
+
+function areTokensOrthographicallyClose(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (a.length < 4 || b.length < 4) return false;
+  if (phoneticSpanishKey(a) === phoneticSpanishKey(b)) return true;
+  if (a.length >= 5 && b.length >= 5 && Math.abs(a.length - b.length) <= 1) {
+    // Levenshtein distance <= 1 check
+    let diffs = 0;
+    let i = 0;
+    let j = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) {
+        i++;
+        j++;
+      } else {
+        diffs++;
+        if (diffs > 1) return false;
+        if (a.length > b.length) i++;
+        else if (b.length > a.length) j++;
+        else {
+          i++;
+          j++;
+        }
+      }
+    }
+    if (i < a.length || j < b.length) diffs++;
+    return diffs <= 1;
+  }
+  return false;
+}
+
+function listIncludesTokenClose(list: string[], target?: string): boolean {
+  if (!target) return false;
+  return list.some((item) => areTokensOrthographicallyClose(item, target));
+}
+
 export function doesAuthorNameMatchResearcher(
   candidateName: string,
   researcherName: string,
@@ -311,19 +367,17 @@ export function doesAuthorNameMatchResearcher(
   const firstMain = firstTokens[0];
   const candParts = candNorm.split(' ').filter(Boolean);
 
-  const allowedMultiCharTokens = new Set<string>(
-    [...firstTokens, ...lastTokens].filter((t) => t && t.length >= 2)
-  );
+  const allowedMultiCharTokens = [...firstTokens, ...lastTokens].filter((t) => t && t.length >= 2);
   const particles = new Set(['de', 'del', 'la', 'las', 'los', 'da', 'do', 'dos', 'van', 'von', 'san']);
 
-  // Fast-path: both Hispanic surnames AND primary given name match -> 100% same person (tolerates middle-name spelling like Catherine/Katherine)
+  // Fast-path: both Hispanic surnames AND primary given name match (tolerates orthographic variants like Catherine/Katherine or Nataly/Nathaly)
   if (
     primaryLast &&
     secondLast &&
     firstMain &&
-    candParts.includes(primaryLast) &&
-    candParts.includes(secondLast) &&
-    candParts.includes(firstMain)
+    listIncludesTokenClose(candParts, primaryLast) &&
+    listIncludesTokenClose(candParts, secondLast) &&
+    listIncludesTokenClose(candParts, firstMain)
   ) {
     return true;
   }
@@ -331,7 +385,7 @@ export function doesAuthorNameMatchResearcher(
   // Anti-homonym Guard #1: If candidate contains ANY full word (>= 3 chars) not belonging to this researcher's given names or surnames
   // (e.g. "Tirado Romero G.I." or "Galofre-Romero E.I." or "Juan Romero Pérez" vs "Ivon Catherine Romero Pérez"), reject immediately!
   for (const part of candParts) {
-    if (part.length >= 3 && !particles.has(part) && !allowedMultiCharTokens.has(part)) {
+    if (part.length >= 3 && !particles.has(part) && !listIncludesTokenClose(allowedMultiCharTokens, part)) {
       return false;
     }
   }
@@ -339,16 +393,15 @@ export function doesAuthorNameMatchResearcher(
   // Extract 1-letter initials in order of appearance (e.g. "romero g i t" -> ['g','i','t'])
   const singleInitials = candParts.filter((p) => p.length === 1);
 
-  if (primaryLast && candParts.includes(primaryLast)) {
+  if (primaryLast && listIncludesTokenClose(candParts, primaryLast)) {
     // Both surnames explicitly present AND full first name or leading first initial matches
-    if (secondLast && candParts.includes(secondLast)) {
+    if (secondLast && listIncludesTokenClose(candParts, secondLast)) {
       if (!firstMain) return true;
-      if (candParts.includes(firstMain)) return true;
+      if (listIncludesTokenClose(candParts, firstMain)) return true;
       return singleInitials.length > 0 && singleInitials[0] === firstMain[0];
     }
     // Only primary surname present: require FULL first name match (never match "Romero I." alone when researcher has two surnames, to prevent homonyms!)
-    if (firstMain && candParts.includes(firstMain)) {
-      // Also ensure if candidate has a second initial it doesn't contradict researcher's second given name / second surname
+    if (firstMain && listIncludesTokenClose(candParts, firstMain)) {
       return true;
     }
     if (!secondLast && firstMain && singleInitials.length > 0 && singleInitials[0] === firstMain[0]) {
@@ -358,8 +411,11 @@ export function doesAuthorNameMatchResearcher(
   }
 
   // Anglo-American parser fallback: second Hispanic surname used as sole surname (e.g. "Nataly Galan Freyle" -> "Freyle, N.G." / "NG Freyle" / "Nataly Freyle")
-  if (secondLast && secondLast.length >= 4 && candParts.includes(secondLast) && firstMain) {
-    if (candParts.includes(firstMain) && (!primaryLast || candParts.includes(primaryLast) || singleInitials.includes(primaryLast[0]))) {
+  if (secondLast && secondLast.length >= 4 && listIncludesTokenClose(candParts, secondLast) && firstMain) {
+    if (
+      listIncludesTokenClose(candParts, firstMain) &&
+      (!primaryLast || listIncludesTokenClose(candParts, primaryLast) || singleInitials.includes(primaryLast[0]))
+    ) {
       return true;
     }
     const expectedDoubleInit = `${firstMain[0]}${primaryLast ? primaryLast[0] : ''}`;
@@ -456,6 +512,447 @@ async function fetchJsonSafe(url: string, timeoutMs = 8000): Promise<any | null>
   } catch {
     return null;
   }
+}
+
+export interface OriginalAuthorRecord {
+  name: string;
+  orcid: string | null;
+  institutions: string[];
+  source: 'ojs_meta' | 'dspace_meta' | 'crossref' | 'datacite';
+}
+
+export interface CachedOriginalMetadata {
+  lookupKey: string;
+  doi: string | null;
+  resolvedUrl: string | null;
+  isOjsOrDspace: boolean;
+  title: string | null;
+  journalOrPublisher: string | null;
+  issnOrIsbn: string | null;
+  pubYear: number | null;
+  authors: OriginalAuthorRecord[];
+}
+
+const DOI_CACHE_TTL_MS = 60 * 24 * 60 * 60 * 1000; // 60 días
+
+function decodeHtmlEntitiesBasic(str: string): string {
+  return String(str || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .trim();
+}
+
+function normalizeInvertedCreatorName(raw: string): string {
+  const clean = raw.replace(/\s+/g, ' ').trim();
+  // DSpace Bonga / Dublin Core often stores "Apellido1 Apellido2, Nombre1 Nombre2"
+  if (clean.includes(',')) {
+    const [lastPart, firstPart] = clean.split(',', 2).map((s) => s.trim());
+    if (firstPart && lastPart) return `${firstPart} ${lastPart}`;
+  }
+  return clean;
+}
+
+/**
+ * Ruta 3 — Cascada con Caché en PostgreSQL (`public.doi_original_metadata_cache`):
+ * 1) Revisa caché en PostgreSQL (<5 ms).
+ * 2) Consulta Crossref (`api.crossref.org/works/{DOI}`) y DataCite (`api.datacite.org/dois/{DOI}`).
+ * 3) Si falta afiliación individual por autor (típico en OJS) o es un handle de Bonga (`hdl.handle.net`),
+ *    sigue la URL pública y extrae las etiquetas `<meta name="citation_author*">` / `<meta name="DC.creator">`,
+ *    deteniéndose de inmediato si existe cualquier bloqueo anti-bot.
+ */
+export async function getOrFetchOriginalMetadata(params: {
+  admin: SupabaseClient;
+  doi?: string | null;
+  landingUrl?: string | null;
+  forceRefresh?: boolean;
+}): Promise<CachedOriginalMetadata | null> {
+  const { admin, forceRefresh } = params;
+  const cleanDoi = normalizeDoi(params.doi);
+  const cleanUrl = params.landingUrl ? String(params.landingUrl).trim() : null;
+  if (!cleanDoi && !cleanUrl) return null;
+
+  const lookupKey = cleanDoi ? `doi:${cleanDoi}` : `url:${cleanUrl!.toLowerCase()}`;
+
+  if (!forceRefresh) {
+    try {
+      const { data: cached } = await admin
+        .from('doi_original_metadata_cache')
+        .select('*')
+        .eq('lookup_key', lookupKey)
+        .maybeSingle();
+      if (cached && cached.fetched_at) {
+        const age = Date.now() - new Date(cached.fetched_at).getTime();
+        const cachedAuthors = Array.isArray(cached.authors_json) ? cached.authors_json : [];
+        if (age < DOI_CACHE_TTL_MS && cachedAuthors.length > 0) {
+          return {
+            lookupKey: cached.lookup_key,
+            doi: cached.doi,
+            resolvedUrl: cached.resolved_url,
+            isOjsOrDspace: Boolean(cached.is_ojs_or_dspace),
+            title: cached.title,
+            journalOrPublisher: cached.journal_or_publisher,
+            issnOrIsbn: cached.issn_or_isbn,
+            pubYear: cached.pub_year,
+            authors: cachedAuthors,
+          };
+        }
+      }
+    } catch {
+      // Proceed to live fetch if cache read fails
+    }
+  }
+
+  let title: string | null = null;
+  let journalOrPublisher: string | null = null;
+  let issnOrIsbn: string | null = null;
+  let pubYear: number | null = null;
+  let resolvedUrl: string | null = cleanUrl;
+  let isOjsOrDspace = false;
+  const registryAuthors: OriginalAuthorRecord[] = [];
+
+  // Step 1: Crossref (and DataCite fallback) when DOI is available
+  if (cleanDoi) {
+    const crJson = await fetchJsonSafe(`https://api.crossref.org/works/${encodeURIComponent(cleanDoi)}`, 5000);
+    const crMsg = crJson?.message;
+    if (crMsg) {
+      if (Array.isArray(crMsg.title) && crMsg.title[0]) title = String(crMsg.title[0]).trim();
+      if (Array.isArray(crMsg['container-title']) && crMsg['container-title'][0]) {
+        journalOrPublisher = String(crMsg['container-title'][0]).trim();
+      }
+      if (Array.isArray(crMsg.ISSN) && crMsg.ISSN[0]) issnOrIsbn = String(crMsg.ISSN[0]).trim();
+      const yrParts =
+        crMsg.published?.['date-parts']?.[0] ||
+        crMsg['published-online']?.['date-parts']?.[0] ||
+        crMsg.created?.['date-parts']?.[0];
+      if (Array.isArray(yrParts) && yrParts[0]) pubYear = Number(yrParts[0]) || null;
+
+      for (const au of crMsg.author || []) {
+        const full = `${au.given || ''} ${au.family || ''}`.replace(/\s+/g, ' ').trim();
+        if (!full) continue;
+        const auOrcid = au.ORCID
+          ? (String(au.ORCID).match(/\d{4}-\d{4}-\d{4}-\d{3}[\dX]/i)?.[0]?.toUpperCase() || null)
+          : null;
+        const affs = Array.isArray(au.affiliation)
+          ? au.affiliation.map((x: any) => String(x?.name || '').trim()).filter(Boolean)
+          : [];
+        registryAuthors.push({
+          name: full,
+          orcid: auOrcid,
+          institutions: affs,
+          source: 'crossref',
+        });
+      }
+    } else {
+      // DataCite fallback (Zenodo, Figshare, institutional repositories)
+      const dcJson = await fetchJsonSafe(`https://api.datacite.org/dois/${encodeURIComponent(cleanDoi)}`, 4500);
+      const attrs = dcJson?.data?.attributes;
+      if (attrs) {
+        if (Array.isArray(attrs.titles) && attrs.titles[0]?.title) title = String(attrs.titles[0].title).trim();
+        if (attrs.publisher) journalOrPublisher = String(attrs.publisher).trim();
+        if (attrs.publicationYear) pubYear = Number(attrs.publicationYear) || null;
+        for (const cr of attrs.creators || []) {
+          const full = cr.givenName && cr.familyName
+            ? `${cr.givenName} ${cr.familyName}`.trim()
+            : normalizeInvertedCreatorName(String(cr.name || ''));
+          if (!full) continue;
+          const orcidObj = (cr.nameIdentifiers || []).find((ni: any) =>
+            String(ni?.nameIdentifierScheme || '').toUpperCase().includes('ORCID')
+          );
+          const auOrcid = orcidObj?.nameIdentifier
+            ? (String(orcidObj.nameIdentifier).match(/\d{4}-\d{4}-\d{4}-\d{3}[\dX]/i)?.[0]?.toUpperCase() || null)
+            : null;
+          const affs = Array.isArray(cr.affiliation)
+            ? cr.affiliation.map((a: any) => String(typeof a === 'string' ? a : a?.name || '').trim()).filter(Boolean)
+            : [];
+          registryAuthors.push({
+            name: full,
+            orcid: auOrcid,
+            institutions: affs,
+            source: 'datacite',
+          });
+        }
+      }
+    }
+  }
+
+  // Step 2: Follow DOI -> OJS or Bonga Handle -> DSpace when registry lacks per-author affiliations or has 0 authors
+  const registryHasAffils = registryAuthors.length > 0 && registryAuthors.some((a) => a.institutions.length > 0);
+  const targetLandingUrl = cleanUrl || (cleanDoi ? `https://doi.org/${encodeURIComponent(cleanDoi)}` : null);
+  const pageAuthors: OriginalAuthorRecord[] = [];
+  const dcFallbackCreators: string[] = [];
+
+  if (targetLandingUrl && (!registryHasAffils || !cleanDoi)) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4800);
+      const res = await fetch(targetLandingUrl, {
+        headers: {
+          Accept: 'text/html,application/xhtml+xml',
+          'User-Agent': 'Mozilla/5.0 (compatible; PubManagerAcademicSync/2.0)',
+        },
+        redirect: 'follow',
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        const ct = String(res.headers.get('content-type') || '').toLowerCase();
+        if (ct.includes('html') || ct.includes('xml')) {
+          const html = (await res.text()).slice(0, 200_000);
+          // Strict anti-CAPTCHA / anti-bot guard: never solve or bypass any gate
+          if (!/cf-turnstile|g-recaptcha|hcaptcha|verify you are human|just a moment/i.test(html)) {
+            resolvedUrl = res.url;
+            isOjsOrDspace = /Open Journal Systems|DSpace|citation_author|DC\.creator|dcterms\.creator|\/article\/view\/|\/handle\//i.test(html);
+            const isDspace = /DSpace|\/handle\/20\.500\./i.test(html);
+
+            const metaTagRegex = /<meta\b([^>]+)>/gi;
+            let m: RegExpExecArray | null;
+            let currentAu: OriginalAuthorRecord | null = null;
+
+            while ((m = metaTagRegex.exec(html)) !== null) {
+              const attrs = m[1];
+              const nameM = attrs.match(/\bname\s*=\s*["']([^"']+)["']/i);
+              const contentM = attrs.match(/\bcontent\s*=\s*["']([^"']*)["']/i);
+              if (!nameM || !contentM) continue;
+              const key = nameM[1].trim().toLowerCase();
+              const val = decodeHtmlEntitiesBasic(contentM[1]);
+              if (!val) continue;
+
+              if ((key === 'citation_title' || key === 'dc.title') && !title) title = val;
+              else if ((key === 'citation_journal_title' || key === 'citation_publisher' || key === 'dc.publisher') && !journalOrPublisher) {
+                journalOrPublisher = val;
+              } else if ((key === 'citation_issn' || key === 'citation_isbn') && !issnOrIsbn) {
+                issnOrIsbn = val;
+              } else if ((key === 'citation_publication_date' || key === 'citation_date' || key === 'dc.date.issued') && !pubYear) {
+                const ym = val.match(/\b(19\d{2}|20\d{2})\b/);
+                if (ym) pubYear = Number(ym[1]);
+              } else if (key === 'citation_author') {
+                currentAu = {
+                  name: normalizeInvertedCreatorName(val),
+                  orcid: null,
+                  institutions: [],
+                  source: isDspace ? 'dspace_meta' : 'ojs_meta',
+                };
+                pageAuthors.push(currentAu);
+              } else if (key === 'citation_author_institution' && currentAu) {
+                currentAu.institutions.push(val);
+              } else if (key === 'citation_author_orcid' && currentAu) {
+                const om = val.match(/\d{4}-\d{4}-\d{4}-\d{3}[\dX]/i)?.[0]?.toUpperCase() || null;
+                if (om) currentAu.orcid = om;
+              } else if (key === 'dc.creator' || key === 'dc.creator.personalname' || key === 'dcterms.creator') {
+                dcFallbackCreators.push(normalizeInvertedCreatorName(val));
+              }
+            }
+
+            if (pageAuthors.length === 0 && dcFallbackCreators.length > 0) {
+              for (const dcName of dcFallbackCreators) {
+                pageAuthors.push({
+                  name: dcName,
+                  orcid: null,
+                  institutions: isDspace ? ['Universidad Simón Bolívar (Repositorio Bonga)'] : [],
+                  source: isDspace ? 'dspace_meta' : 'ojs_meta',
+                });
+              }
+            }
+          }
+        }
+      }
+    } catch {
+      // Non-blocking fallback to Crossref/Scopus
+    }
+  }
+
+  // Merge pageAuthors (OJS/DSpace) + registryAuthors (Crossref/DataCite)
+  let mergedAuthors: OriginalAuthorRecord[] = [];
+  if (pageAuthors.length > 0) {
+    mergedAuthors = pageAuthors.map((pa, idx) => {
+      const reg = registryAuthors[idx];
+      return {
+        name: pa.name,
+        orcid: pa.orcid || reg?.orcid || null,
+        institutions: pa.institutions.length > 0 ? pa.institutions : reg?.institutions || [],
+        source: pa.source,
+      };
+    });
+  } else {
+    mergedAuthors = registryAuthors;
+  }
+
+  if (mergedAuthors.length > 0) {
+    try {
+      await admin.from('doi_original_metadata_cache').upsert(
+        {
+          lookup_key: lookupKey,
+          doi: cleanDoi,
+          resolved_url: resolvedUrl,
+          is_ojs_or_dspace: isOjsOrDspace,
+          title,
+          journal_or_publisher: journalOrPublisher,
+          issn_or_isbn: issnOrIsbn,
+          pub_year: pubYear,
+          authors_json: mergedAuthors,
+          fetched_at: new Date().toISOString(),
+        },
+        { onConflict: 'lookup_key' }
+      );
+    } catch {
+      // Ignore cache write errors
+    }
+  }
+
+  return {
+    lookupKey,
+    doi: cleanDoi,
+    resolvedUrl,
+    isOjsOrDspace,
+    title,
+    journalOrPublisher,
+    issnOrIsbn,
+    pubYear,
+    authors: mergedAuthors,
+  };
+}
+
+/**
+ * Semáforo de 3 niveles (Ruta 3):
+ * - 🟢 CONFIRMED_AUTO: coincide ORCID exacto O coincide Nombre + Apellidos completos (sin contradicción de ORCID)
+ * - 🔴 REJECTED_HOMONYM: el OJS/Crossref reporta otro ORCID u otros nombres/apellidos incompatibles
+ * - 🟡 PENDING_CONFIRMATION: metadato original incompleto/ambiguo (ej. solo iniciales o un solo apellido sin ORCID)
+ */
+export function evaluateAuthorTrafficLight(params: {
+  authors: OriginalAuthorRecord[];
+  researcherName: string;
+  legalName?: string | null;
+  researcherOrcid?: string | null;
+  resolvedUrl?: string | null;
+  doi?: string | null;
+}): {
+  status: WorkConfidenceStatus;
+  matchedAuthor: OriginalAuthorRecord | null;
+  unisimonVerifiedForAuthor: boolean;
+  unisimonVerifiedGlobal: boolean;
+  authorsSummary: string;
+  evidenceLabel: string;
+} {
+  const { authors, researcherName, legalName, researcherOrcid, resolvedUrl, doi } = params;
+  const cleanResOrcid = researcherOrcid
+    ? (String(researcherOrcid).match(/\d{4}-\d{4}-\d{4}-\d{3}[\dX]/i)?.[0]?.toUpperCase() || null)
+    : null;
+
+  const authorsSummary = authors.map((a) => a.name).join('; ');
+  if (authors.length === 0) {
+    return {
+      status: 'CONFIRMED_AUTO',
+      matchedAuthor: null,
+      unisimonVerifiedForAuthor: false,
+      unisimonVerifiedGlobal: false,
+      authorsSummary: '',
+      evidenceLabel: '',
+    };
+  }
+
+  const { firstTokens, lastTokens } = extractResearcherTokens(researcherName, legalName);
+  const primaryLast = lastTokens[0];
+  const secondLast = lastTokens[1];
+  const firstMain = firstTokens[0];
+  const allowedTokens = new Set<string>([...firstTokens, ...lastTokens].filter((t) => t && t.length >= 2));
+  const particles = new Set(['de', 'del', 'la', 'las', 'los', 'da', 'do', 'dos', 'van', 'von', 'san']);
+
+  let unisimonVerifiedGlobal = false;
+  for (const au of authors) {
+    if (au.institutions.some((inst) => isUnisimonColombiaAffiliationText(inst))) {
+      unisimonVerifiedGlobal = true;
+    }
+  }
+
+  let confirmedMatch: OriginalAuthorRecord | null = null;
+  let grayCandidate: OriginalAuthorRecord | null = null;
+
+  for (const au of authors) {
+    // 1. Exact ORCID match -> 100% CONFIRMED_AUTO
+    if (cleanResOrcid && au.orcid && cleanResOrcid === au.orcid) {
+      confirmedMatch = au;
+      break;
+    }
+
+    // 2. If candidate has a DIFFERENT ORCID than the researcher -> definitely a different person!
+    if (cleanResOrcid && au.orcid && cleanResOrcid !== au.orcid) {
+      continue;
+    }
+
+    // 3. Full strict name match -> CONFIRMED_AUTO
+    if (doesAuthorNameMatchResearcher(au.name, researcherName, legalName)) {
+      confirmedMatch = au;
+      break;
+    }
+
+    // 4. Check if this author entry is an incomplete/ambiguous legacy string (e.g. "I. Romero" or "Romero Pérez" without first name)
+    const parts = normalizeTextPlain(au.name).split(' ').filter(Boolean);
+    const allowedArr = Array.from(allowedTokens);
+    const hasIncompatibleWord = parts.some((p) => p.length >= 3 && !particles.has(p) && !listIncludesTokenClose(allowedArr, p));
+    if (!hasIncompatibleWord) {
+      const sharesAnySurname =
+        (primaryLast && listIncludesTokenClose(parts, primaryLast)) ||
+        (secondLast && secondLast.length >= 4 && listIncludesTokenClose(parts, secondLast));
+      const inits = parts.filter((p) => p.length === 1);
+      const firstInitOk = !firstMain || listIncludesTokenClose(parts, firstMain) || (inits.length > 0 && inits[0] === firstMain[0]);
+      if (sharesAnySurname && firstInitOk) {
+        grayCandidate = au;
+      }
+    }
+  }
+
+  let hostShort = '';
+  if (resolvedUrl) {
+    try {
+      hostShort = new URL(resolvedUrl).hostname.replace(/^www\./, '');
+    } catch {}
+  }
+
+  if (confirmedMatch) {
+    const usbForAu = confirmedMatch.institutions.some((inst) => isUnisimonColombiaAffiliationText(inst));
+    // Important: if this specific author reported explicit non-empty institutions on OJS/Crossref and NONE of them is Unisimón
+    // (while a coauthor had Unisimón), we still know who the author is, and track `usbForAu` accurately!
+    const srcTag =
+      confirmedMatch.source === 'ojs_meta'
+        ? `OJS (${hostShort || 'Revista'})`
+        : confirmedMatch.source === 'dspace_meta'
+          ? `Repositorio Bonga`
+          : `DOI Crossref (${doi || ''})`;
+    const evidenceLabel = `${srcTag}: ${confirmedMatch.name}${confirmedMatch.institutions[0] ? ` — ${confirmedMatch.institutions[0]}` : ''}`;
+    return {
+      status: 'CONFIRMED_AUTO',
+      matchedAuthor: confirmedMatch,
+      unisimonVerifiedForAuthor: usbForAu,
+      unisimonVerifiedGlobal,
+      authorsSummary,
+      evidenceLabel,
+    };
+  }
+
+  if (grayCandidate) {
+    return {
+      status: 'PENDING_CONFIRMATION',
+      matchedAuthor: grayCandidate,
+      unisimonVerifiedForAuthor: grayCandidate.institutions.some((inst) => isUnisimonColombiaAffiliationText(inst)),
+      unisimonVerifiedGlobal,
+      authorsSummary,
+      evidenceLabel: `Metadato parcial en ${hostShort || doi || 'publicación'}: "${grayCandidate.name}" — requiere confirmación del docente`,
+    };
+  }
+
+  return {
+    status: 'REJECTED_HOMONYM',
+    matchedAuthor: null,
+    unisimonVerifiedForAuthor: false,
+    unisimonVerifiedGlobal,
+    authorsSummary,
+    evidenceLabel: '',
+  };
 }
 
 function checkOpenAlexWorkHasUnisimon(work: any): { verified: boolean; evidence: string } {
@@ -770,7 +1267,7 @@ export async function syncResearcherUnisimonProduction(params: {
   }
 
   // 5. Consolidate & Deduplicate into Unified Unisimón Rows
-  const finalRows: Array<{
+  const candidateRows: Array<{
     work_key: string;
     category: VerifiedWorkCategory;
     eid: string | null;
@@ -788,6 +1285,8 @@ export async function syncResearcherUnisimonProduction(params: {
     discovered_scopus_auid: string | null;
     source_origin: string;
     external_url: string;
+    confidence_status: WorkConfidenceStatus;
+    original_authors_summary: string | null;
   }> = [];
 
   const scopusDois = new Set<string>();
@@ -806,7 +1305,7 @@ export async function syncResearcherUnisimonProduction(params: {
     if (doi) scopusDois.add(doi);
     scopusNormTitles.add(normalizeTextPlain(title));
 
-    finalRows.push({
+    candidateRows.push({
       work_key: eid,
       category: isPre ? 'preprint_unisimon' : 'scopus_unisimon',
       eid,
@@ -824,16 +1323,21 @@ export async function syncResearcherUnisimonProduction(params: {
       discovered_scopus_auid: null,
       source_origin: 'scopus_api',
       external_url: `https://www.scopus.com/record/display.uri?eid=${encodeURIComponent(eid)}&origin=resultslist`,
+      confidence_status: 'CONFIRMED_AUTO',
+      original_authors_summary: null,
     });
   }
 
   // Add OpenAlex Unisimón Preprints & Non-Scopus Works (skipping those already in Scopus unless it's a Preprint!)
-  const seenWorkKeys = new Set(finalRows.map((r) => r.work_key));
+  const seenWorkKeys = new Set(candidateRows.map((r) => r.work_key));
 
   for (const w of openAlexWorksMap.values()) {
     const doi = normalizeDoi(w.doi);
     const title = String(w.title || w.display_name || '').trim();
     if (!title) continue;
+    if (/^(retraction note\b|retracted:)/i.test(title) || String(w.type || '').toLowerCase() === 'retraction') {
+      continue;
+    }
     const normTitle = normalizeTextPlain(title);
     const venue =
       w.primary_location?.source?.display_name ||
@@ -854,7 +1358,7 @@ export async function syncResearcherUnisimonProduction(params: {
     if (seenWorkKeys.has(workKey)) continue;
     seenWorkKeys.add(workKey);
 
-    finalRows.push({
+    candidateRows.push({
       work_key: workKey,
       category: isPre ? 'preprint_unisimon' : 'non_scopus_unisimon',
       eid: null,
@@ -872,7 +1376,66 @@ export async function syncResearcherUnisimonProduction(params: {
       discovered_scopus_auid: null,
       source_origin: 'openalex_api',
       external_url: doi ? `https://doi.org/${doi}` : String(w.id || ''),
+      confidence_status: 'CONFIRMED_AUTO',
+      original_authors_summary: null,
     });
+  }
+
+  // 6. Ruta 3 — Cached Crossref + OJS Cascade & 3-Tier Traffic Light per DOI!
+  const confirmedByProfessorKeys = new Set<string>();
+  if (docId) {
+    const { data: curRows } = await admin
+      .from('researcher_production_curation')
+      .select('item_key, decision')
+      .eq('doc_id', docId)
+      .eq('decision', 'CONFIRMED');
+    for (const c of curRows || []) {
+      if (c.item_key) confirmedByProfessorKeys.add(String(c.item_key));
+    }
+  }
+
+  const finalRows: typeof candidateRows = [];
+  const CONCURRENCY = 6;
+  for (let i = 0; i < candidateRows.length; i += CONCURRENCY) {
+    const chunk = candidateRows.slice(i, i + CONCURRENCY);
+    const verifiedChunk = await Promise.all(
+      chunk.map(async (row) => {
+        if (!row.doi) return row;
+        const origMeta = await getOrFetchOriginalMetadata({ admin, doi: row.doi });
+        if (!origMeta || origMeta.authors.length === 0) {
+          return { ...row, original_authors_summary: '' };
+        }
+
+        const verdict = evaluateAuthorTrafficLight({
+          authors: origMeta.authors,
+          researcherName: docente.name,
+          legalName: docente.legal_name,
+          researcherOrcid: cleanOrcid,
+          resolvedUrl: origMeta.resolvedUrl,
+          doi: row.doi,
+        });
+
+        const alreadyConfirmed = confirmedByProfessorKeys.has(row.work_key);
+
+        // 🔴 REJECTED_HOMONYM -> discard automatically unless explicitly confirmed by the professor
+        if (verdict.status === 'REJECTED_HOMONYM' && !alreadyConfirmed) {
+          return null;
+        }
+
+        // 🟡 PENDING_CONFIRMATION or 🟢 CONFIRMED_AUTO
+        return {
+          ...row,
+          confidence_status: alreadyConfirmed ? 'CONFIRMED_AUTO' : verdict.status,
+          original_authors_summary: verdict.authorsSummary || '',
+          affiliation_evidence: verdict.evidenceLabel
+            ? `${verdict.evidenceLabel}${row.eid ? ` · Scopus AF-ID ${UNISIMON_SCOPUS_AFID}` : ''}`
+            : row.affiliation_evidence,
+        };
+      })
+    );
+    for (const item of verifiedChunk) {
+      if (item) finalRows.push(item);
+    }
   }
 
   // Persist discovered IDs back to `public.researchers`
@@ -935,9 +1498,9 @@ export async function syncResearcherUnisimonProduction(params: {
     }
   }
 
-  // Also fetch and persist live Author Impact Metrics (Elsevier h-index, coauthors, citations + OpenAlex i10 & 2yr citedness)
+  // Only confirmed works count toward Unisimón H-index / i10-index (YELLOW pending works wait for professor confirmation!)
   const unisimonScopusCites = finalRows
-    .filter((r) => r.category === 'scopus_unisimon')
+    .filter((r) => r.category === 'scopus_unisimon' && r.confidence_status === 'CONFIRMED_AUTO')
     .map((r) => Number(r.cited_by_count || 0));
 
   await fetchAndPersistAuthorImpactMetrics({
@@ -970,6 +1533,7 @@ export async function verifyAndIncludeWorkForResearcher(params: {
     doc_id: string;
     name: string;
     legal_name?: string | null;
+    orcid?: string | null;
     scopus_author_id?: string | null;
     scopus_author_ids?: string[] | null;
   };
@@ -1038,13 +1602,25 @@ export async function verifyAndIncludeWorkForResearcher(params: {
         ) || null
       );
 
-  if (!scopusEntry && !oaWork) {
+  // 3. Ruta 3: Cached Crossref + OJS / Bonga cascade on DOI or direct URL
+  const effectiveDoi = normalizeDoi(scopusEntry?.['prism:doi'] || oaWork?.doi || doiCandidate);
+  const directOjsOrBongaUrl = /^https?:\/\//i.test(raw) && !effectiveDoi ? raw : null;
+  const origMeta =
+    effectiveDoi || directOjsOrBongaUrl
+      ? await getOrFetchOriginalMetadata({
+          admin,
+          doi: effectiveDoi,
+          landingUrl: directOjsOrBongaUrl,
+        })
+      : null;
+
+  if (!scopusEntry && !oaWork && (!origMeta || origMeta.authors.length === 0)) {
     return {
       ok: false,
       verifiedUnisimon: false,
       authorMatched: false,
       message:
-        'No encontramos esta publicación aún en Scopus ni en OpenAlex/Crossref. Verifica que el DOI o el título exacto estén publicados.',
+        'No encontramos esta publicación aún en OJS, Crossref, Scopus ni OpenAlex. Verifica que el DOI, enlace OJS o título exacto estén publicados.',
     };
   }
 
@@ -1054,6 +1630,35 @@ export async function verifyAndIncludeWorkForResearcher(params: {
   const detectedAffiliations = new Set<string>();
   let unisimonVerified = false;
   let affiliationEvidence = '';
+
+  const ojsVerdict =
+    origMeta && origMeta.authors.length > 0
+      ? evaluateAuthorTrafficLight({
+          authors: origMeta.authors,
+          researcherName: docente.name,
+          legalName: docente.legal_name,
+          researcherOrcid: docente.orcid,
+          resolvedUrl: origMeta.resolvedUrl,
+          doi: effectiveDoi,
+        })
+      : null;
+
+  if (origMeta) {
+    for (const au of origMeta.authors) {
+      for (const inst of au.institutions) {
+        if (inst) detectedAffiliations.add(inst);
+      }
+    }
+  }
+  if (ojsVerdict) {
+    if (ojsVerdict.status === 'CONFIRMED_AUTO' || ojsVerdict.status === 'PENDING_CONFIRMATION') {
+      authorMatched = true;
+    }
+    if (ojsVerdict.unisimonVerifiedForAuthor || (authorMatched && ojsVerdict.unisimonVerifiedGlobal)) {
+      unisimonVerified = true;
+      affiliationEvidence = ojsVerdict.evidenceLabel;
+    }
+  }
 
   for (const af of scopusAffils) {
     const afid = String(af?.['@id'] || af?.afid || '');
@@ -1102,6 +1707,16 @@ export async function verifyAndIncludeWorkForResearcher(params: {
     }
   }
 
+  if (ojsVerdict && ojsVerdict.status === 'REJECTED_HOMONYM') {
+    return {
+      ok: false,
+      verifiedUnisimon: unisimonVerified,
+      authorMatched: false,
+      detectedAffiliations: Array.from(detectedAffiliations).slice(0, 5),
+      message: `En la publicación original (OJS / Crossref) los autores registrados son: ${ojsVerdict.authorsSummary}. Tu nombre (${docente.name}) no corresponde a ninguno de ellos (homónimo descartado).`,
+    };
+  }
+
   if (!authorMatched) {
     return {
       ok: false,
@@ -1147,11 +1762,12 @@ export async function verifyAndIncludeWorkForResearcher(params: {
   }
 
   const eid = scopusEntry?.eid ? String(scopusEntry.eid) : null;
-  const doi = normalizeDoi(scopusEntry?.['prism:doi'] || oaWork?.doi || doiCandidate);
-  const title = String(scopusEntry?.['dc:title'] || oaWork?.title || raw).trim();
+  const doi = normalizeDoi(scopusEntry?.['prism:doi'] || oaWork?.doi || origMeta?.doi || doiCandidate);
+  const title = String(scopusEntry?.['dc:title'] || oaWork?.title || origMeta?.title || raw).trim();
   const venue = String(
     scopusEntry?.['prism:publicationName'] ||
       oaWork?.primary_location?.source?.display_name ||
+      origMeta?.journalOrPublisher ||
       'Publicación Científica'
   );
   const subtype = String(scopusEntry?.subtypeDescription || oaWork?.type || 'Article');
@@ -1161,10 +1777,16 @@ export async function verifyAndIncludeWorkForResearcher(params: {
     : eid
       ? 'scopus_unisimon'
       : 'non_scopus_unisimon';
-  const workKey = eid || (doi ? `doi:${doi}` : `oa:${String(oaWork?.id || '').split('/').pop()}`);
+  const workKey =
+    eid ||
+    (doi
+      ? `doi:${doi}`
+      : oaWork?.id
+        ? `oa:${String(oaWork.id).split('/').pop()}`
+        : `url:${(origMeta?.resolvedUrl || raw).toLowerCase().slice(0, 120)}`);
   const yr = scopusEntry?.['prism:coverDate']
     ? parseInt(String(scopusEntry['prism:coverDate']).slice(0, 4), 10) || new Date().getFullYear()
-    : Number(oaWork?.publication_year || new Date().getFullYear());
+    : Number(oaWork?.publication_year || origMeta?.pubYear || new Date().getFullYear());
   const cites = scopusEntry
     ? parseInt(String(scopusEntry['citedby-count'] || '0'), 10) || 0
     : Number(oaWork?.cited_by_count || 0);
@@ -1175,7 +1797,7 @@ export async function verifyAndIncludeWorkForResearcher(params: {
     ? `https://www.scopus.com/record/display.uri?eid=${encodeURIComponent(eid)}&origin=resultslist`
     : doi
       ? `https://doi.org/${doi}`
-      : String(oaWork?.id || '');
+      : String(origMeta?.resolvedUrl || oaWork?.id || '');
 
   await admin.from('researcher_verified_works').upsert(
     {
@@ -1188,7 +1810,7 @@ export async function verifyAndIncludeWorkForResearcher(params: {
       openalex_id: oaWork?.id ? String(oaWork.id).split('/').pop() : null,
       title,
       journal_or_server: venue,
-      issn: scopusEntry?.['prism:eIssn'] || scopusEntry?.['prism:issn'] || oaWork?.primary_location?.source?.issn_l || null,
+      issn: scopusEntry?.['prism:eIssn'] || scopusEntry?.['prism:issn'] || oaWork?.primary_location?.source?.issn_l || origMeta?.issnOrIsbn || null,
       pub_year: yr,
       subtype: isPre ? 'Preprint' : subtype,
       cited_by_count: cites,
@@ -1198,6 +1820,8 @@ export async function verifyAndIncludeWorkForResearcher(params: {
       discovered_scopus_auid: discoveredAuId,
       source_origin: 'manual_doi_verified',
       external_url: externalUrl,
+      confidence_status: 'CONFIRMED_AUTO',
+      original_authors_summary: ojsVerdict?.authorsSummary || null,
       updated_at: new Date().toISOString(),
     },
     { onConflict: 'doc_id,work_key' }
@@ -1243,7 +1867,258 @@ export async function verifyAndIncludeWorkForResearcher(params: {
       discoveredScopusAuId: discoveredAuId,
       sourceOrigin: 'manual_doi_verified',
       externalUrl,
+      confidenceStatus: 'CONFIRMED_AUTO',
+      originalAuthorsSummary: ojsVerdict?.authorsSummary || null,
       curationDecision: 'CONFIRMED',
     },
+  };
+}
+
+/**
+ * Recalcula `h_index_unisimon`, `i10_index_unisimon`, `unisimon_docs_total` y `unisimon_citations_total`
+ * en `public.researchers` usando únicamente obras confirmadas (`CONFIRMED_AUTO` o confirmadas por el docente)
+ * y no excluidas.
+ */
+export async function recomputeResearcherUnisimonMetricsFromDb(params: {
+  admin: SupabaseClient;
+  researcherId: string;
+  docId: string;
+}): Promise<{ hIndexUnisimon: number; i10IndexUnisimon: number; docsTotal: number; citationsTotal: number }> {
+  const { admin, researcherId, docId } = params;
+  const [{ data: works }, { data: curations }] = await Promise.all([
+    admin
+      .from('researcher_verified_works')
+      .select('work_key, category, cited_by_count, confidence_status')
+      .eq('doc_id', docId)
+      .eq('category', 'scopus_unisimon'),
+    admin
+      .from('researcher_production_curation')
+      .select('item_kind, item_key, decision')
+      .eq('doc_id', docId),
+  ]);
+
+  const curMap = new Map<string, string>();
+  for (const c of curations || []) {
+    curMap.set(`${c.item_kind}:${c.item_key}`, c.decision);
+  }
+
+  const confirmedCites = (works || [])
+    .filter((w: any) => {
+      const dec = curMap.get(`scopus:${w.work_key}`);
+      if (dec === 'EXCLUDED') return false;
+      if (w.confidence_status === 'PENDING_CONFIRMATION' && dec !== 'CONFIRMED') return false;
+      return true;
+    })
+    .map((w: any) => Number(w.cited_by_count || 0));
+
+  const { hIndex, i10Index } = computeBibliometricIndices(confirmedCites);
+  const citationsTotal = confirmedCites.reduce((s, c) => s + c, 0);
+
+  if (researcherId) {
+    await admin
+      .from('researchers')
+      .update({
+        h_index_unisimon: hIndex,
+        i10_index_unisimon: i10Index,
+        unisimon_docs_total: confirmedCites.length,
+        unisimon_citations_total: citationsTotal,
+        author_metrics_synced_at: new Date().toISOString(),
+      })
+      .eq('id', researcherId);
+  }
+
+  return {
+    hIndexUnisimon: hIndex,
+    i10IndexUnisimon: i10Index,
+    docsTotal: confirmedCites.length,
+    citationsTotal,
+  };
+}
+
+/**
+ * Audita las publicaciones ya registradas de un docente contra la publicación original (Crossref -> DataCite -> OJS / Bonga `<meta>`),
+ * poblando `public.doi_original_metadata_cache`, eliminando homónimos (`REJECTED_HOMONYM`), marcando casos grises
+ * (`PENDING_CONFIRMATION`) y enriqueciendo libros con enlace Bonga (`books_snapshot`).
+ */
+export async function auditExistingResearcherWorksViaDoiOjs(params: {
+  admin: SupabaseClient;
+  docente: {
+    id: string;
+    doc_id: string;
+    name: string;
+    legal_name?: string | null;
+    orcid?: string | null;
+    books_snapshot?: any;
+  };
+  forceRefresh?: boolean;
+}): Promise<{
+  checkedCount: number;
+  confirmedCount: number;
+  pendingCount: number;
+  rejectedHomonymsCount: number;
+  bongaBooksChecked: number;
+}> {
+  const { admin, docente, forceRefresh } = params;
+  const docId = String(docente.doc_id || '').trim();
+  if (!docId) {
+    return { checkedCount: 0, confirmedCount: 0, pendingCount: 0, rejectedHomonymsCount: 0, bongaBooksChecked: 0 };
+  }
+
+  const [{ data: rows }, { data: curRows }] = await Promise.all([
+    admin.from('researcher_verified_works').select('*').eq('doc_id', docId),
+    admin
+      .from('researcher_production_curation')
+      .select('item_key, decision')
+      .eq('doc_id', docId)
+      .eq('decision', 'CONFIRMED'),
+  ]);
+
+  const confirmedKeys = new Set<string>((curRows || []).map((c: any) => String(c.item_key)));
+
+  const targetRows = (rows || []).filter((r: any) => {
+    if (!r.doi && !/^https?:\/\//i.test(r.external_url || '')) return false;
+    if (forceRefresh) return true;
+    return r.original_authors_summary === null || r.original_authors_summary === undefined;
+  });
+
+  let confirmedCount = 0;
+  let pendingCount = 0;
+  let rejectedHomonymsCount = 0;
+  const keysToDelete: string[] = [];
+
+  const CONCURRENCY = 6;
+  for (let i = 0; i < targetRows.length; i += CONCURRENCY) {
+    const chunk = targetRows.slice(i, i + CONCURRENCY);
+    await Promise.all(
+      chunk.map(async (row: any) => {
+        const cleanDoi = normalizeDoi(row.doi);
+        const directUrl = !cleanDoi && /^https?:\/\//i.test(row.external_url || '') && !String(row.external_url).includes('scopus.com')
+          ? String(row.external_url)
+          : null;
+        if (!cleanDoi && !directUrl) return;
+
+        const origMeta = await getOrFetchOriginalMetadata({
+          admin,
+          doi: cleanDoi,
+          landingUrl: directUrl,
+          forceRefresh,
+        });
+
+        if (!origMeta || origMeta.authors.length === 0) {
+          await admin
+            .from('researcher_verified_works')
+            .update({ original_authors_summary: '' })
+            .eq('id', row.id);
+          return;
+        }
+
+        const verdict = evaluateAuthorTrafficLight({
+          authors: origMeta.authors,
+          researcherName: docente.name,
+          legalName: docente.legal_name,
+          researcherOrcid: docente.orcid,
+          resolvedUrl: origMeta.resolvedUrl,
+          doi: cleanDoi,
+        });
+
+        const alreadyConfirmed = confirmedKeys.has(row.work_key) || row.source_origin === 'manual_doi_verified';
+
+        if (verdict.status === 'REJECTED_HOMONYM' && !alreadyConfirmed) {
+          keysToDelete.push(row.work_key);
+          rejectedHomonymsCount++;
+          return;
+        }
+
+        const effectiveStatus: WorkConfidenceStatus = alreadyConfirmed ? 'CONFIRMED_AUTO' : verdict.status;
+        if (effectiveStatus === 'CONFIRMED_AUTO') confirmedCount++;
+        else if (effectiveStatus === 'PENDING_CONFIRMATION') pendingCount++;
+
+        const updatedEvidence = verdict.evidenceLabel
+          ? `${verdict.evidenceLabel}${row.eid ? ` · Scopus AF-ID ${UNISIMON_SCOPUS_AFID}` : ''}`
+          : row.affiliation_evidence;
+
+        await admin
+          .from('researcher_verified_works')
+          .update({
+            confidence_status: effectiveStatus,
+            original_authors_summary: verdict.authorsSummary || '',
+            affiliation_evidence: updatedEvidence,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', row.id);
+      })
+    );
+  }
+
+  if (keysToDelete.length > 0) {
+    await admin
+      .from('researcher_verified_works')
+      .delete()
+      .eq('doc_id', docId)
+      .in('work_key', keysToDelete);
+  }
+
+  // Enrich Bonga books in `books_snapshot` (non-destructive for collective volumes where DSpace lists compiler)
+  let bongaBooksChecked = 0;
+  if (docente.books_snapshot?.items && Array.isArray(docente.books_snapshot.items)) {
+    let snapshotMutated = false;
+    const enrichedItems = await Promise.all(
+      docente.books_snapshot.items.map(async (b: any) => {
+        const bUrl = String(b?.bongaUrl || '').trim();
+        if (!bUrl || !/^https?:\/\//i.test(bUrl)) return b;
+        if (!forceRefresh && b.bongaAuthorsSummary !== undefined) return b;
+        bongaBooksChecked++;
+        const meta = await getOrFetchOriginalMetadata({
+          admin,
+          landingUrl: bUrl,
+          forceRefresh,
+        });
+        if (!meta || meta.authors.length === 0) {
+          snapshotMutated = true;
+          return { ...b, bongaAuthorsSummary: '' };
+        }
+        const v = evaluateAuthorTrafficLight({
+          authors: meta.authors,
+          researcherName: docente.name,
+          legalName: docente.legal_name,
+          researcherOrcid: docente.orcid,
+          resolvedUrl: meta.resolvedUrl,
+        });
+        snapshotMutated = true;
+        return {
+          ...b,
+          bongaVerified: v.status === 'CONFIRMED_AUTO',
+          bongaAuthorsSummary: v.authorsSummary,
+        };
+      })
+    );
+    if (snapshotMutated && docente.id) {
+      await admin
+        .from('researchers')
+        .update({
+          books_snapshot: {
+            ...docente.books_snapshot,
+            items: enrichedItems,
+          },
+        })
+        .eq('id', docente.id);
+      docente.books_snapshot = { ...docente.books_snapshot, items: enrichedItems };
+    }
+  }
+
+  if (rejectedHomonymsCount > 0 || pendingCount > 0) {
+    await recomputeResearcherUnisimonMetricsFromDb({
+      admin,
+      researcherId: docente.id,
+      docId,
+    }).catch(() => {});
+  }
+
+  return {
+    checkedCount: targetRows.length,
+    confirmedCount,
+    pendingCount,
+    rejectedHomonymsCount,
+    bongaBooksChecked,
   };
 }
