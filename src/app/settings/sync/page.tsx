@@ -1,16 +1,102 @@
 'use client';
 
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, RefreshCw, Upload, ExternalLink, CheckCircle2, Database } from 'lucide-react';
+import {
+  ArrowLeft,
+  RefreshCw,
+  Upload,
+  ExternalLink,
+  Globe,
+  GraduationCap,
+  BookOpen,
+  Library,
+  Building2,
+  FileSpreadsheet,
+  ShieldAlert,
+} from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import {
+  Alert,
+  AlertDescription,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+  EmptyState,
+  MetrikKpiStrip,
+  MetrikLoadingState,
+  MetrikPageHeader,
+  MetrikPageShell,
+  toast,
+  type MetrikKpiItem,
+} from '@/components/ui/metrik-patterns';
+
+interface SyncHubConnectors {
+  scopus?: {
+    updatedAt?: string | null;
+    totalDocs?: number;
+    currentYearDocs?: number;
+  };
+  googleScholar?: {
+    updatedAt?: string | null;
+    journalsCount?: number;
+    providerMode?: string;
+  };
+  ojs?: {
+    updatedAt?: string | null;
+    journalsSynced?: number;
+    totalArticles?: number;
+  };
+  bonga?: {
+    totalBooks?: number;
+    linkedToBonga?: number;
+    dualIsbnBooks?: number;
+  };
+  scienti?: {
+    updatedAt?: string | null;
+    groupsCount?: number;
+  };
+  camlibro?: {
+    updatedAt?: string | null;
+    totalRecords?: number;
+    directIsbnMatches?: number;
+    siblingPairedCount?: number;
+  };
+  scimago?: {
+    status?: string;
+    year?: string | number;
+    updatedAt?: string | null;
+    nextExpectedWindow?: string;
+    totalJournals?: number;
+    downloadUrl?: string;
+  };
+}
+
+interface SyncHubStatus {
+  connectors?: SyncHubConnectors;
+}
+
+function fmtDate(iso?: string | null): string {
+  if (!iso) return 'Sin registro previo';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' });
+}
 
 export default function DataSyncHubPage() {
-  const { profile } = useAuth();
-  const [hub, setHub] = useState<any | null>(null);
+  const { profile, loading: authLoading } = useAuth();
+  const [hub, setHub] = useState<SyncHubStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [banner, setBanner] = useState<string | null>(null);
+  const [banner, setBanner] = useState<{
+    tone: 'success' | 'danger';
+    message: string;
+  } | null>(null);
 
   const camlibroInputRef = useRef<HTMLInputElement | null>(null);
   const scimagoInputRef = useRef<HTMLInputElement | null>(null);
@@ -19,7 +105,8 @@ export default function DataSyncHubPage() {
     try {
       const res = await fetch('/api/live-sync?action=sync-hub-status', { cache: 'no-store' });
       if (res.ok) {
-        setHub(await res.json());
+        const data = (await res.json()) as SyncHubStatus;
+        setHub(data);
       }
     } finally {
       setLoading(false);
@@ -27,8 +114,12 @@ export default function DataSyncHubPage() {
   }, []);
 
   useEffect(() => {
-    loadStatus();
-  }, [loadStatus]);
+    if (profile && profile.role !== 'admin') return;
+    const timer = window.setTimeout(() => {
+      void loadStatus();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [profile, loadStatus]);
 
   const runSyncAction = async (key: string, action: string, label: string) => {
     try {
@@ -41,19 +132,22 @@ export default function DataSyncHubPage() {
       });
       const data = await res.json();
       if (res.ok) {
-        if (action === 'sync-all-live-apis') {
-          setBanner(
-            `✅ Sincronización maestra completada: Scopus (${Number(data.scopusDocs || 0).toLocaleString('es-CO')} docs), ${data.journalsProcessed} revistas (OJS + Scopus + Google Scholar), Bonga (${data.bongaNewBooks} nuevos / ${data.bongaUpdatedBooks} actualizados) y Scienti (${data.scientiGroups} grupos).`
-          );
-        } else {
-          setBanner(`✅ ${label} sincronizado correctamente.`);
-        }
+        const msg =
+          action === 'sync-all-live-apis'
+            ? `Sincronización maestra completada: Scopus (${Number(data.scopusDocs || 0).toLocaleString('es-CO')} docs), ${data.journalsProcessed} revistas (OJS + Scopus + Google Scholar), Bonga (${data.bongaNewBooks} nuevos / ${data.bongaUpdatedBooks} actualizados) y Scienti (${data.scientiGroups} grupos).`
+            : `${label} sincronizado correctamente.`;
+        setBanner({ tone: 'success', message: msg });
+        toast.success(msg);
         await loadStatus();
       } else {
-        setBanner(`⚠️ Error en ${label}: ${data.error || 'Intente nuevamente'}`);
+        const errMsg = `Error en ${label}: ${data.error || 'Intente nuevamente'}`;
+        setBanner({ tone: 'danger', message: errMsg });
+        toast.error(errMsg);
       }
     } catch {
-      setBanner(`⚠️ Error de red al sincronizar ${label}.`);
+      const netMsg = `Error de red al sincronizar ${label}.`;
+      setBanner({ tone: 'danger', message: netMsg });
+      toast.error(netMsg);
     } finally {
       setBusyKey(null);
     }
@@ -69,21 +163,22 @@ export default function DataSyncHubPage() {
       const res = await fetch('/api/live-sync', { method: 'POST', body: fd });
       const data = await res.json();
       if (res.ok) {
-        if (source === 'camlibro') {
-          setBanner(
-            `✅ Cámara Colombiana del Libro actualizada (${Number(data.totalRecords).toLocaleString('es-CO')} ISBNs): ${data.directIsbnMatches} coincidencias directas, ${data.siblingPairedCount} pares ISBN Impreso ↔ Digital vinculados por título y ${data.enrichedBooksCount} libros enriquecidos.`
-          );
-        } else {
-          setBanner(
-            `✅ Catálogo Mundial SCImago ${data.scimagoYear} actualizado (${Number(data.totalScimagoJournals).toLocaleString('es-CO')} revistas) y cuartiles sincronizados.`
-          );
-        }
+        const msg =
+          source === 'camlibro'
+            ? `Cámara Colombiana del Libro actualizada (${Number(data.totalRecords).toLocaleString('es-CO')} ISBNs): ${data.directIsbnMatches} coincidencias directas, ${data.siblingPairedCount} pares ISBN Impreso / Digital vinculados por título y ${data.enrichedBooksCount} libros enriquecidos.`
+            : `Catálogo Mundial SCImago ${data.scimagoYear} actualizado (${Number(data.totalScimagoJournals).toLocaleString('es-CO')} revistas) y cuartiles sincronizados.`;
+        setBanner({ tone: 'success', message: msg });
+        toast.success(msg);
         await loadStatus();
       } else {
-        setBanner(`⚠️ Error procesando CSV: ${data.error || 'Archivo inválido'}`);
+        const errMsg = `Error procesando CSV: ${data.error || 'Archivo inválido'}`;
+        setBanner({ tone: 'danger', message: errMsg });
+        toast.error(errMsg);
       }
     } catch {
-      setBanner('⚠️ Error de red subiendo el archivo CSV.');
+      const netMsg = 'Error de red subiendo el archivo CSV.';
+      setBanner({ tone: 'danger', message: netMsg });
+      toast.error(netMsg);
     } finally {
       setBusyKey(null);
       if (camlibroInputRef.current) camlibroInputRef.current.value = '';
@@ -91,362 +186,568 @@ export default function DataSyncHubPage() {
     }
   };
 
-  const fmtDate = (iso?: string | null) => {
-    if (!iso) return 'Sin registro previo';
-    const d = new Date(iso);
-    if (isNaN(d.getTime())) return iso;
-    return d.toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' });
-  };
+  const c = hub?.connectors ?? {};
+  const currentYear = new Date().getFullYear();
 
-  if (profile && profile.role !== 'admin') {
+  const kpiItems = useMemo<MetrikKpiItem[]>(
+    () => [
+      {
+        id: 'scopus',
+        label: 'Producción Scopus AF-ID',
+        value: Number(c.scopus?.totalDocs ?? 0).toLocaleString('es-CO'),
+        hint: `${Number(c.scopus?.currentYearDocs ?? 0).toLocaleString('es-CO')} docs en ${currentYear}`,
+        badge: { text: 'API Viva', tone: 'success' },
+        icon: <Globe />,
+      },
+      {
+        id: 'ojs',
+        label: 'Portal OJS Unisimón',
+        value: `${Number(c.ojs?.totalArticles ?? 0).toLocaleString('es-CO')} art.`,
+        hint: `${c.ojs?.journalsSynced ?? 5} revistas científicas`,
+        badge: { text: 'OJS + Crossref', tone: 'info' },
+        icon: <BookOpen />,
+      },
+      {
+        id: 'bonga',
+        label: 'Repositorio Bonga',
+        value: `${Number(c.bonga?.totalBooks ?? 0).toLocaleString('es-CO')} libros`,
+        hint: `${c.bonga?.linkedToBonga ?? 0} con Handle · ${c.bonga?.dualIsbnBooks ?? 0} doble ISBN`,
+        icon: <Library />,
+      },
+      {
+        id: 'csv',
+        label: 'Catálogos SCImago & ISBN',
+        value: Number(c.scimago?.totalJournals ?? 0).toLocaleString('es-CO'),
+        hint: `${Number(c.camlibro?.totalRecords ?? 0).toLocaleString('es-CO')} ISBNs Cámara del Libro`,
+        icon: <FileSpreadsheet />,
+      },
+    ],
+    [
+      c.scopus?.totalDocs,
+      c.scopus?.currentYearDocs,
+      c.ojs?.totalArticles,
+      c.ojs?.journalsSynced,
+      c.bonga?.totalBooks,
+      c.bonga?.linkedToBonga,
+      c.bonga?.dualIsbnBooks,
+      c.scimago?.totalJournals,
+      c.camlibro?.totalRecords,
+      currentYear,
+    ],
+  );
+
+  if (authLoading) {
     return (
-      <div className="page-content">
-        <p style={{ color: 'var(--error)' }}>Solo el perfil Administrador puede gestionar los conectores maestros.</p>
-      </div>
+      <MetrikPageShell>
+        <MetrikLoadingState kpiCount={4} rows={5} />
+      </MetrikPageShell>
     );
   }
 
-  const c = hub?.connectors || {};
+  if (profile && profile.role !== 'admin') {
+    return (
+      <MetrikPageShell>
+        <Card className="rounded-xl">
+          <CardHeader>
+            <EmptyState
+              icon={<ShieldAlert aria-hidden="true" />}
+              title="Acceso restringido"
+              description="Solo el perfil Administrador puede gestionar los conectores maestros."
+              action={
+                <Button asChild variant="outline" size="sm" leftIcon={<ArrowLeft aria-hidden="true" />}>
+                  <Link href="/settings">Volver a Configuración</Link>
+                </Button>
+              }
+            />
+          </CardHeader>
+        </Card>
+      </MetrikPageShell>
+    );
+  }
 
   return (
-    <div className="page-container">
-      <div
-        style={{
-          background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
-          borderRadius: '20px',
-          padding: '26px 32px',
-          color: 'white',
-          marginBottom: '22px',
-          boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '20px',
-          position: 'relative',
-          overflow: 'hidden',
-        }}
-      >
-        <div style={{ zIndex: 1, maxWidth: '660px' }}>
-          <Link
-            href="/settings"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              background: 'rgba(255,255,255,0.16)',
-              padding: '5px 13px',
-              borderRadius: '30px',
-              fontSize: '11.5px',
-              fontWeight: 700,
-              color: 'white',
-              textDecoration: 'none',
-              marginBottom: '12px',
-              border: '1px solid rgba(255,255,255,0.26)',
-            }}
-          >
-            <ArrowLeft size={14} /> VOLVER A CONFIGURACIÓN GENERAL
-          </Link>
-          <h1 style={{ fontSize: '28px', fontWeight: 800, margin: '0 0 6px 0', lineHeight: 1.2 }}>
-            Centro de Sincronización de Bases de Datos
-          </h1>
-          <p style={{ fontSize: '13.5px', color: 'rgba(255,255,255,0.9)', margin: 0, lineHeight: 1.5 }}>
-            Panel maestro para actualizar las 5 fuentes conectadas por API (Scopus, Google Scholar, OJS, Bonga y Scienti) y las 2 bases oficiales anuales por archivo CSV.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => runSyncAction('all', 'sync-all-live-apis', 'Todas las APIs en vivo')}
-          disabled={busyKey !== null}
-          style={{
-            zIndex: 1,
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '11px 18px',
-            borderRadius: '11px',
-            border: 'none',
-            background: 'white',
-            color: '#065F46',
-            fontSize: '13px',
-            fontWeight: 800,
-            cursor: 'pointer',
-            boxShadow: '0 6px 18px rgba(0,0,0,0.14)',
-          }}
-        >
-          <RefreshCw size={16} className={busyKey === 'all' ? 'spin' : ''} />
-          {busyKey === 'all' ? 'Sincronizando las 5 APIs...' : 'Sincronizar todas las APIs en 1 clic'}
-        </button>
-      </div>
-
-      <div>
-        {banner && (
-          <div
-            style={{
-              marginBottom: '20px',
-              padding: '13px 18px',
-              borderRadius: '12px',
-              background: banner.startsWith('✅') ? '#ECFDF5' : '#FFFBEB',
-              border: `1px solid ${banner.startsWith('✅') ? '#A7F3D0' : '#FDE68A'}`,
-              color: banner.startsWith('✅') ? '#065F46' : '#92400E',
-              fontSize: '13.5px',
-              fontWeight: 700,
-            }}
-          >
-            {banner}
-          </div>
-        )}
-
-        {loading ? (
-          <p style={{ color: 'var(--gray-500)' }}>Consultando estado de los 7 conectores en Supabase...</p>
-        ) : (
+    <MetrikPageShell>
+      <MetrikPageHeader
+        eyebrow="Configuración · Conectores maestros"
+        badgeText="7 fuentes integradas"
+        badgeTone="primary"
+        title="Centro de Sincronización de Bases de Datos"
+        description="Panel maestro para actualizar las 5 fuentes conectadas por API (Scopus, Google Scholar, OJS, Bonga y Scienti) y las 2 bases oficiales anuales por archivo CSV."
+        actions={
           <>
-            {/* SECCIÓN 1: 5 CONECTORES EN VIVO */}
-            <h3 style={{ fontSize: '15px', fontWeight: 800, color: 'var(--gray-800)', marginBottom: '12px' }}>
-              ⚡ 1. Conectores en Vivo por API / Red (5 fuentes)
-            </h3>
-            <div className="cards-grid mb-6">
-              {/* 1. Elsevier Scopus */}
-              <div className="card">
-                <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  <div className="flex items-center justify-between">
-                    <span className="badge badge-success" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                      <CheckCircle2 size={12} /> Caché auto 12 h
-                    </span>
-                    <span style={{ fontSize: '11.5px', color: 'var(--gray-400)' }}>{fmtDate(c.scopus?.updatedAt)}</span>
-                  </div>
-                  <h4 style={{ fontSize: '15.5px', fontWeight: 700, margin: 0 }}>🔬 Elsevier Scopus API</h4>
-                  <p style={{ fontSize: '12.5px', color: 'var(--gray-600)', margin: 0 }}>
-                    Producción institucional Unisimón (<code>AF-ID</code>), CiteScore / Tracker y validación de DOIs.
-                  </p>
-                  <div style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--primary)' }}>
-                    {Number(c.scopus?.totalDocs || 0).toLocaleString('es-CO')} documentos totales ·{' '}
-                    {Number(c.scopus?.currentYearDocs || 0).toLocaleString('es-CO')} en {new Date().getFullYear()}
-                  </div>
-                  <div style={{ marginTop: 'auto', paddingTop: '6px' }}>
-                    <button
-                      className="btn btn-secondary btn-sm"
-                      disabled={busyKey !== null}
-                      onClick={() => runSyncAction('scopus', 'scopus-benchmark', 'Elsevier Scopus')}
-                    >
-                      <RefreshCw size={14} /> {busyKey === 'scopus' ? 'Actualizando...' : 'Actualizar Scopus ahora'}
-                    </button>
-                  </div>
-                </div>
-              </div>
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              leftIcon={<ArrowLeft aria-hidden="true" />}
+            >
+              <Link href="/settings">Configuración general</Link>
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              loading={busyKey === 'all'}
+              disabled={busyKey !== null}
+              leftIcon={<RefreshCw aria-hidden="true" />}
+              onClick={() =>
+                void runSyncAction('all', 'sync-all-live-apis', 'Todas las APIs en vivo')
+              }
+            >
+              {busyKey === 'all'
+                ? 'Sincronizando las 5 APIs...'
+                : 'Sincronizar todas las APIs en 1 clic'}
+            </Button>
+          </>
+        }
+      />
 
-              {/* 2. Google Scholar */}
-              <div className="card">
-                <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  <div className="flex items-center justify-between">
-                    <span className="badge badge-success" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                      <CheckCircle2 size={12} /> Caché auto 12 h
-                    </span>
-                    <span style={{ fontSize: '11.5px', color: 'var(--gray-400)' }}>{fmtDate(c.googleScholar?.updatedAt)}</span>
-                  </div>
-                  <h4 style={{ fontSize: '15.5px', fontWeight: 700, margin: 0 }}>🎓 Google Scholar Citations</h4>
-                  <p style={{ fontSize: '12.5px', color: 'var(--gray-600)', margin: 0 }}>
-                    Índice h Total, Índice h5 (Publindex), Índice i10 e histórico anual de citas de las 5 revistas.
-                  </p>
-                  <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#1967D2' }}>
-                    {c.googleScholar?.journalsCount || 0} perfiles oficiales sincronizados (
-                    {c.googleScholar?.providerMode === 'serpapi' ? 'SerpApi' : 'Perfil público directo'})
-                  </div>
-                  <div style={{ marginTop: 'auto', paddingTop: '6px' }}>
-                    <button
-                      className="btn btn-secondary btn-sm"
-                      disabled={busyKey !== null}
-                      onClick={() => runSyncAction('scholar', 'sync-google-scholar', 'Google Scholar')}
-                    >
-                      <RefreshCw size={14} /> {busyKey === 'scholar' ? 'Actualizando...' : 'Actualizar Scholar ahora'}
-                    </button>
-                  </div>
-                </div>
-              </div>
+      {banner !== null ? (
+        <Alert tone={banner.tone}>
+          <AlertDescription>{banner.message}</AlertDescription>
+        </Alert>
+      ) : null}
 
-              {/* 3. OJS + Crossref + Serial Scopus */}
-              <div className="card">
-                <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  <div className="flex items-center justify-between">
-                    <span className="badge badge-info">API OJS v1 + Crossref</span>
-                    <span style={{ fontSize: '11.5px', color: 'var(--gray-400)' }}>{fmtDate(c.ojs?.updatedAt)}</span>
-                  </div>
-                  <h4 style={{ fontSize: '15.5px', fontWeight: 700, margin: 0 }}>📰 Revistas OJS Unisimón</h4>
-                  <p style={{ fontSize: '12.5px', color: 'var(--gray-600)', margin: 0 }}>
-                    Artículos nuevos publicados, envíos en revisión/rechazados, descargas PDF, SJR y cuartiles.
-                  </p>
-                  <div style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--primary)' }}>
-                    {c.ojs?.journalsSynced || 5} revistas OJS · {Number(c.ojs?.totalArticles || 0).toLocaleString('es-CO')} artículos
-                  </div>
-                  <div style={{ marginTop: 'auto', paddingTop: '6px' }}>
-                    <button
-                      className="btn btn-secondary btn-sm"
-                      disabled={busyKey !== null}
-                      onClick={() => runSyncAction('journals', 'sync-unisimon-journals', 'OJS + Scopus + Scholar')}
-                    >
-                      <RefreshCw size={14} /> {busyKey === 'journals' ? 'Sincronizando...' : 'Sincronizar Revistas / OJS'}
-                    </button>
-                  </div>
-                </div>
-              </div>
+      {loading ? (
+        <MetrikLoadingState kpiCount={4} rows={4} />
+      ) : (
+        <>
+          <MetrikKpiStrip columns={4} items={kpiItems} />
 
-              {/* 4. Repositorio Bonga */}
-              <div className="card">
-                <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  <div className="flex items-center justify-between">
-                    <span className="badge badge-info">API REST DSpace 7.6</span>
-                    <span style={{ fontSize: '11.5px', color: 'var(--gray-400)' }}>bonga.unisimon.edu.co</span>
-                  </div>
-                  <h4 style={{ fontSize: '15.5px', fontWeight: 700, margin: 0 }}>📚 Repositorio Institucional Bonga</h4>
-                  <p style={{ fontSize: '12.5px', color: 'var(--gray-600)', margin: 0 }}>
-                    Importa nuevos libros publicados y completa Handles oficiales (<code>20.500.12442/...</code>).
-                  </p>
-                  <div style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--primary)' }}>
-                    {c.bonga?.totalBooks || 0} libros · {c.bonga?.linkedToBonga || 0} con Handle Bonga ·{' '}
-                    {c.bonga?.dualIsbnBooks || 0} con doble ISBN
-                  </div>
-                  <div style={{ marginTop: 'auto', paddingTop: '6px' }}>
-                    <button
-                      className="btn btn-secondary btn-sm"
-                      disabled={busyKey !== null}
-                      onClick={() => runSyncAction('bonga', 'sync-bonga-books', 'Repositorio Bonga')}
-                    >
-                      <RefreshCw size={14} /> {busyKey === 'bonga' ? 'Sincronizando...' : 'Sincronizar Bonga'}
-                    </button>
-                  </div>
-                </div>
+          {/* SECCIÓN 1: 5 CONECTORES EN VIVO */}
+          <section aria-label="Conectores en vivo por API" className="space-y-3 min-w-0">
+            <div className="min-w-0">
+              <div className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+                Sección 01 · Sincronización en red
               </div>
-
-              {/* 5. Scienti Minciencias */}
-              <div className="card">
-                <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  <div className="flex items-center justify-between">
-                    <span className="badge badge-info">Institución 603</span>
-                    <span style={{ fontSize: '11.5px', color: 'var(--gray-400)' }}>{fmtDate(c.scienti?.updatedAt)}</span>
-                  </div>
-                  <h4 style={{ fontSize: '15.5px', fontWeight: 700, margin: 0 }}>🏛️ Scienti / GrupLAC Minciencias</h4>
-                  <p style={{ fontSize: '12.5px', color: 'var(--gray-600)', margin: 0 }}>
-                    Grupos avalados Unisimón, categorización vigente (A1, A, B, C), líderes y correos institucionales.
-                  </p>
-                  <div style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--primary)' }}>
-                    {c.scienti?.groupsCount || 46} grupos de investigación sincronizados
-                  </div>
-                  <div style={{ marginTop: 'auto', paddingTop: '6px' }}>
-                    <button
-                      className="btn btn-secondary btn-sm"
-                      disabled={busyKey !== null}
-                      onClick={() => runSyncAction('scienti', 'sync-scienti-groups', 'Scienti Minciencias')}
-                    >
-                      <RefreshCw size={14} /> {busyKey === 'scienti' ? 'Sincronizando...' : 'Sincronizar Scienti'}
-                    </button>
-                  </div>
-                </div>
-              </div>
+              <h2 className="font-display text-lg sm:text-xl font-semibold text-fg mt-0.5">
+                1. Conectores en Vivo por API / Red (5 fuentes)
+              </h2>
             </div>
 
-            {/* SECCIÓN 2: 2 BASES OFICIALES POR ARCHIVO CSV */}
-            <h3 style={{ fontSize: '15px', fontWeight: 800, color: 'var(--gray-800)', marginBottom: '12px', marginTop: '8px' }}>
-              📂 2. Bases Oficiales por Archivo CSV Descargable (2 fuentes)
-            </h3>
-            <div className="cards-grid">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 min-w-0">
+              {/* 1. Elsevier Scopus */}
+              <Card className="flex flex-col justify-between rounded-xl min-w-0">
+                <CardHeader className="px-4 pt-4 pb-3 sm:px-5 sm:pt-5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Badge tone="success" size="sm" dot>
+                      Caché auto 12 h
+                    </Badge>
+                    <span className="font-mono text-[11px] text-fg-subtle tabular-nums">
+                      {fmtDate(c.scopus?.updatedAt)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="size-8 rounded-lg bg-primary-soft/60 text-primary flex items-center justify-center shrink-0">
+                      <Globe className="size-4" aria-hidden="true" />
+                    </div>
+                    <CardTitle className="font-display text-base font-semibold text-fg truncate">
+                      Elsevier Scopus API
+                    </CardTitle>
+                  </div>
+                  <CardDescription className="text-xs sm:text-sm text-fg-muted leading-relaxed">
+                    Producción institucional Unisimón (
+                    <code className="font-mono text-[11px] text-fg">AF-ID</code>), CiteScore /
+                    Tracker y validación de DOIs.
+                  </CardDescription>
+                </CardHeader>
+
+                <CardContent className="px-4 pb-3 sm:px-5">
+                  <div className="rounded-lg bg-surface-muted/70 px-3 py-2 text-xs font-semibold text-fg tabular-nums">
+                    {Number(c.scopus?.totalDocs ?? 0).toLocaleString('es-CO')} documentos totales ·{' '}
+                    {Number(c.scopus?.currentYearDocs ?? 0).toLocaleString('es-CO')} en{' '}
+                    {currentYear}
+                  </div>
+                </CardContent>
+
+                <CardFooter className="px-4 pb-4 pt-2 sm:px-5 sm:pb-5 border-t border-border">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    loading={busyKey === 'scopus'}
+                    disabled={busyKey !== null}
+                    leftIcon={<RefreshCw aria-hidden="true" />}
+                    onClick={() =>
+                      void runSyncAction('scopus', 'scopus-benchmark', 'Elsevier Scopus')
+                    }
+                  >
+                    {busyKey === 'scopus' ? 'Actualizando...' : 'Actualizar Scopus ahora'}
+                  </Button>
+                </CardFooter>
+              </Card>
+
+              {/* 2. Google Scholar */}
+              <Card className="flex flex-col justify-between rounded-xl min-w-0">
+                <CardHeader className="px-4 pt-4 pb-3 sm:px-5 sm:pt-5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Badge tone="success" size="sm" dot>
+                      Caché auto 12 h
+                    </Badge>
+                    <span className="font-mono text-[11px] text-fg-subtle tabular-nums">
+                      {fmtDate(c.googleScholar?.updatedAt)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="size-8 rounded-lg bg-info-soft text-info flex items-center justify-center shrink-0">
+                      <GraduationCap className="size-4" aria-hidden="true" />
+                    </div>
+                    <CardTitle className="font-display text-base font-semibold text-fg truncate">
+                      Google Scholar Citations
+                    </CardTitle>
+                  </div>
+                  <CardDescription className="text-xs sm:text-sm text-fg-muted leading-relaxed">
+                    Índice h Total, Índice h5 (Publindex), Índice i10 e histórico anual de citas de
+                    las 5 revistas.
+                  </CardDescription>
+                </CardHeader>
+
+                <CardContent className="px-4 pb-3 sm:px-5">
+                  <div className="rounded-lg bg-surface-muted/70 px-3 py-2 text-xs font-semibold text-fg tabular-nums">
+                    {c.googleScholar?.journalsCount ?? 0} perfiles oficiales sincronizados (
+                    {c.googleScholar?.providerMode === 'serpapi'
+                      ? 'SerpApi'
+                      : 'Perfil público directo'}
+                    )
+                  </div>
+                </CardContent>
+
+                <CardFooter className="px-4 pb-4 pt-2 sm:px-5 sm:pb-5 border-t border-border">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    loading={busyKey === 'scholar'}
+                    disabled={busyKey !== null}
+                    leftIcon={<RefreshCw aria-hidden="true" />}
+                    onClick={() =>
+                      void runSyncAction('scholar', 'sync-google-scholar', 'Google Scholar')
+                    }
+                  >
+                    {busyKey === 'scholar' ? 'Actualizando...' : 'Actualizar Scholar ahora'}
+                  </Button>
+                </CardFooter>
+              </Card>
+
+              {/* 3. OJS + Crossref + Serial Scopus */}
+              <Card className="flex flex-col justify-between rounded-xl min-w-0">
+                <CardHeader className="px-4 pt-4 pb-3 sm:px-5 sm:pt-5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Badge tone="info" size="sm">
+                      API OJS v1 + Crossref
+                    </Badge>
+                    <span className="font-mono text-[11px] text-fg-subtle tabular-nums">
+                      {fmtDate(c.ojs?.updatedAt)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="size-8 rounded-lg bg-primary-soft/60 text-primary flex items-center justify-center shrink-0">
+                      <BookOpen className="size-4" aria-hidden="true" />
+                    </div>
+                    <CardTitle className="font-display text-base font-semibold text-fg truncate">
+                      Revistas OJS Unisimón
+                    </CardTitle>
+                  </div>
+                  <CardDescription className="text-xs sm:text-sm text-fg-muted leading-relaxed">
+                    Artículos nuevos publicados, envíos en revisión/rechazados, descargas PDF, SJR
+                    y cuartiles.
+                  </CardDescription>
+                </CardHeader>
+
+                <CardContent className="px-4 pb-3 sm:px-5">
+                  <div className="rounded-lg bg-surface-muted/70 px-3 py-2 text-xs font-semibold text-fg tabular-nums">
+                    {c.ojs?.journalsSynced ?? 5} revistas OJS ·{' '}
+                    {Number(c.ojs?.totalArticles ?? 0).toLocaleString('es-CO')} artículos
+                  </div>
+                </CardContent>
+
+                <CardFooter className="px-4 pb-4 pt-2 sm:px-5 sm:pb-5 border-t border-border">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    loading={busyKey === 'journals'}
+                    disabled={busyKey !== null}
+                    leftIcon={<RefreshCw aria-hidden="true" />}
+                    onClick={() =>
+                      void runSyncAction(
+                        'journals',
+                        'sync-unisimon-journals',
+                        'OJS + Scopus + Scholar',
+                      )
+                    }
+                  >
+                    {busyKey === 'journals' ? 'Sincronizando...' : 'Sincronizar Revistas / OJS'}
+                  </Button>
+                </CardFooter>
+              </Card>
+
+              {/* 4. Repositorio Bonga */}
+              <Card className="flex flex-col justify-between rounded-xl min-w-0">
+                <CardHeader className="px-4 pt-4 pb-3 sm:px-5 sm:pt-5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Badge tone="info" size="sm">
+                      API REST DSpace 7.6
+                    </Badge>
+                    <span className="font-mono text-[11px] text-fg-subtle">
+                      bonga.unisimon.edu.co
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="size-8 rounded-lg bg-primary-soft/60 text-primary flex items-center justify-center shrink-0">
+                      <Library className="size-4" aria-hidden="true" />
+                    </div>
+                    <CardTitle className="font-display text-base font-semibold text-fg truncate">
+                      Repositorio Institucional Bonga
+                    </CardTitle>
+                  </div>
+                  <CardDescription className="text-xs sm:text-sm text-fg-muted leading-relaxed">
+                    Importa nuevos libros publicados y completa Handles oficiales (
+                    <code className="font-mono text-[11px] text-fg">20.500.12442/...</code>).
+                  </CardDescription>
+                </CardHeader>
+
+                <CardContent className="px-4 pb-3 sm:px-5">
+                  <div className="rounded-lg bg-surface-muted/70 px-3 py-2 text-xs font-semibold text-fg tabular-nums">
+                    {c.bonga?.totalBooks ?? 0} libros · {c.bonga?.linkedToBonga ?? 0} con Handle
+                    Bonga · {c.bonga?.dualIsbnBooks ?? 0} con doble ISBN
+                  </div>
+                </CardContent>
+
+                <CardFooter className="px-4 pb-4 pt-2 sm:px-5 sm:pb-5 border-t border-border">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    loading={busyKey === 'bonga'}
+                    disabled={busyKey !== null}
+                    leftIcon={<RefreshCw aria-hidden="true" />}
+                    onClick={() => void runSyncAction('bonga', 'sync-bonga-books', 'Repositorio Bonga')}
+                  >
+                    {busyKey === 'bonga' ? 'Sincronizando...' : 'Sincronizar Bonga'}
+                  </Button>
+                </CardFooter>
+              </Card>
+
+              {/* 5. Scienti Minciencias */}
+              <Card className="flex flex-col justify-between rounded-xl min-w-0">
+                <CardHeader className="px-4 pt-4 pb-3 sm:px-5 sm:pt-5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Badge tone="info" size="sm">
+                      Institución 603
+                    </Badge>
+                    <span className="font-mono text-[11px] text-fg-subtle tabular-nums">
+                      {fmtDate(c.scienti?.updatedAt)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="size-8 rounded-lg bg-info-soft text-info flex items-center justify-center shrink-0">
+                      <Building2 className="size-4" aria-hidden="true" />
+                    </div>
+                    <CardTitle className="font-display text-base font-semibold text-fg truncate">
+                      Scienti / GrupLAC Minciencias
+                    </CardTitle>
+                  </div>
+                  <CardDescription className="text-xs sm:text-sm text-fg-muted leading-relaxed">
+                    Grupos avalados Unisimón, categorización vigente (A1, A, B, C), líderes y
+                    correos institucionales.
+                  </CardDescription>
+                </CardHeader>
+
+                <CardContent className="px-4 pb-3 sm:px-5">
+                  <div className="rounded-lg bg-surface-muted/70 px-3 py-2 text-xs font-semibold text-fg tabular-nums">
+                    {c.scienti?.groupsCount ?? 46} grupos de investigación sincronizados
+                  </div>
+                </CardContent>
+
+                <CardFooter className="px-4 pb-4 pt-2 sm:px-5 sm:pb-5 border-t border-border">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    loading={busyKey === 'scienti'}
+                    disabled={busyKey !== null}
+                    leftIcon={<RefreshCw aria-hidden="true" />}
+                    onClick={() =>
+                      void runSyncAction('scienti', 'sync-scienti-groups', 'Scienti Minciencias')
+                    }
+                  >
+                    {busyKey === 'scienti' ? 'Sincronizando...' : 'Sincronizar Scienti'}
+                  </Button>
+                </CardFooter>
+              </Card>
+            </div>
+          </section>
+
+          {/* SECCIÓN 2: 2 BASES OFICIALES POR ARCHIVO CSV */}
+          <section aria-label="Bases oficiales por archivo CSV" className="space-y-3 min-w-0">
+            <div className="min-w-0">
+              <div className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+                Sección 02 · Catálogos anuales
+              </div>
+              <h2 className="font-display text-lg sm:text-xl font-semibold text-fg mt-0.5">
+                2. Bases Oficiales por Archivo CSV Descargable (2 fuentes)
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 min-w-0">
               {/* 6. Cámara Colombiana del Libro */}
-              <div className="card" style={{ borderTop: '3px solid var(--primary)' }}>
-                <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  <div className="flex items-center justify-between">
-                    <span className="badge badge-neutral">Archivo pipe CSV (|)</span>
-                    <span style={{ fontSize: '11.5px', color: 'var(--gray-400)' }}>{fmtDate(c.camlibro?.updatedAt)}</span>
+              <Card className="flex flex-col justify-between rounded-xl min-w-0">
+                <CardHeader className="px-4 pt-4 pb-3 sm:px-5 sm:pt-5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Badge tone="neutral" size="sm">
+                      Archivo pipe CSV (|)
+                    </Badge>
+                    <span className="font-mono text-[11px] text-fg-subtle tabular-nums">
+                      {fmtDate(c.camlibro?.updatedAt)}
+                    </span>
                   </div>
-                  <h4 style={{ fontSize: '15.5px', fontWeight: 700, margin: 0 }}>
-                    📖 Cámara Colombiana del Libro (<code>Libros ISBN.csv</code>)
-                  </h4>
-                  <p style={{ fontSize: '12.5px', color: 'var(--gray-600)', margin: 0 }}>
-                    Cruza los ISBN impresos y digitales registrados por la editorial, enriquece metadatos técnicos y
-                    enlaza automáticamente pares <strong>ISBN Impreso ↔ ISBN Digital</strong> por título exacto.
-                  </p>
-                  <div style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--primary)' }}>
-                    {Number(c.camlibro?.totalRecords || 0).toLocaleString('es-CO')} ISBNs cargados ·{' '}
-                    {c.camlibro?.directIsbnMatches || 0} directos · {c.camlibro?.siblingPairedCount || 0} pares
-                    hermanos enlazados
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="size-8 rounded-lg bg-primary-soft/60 text-primary flex items-center justify-center shrink-0">
+                      <FileSpreadsheet className="size-4" aria-hidden="true" />
+                    </div>
+                    <CardTitle className="font-display text-base font-semibold text-fg">
+                      Cámara Colombiana del Libro (
+                      <code className="font-mono text-xs text-fg">Libros ISBN.csv</code>)
+                    </CardTitle>
                   </div>
-                  <div className="flex gap-2" style={{ marginTop: 'auto', paddingTop: '8px', flexWrap: 'wrap' }}>
-                    <input
-                      ref={camlibroInputRef}
-                      type="file"
-                      accept=".csv,.txt"
-                      style={{ display: 'none' }}
-                      onChange={(e) => e.target.files?.[0] && handleUploadCsv('camlibro', e.target.files[0])}
-                    />
-                    <button
-                      className="btn btn-primary btn-sm"
-                      disabled={busyKey !== null}
-                      onClick={() => camlibroInputRef.current?.click()}
-                    >
-                      <Upload size={14} />{' '}
-                      {busyKey === 'camlibro' ? 'Procesando ISBNs...' : 'Subir Libros ISBN.csv'}
-                    </button>
+                  <CardDescription className="text-xs sm:text-sm text-fg-muted leading-relaxed">
+                    Cruza los ISBN impresos y digitales registrados por la editorial, enriquece
+                    metadatos técnicos y enlaza automáticamente pares{' '}
+                    <strong className="font-semibold text-fg">ISBN Impreso / ISBN Digital</strong>{' '}
+                    por título exacto.
+                  </CardDescription>
+                </CardHeader>
+
+                <CardContent className="px-4 pb-3 sm:px-5">
+                  <div className="rounded-lg bg-surface-muted/70 px-3 py-2 text-xs font-semibold text-fg tabular-nums">
+                    {Number(c.camlibro?.totalRecords ?? 0).toLocaleString('es-CO')} ISBNs cargados ·{' '}
+                    {c.camlibro?.directIsbnMatches ?? 0} directos ·{' '}
+                    {c.camlibro?.siblingPairedCount ?? 0} pares hermanos enlazados
+                  </div>
+                </CardContent>
+
+                <CardFooter className="px-4 pb-4 pt-2 sm:px-5 sm:pb-5 border-t border-border flex flex-wrap items-center gap-2">
+                  <input
+                    ref={camlibroInputRef}
+                    type="file"
+                    accept=".csv,.txt"
+                    className="sr-only"
+                    aria-label="Subir archivo Libros ISBN.csv"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) void handleUploadCsv('camlibro', file);
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    loading={busyKey === 'camlibro'}
+                    disabled={busyKey !== null}
+                    leftIcon={<Upload aria-hidden="true" />}
+                    onClick={() => camlibroInputRef.current?.click()}
+                  >
+                    {busyKey === 'camlibro' ? 'Procesando ISBNs...' : 'Subir Libros ISBN.csv'}
+                  </Button>
+                  <Button
+                    asChild
+                    variant="outline"
+                    size="sm"
+                    rightIcon={<ExternalLink aria-hidden="true" />}
+                  >
                     <a
                       href="https://camlibro.com.co"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="btn btn-secondary btn-sm"
                     >
-                      Portal Cámara del Libro <ExternalLink size={13} />
+                      Portal Cámara del Libro
                     </a>
-                  </div>
-                </div>
-              </div>
+                  </Button>
+                </CardFooter>
+              </Card>
 
               {/* 7. Catálogo Mundial SCImago */}
-              <div className="card" style={{ borderTop: '3px solid #F57C00' }}>
-                <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  <div className="flex items-center justify-between">
-                    <span className={`badge ${c.scimago?.status === 'up_to_date' ? 'badge-success' : 'badge-warning'}`}>
-                      Edición {c.scimago?.year || '—'}
-                    </span>
-                    <span style={{ fontSize: '11.5px', color: 'var(--gray-400)' }}>{fmtDate(c.scimago?.updatedAt)}</span>
-                  </div>
-                  <h4 style={{ fontSize: '15.5px', fontWeight: 700, margin: 0 }}>
-                    🌍 Catálogo Mundial SCImago (<code>scimagojr.csv</code>)
-                  </h4>
-                  <p style={{ fontSize: '12.5px', color: 'var(--gray-600)', margin: 0 }}>
-                    Índice mundial de cuartiles SJR (Q1–Q4) para evaluar APC, detector de revistas depredadoras y
-                    revistas institucionales. Se actualiza 1 vez al año ({c.scimago?.nextExpectedWindow || 'Mayo – Junio'}).
-                  </p>
-                  <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#E65100' }}>
-                    {Number(c.scimago?.totalJournals || 0).toLocaleString('es-CO')} revistas indexadas en la nube
-                  </div>
-                  <div className="flex gap-2" style={{ marginTop: 'auto', paddingTop: '8px', flexWrap: 'wrap' }}>
-                    <input
-                      ref={scimagoInputRef}
-                      type="file"
-                      accept=".csv"
-                      style={{ display: 'none' }}
-                      onChange={(e) => e.target.files?.[0] && handleUploadCsv('scimago', e.target.files[0])}
-                    />
-                    <button
-                      className="btn btn-primary btn-sm"
-                      style={{ background: '#E65100', borderColor: '#E65100' }}
-                      disabled={busyKey !== null}
-                      onClick={() => scimagoInputRef.current?.click()}
+              <Card className="flex flex-col justify-between rounded-xl min-w-0">
+                <CardHeader className="px-4 pt-4 pb-3 sm:px-5 sm:pt-5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Badge
+                      tone={c.scimago?.status === 'up_to_date' ? 'success' : 'warning'}
+                      size="sm"
+                      dot
                     >
-                      <Upload size={14} /> {busyKey === 'scimago' ? 'Indexando SCImago...' : 'Subir CSV Anual SCImago'}
-                    </button>
+                      Edición {c.scimago?.year ?? '—'}
+                    </Badge>
+                    <span className="font-mono text-[11px] text-fg-subtle tabular-nums">
+                      {fmtDate(c.scimago?.updatedAt)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="size-8 rounded-lg bg-warning-soft text-amber-800 flex items-center justify-center shrink-0">
+                      <Globe className="size-4" aria-hidden="true" />
+                    </div>
+                    <CardTitle className="font-display text-base font-semibold text-fg">
+                      Catálogo Mundial SCImago (
+                      <code className="font-mono text-xs text-fg">scimagojr.csv</code>)
+                    </CardTitle>
+                  </div>
+                  <CardDescription className="text-xs sm:text-sm text-fg-muted leading-relaxed">
+                    Índice mundial de cuartiles SJR (Q1–Q4) para evaluar APC, detector de revistas
+                    depredadoras y revistas institucionales. Se actualiza 1 vez al año (
+                    {c.scimago?.nextExpectedWindow ?? 'Mayo – Junio'}).
+                  </CardDescription>
+                </CardHeader>
+
+                <CardContent className="px-4 pb-3 sm:px-5">
+                  <div className="rounded-lg bg-surface-muted/70 px-3 py-2 text-xs font-semibold text-fg tabular-nums">
+                    {Number(c.scimago?.totalJournals ?? 0).toLocaleString('es-CO')} revistas
+                    indexadas en la nube
+                  </div>
+                </CardContent>
+
+                <CardFooter className="px-4 pb-4 pt-2 sm:px-5 sm:pb-5 border-t border-border flex flex-wrap items-center gap-2">
+                  <input
+                    ref={scimagoInputRef}
+                    type="file"
+                    accept=".csv"
+                    className="sr-only"
+                    aria-label="Subir archivo CSV anual SCImago"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) void handleUploadCsv('scimago', file);
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    loading={busyKey === 'scimago'}
+                    disabled={busyKey !== null}
+                    leftIcon={<Upload aria-hidden="true" />}
+                    onClick={() => scimagoInputRef.current?.click()}
+                  >
+                    {busyKey === 'scimago' ? 'Indexando SCImago...' : 'Subir CSV Anual SCImago'}
+                  </Button>
+                  <Button
+                    asChild
+                    variant="outline"
+                    size="sm"
+                    rightIcon={<ExternalLink aria-hidden="true" />}
+                  >
                     <a
                       href={c.scimago?.downloadUrl || 'https://www.scimagojr.com/journalrank.php'}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="btn btn-secondary btn-sm"
                     >
-                      Descargar en SCImago <ExternalLink size={13} />
+                      Descargar en SCImago
                     </a>
-                  </div>
-                </div>
-              </div>
+                  </Button>
+                </CardFooter>
+              </Card>
             </div>
-          </>
-        )}
-      </div>
-    </div>
+          </section>
+        </>
+      )}
+    </MetrikPageShell>
   );
 }

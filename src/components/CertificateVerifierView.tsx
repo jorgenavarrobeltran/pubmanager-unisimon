@@ -1,11 +1,49 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
-import {
-  ShieldCheck, ShieldAlert, Clock, Search, FileCheck2,
-  ExternalLink, Award, Building2, BookOpen, Calendar, User, Hash, Loader2,
-} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import {
+  ArrowRight,
+  Award,
+  BookOpen,
+  Building2,
+  Calendar,
+  Clock,
+  ExternalLink,
+  FileCheck2,
+  Hash,
+  QrCode,
+  RotateCcw,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  User,
+  X,
+} from 'lucide-react';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  EmptyState,
+  Input,
+  Label,
+  MetrikKpiStrip,
+  MetrikNativeShareButton,
+  MetrikPageHeader,
+  MetrikPageShell,
+  MetrikShareViewButton,
+  Separator,
+  Skeleton,
+  Spinner,
+  type MetrikKpiItem,
+} from '@/components/ui/metrik-patterns';
 
 interface VerifiedCertificate {
   consecutiveNumber: string;
@@ -31,12 +69,30 @@ interface VerifiedCertificate {
   bongaUrl?: string | null;
 }
 
-export default function CertificateVerifierView({ initialCode = '' }: { initialCode?: string }) {
+function formatIssueDate(rawDate: string): string {
+  if (!rawDate) return 'Registrado';
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(String(rawDate))
+    ? `${rawDate}T12:00:00`
+    : rawDate;
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) return rawDate;
+  return parsed.toLocaleDateString('es-CO', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+}
+
+export default function CertificateVerifierView({
+  initialCode = '',
+}: {
+  initialCode?: string;
+}) {
   const [query, setQuery] = useState(initialCode);
-  const [loading, setLoading] = useState(Boolean(initialCode));
+  const [loading, setLoading] = useState(Boolean(initialCode.trim()));
   const [cert, setCert] = useState<VerifiedCertificate | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
-  const [searchedOnce, setSearchedOnce] = useState(Boolean(initialCode));
+  const [searchedOnce, setSearchedOnce] = useState(Boolean(initialCode.trim()));
 
   const runVerification = useCallback(async (codeToVerify: string) => {
     const clean = codeToVerify.trim();
@@ -47,319 +103,475 @@ export default function CertificateVerifierView({ initialCode = '' }: { initialC
     setSearchedOnce(true);
 
     try {
-      const res = await fetch(`/api/public/verify-certificate?code=${encodeURIComponent(clean)}`);
-      const json = await res.json();
-      if (!res.ok || !json.valid) {
-        setErrorMsg(json.error || 'No se encontró ningún certificado con este código.');
+      const res = await fetch(
+        `/api/public/verify-certificate?code=${encodeURIComponent(clean)}`,
+      );
+      const json: {
+        valid?: boolean;
+        error?: string;
+        certificate?: VerifiedCertificate;
+      } = await res.json();
+      if (!res.ok || !json.valid || !json.certificate) {
+        setErrorMsg(
+          json.error || 'No se encontró ningún certificado con este código.',
+        );
       } else {
         setCert(json.certificate);
       }
     } catch {
-      setErrorMsg('Error de conexión al consultar el registro oficial de certificados.');
+      setErrorMsg(
+        'Error de conexión al consultar el registro oficial de certificados.',
+      );
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (initialCode) {
-      runVerification(initialCode);
-    }
+    const clean = initialCode.trim();
+    if (!clean) return;
+    const timer = window.setTimeout(() => {
+      setQuery(clean);
+      void runVerification(clean);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [initialCode, runVerification]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    runVerification(query);
+    void runVerification(query);
   };
 
+  const formattedIssueDate = useMemo(
+    () => (cert ? formatIssueDate(cert.issueDate) : ''),
+    [cert],
+  );
+
+  const kpiItems = useMemo<MetrikKpiItem[]>(() => {
+    if (!cert) return [];
+    return [
+      {
+        id: 'consecutivo',
+        label: 'Consecutivo Oficial',
+        value: cert.consecutiveNumber || '—',
+        hint: 'Registro único institucional',
+        icon: <Hash aria-hidden="true" />,
+      },
+      {
+        id: 'codigo_qr',
+        label: 'Código QR Verificado',
+        value: <span className="font-mono">{cert.verificationCode}</span>,
+        badge: {
+          text: cert.isOfficiallySigned ? 'Firmado' : 'En trámite',
+          tone: cert.isOfficiallySigned ? 'success' : 'warning',
+        },
+      },
+      {
+        id: 'fecha_expedicion',
+        label: 'Fecha de Expedición',
+        value: formattedIssueDate,
+        hint: cert.publicationYear
+          ? `Vigencia obra: ${cert.publicationYear}`
+          : 'Departamento de Publicaciones',
+        icon: <Calendar aria-hidden="true" />,
+      },
+    ];
+  }, [cert, formattedIssueDate]);
+
+  const hasSignedPdfDownload = Boolean(
+    cert && cert.hasSignedPdf && cert.signedFileUrl,
+  );
+
+  const directVerifyUrl =
+    cert && typeof window !== 'undefined'
+      ? `${window.location.origin}/verificar/${encodeURIComponent(cert.verificationCode)}`
+      : undefined;
+
+  const shareSummaryText = cert
+    ? [
+        `Constancia Oficial Verificada — Universidad Simón Bolívar`,
+        `Consecutivo: ${cert.consecutiveNumber} (Código QR: ${cert.verificationCode})`,
+        `Obra: ${cert.titleReference}`,
+        `Autor(es): ${cert.authors}`,
+        `Estado: ${cert.isOfficiallySigned ? 'Documento oficial firmado y vigente' : 'En trámite de firma institucional'}`,
+      ].join('\n')
+    : '';
+
   return (
-    <div style={{
-      minHeight: '100vh',
-      background: 'linear-gradient(180deg, #064E27 0%, #09843B 240px, #F1F5F9 240px, #F1F5F9 100%)',
-      padding: '32px 16px 64px',
-      fontFamily: 'system-ui, -apple-system, sans-serif',
-    }}>
-      <div style={{ maxWidth: '780px', margin: '0 auto' }}>
-        {/* Institutional Header */}
-        <div style={{ textAlign: 'center', color: 'white', marginBottom: '28px' }}>
-          <div style={{
-            display: 'inline-flex', alignItems: 'center', gap: '8px',
-            background: 'rgba(255,255,255,0.14)', padding: '6px 16px',
-            borderRadius: '999px', fontSize: '12px', fontWeight: 700, letterSpacing: '0.4px',
-            marginBottom: '12px',
-          }}>
-            <Award size={15} /> UNIVERSIDAD SIMÓN BOLÍVAR · DEPARTAMENTO DE PUBLICACIONES
-          </div>
-          <h1 style={{ margin: '0 0 8px', fontSize: '26px', fontWeight: 800 }}>
-            Verificación Oficial de Autenticidad de Certificados
-          </h1>
-          <p style={{ margin: 0, fontSize: '14px', opacity: 0.9, maxWidth: '580px', marginInline: 'auto' }}>
-            Sistema público de validación en línea para certificaciones y avales bibliográficos (Modelo de Medición Minciencias).
-          </p>
-        </div>
-
-        {/* Search Card */}
-        <div style={{
-          background: 'white', borderRadius: '18px', padding: '22px 24px',
-          boxShadow: '0 14px 38px rgba(15, 23, 42, 0.12)', marginBottom: '22px',
-        }}>
-          <form onSubmit={handleSubmit} style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-            <div style={{ flex: 1, minWidth: '240px', position: 'relative' }}>
-              <Search size={18} color="#64748B" style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)' }} />
-              <input
-                type="text"
-                value={query}
-                onChange={e => setQuery(e.target.value)}
-                placeholder="Ingresa el código QR (ej. USB-2026-A8F4K2) o consecutivo..."
-                style={{
-                  width: '100%', padding: '12px 14px 12px 42px',
-                  borderRadius: '12px', border: '1.5px solid #CBD5E1',
-                  fontSize: '14px', fontWeight: 600, color: '#0F172A', outline: 'none',
-                }}
+    <MetrikPageShell>
+      <div className="mx-auto w-full max-w-4xl min-w-0 space-y-4 sm:space-y-6">
+        <MetrikPageHeader
+          eyebrow="UNIVERSIDAD SIMÓN BOLÍVAR · DEPARTAMENTO DE PUBLICACIONES"
+          badgeText="Validación Pública QR"
+          badgeTone="primary"
+          title="Verificación Oficial de Autenticidad de Certificados"
+          description="Sistema público de validación en línea para certificaciones y avales bibliográficos conforme al Modelo de Medición de Minciencias."
+          actions={
+            <>
+              <MetrikShareViewButton
+                title="Verificador Oficial de Certificados — Unisimón"
+                summaryText="Sistema público de validación en línea para certificaciones y avales bibliográficos — Universidad Simón Bolívar."
               />
-            </div>
-            <button
-              type="submit"
-              disabled={loading || !query.trim()}
-              style={{
-                padding: '12px 24px', borderRadius: '12px', border: 'none',
-                background: '#09843B', color: 'white', fontWeight: 700, fontSize: '14px',
-                cursor: loading ? 'wait' : 'pointer', display: 'flex', alignItems: 'center', gap: '8px',
-              }}
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                leftIcon={<Award aria-hidden="true" />}
+              >
+                <Link href="/solicitar-certificado">Solicitar certificado</Link>
+              </Button>
+            </>
+          }
+        />
+
+        {/* Buscador de Código QR o Consecutivo */}
+        <Card className="w-full max-w-full min-w-0 rounded-xl">
+          <CardContent className="p-4 sm:p-5">
+            <form
+              onSubmit={handleSubmit}
+              className="flex flex-col sm:flex-row sm:items-end gap-3 min-w-0"
             >
-              {loading ? <Loader2 size={16} /> : <ShieldCheck size={17} />}
-              Verificar Certificado
-            </button>
-          </form>
-        </div>
-
-        {/* Verification Result */}
-        {loading && (
-          <div style={{
-            background: 'white', borderRadius: '18px', padding: '48px 24px',
-            textAlign: 'center', boxShadow: '0 8px 24px rgba(0,0,0,0.06)',
-          }}>
-            <Loader2 size={34} color="#09843B" style={{ margin: '0 auto 12px' }} />
-            <p style={{ margin: 0, color: '#475569', fontWeight: 600 }}>Consultando registro oficial en tiempo real...</p>
-          </div>
-        )}
-
-        {!loading && searchedOnce && errorMsg && (
-          <div style={{
-            background: 'white', borderRadius: '18px', padding: '32px 28px',
-            border: '2px solid #FECACA', boxShadow: '0 8px 24px rgba(0,0,0,0.06)', textAlign: 'center',
-          }}>
-            <div style={{
-              width: '60px', height: '60px', borderRadius: '50%', background: '#FEF2F2',
-              display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 14px',
-            }}>
-              <ShieldAlert size={32} color="#DC2626" />
-            </div>
-            <h2 style={{ margin: '0 0 8px', fontSize: '20px', fontWeight: 800, color: '#991B1B' }}>
-              Certificado No Encontrado o Código Inválido
-            </h2>
-            <p style={{ margin: 0, fontSize: '14px', color: '#64748B', maxWidth: '500px', marginInline: 'auto' }}>
-              {errorMsg}
-            </p>
-          </div>
-        )}
-
-        {!loading && cert && (
-          <div style={{
-            background: 'white', borderRadius: '20px', overflow: 'hidden',
-            border: cert.isOfficiallySigned ? '2px solid #22C55E' : '2px solid #F59E0B',
-            boxShadow: '0 16px 40px rgba(15, 23, 42, 0.1)',
-          }}>
-            {/* Status Banner */}
-            <div style={{
-              padding: '24px 28px',
-              background: cert.isOfficiallySigned
-                ? 'linear-gradient(135deg, #ECFDF5, #D1FAE5)'
-                : 'linear-gradient(135deg, #FFFBEB, #FEF3C7)',
-              borderBottom: cert.isOfficiallySigned ? '1px solid #A7F3D0' : '1px solid #FDE68A',
-              display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap',
-            }}>
-              <div style={{
-                width: '56px', height: '56px', borderRadius: '16px',
-                background: cert.isOfficiallySigned ? '#059669' : '#D97706',
-                color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
-              }}>
-                {cert.isOfficiallySigned ? <ShieldCheck size={32} /> : <Clock size={30} />}
-              </div>
-              <div style={{ flex: 1, minWidth: '220px' }}>
-                <div style={{
-                  fontSize: '11px', fontWeight: 800, letterSpacing: '0.6px', textTransform: 'uppercase',
-                  color: cert.isOfficiallySigned ? '#047857' : '#B45309',
-                }}>
-                  {cert.isOfficiallySigned ? 'DOCUMENTO OFICIAL AUTÉNTICO Y VIGENTE' : 'EXPEDIENTE EN TRÁMITE DE FIRMA INSTITUCIONAL'}
-                </div>
-                <h2 style={{ margin: '4px 0 2px', fontSize: '20px', fontWeight: 800, color: '#0F172A' }}>
-                  {cert.productTitle}
-                </h2>
-                <div style={{ fontSize: '13px', color: '#475569' }}>
-                  {cert.certificateLabel}
-                </div>
-              </div>
-              {cert.hasSignedPdf && cert.signedFileUrl && (
-                <a
-                  href={cert.signedFileUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{
-                    display: 'inline-flex', alignItems: 'center', gap: '8px',
-                    padding: '10px 18px', borderRadius: '12px',
-                    background: '#059669', color: 'white', textDecoration: 'none',
-                    fontSize: '13px', fontWeight: 700, boxShadow: '0 4px 12px rgba(5,150,105,0.25)',
-                  }}
-                >
-                  <FileCheck2 size={16} /> Ver PDF Oficial Firmado <ExternalLink size={13} />
-                </a>
-              )}
-            </div>
-
-            {/* Metadata Grid */}
-            <div style={{ padding: '26px 28px', display: 'grid', gap: '18px' }}>
-              <div style={{
-                display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '14px',
-                background: '#F8FAFC', padding: '16px', borderRadius: '14px', border: '1px solid #E2E8F0',
-              }}>
-                <div>
-                  <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <Hash size={12} /> CONSECUTIVO OFICIAL
-                  </div>
-                  <div style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A', marginTop: '2px' }}>
-                    {cert.consecutiveNumber}
-                  </div>
-                </div>
-                <div>
-                  <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>CÓDIGO QR DE VERIFICACIÓN</div>
-                  <div style={{ fontSize: '15px', fontWeight: 800, color: '#09843B', fontFamily: 'monospace', marginTop: '2px' }}>
-                    {cert.verificationCode}
-                  </div>
-                </div>
-                <div>
-                  <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <Calendar size={12} /> FECHA DE REGISTRO / EXPEDICIÓN
-                  </div>
-                  <div style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>
-                    {cert.issueDate
-                      ? new Date(
-                          /^\d{4}-\d{2}-\d{2}$/.test(String(cert.issueDate))
-                            ? `${cert.issueDate}T12:00:00`
-                            : cert.issueDate
-                        ).toLocaleDateString('es-CO', { year: 'numeric', month: 'long', day: 'numeric' })
-                      : 'Registrado'}
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ borderTop: '1px solid #F1F5F9', paddingTop: '12px' }}>
-                <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                  <BookOpen size={13} /> Obra / Producto Certificado
-                </div>
-                <div style={{ fontSize: '17px', fontWeight: 700, color: '#0F172A', lineHeight: 1.45 }}>
-                  {cert.titleReference}
-                </div>
-                {cert.bookContainerTitle && (
-                  <div style={{ fontSize: '13px', color: '#475569', marginTop: '4px' }}>
-                    <strong>Libro contenedor:</strong> {cert.bookContainerTitle}
-                  </div>
-                )}
-                {cert.bongaUrl && (
-                  <div style={{ marginTop: '10px' }}>
-                    <a
-                      href={cert.bongaUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '7px',
-                        padding: '7px 14px',
-                        borderRadius: '10px',
-                        background: '#F0FDF4',
-                        border: '1.5px solid #86EFAC',
-                        color: '#15803D',
-                        fontSize: '12.5px',
-                        fontWeight: 800,
-                        textDecoration: 'none',
-                      }}
+              <div className="flex-1 min-w-0 space-y-1.5">
+                <Label htmlFor="certificate-code-input">
+                  Código QR de verificación o consecutivo oficial
+                </Label>
+                <div className="relative flex items-center min-w-0">
+                  <Search
+                    aria-hidden="true"
+                    className="absolute left-3 size-4 text-fg-subtle pointer-events-none"
+                  />
+                  <Input
+                    id="certificate-code-input"
+                    type="text"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Ej. USB-2026-A8F4K2 o consecutivo oficial..."
+                    autoComplete="off"
+                    className="pl-9 pr-8 font-mono tabular-nums"
+                  />
+                  {query.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setQuery('')}
+                      aria-label="Limpiar código de verificación"
+                      className="absolute right-2 inline-flex size-6 items-center justify-center rounded-sm text-fg-subtle transition-colors duration-fast hover:bg-surface-muted hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      📚 Consultar Obra en Repositorio Institucional Bonga <ExternalLink size={13} />
-                    </a>
-                  </div>
-                )}
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px' }}>
-                <div>
-                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                    <User size={13} /> Autor(es) / Investigador(a)
-                  </div>
-                  <div style={{ fontSize: '14px', fontWeight: 600, color: '#1E293B' }}>
-                    {cert.authors}
-                  </div>
-                </div>
-
-                <div>
-                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                    <Building2 size={13} /> Modalidad y Sello Editorial
-                  </div>
-                  <div style={{ fontSize: '14px', fontWeight: 600, color: '#1E293B' }}>
-                    {cert.editorial}
-                    <span style={{
-                      marginLeft: '8px', padding: '2px 8px', borderRadius: '8px', fontSize: '11px', fontWeight: 700,
-                      background: cert.originType === 'interno' ? '#DCFCE7' : '#FFEDD5',
-                      color: cert.originType === 'interno' ? '#166534' : '#9A3412',
-                    }}>
-                      {cert.originType === 'interno' ? 'Sello Unisimón' : 'Editorial Externa Avalada'}
-                    </span>
-                  </div>
+                      <X className="size-3.5" aria-hidden="true" />
+                    </button>
+                  ) : null}
                 </div>
               </div>
 
-              {(cert.isbnOrIssn || cert.publicationYear) && (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
-                  {cert.isbnOrIssn && (
-                    <div>
-                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', marginBottom: '4px' }}>
+              <Button
+                type="submit"
+                variant={hasSignedPdfDownload ? 'secondary' : 'primary'}
+                loading={loading}
+                disabled={loading || !query.trim()}
+                leftIcon={<ShieldCheck aria-hidden="true" />}
+                className="w-full sm:w-auto shrink-0"
+              >
+                Verificar certificado
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+
+        {/* Estado de Carga */}
+        {loading ? (
+          <Card
+            role="status"
+            aria-busy="true"
+            aria-live="polite"
+            className="w-full max-w-full min-w-0 rounded-xl"
+          >
+            <CardContent className="p-5 sm:p-6 space-y-4">
+              <div className="flex items-center gap-3 text-sm font-medium text-fg">
+                <Spinner size="sm" />
+                <span>Consultando registro oficial en tiempo real...</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <Skeleton className="h-16 w-full" />
+                <Skeleton className="h-16 w-full" />
+                <Skeleton className="h-16 w-full" />
+              </div>
+              <Skeleton className="h-28 w-full" />
+            </CardContent>
+          </Card>
+        ) : null}
+
+        {/* Estado Inicial Vacío */}
+        {!loading && !searchedOnce && !cert ? (
+          <Card className="w-full max-w-full min-w-0 rounded-xl">
+            <CardContent className="p-4 sm:p-6">
+              <EmptyState
+                icon={<QrCode aria-hidden="true" />}
+                title="Ingrese o escanee el código de verificación"
+                description="Digite el código alfanumérico impreso junto al QR de la constancia o su número consecutivo para consultar su vigencia, metadatos bibliográficos y firma oficial."
+              />
+            </CardContent>
+          </Card>
+        ) : null}
+
+        {/* Estado de Error o No Encontrado */}
+        {!loading && searchedOnce && errorMsg ? (
+          <Alert
+            tone="danger"
+            icon={<ShieldAlert aria-hidden="true" />}
+            className="items-start"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 w-full min-w-0">
+              <div className="min-w-0">
+                <AlertTitle>Certificado no encontrado o código inválido</AlertTitle>
+                <AlertDescription>{errorMsg}</AlertDescription>
+              </div>
+              {query.trim().length > 0 ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<RotateCcw aria-hidden="true" />}
+                  onClick={() => void runVerification(query)}
+                  className="bg-surface shrink-0"
+                >
+                  Reintentar
+                </Button>
+              ) : null}
+            </div>
+          </Alert>
+        ) : null}
+
+        {/* Resultado Verificado */}
+        {!loading && cert ? (
+          <div className="space-y-4 min-w-0">
+            <Alert
+              tone={cert.isOfficiallySigned ? 'success' : 'warning'}
+              icon={
+                cert.isOfficiallySigned ? (
+                  <ShieldCheck aria-hidden="true" />
+                ) : (
+                  <Clock aria-hidden="true" />
+                )
+              }
+            >
+              <AlertTitle>
+                {cert.isOfficiallySigned
+                  ? 'Documento oficial auténtico y vigente'
+                  : 'Expediente en trámite de firma institucional'}
+              </AlertTitle>
+              <AlertDescription>
+                {cert.isOfficiallySigned
+                  ? 'La presente certificación reposa en el registro oficial del Departamento de Publicaciones de la Universidad Simón Bolívar y cuenta con respaldo documental firmado.'
+                  : 'El expediente se encuentra registrado oficialmente y está surtiendo el proceso de firma institucional.'}
+              </AlertDescription>
+            </Alert>
+
+            <MetrikKpiStrip items={kpiItems} columns={3} />
+
+            <Card className="w-full max-w-full min-w-0 rounded-xl overflow-hidden">
+              <CardHeader className="border-b border-border bg-surface-muted/40 px-4 py-4 sm:px-6 sm:py-5 space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge
+                    tone={cert.isOfficiallySigned ? 'success' : 'warning'}
+                    size="sm"
+                    dot
+                  >
+                    {cert.isOfficiallySigned
+                      ? 'Autenticidad verificada'
+                      : 'En trámite de firma'}
+                  </Badge>
+                  <Badge
+                    tone={cert.originType === 'interno' ? 'primary' : 'info'}
+                    size="sm"
+                  >
+                    {cert.originType === 'interno'
+                      ? 'Sello Unisimón'
+                      : 'Editorial Externa Avalada'}
+                  </Badge>
+                  {cert.productBlock ? (
+                    <Badge tone="neutral" size="sm">
+                      {cert.productBlock}
+                    </Badge>
+                  ) : null}
+                </div>
+
+                <div className="min-w-0 space-y-1">
+                  <CardTitle className="font-display text-lg sm:text-xl font-bold text-fg break-words">
+                    {cert.productTitle}
+                  </CardTitle>
+                  <CardDescription className="text-xs sm:text-sm text-fg-muted">
+                    {cert.certificateLabel}
+                  </CardDescription>
+                </div>
+
+                {/* Acciones táctiles mobile-first (PDF firmado, Bonga, Compartir 1 toque) */}
+                <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 pt-1">
+                  {cert.hasSignedPdf && cert.signedFileUrl ? (
+                    <Button
+                      asChild
+                      variant="primary"
+                      size="sm"
+                      leftIcon={<FileCheck2 aria-hidden="true" />}
+                      rightIcon={<ExternalLink aria-hidden="true" />}
+                      className="w-full sm:w-auto"
+                    >
+                      <a
+                        href={cert.signedFileUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Descargar PDF Oficial Firmado
+                      </a>
+                    </Button>
+                  ) : null}
+
+                  {cert.bongaUrl ? (
+                    <Button
+                      asChild
+                      variant="outline"
+                      size="sm"
+                      leftIcon={<BookOpen aria-hidden="true" />}
+                      rightIcon={<ExternalLink aria-hidden="true" />}
+                      className="w-full sm:w-auto bg-surface"
+                    >
+                      <a
+                        href={cert.bongaUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Consultar en Repositorio Bonga
+                      </a>
+                    </Button>
+                  ) : null}
+
+                  <MetrikNativeShareButton
+                    title={`Constancia Verificada ${cert.consecutiveNumber} — Unisimón`}
+                    text={shareSummaryText}
+                    url={directVerifyUrl}
+                    label="Compartir constancia"
+                    size="sm"
+                    variant="secondary"
+                    className="w-full sm:w-auto"
+                  />
+                </div>
+              </CardHeader>
+
+              <CardContent className="p-4 sm:p-6 space-y-5">
+                {/* Obra / Producto Certificado */}
+                <div className="space-y-1.5 min-w-0">
+                  <div className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+                    <BookOpen
+                      className="size-3.5 text-primary shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span>Obra / Producto Certificado</span>
+                  </div>
+                  <p className="font-display text-base sm:text-lg font-semibold text-fg leading-snug break-words">
+                    {cert.titleReference}
+                  </p>
+                  {cert.bookContainerTitle ? (
+                    <p className="text-xs sm:text-sm text-fg-muted break-words">
+                      <span className="font-semibold text-fg">
+                        Libro contenedor:
+                      </span>{' '}
+                      {cert.bookContainerTitle}
+                    </p>
+                  ) : null}
+                </div>
+
+                <Separator />
+
+                {/* Metadatos Bibliográficos y de Autoría */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 min-w-0">
+                  <div className="space-y-1 min-w-0">
+                    <div className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+                      <User className="size-3.5 shrink-0" aria-hidden="true" />
+                      <span>Autor(es) / Investigador(a)</span>
+                    </div>
+                    <div className="text-sm font-medium text-fg break-words">
+                      {cert.authors}
+                    </div>
+                    {cert.recipientName &&
+                    cert.recipientName.trim() !== cert.authors.trim() ? (
+                      <div className="text-xs text-fg-muted break-words">
+                        Expedido a favor de: {cert.recipientName}
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div className="space-y-1 min-w-0">
+                    <div className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+                      <Building2
+                        className="size-3.5 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span>Modalidad y Sello Editorial</span>
+                    </div>
+                    <div className="text-sm font-medium text-fg break-words">
+                      {cert.editorial}
+                    </div>
+                  </div>
+
+                  {cert.isbnOrIssn ? (
+                    <div className="space-y-1 min-w-0">
+                      <div className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
                         Registro ISBN / ISSN / Depósito Legal
                       </div>
-                      <div style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>{cert.isbnOrIssn}</div>
+                      <div className="font-mono text-sm font-semibold text-fg tabular-nums break-words">
+                        {cert.isbnOrIssn}
+                      </div>
                     </div>
-                  )}
-                  {cert.publicationYear && (
-                    <div>
-                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', marginBottom: '4px' }}>
+                  ) : null}
+
+                  {cert.publicationYear ? (
+                    <div className="space-y-1 min-w-0">
+                      <div className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
                         Año / Período de Publicación
                       </div>
-                      <div style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>{cert.publicationYear}</div>
+                      <div className="font-mono text-sm font-semibold text-fg tabular-nums">
+                        {cert.publicationYear}
+                      </div>
                     </div>
-                  )}
+                  ) : null}
                 </div>
-              )}
 
-              <div style={{
-                marginTop: '6px', padding: '16px 18px', borderRadius: '14px',
-                background: '#F0FDF4', border: '1px solid #BBF7D0',
-              }}>
-                <div style={{ fontSize: '11px', fontWeight: 700, color: '#166534', textTransform: 'uppercase', marginBottom: '2px' }}>
-                  Autoridad Institucional Certificadora
+                {/* Autoridad Institucional Certificadora */}
+                <div className="rounded-xl border border-border bg-surface-muted/50 p-4 flex items-start gap-3 min-w-0">
+                  <Award
+                    className="size-5 text-primary shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+                      Autoridad Institucional Certificadora
+                    </div>
+                    <div className="font-display text-sm sm:text-base font-semibold text-fg break-words">
+                      {cert.signerName}
+                    </div>
+                    <div className="text-xs sm:text-sm text-fg-muted break-words">
+                      {cert.signerRole}
+                    </div>
+                  </div>
                 </div>
-                <div style={{ fontSize: '15px', fontWeight: 800, color: '#14532D' }}>{cert.signerName}</div>
-                <div style={{ fontSize: '13px', color: '#15803D' }}>{cert.signerRole}</div>
-              </div>
-            </div>
+              </CardContent>
+            </Card>
           </div>
-        )}
+        ) : null}
 
-        <div style={{ textAlign: 'center', marginTop: '28px', fontSize: '13px', color: '#64748B' }}>
-          ¿Eres docente o investigador Unisimón?{' '}
-          <Link href="/solicitar-certificado" style={{ color: '#09843B', fontWeight: 700, textDecoration: 'none' }}>
-            Solicitar un certificado bibliográfico aquí →
-          </Link>
+        {/* Enlace de autoservicio para docentes Unisimón */}
+        <div className="flex flex-wrap items-center justify-center gap-2 text-xs sm:text-sm text-fg-muted pt-1">
+          <span>¿Eres docente o investigador(a) Unisimón?</span>
+          <Button
+            asChild
+            variant="link"
+            size="sm"
+            rightIcon={<ArrowRight aria-hidden="true" />}
+          >
+            <Link href="/solicitar-certificado">
+              Solicitar un certificado bibliográfico
+            </Link>
+          </Button>
         </div>
       </div>
-    </div>
+    </MetrikPageShell>
   );
 }

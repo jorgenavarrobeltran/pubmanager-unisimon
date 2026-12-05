@@ -1,61 +1,193 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import {
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  useMemo,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import { useRouter } from 'next/navigation';
-import { Search, X, ArrowRight, Command } from 'lucide-react';
+import {
+  ArrowRight,
+  BarChart3,
+  BookOpen,
+  Camera,
+  ClipboardList,
+  FileSearch,
+  GitBranch,
+  Globe,
+  HelpCircle,
+  Inbox,
+  Languages,
+  Library,
+  Receipt,
+  Search,
+  ShieldCheck,
+  UserCheck,
+  Users,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
+import {
+  Badge,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  Spinner,
+  cn,
+  type MetrikBadgeTone,
+} from '@/components/ui/metrik-patterns';
 import { useAuth } from '@/contexts/AuthContext';
+
+interface CommandCenterResult {
+  id: string;
+  category: string;
+  title: string;
+  subtitle?: string;
+  href: string;
+  badge?: string;
+  module?: string;
+}
+
+interface CommandCenterApiResponse {
+  results?: CommandCenterResult[];
+}
+
+interface QuickModuleLink {
+  mod?: string;
+  label: string;
+  href: string;
+  icon: LucideIcon;
+}
+
+const MODULE_QUICK_CATALOG: QuickModuleLink[] = [
+  { mod: 'mi-panel', label: 'Mi Panel 360°', href: '/mi-panel', icon: UserCheck },
+  { mod: 'aprobaciones', label: 'Aprobaciones y VoBo', href: '/aprobaciones', icon: ShieldCheck },
+  { mod: 'articulos', label: 'Expedientes Artículos', href: '/articulos', icon: GitBranch },
+  { mod: 'apc', label: 'Pagos APC', href: '/apc', icon: Receipt },
+  { mod: 'traducciones', label: 'Traducciones ENAGO', href: '/traducciones', icon: Languages },
+  { mod: 'similitud', label: 'Similitud Compilatio', href: '/similitud', icon: FileSearch },
+  { mod: 'books', label: 'Libros', href: '/books', icon: Library },
+  { mod: 'journals', label: 'Revistas', href: '/journals', icon: BookOpen },
+  { mod: 'scopus', label: 'Producción Scopus', href: '/scopus', icon: Globe },
+  { mod: 'docentes', label: 'Docentes 360°', href: '/docentes', icon: Users },
+  { mod: 'reports', label: 'Informes', href: '/reports', icon: BarChart3 },
+  { mod: 'planner', label: 'Planificador', href: '/planner', icon: ClipboardList },
+];
+
+function resolveBadgeTone(item: CommandCenterResult): MetrikBadgeTone {
+  if (item.category === 'Módulo Habilitado') return 'primary';
+  if (item.module === 'apc' || item.module === 'finances') return 'warning';
+  if (item.module === 'scopus' || item.module === 'books' || item.module === 'journals') {
+    return 'info';
+  }
+  if (item.module === 'aprobaciones' || item.module === 'certificates') return 'success';
+  return 'neutral';
+}
 
 export default function GlobalCommandPalette() {
   const router = useRouter();
   const { profile, hasAccess } = useAuth();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<any[]>([]);
+  const [results, setResults] = useState<CommandCenterResult[]>([]);
   const [loading, setLoading] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  const isNatalyDirector = (profile?.email || '').toLowerCase().trim() === 'nataly.galan@unisimon.edu.co';
-  const canModule = (mod: string) => (mod === 'aprobaciones' && isNatalyDirector ? true : hasAccess(mod));
+  const isNatalyDirector =
+    (profile?.email || '').toLowerCase().trim() === 'nataly.galan@unisimon.edu.co';
 
-  const enabledHints: string[] = [];
-  if (canModule('docentes')) enabledHints.push('cédula o docente');
-  if (canModule('articulos')) enabledHints.push('radicado o título de artículo');
-  if (canModule('traducciones')) enabledHints.push('código INQ / UNISIL');
-  if (canModule('apc')) enabledHints.push('pago APC');
-  if (canModule('similitud')) enabledHints.push('similitud Compilatio');
-  if (canModule('books')) enabledHints.push('libro o ISBN');
-  if (canModule('journals')) enabledHints.push('revista o ISSN');
-  if (canModule('scopus')) enabledHints.push('publicación Scopus');
-  if (canModule('certificates')) enabledHints.push('certificado');
-  if (canModule('finances')) enabledHints.push('OC DataWave');
+  const canModule = useCallback(
+    (mod: string) => (mod === 'aprobaciones' && isNatalyDirector ? true : hasAccess(mod)),
+    [hasAccess, isNatalyDirector],
+  );
 
-  const dynamicPlaceholder =
-    enabledHints.length > 0
+  const handleClose = useCallback(() => {
+    setOpen(false);
+    setQuery('');
+    setResults([]);
+    setLoading(false);
+    setActiveIndex(0);
+  }, []);
+
+  const handleOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      if (nextOpen) {
+        setOpen(true);
+      } else {
+        handleClose();
+      }
+    },
+    [handleClose],
+  );
+
+  const handleNavigate = useCallback(
+    (href: string) => {
+      handleClose();
+      router.push(href);
+    },
+    [handleClose, router],
+  );
+
+  const handleQueryChange = useCallback((nextValue: string) => {
+    setQuery(nextValue);
+    setActiveIndex(0);
+    if (nextValue.trim().length < 2) {
+      setResults([]);
+      setLoading(false);
+    }
+  }, []);
+
+  const dynamicPlaceholder = useMemo(() => {
+    const enabledHints: string[] = [];
+    if (canModule('docentes')) enabledHints.push('cédula o docente');
+    if (canModule('articulos')) enabledHints.push('radicado o título de artículo');
+    if (canModule('traducciones')) enabledHints.push('código INQ / UNISIL');
+    if (canModule('apc')) enabledHints.push('pago APC');
+    if (canModule('similitud')) enabledHints.push('similitud Compilatio');
+    if (canModule('books')) enabledHints.push('libro o ISBN');
+    if (canModule('journals')) enabledHints.push('revista o ISSN');
+    if (canModule('scopus')) enabledHints.push('publicación Scopus');
+    if (canModule('certificates')) enabledHints.push('certificado');
+    if (canModule('finances')) enabledHints.push('OC DataWave');
+
+    return enabledHints.length > 0
       ? `Buscar por ${enabledHints.slice(0, 4).join(', ')}...`
       : 'Buscar en tus módulos habilitados...';
+  }, [canModule]);
 
-  const enabledModuleBadges: Array<{ mod: string; label: string; href: string }> = [
-    { mod: 'mi-panel', label: '📊 Mi Panel 360°', href: '/mi-panel' },
-    { mod: 'aprobaciones', label: '✅ Aprobaciones / VoBo', href: '/aprobaciones' },
-    { mod: 'articulos', label: '📑 Expedientes Artículos', href: '/articulos' },
-    { mod: 'apc', label: '🧾 Pagos APC', href: '/apc' },
-    { mod: 'traducciones', label: '🌐 Traducciones ENAGO', href: '/traducciones' },
-    { mod: 'similitud', label: '🔍 Similitud Compilatio', href: '/similitud' },
-    { mod: 'books', label: '📚 Libros', href: '/books' },
-    { mod: 'journals', label: '📖 Revistas', href: '/journals' },
-    { mod: 'scopus', label: '🌍 Producción Scopus', href: '/scopus' },
-    { mod: 'docentes', label: '👥 Docentes 360°', href: '/docentes' },
-    { mod: 'reports', label: '📈 Informes', href: '/reports' },
-    { mod: 'planner', label: '📋 Planificador', href: '/planner' },
-  ].filter((m) => canModule(m.mod));
+  const enabledModules = useMemo(
+    () => MODULE_QUICK_CATALOG.filter((m) => (m.mod ? canModule(m.mod) : true)),
+    [canModule],
+  );
+
+  const quickLinks = useMemo<QuickModuleLink[]>(
+    () => [
+      ...enabledModules.slice(0, 6),
+      { label: 'Mi Perfil y Foto', href: '/perfil', icon: Camera },
+      { label: 'Ayuda y Metodología', href: '/ayuda', icon: HelpCircle },
+    ],
+    [enabledModules],
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setOpen((prev) => !prev);
-      } else if (e.key === 'Escape') {
-        setOpen(false);
+        setOpen((prev) => {
+          if (prev) {
+            setQuery('');
+            setResults([]);
+            setLoading(false);
+            setActiveIndex(0);
+            return false;
+          }
+          return true;
+        });
       }
     };
     const onCustomOpen = () => setOpen(true);
@@ -68,181 +200,287 @@ export default function GlobalCommandPalette() {
   }, []);
 
   useEffect(() => {
-    if (open) {
-      setTimeout(() => inputRef.current?.focus(), 40);
-    } else {
-      setQuery('');
-      setResults([]);
-    }
-  }, [open]);
-
-  useEffect(() => {
     const q = query.trim();
-    if (q.length < 2) {
-      setResults([]);
-      return;
-    }
-    const timer = setTimeout(async () => {
+    if (!open || q.length < 2) return;
+
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
       setLoading(true);
       try {
-        const res = await fetch(`/api/command-center?q=${encodeURIComponent(q)}`, { cache: 'no-store' });
-        if (res.ok) {
-          const json = await res.json();
-          const filtered = (json.results || []).filter((item: any) =>
-            item.module ? canModule(item.module) : true
+        const res = await fetch(`/api/command-center?q=${encodeURIComponent(q)}`, {
+          cache: 'no-store',
+        });
+        if (!cancelled && res.ok) {
+          const json = (await res.json()) as CommandCenterApiResponse;
+          const filtered = (json.results ?? []).filter((item) =>
+            item.module ? canModule(item.module) : true,
           );
           setResults(filtered);
+          setActiveIndex(0);
+        }
+      } catch {
+        if (!cancelled) {
+          setResults([]);
         }
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     }, 180);
-    return () => clearTimeout(timer);
-  }, [query]);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, query, canModule]);
+
+  const isSearching = query.trim().length >= 2;
+
+  const groupedResults = useMemo(() => {
+    const source = isSearching ? results : [];
+    const groupMap = new Map<
+      string,
+      Array<{ item: CommandCenterResult; flatIndex: number }>
+    >();
+    let idx = 0;
+    for (const item of source) {
+      const cat = item.category || 'Resultados';
+      const bucket = groupMap.get(cat);
+      if (bucket) {
+        bucket.push({ item, flatIndex: idx });
+      } else {
+        groupMap.set(cat, [{ item, flatIndex: idx }]);
+      }
+      idx += 1;
+    }
+    return Array.from(groupMap.entries());
+  }, [isSearching, results]);
+
+  const flatResultOrder = useMemo(
+    () => groupedResults.flatMap(([, entries]) => entries.map((e) => e.item)),
+    [groupedResults],
+  );
+
+  const handleInputKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      handleClose();
+      return;
+    }
+
+    const activePoolLength = isSearching ? flatResultOrder.length : quickLinks.length;
+    if (activePoolLength === 0) return;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActiveIndex((prev) => (prev + 1) % activePoolLength);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActiveIndex((prev) => (prev - 1 + activePoolLength) % activePoolLength);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const clampedIndex = Math.min(activeIndex, activePoolLength - 1);
+      const targetHref = isSearching
+        ? flatResultOrder[clampedIndex]?.href
+        : quickLinks[clampedIndex]?.href;
+      if (targetHref) {
+        handleNavigate(targetHref);
+      }
+    }
+  };
 
   return (
-    <>
-      {open && (
-        <div
-          onClick={() => setOpen(false)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(15, 23, 42, 0.55)',
-            backdropFilter: 'blur(3px)',
-            zIndex: 1200,
-            display: 'flex',
-            alignItems: 'flex-start',
-            justifyContent: 'center',
-            padding: '70px 16px 24px',
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              width: '100%',
-              maxWidth: '640px',
-              background: 'white',
-              borderRadius: '16px',
-              boxShadow: '0 24px 60px rgba(15, 23, 42, 0.3)',
-              overflow: 'hidden',
-              border: '1px solid #E2E8F0',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '14px 18px', borderBottom: '1px solid #E2E8F0' }}>
-              <Command size={18} color="#09843B" />
-              <input
-                ref={inputRef}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={dynamicPlaceholder}
-                style={{
-                  flex: 1,
-                  border: 'none',
-                  outline: 'none',
-                  fontSize: '14px',
-                  fontWeight: 600,
-                  color: '#0F172A',
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                style={{ border: 'none', background: '#F1F5F9', borderRadius: '8px', padding: '5px', cursor: 'pointer' }}
-              >
-                <X size={16} color="#475569" />
-              </button>
-            </div>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent
+        hideCloseButton
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          inputRef.current?.focus();
+        }}
+        className="metrik-scope sm:max-w-xl p-0 overflow-hidden gap-0"
+      >
+        <DialogTitle className="sr-only">Buscador rápido institucional</DialogTitle>
+        <DialogDescription className="sr-only">
+          Busca módulos habilitados, docentes, expedientes, libros, revistas, pagos APC y
+          órdenes de compra.
+        </DialogDescription>
 
-            <div style={{ maxHeight: '410px', overflowY: 'auto', padding: '8px' }}>
-              {query.trim().length < 2 ? (
-                <div style={{ padding: '18px 16px', textAlign: 'center', color: '#64748B', fontSize: '12.5px' }}>
-                  <div>
-                    Busca instantáneamente únicamente dentro de <strong>tus módulos habilitados</strong>
-                    {enabledModuleBadges.length > 0
-                      ? ` (${enabledModuleBadges.map((m) => m.label.replace(/^[^\s]+\s/, '')).join(', ')})`
-                      : ''}
-                    .
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '12px' }}>
-                    {[
-                      ...enabledModuleBadges.slice(0, 6).map((b) => ({ label: b.label, href: b.href })),
-                      { label: '📷 Mi Perfil y Foto', href: '/perfil' },
-                      { label: '❓ Ayuda y Metodología', href: '/ayuda' },
-                    ].map((quick) => (
-                      <button
-                        key={quick.href}
-                        type="button"
-                        onClick={() => {
-                          setOpen(false);
-                          router.push(quick.href);
-                        }}
-                        style={{
-                          padding: '6px 12px',
-                          borderRadius: '999px',
-                          border: '1px solid #CBD5E1',
-                          background: '#F8FAFC',
-                          color: '#0F172A',
-                          fontSize: '12px',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {quick.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : loading ? (
-                <div style={{ padding: '22px', textAlign: 'center', color: '#64748B', fontSize: '13px' }}>
-                  Consultando PostgreSQL en vivo...
-                </div>
-              ) : results.length === 0 ? (
-                <div style={{ padding: '22px', textAlign: 'center', color: '#64748B', fontSize: '13px' }}>
-                  No se encontraron coincidencias para "{query}".
-                </div>
-              ) : (
-                results.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setOpen(false);
-                      router.push(item.href);
-                    }}
-                    style={{
-                      width: '100%',
-                      textAlign: 'left',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: '12px',
-                      padding: '10px 12px',
-                      borderRadius: '10px',
-                      border: 'none',
-                      background: 'transparent',
-                      cursor: 'pointer',
-                    }}
-                    onMouseEnter={(e) => (e.currentTarget.style.background = '#F8FAFC')}
-                    onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-                  >
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
-                        <span style={{ padding: '2px 7px', borderRadius: '6px', background: '#ECFDF5', color: '#065F46', fontSize: '10px', fontWeight: 800 }}>
-                          {item.badge || item.category}
-                        </span>
-                        <span style={{ fontSize: '13px', fontWeight: 800, color: '#0F172A' }}>{item.title}</span>
-                      </div>
-                      <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '2px' }}>{item.subtitle}</div>
-                    </div>
-                    <ArrowRight size={15} color="#94A3B8" style={{ flexShrink: 0 }} />
-                  </button>
-                ))
-              )}
-            </div>
-          </div>
+        <div className="flex items-center gap-2.5 border-b border-border bg-surface px-4 py-3">
+          <Search className="size-4 text-primary shrink-0" aria-hidden="true" />
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => handleQueryChange(e.target.value)}
+            onKeyDown={handleInputKeyDown}
+            placeholder={dynamicPlaceholder}
+            aria-label="Término de búsqueda rápida"
+            className="flex-1 min-w-0 bg-transparent border-0 outline-none text-sm text-fg placeholder:text-fg-subtle"
+          />
+          {loading ? <Spinner size="sm" label="Consultando resultados" /> : null}
+          {query.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => handleQueryChange('')}
+              aria-label="Limpiar búsqueda"
+              className="inline-flex size-6 items-center justify-center rounded-sm text-fg-subtle hover:bg-surface-muted hover:text-fg transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0"
+            >
+              <X className="size-3.5" aria-hidden="true" />
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={handleClose}
+            aria-label="Cerrar buscador (Escape)"
+            className="inline-flex items-center justify-center rounded-md border border-border bg-surface-muted px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-fg-muted hover:text-fg transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0"
+          >
+            ESC
+          </button>
         </div>
-      )}
-    </>
+
+        <div className="max-h-96 overflow-y-auto p-2 bg-surface">
+          {!isSearching ? (
+            <div className="p-2 space-y-3">
+              <div className="px-1">
+                <div className="font-mono text-[10.5px] uppercase tracking-widest text-fg-subtle">
+                  Accesos rápidos habilitados
+                </div>
+                <p className="text-xs text-fg-muted mt-0.5">
+                  Escribe al menos 2 caracteres para buscar en vivo dentro de tus módulos con
+                  permiso
+                  {enabledModules.length > 0
+                    ? ` (${enabledModules.map((m) => m.label).join(', ')})`
+                    : ''}
+                  .
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {quickLinks.map((quick, idx) => {
+                  const Icon = quick.icon;
+                  const active = activeIndex === idx;
+                  return (
+                    <button
+                      key={quick.href}
+                      type="button"
+                      onMouseEnter={() => setActiveIndex(idx)}
+                      onClick={() => handleNavigate(quick.href)}
+                      className={cn(
+                        'flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs font-medium transition-colors duration-fast min-w-0',
+                        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        active
+                          ? 'border-primary/50 bg-primary-soft/40 text-fg'
+                          : 'border-border bg-bg/60 text-fg hover:bg-surface-muted/70',
+                      )}
+                    >
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        <Icon className="size-3.5 text-primary shrink-0" aria-hidden="true" />
+                        <span className="truncate">{quick.label}</span>
+                      </span>
+                      <ArrowRight
+                        className="size-3.5 text-fg-subtle shrink-0"
+                        aria-hidden="true"
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : loading && flatResultOrder.length === 0 ? (
+            <div className="py-10 px-4 flex flex-col items-center justify-center gap-2 text-center">
+              <Spinner size="md" label="Consultando PostgreSQL en vivo" />
+              <p className="text-xs text-fg-muted">Consultando base de datos en vivo...</p>
+            </div>
+          ) : flatResultOrder.length === 0 ? (
+            <div className="py-10 px-4 flex flex-col items-center justify-center gap-2 text-center">
+              <div className="size-9 rounded-full bg-surface-muted text-fg-subtle flex items-center justify-center">
+                <Inbox className="size-4" aria-hidden="true" />
+              </div>
+              <p className="text-xs font-medium text-fg">Sin coincidencias</p>
+              <p className="text-xs text-fg-muted">
+                No se encontraron resultados para «{query.trim()}» en tus módulos habilitados.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {groupedResults.map(([categoryName, entries], groupOffset) => {
+                const priorCount = groupedResults
+                  .slice(0, groupOffset)
+                  .reduce((sum, [, list]) => sum + list.length, 0);
+
+                return (
+                  <div key={categoryName} className="space-y-0.5">
+                    <div className="px-2.5 pt-1.5 pb-1 font-mono text-[10.5px] uppercase tracking-widest text-fg-subtle">
+                      {categoryName}
+                    </div>
+                    {entries.map((entry, localIdx) => {
+                      const orderIdx = priorCount + localIdx;
+                      const active = activeIndex === orderIdx;
+                      const { item } = entry;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onMouseEnter={() => setActiveIndex(orderIdx)}
+                          onClick={() => handleNavigate(item.href)}
+                          className={cn(
+                            'w-full flex items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left transition-colors duration-fast min-w-0',
+                            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                            active
+                              ? 'bg-primary-soft/45 text-fg'
+                              : 'hover:bg-surface-muted/70 text-fg',
+                          )}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                              <Badge tone={resolveBadgeTone(item)} size="sm">
+                                {item.badge || item.category}
+                              </Badge>
+                              <span className="text-xs sm:text-[13px] font-semibold text-fg truncate">
+                                {item.title}
+                              </span>
+                            </div>
+                            {item.subtitle ? (
+                              <p className="text-xs text-fg-muted mt-0.5 truncate">
+                                {item.subtitle}
+                              </p>
+                            ) : null}
+                          </div>
+                          <ArrowRight
+                            className="size-3.5 text-fg-subtle shrink-0"
+                            aria-hidden="true"
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="border-t border-border bg-surface-muted/50 px-4 py-2 flex items-center justify-between gap-3 text-[11px] text-fg-muted">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center gap-1">
+              <kbd className="rounded border border-border bg-surface px-1 font-mono text-[10px]">
+                ↑↓
+              </kbd>
+              <span>Navegar</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <kbd className="rounded border border-border bg-surface px-1 font-mono text-[10px]">
+                ↵
+              </kbd>
+              <span>Abrir</span>
+            </span>
+          </div>
+          <span className="hidden sm:inline font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+            Ctrl + K
+          </span>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -1,10 +1,25 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import {
+  useState,
+  type Dispatch,
+  type FormEvent,
+  type SetStateAction,
+} from 'react';
 import { createClient } from '@/lib/supabase/client';
-import Modal from '@/components/Modal';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  Input,
+  Label,
+  MetrikResponsiveSheet,
+  Textarea,
+  toast,
+} from '@/components/ui/metrik-patterns';
 
-interface ChapterData {
+export interface ChapterData {
   id: string;
   title: string;
   chapter_number: number | null;
@@ -17,7 +32,7 @@ interface ChapterData {
   notes?: string | null;
 }
 
-interface Props {
+export interface ChapterFormProps {
   isOpen: boolean;
   onClose: () => void;
   onSaved: () => void;
@@ -25,133 +40,325 @@ interface Props {
   chapter?: ChapterData | null;
 }
 
-export default function ChapterForm({ isOpen, onClose, onSaved, bookId, chapter }: Props) {
-  const [title, setTitle] = useState('');
-  const [chapterNumber, setChapterNumber] = useState<number | null>(null);
-  const [isbnDigital, setIsbnDigital] = useState('');
-  const [isbnPrint, setIsbnPrint] = useState('');
-  const [doi, setDoi] = useState('');
-  const [startPage, setStartPage] = useState<number | null>(null);
-  const [endPage, setEndPage] = useState<number | null>(null);
-  const [year, setYear] = useState<number | null>(new Date().getFullYear());
-  const [notes, setNotes] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
+interface ChapterFormFieldsProps {
+  bookId: string;
+  chapter?: ChapterData | null;
+  saving: boolean;
+  setSaving: Dispatch<SetStateAction<boolean>>;
+  onClose: () => void;
+  onSaved: () => void;
+}
 
-  const isEditing = !!chapter;
+function ChapterFormFields({
+  bookId,
+  chapter,
+  saving,
+  setSaving,
+  onClose,
+  onSaved,
+}: ChapterFormFieldsProps) {
+  const isEditing = Boolean(chapter);
 
-  // Pre-fill form when editing
-  useEffect(() => {
-    if (chapter) {
-      setTitle(chapter.title || '');
-      setChapterNumber(chapter.chapter_number);
-      setIsbnDigital(chapter.isbn_digital || '');
-      setIsbnPrint(chapter.isbn_print || '');
-      setDoi(chapter.doi || '');
-      setStartPage(chapter.start_page);
-      setEndPage(chapter.end_page);
-      setYear(chapter.year);
-      setNotes(chapter.notes || '');
-    } else {
-      setTitle(''); setChapterNumber(null); setIsbnDigital(''); setIsbnPrint('');
-      setDoi(''); setStartPage(null); setEndPage(null); setYear(new Date().getFullYear()); setNotes('');
+  const [title, setTitle] = useState<string>(() => chapter?.title || '');
+  const [chapterNumber, setChapterNumber] = useState<number | null>(
+    () => chapter?.chapter_number ?? null,
+  );
+  const [isbnDigital, setIsbnDigital] = useState<string>(
+    () => chapter?.isbn_digital || '',
+  );
+  const [isbnPrint, setIsbnPrint] = useState<string>(
+    () => chapter?.isbn_print || '',
+  );
+  const [doi, setDoi] = useState<string>(() => chapter?.doi || '');
+  const [startPage, setStartPage] = useState<number | null>(
+    () => chapter?.start_page ?? null,
+  );
+  const [endPage, setEndPage] = useState<number | null>(
+    () => chapter?.end_page ?? null,
+  );
+  const [year, setYear] = useState<number | null>(
+    () => chapter?.year ?? new Date().getFullYear(),
+  );
+  const [notes, setNotes] = useState<string>(() => chapter?.notes || '');
+  const [error, setError] = useState<string>('');
+
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!title.trim()) {
+      setError('El título del capítulo es obligatorio.');
+      return;
     }
-  }, [chapter, isOpen]);
 
-  const handleSubmit = async () => {
-    if (!title.trim()) { setError('El título del capítulo es obligatorio'); return; }
-    setSaving(true); setError('');
+    setSaving(true);
+    setError('');
 
     const supabase = createClient();
     const payload = {
       title: title.trim(),
       chapter_number: chapterNumber,
-      isbn_digital: isbnDigital || null,
-      isbn_print: isbnPrint || null,
-      doi: doi || null,
+      isbn_digital: isbnDigital.trim() || null,
+      isbn_print: isbnPrint.trim() || null,
+      doi: doi.trim() || null,
       start_page: startPage,
       end_page: endPage,
       year,
-      notes: notes || null,
+      notes: notes.trim() || null,
     };
 
-    let err;
-    if (isEditing) {
-      const result = await supabase.from('book_chapters').update(payload).eq('id', chapter.id);
-      err = result.error;
+    let errMessage: string | null = null;
+    if (isEditing && chapter) {
+      const result = await supabase
+        .from('book_chapters')
+        .update(payload)
+        .eq('id', chapter.id);
+      errMessage = result.error?.message ?? null;
     } else {
-      const result = await supabase.from('book_chapters').insert({ ...payload, book_id: bookId });
-      err = result.error;
+      const result = await supabase
+        .from('book_chapters')
+        .insert({ ...payload, book_id: bookId });
+      errMessage = result.error?.message ?? null;
     }
 
-    if (err) { setError(err.message); setSaving(false); return; }
+    if (errMessage) {
+      setError(errMessage);
+      setSaving(false);
+      return;
+    }
 
     if (!isEditing) {
-      // Update book chapter count only on insert
-      const { count } = await supabase.from('book_chapters').select('id', { count: 'exact', head: true }).eq('book_id', bookId);
-      await supabase.from('books').update({ num_chapters: count }).eq('id', bookId);
+      const { count } = await supabase
+        .from('book_chapters')
+        .select('id', { count: 'exact', head: true })
+        .eq('book_id', bookId);
+      await supabase
+        .from('books')
+        .update({ num_chapters: count })
+        .eq('id', bookId);
     }
 
-    setSaving(false); onSaved(); onClose();
+    setSaving(false);
+    toast.success(
+      isEditing
+        ? 'Capítulo actualizado correctamente.'
+        : 'Capítulo registrado en el libro.',
+    );
+    onSaved();
+    onClose();
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={isEditing ? 'Editar Capítulo' : 'Agregar Capítulo'} size="md"
-      footer={<>
-        <button className="btn btn-secondary" onClick={onClose}>Cancelar</button>
-        <button className="btn btn-primary" onClick={handleSubmit} disabled={saving}>
-          {saving ? 'Guardando...' : isEditing ? 'Guardar Cambios' : 'Agregar Capítulo'}
-        </button>
-      </>}
+    <form
+      id="book-chapter-editorial-form"
+      onSubmit={handleSubmit}
+      className="space-y-4 min-w-0"
     >
-      {error && <div style={{ background: '#FFEBEE', color: '#C62828', padding: '10px 14px', borderRadius: 'var(--radius-md)', marginBottom: '16px', fontSize: '13px' }}>{error}</div>}
+      {error ? (
+        <Alert tone="danger">
+          <AlertTitle>No fue posible guardar el capítulo</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-        <div className="form-group" style={{ gridColumn: '1 / -1' }}>
-          <label className="form-label">Título del Capítulo *</label>
-          <input className="form-input" value={title} onChange={e => setTitle(e.target.value)} placeholder="Título del capítulo" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+        <div className="sm:col-span-2 space-y-1.5 min-w-0">
+          <Label htmlFor="chapter-title" required>
+            Título del capítulo
+          </Label>
+          <Input
+            id="chapter-title"
+            value={title}
+            onChange={(e) => {
+              if (error) setError('');
+              setTitle(e.target.value);
+            }}
+            placeholder="Título oficial del capítulo"
+            state={error && !title.trim() ? 'error' : 'default'}
+            disabled={saving}
+          />
         </div>
 
-        <div className="form-group">
-          <label className="form-label">N° Capítulo</label>
-          <input className="form-input" type="number" value={chapterNumber ?? ''} onChange={e => setChapterNumber(e.target.value ? parseInt(e.target.value) : null)} />
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="chapter-number">N.° de capítulo</Label>
+          <Input
+            id="chapter-number"
+            type="number"
+            min={1}
+            value={chapterNumber ?? ''}
+            onChange={(e) =>
+              setChapterNumber(
+                e.target.value ? Number.parseInt(e.target.value, 10) : null,
+              )
+            }
+            placeholder="Ej. 1"
+            className="tabular-nums"
+            disabled={saving}
+          />
         </div>
 
-        <div className="form-group">
-          <label className="form-label">Año</label>
-          <input className="form-input" type="number" value={year ?? ''} onChange={e => setYear(e.target.value ? parseInt(e.target.value) : null)} />
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="chapter-year">Año</Label>
+          <Input
+            id="chapter-year"
+            type="number"
+            value={year ?? ''}
+            onChange={(e) =>
+              setYear(
+                e.target.value ? Number.parseInt(e.target.value, 10) : null,
+              )
+            }
+            placeholder="Ej. 2026"
+            className="tabular-nums"
+            disabled={saving}
+          />
         </div>
 
-        <div className="form-group">
-          <label className="form-label">ISBN Digital</label>
-          <input className="form-input" value={isbnDigital} onChange={e => setIsbnDigital(e.target.value)} placeholder="978-..." />
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="chapter-isbn-digital">ISBN digital</Label>
+          <Input
+            id="chapter-isbn-digital"
+            value={isbnDigital}
+            onChange={(e) => setIsbnDigital(e.target.value)}
+            placeholder="978-..."
+            className="font-mono tabular-nums"
+            disabled={saving}
+          />
         </div>
 
-        <div className="form-group">
-          <label className="form-label">ISBN Impreso</label>
-          <input className="form-input" value={isbnPrint} onChange={e => setIsbnPrint(e.target.value)} placeholder="978-..." />
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="chapter-isbn-print">ISBN impreso</Label>
+          <Input
+            id="chapter-isbn-print"
+            value={isbnPrint}
+            onChange={(e) => setIsbnPrint(e.target.value)}
+            placeholder="978-..."
+            className="font-mono tabular-nums"
+            disabled={saving}
+          />
         </div>
 
-        <div className="form-group">
-          <label className="form-label">DOI</label>
-          <input className="form-input" value={doi} onChange={e => setDoi(e.target.value)} placeholder="10.17081/..." style={{ gridColumn: '1 / -1' }} />
+        <div className="sm:col-span-2 space-y-1.5 min-w-0">
+          <Label htmlFor="chapter-doi">DOI Crossref del capítulo</Label>
+          <Input
+            id="chapter-doi"
+            value={doi}
+            onChange={(e) => setDoi(e.target.value)}
+            placeholder="10.17081/..."
+            className="font-mono tabular-nums"
+            disabled={saving}
+          />
         </div>
 
-        <div className="form-group">
-          <label className="form-label">Pág. inicio</label>
-          <input className="form-input" type="number" value={startPage ?? ''} onChange={e => setStartPage(e.target.value ? parseInt(e.target.value) : null)} />
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="chapter-start-page">Página inicial</Label>
+          <Input
+            id="chapter-start-page"
+            type="number"
+            min={1}
+            value={startPage ?? ''}
+            onChange={(e) =>
+              setStartPage(
+                e.target.value ? Number.parseInt(e.target.value, 10) : null,
+              )
+            }
+            placeholder="Ej. 15"
+            className="tabular-nums"
+            disabled={saving}
+          />
         </div>
 
-        <div className="form-group">
-          <label className="form-label">Pág. fin</label>
-          <input className="form-input" type="number" value={endPage ?? ''} onChange={e => setEndPage(e.target.value ? parseInt(e.target.value) : null)} />
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="chapter-end-page">Página final</Label>
+          <Input
+            id="chapter-end-page"
+            type="number"
+            min={1}
+            value={endPage ?? ''}
+            onChange={(e) =>
+              setEndPage(
+                e.target.value ? Number.parseInt(e.target.value, 10) : null,
+              )
+            }
+            placeholder="Ej. 42"
+            className="tabular-nums"
+            disabled={saving}
+          />
         </div>
 
-        <div className="form-group" style={{ gridColumn: '1 / -1' }}>
-          <label className="form-label">Notas</label>
-          <textarea className="form-textarea" value={notes} onChange={e => setNotes(e.target.value)} rows={2} />
+        <div className="sm:col-span-2 space-y-1.5 min-w-0">
+          <Label htmlFor="chapter-notes">Notas editoriales</Label>
+          <Textarea
+            id="chapter-notes"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            rows={2}
+            placeholder="Observaciones sobre paginación, estructura autónoma o pares del capítulo..."
+            disabled={saving}
+          />
         </div>
       </div>
-    </Modal>
+    </form>
+  );
+}
+
+export default function ChapterForm({
+  isOpen,
+  onClose,
+  onSaved,
+  bookId,
+  chapter,
+}: ChapterFormProps) {
+  const [saving, setSaving] = useState(false);
+  const isEditing = Boolean(chapter);
+  const formKey = chapter
+    ? `edit-${chapter.id}-${chapter.chapter_number ?? ''}-${chapter.title}`
+    : 'new-chapter';
+
+  return (
+    <MetrikResponsiveSheet
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open && !saving) onClose();
+      }}
+      eyebrow="Estructura Editorial · Capítulos"
+      title={isEditing ? 'Editar capítulo' : 'Agregar capítulo'}
+      description={
+        isEditing
+          ? 'Actualiza la numeración, identificadores ISBN/DOI y paginación del capítulo.'
+          : 'Registra un capítulo con estructura autónoma para libros compilatorios o memorias.'
+      }
+      desktopClassName="sm:max-w-xl metrik-scope"
+      footer={
+        <div className="flex flex-wrap items-center justify-end gap-2 w-full">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onClose}
+            disabled={saving}
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="submit"
+            form="book-chapter-editorial-form"
+            variant="primary"
+            loading={saving}
+          >
+            {isEditing ? 'Guardar cambios' : 'Agregar capítulo'}
+          </Button>
+        </div>
+      }
+    >
+      {isOpen ? (
+        <ChapterFormFields
+          key={formKey}
+          bookId={bookId}
+          chapter={chapter}
+          saving={saving}
+          setSaving={setSaving}
+          onClose={onClose}
+          onSaved={onSaved}
+        />
+      ) : null}
+    </MetrikResponsiveSheet>
   );
 }

@@ -1,54 +1,121 @@
 'use client';
 
+import {
+  Suspense,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import {
-  LayoutDashboard,
-  ClipboardList,
-  BookOpen,
-  Library,
-  GraduationCap,
-  DollarSign,
   Award,
-  FileText,
   BarChart3,
-  Settings,
-  LogOut,
+  BookOpen,
+  Camera,
   ChevronDown,
-  Users,
-  Handshake,
-  Receipt,
-  Languages,
-  Presentation,
-  GitBranch,
+  ClipboardList,
+  DollarSign,
   FileSearch,
+  FileText,
+  GitBranch,
+  Globe,
+  GraduationCap,
+  Handshake,
+  HelpCircle,
+  KeyRound,
+  Languages,
+  LayoutDashboard,
+  Library,
+  LogOut,
   Megaphone,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Presentation,
+  Receipt,
+  Search,
+  Settings,
   ShieldCheck,
   Sparkles,
-  KeyRound,
-  UserCheck,
-  Globe,
-  Search,
-  HelpCircle,
-  Camera,
   User,
+  UserCheck,
+  Users,
   X,
-  Check,
+  type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { createClient } from '@/lib/supabase/client';
-import { useState, Suspense, useEffect } from 'react';
+import {
+  Alert,
+  AlertDescription,
+  Badge,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Input,
+  Label,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+  cn,
+  toast,
+} from '@/components/ui/metrik-patterns';
 
 function ActiveServicioSync({ onSync }: { onSync: (val: string) => void }) {
   const sp = useSearchParams();
   const s = sp.get('servicio') || '';
   useEffect(() => {
-    onSync(s);
+    const timer = window.setTimeout(() => {
+      onSync(s);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [s, onSync]);
   return null;
 }
 
-const iconMap: Record<string, React.ComponentType<{ size?: number }>> = {
+function subscribeTabletRail(callback: () => void) {
+  if (typeof window === 'undefined') return () => {};
+  const mql = window.matchMedia('(min-width: 769px) and (max-width: 1024px)');
+  mql.addEventListener('change', callback);
+  return () => mql.removeEventListener('change', callback);
+}
+
+function getTabletRailSnapshot() {
+  return (
+    typeof window !== 'undefined' &&
+    window.matchMedia('(min-width: 769px) and (max-width: 1024px)').matches
+  );
+}
+
+function subscribeMobileDrawer(callback: () => void) {
+  if (typeof window === 'undefined') return () => {};
+  const mql = window.matchMedia('(max-width: 768px)');
+  mql.addEventListener('change', callback);
+  return () => mql.removeEventListener('change', callback);
+}
+
+function getMobileDrawerSnapshot() {
+  return typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches;
+}
+
+function getServerFalseSnapshot() {
+  return false;
+}
+
+const iconMap = {
   LayoutDashboard,
   ClipboardList,
   BookOpen,
@@ -73,10 +140,34 @@ const iconMap: Record<string, React.ComponentType<{ size?: number }>> = {
   Globe,
   HelpCircle,
   User,
-};
+} satisfies Record<string, LucideIcon>;
+
+type IconName = keyof typeof iconMap;
+
+interface NavSectionHeader {
+  section: string;
+}
+
+interface NavLinkItem {
+  key: string;
+  label: string;
+  icon: IconName;
+  href: string;
+  module?: string;
+  badge?: '360°' | 'VoBo' | '1-Clic';
+  dualDocenteOnly?: boolean;
+  natalyOnly?: boolean;
+  alwaysVisible?: boolean;
+}
+
+type NavEntry = NavSectionHeader | NavLinkItem;
+
+function isSectionHeader(entry: NavEntry): entry is NavSectionHeader {
+  return 'section' in entry;
+}
 
 // Menú explícito exclusivo para Docentes Investigadores (muestra TODOS los 7 servicios posibles con 1 clic)
-const DOCENTE_NAV_ITEMS = [
+const DOCENTE_NAV_ITEMS: NavEntry[] = [
   { section: 'Mi Espacio Docente' },
   { key: 'doc-panel', label: 'Mi Producción 360°', icon: 'UserCheck', href: '/mi-panel', badge: '360°' },
   { key: 'doc-perfil', label: 'Mi Perfil y Foto', icon: 'User', href: '/perfil' },
@@ -97,7 +188,7 @@ const DOCENTE_NAV_ITEMS = [
 ];
 
 // module key must match the key in AuthContext ACCESS_MATRIX
-const NAV_ITEMS = [
+const NAV_ITEMS: NavEntry[] = [
   { section: 'Principal' },
   { key: 'mi-panel', label: 'Mi Panel 360°', icon: 'UserCheck', href: '/mi-panel', module: 'mi-panel', badge: '360°' },
   { key: 'dashboard', label: 'Dashboard', icon: 'LayoutDashboard', href: '/', module: 'dashboard' },
@@ -160,30 +251,97 @@ const ROLE_LABELS: Record<string, string> = {
   investigador: 'Docente Investigador',
 };
 
-const ROLE_COLORS: Record<string, string> = {
-  admin: '#E53935',
-  director: '#7B1FA2',
-  decano_facultad: '#0D9488',
-  coord_proyectos: '#00838F',
-  gestor_firmas: '#AD1457',
-  editor_libros: '#00897B',
-  editor_revista: '#1565C0',
-  admin_ojs: '#0284C7',
-  editor_jefe: '#2E7D32',
-  coord_libros: '#F57C00',
-  mentor: '#0277BD',
-  asistente: '#546E7A',
-  apoyo_metrik: '#4F46E5',
-  apoyo_biblioteca: '#0F766E',
-  apoyo_aliado: '#475569',
-  investigador: '#09843B',
-};
+const APPROVAL_ROLES = new Set(['admin', 'gestor_firmas', 'editor_libros']);
 
-export default function Sidebar() {
+export interface SidebarProps {
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
+}
+
+interface NavSectionGroup {
+  section: string;
+  items: Array<NavLinkItem & { isActive: boolean }>;
+  hasActiveItem: boolean;
+}
+
+export default function Sidebar({
+  mobileOpen = false,
+  onCloseMobile,
+  collapsed = false,
+  onToggleCollapse,
+}: SidebarProps = {}) {
   const pathname = usePathname();
   const { user, profile, hasAccess, signOut, loading } = useAuth();
-  const [showUserMenu, setShowUserMenu] = useState(false);
   const [activeServicio, setActiveServicio] = useState('');
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+  const [pendingApprovals, setPendingApprovals] = useState<number>(0);
+
+  const isMobileDrawer = useSyncExternalStore(
+    subscribeMobileDrawer,
+    getMobileDrawerSnapshot,
+    getServerFalseSnapshot,
+  );
+  const isTabletRail = useSyncExternalStore(
+    subscribeTabletRail,
+    getTabletRailSnapshot,
+    getServerFalseSnapshot,
+  );
+  const isCollapsedView = isMobileDrawer ? false : Boolean(isTabletRail || collapsed);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onCloseMobile?.();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileOpen, onCloseMobile]);
+
+  const isNatalyDirector =
+    (profile?.email || '').toLowerCase().trim() === 'nataly.galan@unisimon.edu.co';
+  const canApprovals = Boolean(
+    (profile?.role && APPROVAL_ROLES.has(profile.role)) ||
+      isNatalyDirector ||
+      hasAccess('aprobaciones'),
+  );
+
+  useEffect(() => {
+    if (!user || !canApprovals) return;
+    let active = true;
+
+    const timerId = window.setTimeout(() => {
+      fetch('/api/approvals-inbox?summary=1', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j: { totalMyPending?: unknown } | null) => {
+          if (active && j && typeof j.totalMyPending === 'number') {
+            setPendingApprovals(Math.max(0, j.totalMyPending));
+          }
+        })
+        .catch(() => {});
+    }, 0);
+
+    const onApprovalsUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<{ delta?: number; exact?: number }>).detail;
+      if (!detail) return;
+      if (typeof detail.exact === 'number') {
+        setPendingApprovals(Math.max(0, detail.exact));
+      } else if (typeof detail.delta === 'number') {
+        const delta = detail.delta;
+        setPendingApprovals((prev) => Math.max(0, prev + delta));
+      }
+    };
+
+    window.addEventListener('pubmanager-approvals-updated', onApprovalsUpdated);
+    return () => {
+      active = false;
+      window.clearTimeout(timerId);
+      window.removeEventListener('pubmanager-approvals-updated', onApprovalsUpdated);
+    };
+  }, [user, canApprovals]);
 
   // Password change modal
   const [showPwdModal, setShowPwdModal] = useState(false);
@@ -193,43 +351,90 @@ export default function Sidebar() {
   const [pwdError, setPwdError] = useState('');
   const [pwdSuccess, setPwdSuccess] = useState(false);
 
-  // Filter nav items strictly based on role — never flash unauthorized modules while loading
-  const visibleItems =
-    profile?.role === 'investigador'
-      ? DOCENTE_NAV_ITEMS
-      : NAV_ITEMS.filter(item => {
-          if ('section' in item && !('key' in item)) return true;
-          if (loading || !profile) return 'key' in item && item.key === 'mi-panel';
-          const isDualDocente = profile.role === 'editor_jefe' || profile.role === 'director';
-          const isNatalyDirector = (profile.email || '').toLowerCase().trim() === 'nataly.galan@unisimon.edu.co';
-          if ('natalyOnly' in item && (item as any).natalyOnly) {
-            return isNatalyDirector;
-          }
-          if ('dualDocenteOnly' in item && (item as any).dualDocenteOnly && !isDualDocente) {
+  const filteredItems = useMemo<NavEntry[]>(() => {
+    const visibleItems: NavEntry[] =
+      profile?.role === 'investigador'
+        ? DOCENTE_NAV_ITEMS
+        : NAV_ITEMS.filter((item) => {
+            if (isSectionHeader(item)) return true;
+            if (loading || !profile) return item.key === 'mi-panel';
+            const isDualDocente =
+              profile.role === 'editor_jefe' || profile.role === 'director';
+            if (item.natalyOnly) {
+              return isNatalyDirector;
+            }
+            if (item.dualDocenteOnly && !isDualDocente) {
+              return false;
+            }
+            if (
+              item.key === 'solicitar-certificado' &&
+              (hasAccess('certificates') || isDualDocente)
+            ) {
+              return false;
+            }
+            if (item.alwaysVisible) {
+              return true;
+            }
+            if (item.module) {
+              return hasAccess(item.module);
+            }
             return false;
-          }
-          if ('key' in item && item.key === 'solicitar-certificado' && (hasAccess('certificates') || isDualDocente)) {
-            return false;
-          }
-          if ('alwaysVisible' in item && item.alwaysVisible) {
-            return true;
-          }
-          if ('module' in item && item.module) {
-            return hasAccess(item.module);
-          }
-          return false;
-        });
+          });
 
-  // Remove consecutive section headers (when all items in section are hidden)
-  const filteredItems = visibleItems.filter((item, i) => {
-    if ('section' in item && !('key' in item)) {
-      const next = visibleItems[i + 1];
-      if (!next || ('section' in next && !('key' in next))) return false;
+    return visibleItems.filter((item, i) => {
+      if (isSectionHeader(item)) {
+        const next = visibleItems[i + 1];
+        if (!next || isSectionHeader(next)) return false;
+      }
+      return true;
+    });
+  }, [profile, loading, isNatalyDirector, hasAccess]);
+
+  const sectionGroups = useMemo<NavSectionGroup[]>(() => {
+    const groups: NavSectionGroup[] = [];
+    let currentGroup: NavSectionGroup | null = null;
+
+    for (const entry of filteredItems) {
+      if (isSectionHeader(entry)) {
+        currentGroup = {
+          section: entry.section,
+          items: [],
+          hasActiveItem: false,
+        };
+        groups.push(currentGroup);
+        continue;
+      }
+
+      const [hrefPath, hrefQuery] = entry.href.split('?');
+      const expectedServicio = hrefQuery
+        ? new URLSearchParams(hrefQuery).get('servicio')
+        : null;
+      const isActive = expectedServicio
+        ? pathname === hrefPath && (activeServicio || 'similitud') === expectedServicio
+        : entry.href === '/'
+          ? pathname === '/'
+          : pathname === hrefPath ||
+            (hrefPath !== '/solicitar' && pathname.startsWith(`${hrefPath}/`));
+
+      if (!currentGroup) {
+        currentGroup = {
+          section: 'Navegación',
+          items: [],
+          hasActiveItem: false,
+        };
+        groups.push(currentGroup);
+      }
+
+      currentGroup.items.push({ ...entry, isActive });
+      if (isActive) {
+        currentGroup.hasActiveItem = true;
+      }
     }
-    return true;
-  });
 
-  const handlePasswordChange = async (e: React.FormEvent) => {
+    return groups.filter((g) => g.items.length > 0);
+  }, [filteredItems, pathname, activeServicio]);
+
+  const handlePasswordChange = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setPwdError('');
     if (newPassword.length < 6) {
@@ -254,281 +459,465 @@ export default function Sidebar() {
     setPwdSuccess(true);
     setNewPassword('');
     setConfirmPassword('');
-    setTimeout(() => {
+    toast.success('Contraseña actualizada exitosamente.');
+    window.setTimeout(() => {
       setShowPwdModal(false);
       setPwdSuccess(false);
-    }, 1500);
+    }, 900);
+  };
+
+  const userDisplayName =
+    profile?.full_name || user?.email?.split('@')[0] || 'Usuario';
+  const userRoleLabel = profile
+    ? ROLE_LABELS[profile.role] || profile.role
+    : 'Cargando...';
+  const userInitials = (
+    profile?.full_name ||
+    profile?.email ||
+    user?.email ||
+    '?'
+  )
+    .substring(0, 2)
+    .toUpperCase();
+
+  const openCommandPalette = () => {
+    onCloseMobile?.();
+    window.dispatchEvent(new CustomEvent('open-command-palette'));
   };
 
   return (
-    <>
+    <TooltipProvider delayDuration={180}>
       <Suspense fallback={null}>
         <ActiveServicioSync onSync={setActiveServicio} />
       </Suspense>
-      <aside className="sidebar">
-        <div className="sidebar-header">
-          <div className="sidebar-logo">PM</div>
-          <div className="sidebar-title">
-            <h1>PubManager</h1>
-            <span>Universidad Simón Bolívar</span>
+
+      <aside
+        className={cn(
+          'sidebar metrik-scope bg-surface text-fg border-r border-border flex flex-col select-none print:hidden',
+          collapsed && 'is-collapsed',
+          mobileOpen && 'open',
+        )}
+      >
+        {/* Cabecera de marca institucional (LOGO-MANIFEST.md: PM + PubManager + Universidad Simón Bolívar) */}
+        <div
+          className={cn(
+            'min-h-[60px] border-b border-border flex items-center',
+            isCollapsedView
+              ? 'flex-col justify-center gap-1.5 px-2 py-2.5'
+              : 'justify-between gap-2.5 px-3.5 py-3',
+          )}
+        >
+          <div className="sidebar-logo size-9 rounded-lg bg-primary text-primary-fg font-display text-base font-extrabold tracking-tight flex items-center justify-center shrink-0 shadow-xs">
+            PM
           </div>
-        </div>
 
-        <div style={{ padding: '6px 12px 10px' }}>
-          <button
-            type="button"
-            onClick={() => window.dispatchEvent(new CustomEvent('open-command-palette'))}
-            style={{
-              width: '100%',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '8px',
-              padding: '8px 11px',
-              borderRadius: '10px',
-              border: '1px solid rgba(255,255,255,0.16)',
-              background: 'rgba(255,255,255,0.08)',
-              color: 'rgba(255,255,255,0.86)',
-              fontSize: '12.5px',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
-          >
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
-              <Search size={14} /> Buscar...
-            </span>
-            <kbd
-              style={{
-                padding: '1px 6px',
-                borderRadius: '5px',
-                background: 'rgba(0,0,0,0.28)',
-                border: '1px solid rgba(255,255,255,0.18)',
-                fontSize: '10px',
-                fontWeight: 800,
-                color: 'rgba(255,255,255,0.9)',
-              }}
+          {!isCollapsedView ? (
+            <div className="sidebar-title min-w-0 flex-1">
+              <h1 className="font-display text-[15px] font-bold tracking-tight text-fg truncate leading-tight">
+                PubManager
+              </h1>
+              <span className="text-[11px] text-fg-muted truncate block leading-tight">
+                Universidad Simón Bolívar
+              </span>
+            </div>
+          ) : null}
+
+          {!isTabletRail && onToggleCollapse ? (
+            isCollapsedView ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    onClick={onToggleCollapse}
+                    aria-label="Expandir panel lateral"
+                    className="hidden lg:inline-flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-surface-muted hover:text-fg transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <PanelLeftOpen className="size-4" aria-hidden="true" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="right" className="z-modal">
+                  Expandir panel lateral
+                </TooltipContent>
+              </Tooltip>
+            ) : (
+              <button
+                type="button"
+                onClick={onToggleCollapse}
+                aria-label="Colapsar panel lateral"
+                className="hidden lg:inline-flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-surface-muted hover:text-fg transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <PanelLeftClose className="size-4" aria-hidden="true" />
+              </button>
+            )
+          ) : null}
+
+          {!isCollapsedView && onCloseMobile ? (
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              aria-label="Cerrar menú lateral"
+              className="lg:hidden inline-flex size-8 items-center justify-center rounded-md text-fg-muted hover:bg-surface-muted hover:text-fg transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              Ctrl+K
-            </kbd>
-          </button>
+              <X className="size-4" aria-hidden="true" />
+            </button>
+          ) : null}
         </div>
 
-        <nav className="sidebar-nav">
-          {filteredItems.map((item, i) => {
-            if ('section' in item && !('key' in item)) {
-              return (
-                <div key={`section-${i}`} className="nav-section-label">
-                  {item.section}
-                </div>
-              );
-            }
+        {/* Buscador rápido Ctrl+K */}
+        <div
+          className={cn(
+            'pt-3 pb-2',
+            isCollapsedView ? 'px-2.5 flex justify-center' : 'px-3',
+          )}
+        >
+          {isCollapsedView ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="Buscar (Ctrl+K)"
+                  onClick={openCommandPalette}
+                  className="size-9 inline-flex items-center justify-center rounded-lg border border-border bg-bg text-fg-muted hover:border-border-strong hover:text-fg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Search className="size-4 shrink-0" aria-hidden="true" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right" className="z-modal">
+                Buscar (Ctrl+K)
+              </TooltipContent>
+            </Tooltip>
+          ) : (
+            <button
+              type="button"
+              onClick={openCommandPalette}
+              className="w-full flex items-center justify-between gap-2 rounded-lg border border-border bg-bg px-2.5 py-2 text-xs font-medium text-fg-muted hover:border-border-strong hover:text-fg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <Search className="size-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">Buscar...</span>
+              </span>
+              <kbd className="font-mono text-[10px] font-semibold rounded border border-border bg-surface px-1.5 py-0.5 text-fg-subtle shrink-0">
+                Ctrl+K
+              </kbd>
+            </button>
+          )}
+        </div>
 
-            if (!('key' in item) || !item.href) return null;
-
-            const Icon = iconMap[item.icon || ''];
-            const [hrefPath, hrefQuery] = item.href.split('?');
-            const expectedServicio = hrefQuery ? new URLSearchParams(hrefQuery).get('servicio') : null;
-            const isActive = expectedServicio
-              ? pathname === hrefPath && (activeServicio || 'similitud') === expectedServicio
-              : item.href === '/'
-                ? pathname === '/'
-                : pathname === hrefPath || (hrefPath !== '/solicitar' && pathname.startsWith(hrefPath));
+        {/* Navegación principal por secciones plegables sin flechas de scrollbar de Windows */}
+        <nav
+          aria-label="Navegación principal"
+          className="flex-1 overflow-y-auto overflow-x-hidden px-2.5 py-2 space-y-0.5 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-button]:hidden [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-transparent hover:[&::-webkit-scrollbar-thumb]:bg-border-strong"
+        >
+          {sectionGroups.map((group, groupIdx) => {
+            const isSectionCollapsed =
+              !isCollapsedView &&
+              !group.hasActiveItem &&
+              Boolean(collapsedSections[group.section]);
 
             return (
-              <Link
-                key={item.key}
-                href={item.href}
-                className={`nav-item ${isActive ? 'active' : ''}`}
-              >
-                {Icon && <Icon size={18} />}
-                <span>{item.label}</span>
-                {'badge' in item && Boolean((item as any).badge) && (
-                  <span className="nav-badge">{String((item as any).badge)}</span>
+              <div key={group.section} className="space-y-0.5">
+                {isCollapsedView ? (
+                  groupIdx > 0 ? (
+                    <div
+                      className="my-1.5 mx-2 h-px bg-border/80"
+                      aria-hidden="true"
+                    />
+                  ) : null
+                ) : (
+                  <button
+                    type="button"
+                    aria-expanded={!isSectionCollapsed}
+                    onClick={() => {
+                      if (group.hasActiveItem) return;
+                      setCollapsedSections((prev) => ({
+                        ...prev,
+                        [group.section]: !prev[group.section],
+                      }));
+                    }}
+                    className={cn(
+                      'w-full flex items-center justify-between px-2 pb-1 font-mono text-[10px] font-semibold uppercase tracking-widest text-fg-subtle hover:text-fg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm',
+                      groupIdx === 0 ? 'pt-1' : 'pt-3.5',
+                    )}
+                  >
+                    <span className="truncate">{group.section}</span>
+                    {!group.hasActiveItem ? (
+                      <ChevronDown
+                        className={cn(
+                          'size-3 shrink-0 transition-transform duration-fast',
+                          isSectionCollapsed && '-rotate-90',
+                        )}
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                  </button>
                 )}
-              </Link>
+
+                {!isSectionCollapsed
+                  ? group.items.map((item) => {
+                      const Icon = iconMap[item.icon];
+                      const isApprovalItem =
+                        item.key === 'aprobaciones' ||
+                        item.key === 'aprobaciones-nataly';
+
+                      const linkElement = (
+                        <Link
+                          href={item.href}
+                          onClick={() => onCloseMobile?.()}
+                          aria-current={item.isActive ? 'page' : undefined}
+                          className={cn(
+                            'group relative flex items-center rounded-lg text-[13px] transition-colors min-w-0 no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                            isCollapsedView
+                              ? 'justify-center px-0 py-2.5'
+                              : 'gap-2.5 px-2.5 py-2',
+                            item.isActive
+                              ? "bg-primary-soft/55 text-fg font-semibold before:content-[''] before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[3px] before:rounded-r before:bg-primary"
+                              : 'text-fg-muted font-medium hover:bg-surface-muted/80 hover:text-fg',
+                          )}
+                        >
+                          <Icon
+                            className={cn(
+                              'size-4 shrink-0',
+                              item.isActive
+                                ? 'text-primary'
+                                : 'text-fg-subtle group-hover:text-fg',
+                            )}
+                            aria-hidden="true"
+                          />
+
+                          {!isCollapsedView ? (
+                            <>
+                              <span className="truncate flex-1">{item.label}</span>
+
+                              {isApprovalItem ? (
+                                pendingApprovals > 0 ? (
+                                  <Badge
+                                    size="sm"
+                                    tone="warning"
+                                    className="ml-auto shrink-0 whitespace-nowrap font-mono text-[10px] tabular-nums"
+                                  >
+                                    {pendingApprovals} VoBo
+                                  </Badge>
+                                ) : (
+                                  <Badge
+                                    size="sm"
+                                    tone="neutral"
+                                    className="ml-auto shrink-0 whitespace-nowrap font-mono text-[10px]"
+                                  >
+                                    1-Clic
+                                  </Badge>
+                                )
+                              ) : item.badge === '360°' ? (
+                                <Badge
+                                  size="sm"
+                                  tone="primary"
+                                  className="ml-auto shrink-0 whitespace-nowrap font-mono text-[10px]"
+                                >
+                                  360°
+                                </Badge>
+                              ) : null}
+                            </>
+                          ) : isApprovalItem && pendingApprovals > 0 ? (
+                            <span
+                              aria-hidden="true"
+                              className="absolute top-1.5 right-2 size-2 rounded-full bg-warning"
+                            />
+                          ) : null}
+                        </Link>
+                      );
+
+                      if (isCollapsedView) {
+                        const tooltipText =
+                          isApprovalItem && pendingApprovals > 0
+                            ? `${item.label} (${pendingApprovals} VoBo)`
+                            : item.label;
+                        return (
+                          <Tooltip key={item.key}>
+                            <TooltipTrigger asChild>{linkElement}</TooltipTrigger>
+                            <TooltipContent side="right" className="z-modal">
+                              {tooltipText}
+                            </TooltipContent>
+                          </Tooltip>
+                        );
+                      }
+
+                      return <div key={item.key}>{linkElement}</div>;
+                    })
+                  : null}
+              </div>
             );
           })}
         </nav>
 
-        {/* User footer */}
-        <div style={{
-          padding: '12px 16px', borderTop: '1px solid rgba(255, 255, 255, 0.08)',
-          position: 'relative',
-        }}>
-          <div
-            onClick={() => setShowUserMenu(!showUserMenu)}
-            style={{
-              display: 'flex', alignItems: 'center', gap: '10px',
-              padding: '8px 10px', borderRadius: 'var(--radius-md)',
-              cursor: 'pointer', transition: 'background 0.15s',
-              background: showUserMenu ? 'rgba(255, 255, 255, 0.10)' : 'transparent',
-            }}
-            onMouseEnter={e => (e.currentTarget.style.background = 'rgba(255, 255, 255, 0.08)')}
-            onMouseLeave={e => { if (!showUserMenu) e.currentTarget.style.background = 'transparent'; }}
-          >
-            {profile?.avatar_url ? (
-              <img
-                src={profile.avatar_url}
-                alt={profile.full_name || 'Mi foto'}
-                style={{
-                  width: '34px', height: '34px', borderRadius: '10px',
-                  objectFit: 'cover', flexShrink: 0,
-                  border: '1.5px solid rgba(134, 239, 172, 0.85)',
-                }}
-              />
-            ) : (
-              <div style={{
-                width: '34px', height: '34px', borderRadius: '10px',
-                background: profile
-                  ? `linear-gradient(135deg, ${ROLE_COLORS[profile.role] || '#78909C'}, ${ROLE_COLORS[profile.role] || '#78909C'}aa)`
-                  : 'linear-gradient(135deg, #09843B, #0aa64d)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                color: 'white', fontSize: '14px', fontWeight: 700, flexShrink: 0,
-              }}>
-                {(profile?.full_name || profile?.email || user?.email || '?').substring(0, 2).toUpperCase()}
-              </div>
-            )}
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: '13px', fontWeight: 600, color: 'rgba(255, 255, 255, 0.92)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {profile?.full_name || user?.email?.split('@')[0] || 'Usuario'}
-              </div>
-              <div style={{
-                fontSize: '10px', fontWeight: 700,
-                color: '#86EFAC',
-                textTransform: 'uppercase', letterSpacing: '0.3px',
-              }}>
-                {profile ? (ROLE_LABELS[profile.role] || profile.role) : 'Cargando...'}
-              </div>
-            </div>
-            <ChevronDown size={14} color="rgba(255, 255, 255, 0.6)" style={{
-              transition: 'transform 0.2s',
-              transform: showUserMenu ? 'rotate(180deg)' : 'none',
-            }} />
-          </div>
+        {/* Pie de usuario con DropdownMenu Metri-K */}
+        <div className="border-t border-border p-2.5">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label={`Cuenta de ${userDisplayName}`}
+                className={cn(
+                  'w-full flex items-center rounded-lg p-1.5 hover:bg-surface-muted/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-w-0',
+                  isCollapsedView ? 'justify-center' : 'gap-2.5 text-left',
+                )}
+              >
+                {profile?.avatar_url ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={profile.avatar_url}
+                    alt={profile.full_name || 'Mi foto'}
+                    className="size-8.5 rounded-lg object-cover border border-border shrink-0"
+                  />
+                ) : (
+                  <div className="size-8.5 rounded-lg bg-primary-soft text-primary font-display text-xs font-bold flex items-center justify-center shrink-0">
+                    {userInitials}
+                  </div>
+                )}
 
-          {showUserMenu && (
-            <div style={{
-              position: 'absolute', bottom: '100%', left: '12px', right: '12px',
-              background: 'white', borderRadius: 'var(--radius-lg)',
-              boxShadow: '0 -8px 32px rgba(0,0,0,0.12)',
-              border: '1px solid var(--gray-100)', overflow: 'hidden',
-              marginBottom: '4px', zIndex: 50,
-            }}>
-              <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--gray-50)' }}>
-                <div style={{ fontSize: '12px', color: 'var(--gray-400)', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {!isCollapsedView ? (
+                  <>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-semibold text-fg truncate">
+                        {userDisplayName}
+                      </div>
+                      <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-primary truncate">
+                        {userRoleLabel}
+                      </div>
+                    </div>
+                    <ChevronDown
+                      className="size-3.5 text-fg-subtle shrink-0"
+                      aria-hidden="true"
+                    />
+                  </>
+                ) : null}
+              </button>
+            </DropdownMenuTrigger>
+
+            <DropdownMenuContent side="top" align="start" className="w-60 z-modal">
+              <DropdownMenuLabel className="normal-case font-normal px-2.5 py-2">
+                <div className="text-xs font-semibold text-fg truncate">
+                  {userDisplayName}
+                </div>
+                <div className="font-mono text-[11px] text-fg-muted truncate mt-0.5">
                   {profile?.email || user?.email || ''}
                 </div>
-              </div>
-              <Link
-                href="/perfil"
-                onClick={() => setShowUserMenu(false)}
-                style={{
-                  width: '100%', display: 'flex', alignItems: 'center', gap: '8px',
-                  padding: '10px 14px', background: 'none',
-                  borderBottom: '1px solid var(--gray-50)',
-                  cursor: 'pointer', fontSize: '13px', fontWeight: 700,
-                  color: '#065F46', textDecoration: 'none', transition: 'background 0.15s',
-                }}
-                onMouseEnter={e => (e.currentTarget.style.background = '#ECFDF5')}
-                onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
-              >
-                <Camera size={16} color="#09843B" /> Mi Perfil y Subir Foto
-              </Link>
-              <button
-                onClick={() => {
-                  setShowUserMenu(false);
+              </DropdownMenuLabel>
+
+              <DropdownMenuSeparator />
+
+              <DropdownMenuItem asChild>
+                <Link
+                  href="/perfil"
+                  onClick={() => onCloseMobile?.()}
+                  className="no-underline"
+                >
+                  <Camera className="size-4 text-primary shrink-0" aria-hidden="true" />
+                  <span>Mi Perfil y Subir Foto</span>
+                </Link>
+              </DropdownMenuItem>
+
+              <DropdownMenuItem
+                onSelect={() => {
                   setPwdError('');
                   setPwdSuccess(false);
                   setNewPassword('');
                   setConfirmPassword('');
                   setShowPwdModal(true);
                 }}
-                style={{
-                  width: '100%', display: 'flex', alignItems: 'center', gap: '8px',
-                  padding: '10px 14px', background: 'none', border: 'none',
-                  borderBottom: '1px solid var(--gray-50)',
-                  cursor: 'pointer', fontSize: '13px', fontWeight: 600,
-                  color: 'var(--gray-700)', transition: 'background 0.15s',
-                }}
-                onMouseEnter={e => (e.currentTarget.style.background = 'var(--gray-50)')}
-                onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
               >
-                <KeyRound size={16} color="var(--primary)" /> Cambiar contraseña
-              </button>
-              <button
-                onClick={signOut}
-                style={{
-                  width: '100%', display: 'flex', alignItems: 'center', gap: '8px',
-                  padding: '10px 14px', background: 'none', border: 'none',
-                  cursor: 'pointer', fontSize: '13px', fontWeight: 600,
-                  color: '#E53935', transition: 'background 0.15s',
+                <KeyRound className="size-4 text-fg-muted shrink-0" aria-hidden="true" />
+                <span>Cambiar contraseña</span>
+              </DropdownMenuItem>
+
+              <DropdownMenuSeparator />
+
+              <DropdownMenuItem
+                destructive
+                onSelect={() => {
+                  void signOut();
                 }}
-                onMouseEnter={e => (e.currentTarget.style.background = '#FFEBEE')}
-                onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
+                className="text-danger"
               >
-                <LogOut size={16} /> Cerrar Sesión
-              </button>
-            </div>
-          )}
+                <LogOut className="size-4 shrink-0" aria-hidden="true" />
+                <span>Cerrar Sesión</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </aside>
 
-      {showPwdModal && (
-        <div className="modal-overlay" onClick={() => setShowPwdModal(false)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: '420px' }}>
-            <div className="modal-header">
-              <h3>Cambiar mi contraseña</h3>
-              <button className="btn btn-ghost btn-icon" onClick={() => setShowPwdModal(false)}>
-                <X size={18} />
-              </button>
+      {/* Modal Cambiar mi contraseña 100% Metri-K */}
+      <Dialog open={showPwdModal} onOpenChange={setShowPwdModal}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="font-display">Cambiar mi contraseña</DialogTitle>
+            <DialogDescription>
+              Ingresa una nueva contraseña segura de al menos 6 caracteres para tu cuenta institucional.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handlePasswordChange} className="mt-2 space-y-4">
+            {pwdError ? (
+              <Alert tone="danger">
+                <AlertDescription>{pwdError}</AlertDescription>
+              </Alert>
+            ) : null}
+
+            {pwdSuccess ? (
+              <Alert tone="success">
+                <AlertDescription>
+                  Contraseña actualizada exitosamente.
+                </AlertDescription>
+              </Alert>
+            ) : null}
+
+            <div className="space-y-1.5">
+              <Label htmlFor="sidebar-new-password" required>
+                Nueva contraseña
+              </Label>
+              <Input
+                id="sidebar-new-password"
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Mínimo 6 caracteres"
+                state={pwdError ? 'error' : 'default'}
+                autoComplete="new-password"
+                required
+              />
             </div>
-            <form onSubmit={handlePasswordChange}>
-              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                {pwdError && (
-                  <div style={{ padding: '8px 12px', background: '#FFEBEE', borderRadius: 'var(--radius-md)', fontSize: '13px', color: '#E53935', fontWeight: 500 }}>
-                    {pwdError}
-                  </div>
-                )}
-                {pwdSuccess && (
-                  <div style={{ padding: '8px 12px', background: '#E8F5E9', borderRadius: 'var(--radius-md)', fontSize: '13px', color: '#2E7D32', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <Check size={16} /> Contraseña actualizada exitosamente.
-                  </div>
-                )}
-                <div className="form-group">
-                  <label className="form-label">Nueva contraseña *</label>
-                  <input
-                    type="password"
-                    className="form-input"
-                    value={newPassword}
-                    onChange={e => setNewPassword(e.target.value)}
-                    placeholder="Mínimo 6 caracteres"
-                    required
-                  />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Confirmar nueva contraseña *</label>
-                  <input
-                    type="password"
-                    className="form-input"
-                    value={confirmPassword}
-                    onChange={e => setConfirmPassword(e.target.value)}
-                    placeholder="Repite la contraseña"
-                    required
-                  />
-                </div>
-              </div>
-              <div className="modal-footer">
-                <button type="button" className="btn btn-secondary" onClick={() => setShowPwdModal(false)}>
-                  Cancelar
-                </button>
-                <button type="submit" className="btn btn-primary" disabled={pwdSaving}>
-                  {pwdSaving ? 'Guardando...' : 'Actualizar contraseña'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-    </>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="sidebar-confirm-password" required>
+                Confirmar nueva contraseña
+              </Label>
+              <Input
+                id="sidebar-confirm-password"
+                type="password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Repite la contraseña"
+                state={pwdError ? 'error' : 'default'}
+                autoComplete="new-password"
+                required
+              />
+            </div>
+
+            <DialogFooter className="pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setShowPwdModal(false)}
+                disabled={pwdSaving}
+              >
+                Cancelar
+              </Button>
+              <Button type="submit" variant="primary" loading={pwdSaving}>
+                {pwdSaving ? 'Guardando...' : 'Actualizar contraseña'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </TooltipProvider>
   );
 }

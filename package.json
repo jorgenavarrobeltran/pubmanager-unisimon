@@ -11,8 +11,10 @@
   },
   "dependencies": {
     "@google/genai": "^2.8.0",
+    "@juanarenas31/metrik-ui": "^0.12.0",
     "@supabase/ssr": "^0.12.0",
     "@supabase/supabase-js": "^2.108.1",
+    "@tanstack/react-table": "^8.21.3",
     "@types/qrcode": "^1.5.6",
     "date-fns": "^4.4.0",
     "docx": "^9.7.1",
@@ -25,6 +27,7 @@
     "pizzip": "^3.2.0",
     "qrcode": "^1.5.4",
     "react": "19.2.4",
+    "react-day-picker": "^10.0.2",
     "react-dom": "19.2.4",
     "recharts": "^3.8.1",
     "xlsx": "^0.18.5"

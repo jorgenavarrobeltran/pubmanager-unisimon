@@ -2,109 +2,271 @@
 
 import { useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
-import Modal from '@/components/Modal';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  Input,
+  Label,
+  MetrikResponsiveSheet,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  SheetFooter,
+  toast,
+} from '@/components/ui/metrik-patterns';
 
-interface Props {
+export interface MetricFormProps {
   isOpen: boolean;
   onClose: () => void;
   onSaved: () => void;
   journalId: string;
 }
 
-export default function MetricForm({ isOpen, onClose, onSaved, journalId }: Props) {
-  const [year, setYear] = useState(new Date().getFullYear());
-  const [sjr, setSjr] = useState('');
-  const [citeScore, setCiteScore] = useState('');
-  const [impactFactor, setImpactFactor] = useState('');
-  const [hIndex, setHIndex] = useState('');
-  const [source, setSource] = useState('scopus');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
+interface MetricFormFieldsProps {
+  journalId: string;
+  onClose: () => void;
+  onSaved: () => void;
+}
 
-  const handleSubmit = async () => {
-    if (!year) { setError('El año es obligatorio'); return; }
-    setSaving(true);
-    setError('');
+const METRIC_SOURCES = [
+  { value: 'scopus', label: 'Scopus / SCImago' },
+  { value: 'google_scholar', label: 'Google Scholar' },
+  { value: 'wos', label: 'Web of Science (JCR)' },
+] as const;
 
-    const supabase = createClient();
-    const { error: err } = await supabase.from('journal_metrics').insert({
-      journal_id: journalId,
-      year,
-      sjr: sjr ? parseFloat(sjr) : null,
-      cite_score: citeScore ? parseFloat(citeScore) : null,
-      impact_factor: impactFactor ? parseFloat(impactFactor) : null,
-      h_index: hIndex ? parseInt(hIndex) : null,
-      source,
-    });
+function parseOptionalFloat(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const parsed = Number.parseFloat(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
+}
 
-    if (err) {
-      setError(err.message);
-      setSaving(false);
+function parseOptionalInt(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const parsed = Number.parseInt(trimmed, 10);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function MetricFormFields({
+  journalId,
+  onClose,
+  onSaved,
+}: MetricFormFieldsProps) {
+  const [year, setYear] = useState<string>(String(new Date().getFullYear()));
+  const [source, setSource] = useState<string>('scopus');
+  const [sjr, setSjr] = useState<string>('');
+  const [citeScore, setCiteScore] = useState<string>('');
+  const [impactFactor, setImpactFactor] = useState<string>('');
+  const [hIndex, setHIndex] = useState<string>('');
+  const [saving, setSaving] = useState<boolean>(false);
+  const [error, setError] = useState<string>('');
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+
+    const parsedYear = Number.parseInt(year, 10);
+    if (!Number.isFinite(parsedYear) || parsedYear < 1990 || parsedYear > 2035) {
+      setError('Ingresa un año válido entre 1990 y 2035.');
       return;
     }
 
-    setSjr(''); setCiteScore(''); setImpactFactor(''); setHIndex('');
-    setSaving(false);
-    onSaved();
-    onClose();
+    const sjrVal = parseOptionalFloat(sjr);
+    const citeScoreVal = parseOptionalFloat(citeScore);
+    const impactFactorVal = parseOptionalFloat(impactFactor);
+    const hIndexVal = parseOptionalInt(hIndex);
+
+    if (
+      sjrVal === null &&
+      citeScoreVal === null &&
+      impactFactorVal === null &&
+      hIndexVal === null
+    ) {
+      setError(
+        'Registra al menos un indicador numérico (SJR, CiteScore, Impact Factor o Índice h).',
+      );
+      return;
+    }
+
+    setSaving(true);
+    setError('');
+
+    try {
+      const supabase = createClient();
+      const { error: dbError } = await supabase.from('journal_metrics').insert({
+        journal_id: journalId,
+        year: parsedYear,
+        sjr: sjrVal,
+        cite_score: citeScoreVal,
+        impact_factor: impactFactorVal,
+        h_index: hIndexVal,
+        source,
+      });
+
+      if (dbError) {
+        setError(dbError.message);
+        toast.error(dbError.message);
+        setSaving(false);
+        return;
+      }
+
+      toast.success('Métricas anuales guardadas correctamente.');
+      setSaving(false);
+      onSaved();
+      onClose();
+    } catch {
+      const msg = 'No fue posible guardar las métricas anuales.';
+      setError(msg);
+      toast.error(msg);
+      setSaving(false);
+    }
   };
 
   return (
-    <Modal
-      isOpen={isOpen}
-      onClose={onClose}
-      title="Agregar Métricas"
-      size="sm"
-      footer={
-        <>
-          <button className="btn btn-secondary" onClick={onClose}>Cancelar</button>
-          <button className="btn btn-primary" onClick={handleSubmit} disabled={saving}>
-            {saving ? 'Guardando...' : 'Guardar Métricas'}
-          </button>
-        </>
-      }
-    >
-      {error && (
-        <div style={{ background: '#FFEBEE', color: '#C62828', padding: '10px 14px', borderRadius: 'var(--radius-md)', marginBottom: '16px', fontSize: '13px' }}>
-          {error}
-        </div>
-      )}
+    <form onSubmit={handleSubmit} className="space-y-4">
+      {error ? (
+        <Alert tone="danger">
+          <AlertTitle>Validación de métricas</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-          <div className="form-group">
-            <label className="form-label">Año *</label>
-            <input className="form-input" type="number" value={year} onChange={e => setYear(parseInt(e.target.value))} min={2000} max={2030} />
-          </div>
-          <div className="form-group">
-            <label className="form-label">Fuente</label>
-            <select className="form-select" value={source} onChange={e => setSource(e.target.value)}>
-              <option value="scopus">Scopus</option>
-              <option value="google_scholar">Google Scholar</option>
-              <option value="wos">Web of Science</option>
-            </select>
-          </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="mf-year" required>
+            Año de corte
+          </Label>
+          <Input
+            id="mf-year"
+            type="number"
+            min={1990}
+            max={2035}
+            value={year}
+            onChange={(e) => setYear(e.target.value)}
+            className="font-mono tabular-nums"
+            required
+          />
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-          <div className="form-group">
-            <label className="form-label">SJR</label>
-            <input className="form-input" type="number" step="0.001" value={sjr} onChange={e => setSjr(e.target.value)} placeholder="0.296" />
-          </div>
-          <div className="form-group">
-            <label className="form-label">CiteScore</label>
-            <input className="form-input" type="number" step="0.1" value={citeScore} onChange={e => setCiteScore(e.target.value)} placeholder="1.2" />
-          </div>
-          <div className="form-group">
-            <label className="form-label">Impact Factor</label>
-            <input className="form-input" type="number" step="0.001" value={impactFactor} onChange={e => setImpactFactor(e.target.value)} placeholder="0.5" />
-          </div>
-          <div className="form-group">
-            <label className="form-label">H-Index</label>
-            <input className="form-input" type="number" value={hIndex} onChange={e => setHIndex(e.target.value)} placeholder="5" />
-          </div>
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="mf-source">Fuente primaria</Label>
+          <Select value={source} onValueChange={setSource}>
+            <SelectTrigger id="mf-source">
+              <SelectValue placeholder="Selecciona fuente" />
+            </SelectTrigger>
+            <SelectContent>
+              {METRIC_SOURCES.map((src) => (
+                <SelectItem key={src.value} value={src.value}>
+                  {src.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="mf-sjr">SJR (SCImago)</Label>
+          <Input
+            id="mf-sjr"
+            type="number"
+            step="0.001"
+            min={0}
+            value={sjr}
+            onChange={(e) => setSjr(e.target.value)}
+            placeholder="Ej: 0.296"
+            className="font-mono tabular-nums"
+          />
+        </div>
+
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="mf-citescore">CiteScore (Scopus)</Label>
+          <Input
+            id="mf-citescore"
+            type="number"
+            step="0.1"
+            min={0}
+            value={citeScore}
+            onChange={(e) => setCiteScore(e.target.value)}
+            placeholder="Ej: 1.4"
+            className="font-mono tabular-nums"
+          />
+        </div>
+
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="mf-if">Impact Factor (JCR)</Label>
+          <Input
+            id="mf-if"
+            type="number"
+            step="0.001"
+            min={0}
+            value={impactFactor}
+            onChange={(e) => setImpactFactor(e.target.value)}
+            placeholder="Ej: 0.520"
+            className="font-mono tabular-nums"
+          />
+        </div>
+
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="mf-hindex">Índice h anual</Label>
+          <Input
+            id="mf-hindex"
+            type="number"
+            step="1"
+            min={0}
+            value={hIndex}
+            onChange={(e) => setHIndex(e.target.value)}
+            placeholder="Ej: 12"
+            className="font-mono tabular-nums"
+          />
         </div>
       </div>
-    </Modal>
+
+      <SheetFooter className="pt-4 border-t border-border">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onClose}
+          disabled={saving}
+        >
+          Cancelar
+        </Button>
+        <Button type="submit" variant="primary" loading={saving}>
+          Guardar métricas
+        </Button>
+      </SheetFooter>
+    </form>
+  );
+}
+
+export default function MetricForm({
+  isOpen,
+  onClose,
+  onSaved,
+  journalId,
+}: MetricFormProps) {
+  const resetKey = `${journalId}-${isOpen ? 'open' : 'closed'}`;
+
+  return (
+    <MetrikResponsiveSheet
+      open={isOpen}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose();
+      }}
+      eyebrow="INDICADORES BIBLIOMÉTRICOS"
+      title="Registrar métricas anuales"
+      description="Añade mediciones anuales de SJR, CiteScore, Factor de Impacto o Índice h para actualizar la serie histórica."
+      desktopClassName="sm:max-w-md"
+    >
+      <MetricFormFields
+        key={resetKey}
+        journalId={journalId}
+        onClose={onClose}
+        onSaved={onSaved}
+      />
+    </MetrikResponsiveSheet>
   );
 }

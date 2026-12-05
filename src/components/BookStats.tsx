@@ -2,15 +2,55 @@
 
 import { useMemo, useState } from 'react';
 import {
-  BarChart, Bar, PieChart, Pie, Cell,
-  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-  Legend, AreaChart, Area, ComposedChart, Line,
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ComposedChart,
+  Legend,
+  Line,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
 } from 'recharts';
+import {
+  BarChart3,
+  BookOpen,
+  Calendar,
+  Hash,
+  Layers,
+  TrendingUp,
+  Users,
+} from 'lucide-react';
 import { BOOK_TYPES } from '@/lib/constants';
-import { Calendar } from 'lucide-react';
+import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
+import {
+  Badge,
+  Card,
+  EmptyState,
+  Label,
+  METRIK_CHART_AXIS_TICK,
+  METRIK_CHART_COLORS,
+  METRIK_CHART_TOOLTIP_STYLE,
+  MetrikChipFilterBar,
+  type MetrikChipFilterItem,
+  MetrikKpiStrip,
+  type MetrikKpiItem,
+  MetrikSectionCard,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/metrik-patterns';
 
 /* ─── Types ─── */
-interface BookForStats {
+export interface BookForStats {
   id: string;
   title: string;
   book_type: string | null;
@@ -25,160 +65,216 @@ interface BookForStats {
   isbn_digital: string | null;
   isbn_print: string | null;
 }
-interface ChapterForStats { id: string; book_id: string; }
-interface AuthorLinkForStats { book_id: string; person_id: string; role: string; }
-interface BookStatsProps {
+
+export interface ChapterForStats {
+  id: string;
+  book_id: string;
+}
+
+export interface AuthorLinkForStats {
+  book_id: string;
+  person_id: string;
+  role: string;
+}
+
+export interface BookStatsProps {
   books: BookForStats[];
   chapters: ChapterForStats[];
   authorLinks: AuthorLinkForStats[];
 }
 
-/* ─── Constants ─── */
-const COLORS = [
-  '#1B5E20', '#2E7D32', '#388E3C', '#43A047', '#4CAF50',
-  '#66BB6A', '#81C784', '#A5D6A7', '#C8E6C9', '#E8F5E9',
-];
+interface YearlyStatRow {
+  year: string;
+  libros: number;
+  capítulos: number;
+  autores: number;
+  completo: number;
+  compilatorio: number;
+  memorias: number;
+  cartilla: number;
+  isbn: number;
+}
+
+type PeriodPresetValue = '3' | '5' | '10' | '0' | 'custom';
+
+/* ─── Constants with Metri-K CSS Tokens (Zero HEX) ─── */
 const TYPE_COLORS: Record<string, string> = {
-  libro_completo: '#1B5E20', libro_compilatorio: '#43A047',
-  memorias: '#81C784', cartilla_manual: '#C8E6C9',
+  libro_completo: METRIK_CHART_COLORS.teal,
+  libro_compilatorio: METRIK_CHART_COLORS.blue,
+  memorias: METRIK_CHART_COLORS.amber,
+  cartilla_manual: METRIK_CHART_COLORS.coral,
 };
+
 const FORMAT_COLORS: Record<string, string> = {
-  digital: '#1565C0', impreso: '#E65100', ambos: '#6A1B9A', sin_datos: '#9E9E9E',
+  digital: METRIK_CHART_COLORS.blue,
+  impreso: METRIK_CHART_COLORS.teal,
+  ambos: METRIK_CHART_COLORS.amber,
+  sin_datos: METRIK_CHART_COLORS.slate,
 };
+
 const FORMAT_LABELS: Record<string, string> = {
-  digital: 'Digital', impreso: 'Impreso', ambos: 'Digital + Impreso', sin_datos: 'Sin datos',
+  digital: 'Digital',
+  impreso: 'Impreso',
+  ambos: 'Digital + Impreso',
+  sin_datos: 'Sin datos',
 };
+
 const TIPO_MINC_LABELS: Record<string, string> = {
   'Nuevo Conocimiento': 'Nuevo Conocimiento',
   'Divulgación Pública de la Ciencia': 'Divulgación',
-  'Formación': 'Formación', 'Extensión': 'Extensión',
+  Formación: 'Formación',
+  Extensión: 'Extensión',
 };
 
-const PERIOD_PRESETS = [
-  { label: 'Últimos 3 años', years: 3 },
-  { label: 'Últimos 5 años', years: 5 },
-  { label: 'Últimos 10 años', years: 10 },
-  { label: 'Todo el histórico', years: 0 },
+const PERIOD_CHIP_ITEMS: MetrikChipFilterItem<PeriodPresetValue>[] = [
+  { value: '3', label: 'Últimos 3 años' },
+  { value: '5', label: 'Últimos 5 años' },
+  { value: '10', label: 'Últimos 10 años' },
+  { value: '0', label: 'Todo el histórico' },
 ];
 
-/* ─── Shared UI ─── */
-function StatCard({ label, value, sub, icon, color }: { label: string; value: string | number; sub?: string; icon: string; color?: string }) {
-  return (
-    <div style={{
-      background: 'var(--card-bg)', borderRadius: '12px', padding: '20px',
-      border: '1px solid var(--gray-200)', flex: 1, minWidth: '150px',
-    }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        <div>
-          <div style={{ fontSize: '11px', color: 'var(--gray-500)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '6px' }}>{label}</div>
-          <div style={{ fontSize: '28px', fontWeight: 800, color: color || 'var(--gray-900)', lineHeight: 1.1 }}>{value}</div>
-          {sub && <div style={{ fontSize: '12px', color: 'var(--gray-400)', marginTop: '4px' }}>{sub}</div>}
-        </div>
-        <span style={{ fontSize: '24px', opacity: 0.8 }}>{icon}</span>
-      </div>
-    </div>
-  );
-}
+const NONE_YEAR = '__none__';
 
-function ChartCard({ title, children, subtitle }: { title: string; children: React.ReactNode; subtitle?: string }) {
-  return (
-    <div style={{
-      background: 'var(--card-bg)', borderRadius: '12px', padding: '20px',
-      border: '1px solid var(--gray-200)',
-    }}>
-      <div style={{ marginBottom: '16px' }}>
-        <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: 'var(--gray-800)' }}>{title}</h4>
-        {subtitle && <p style={{ margin: '2px 0 0', fontSize: '11px', color: 'var(--gray-400)' }}>{subtitle}</p>}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-const ttStyle = { backgroundColor: 'rgba(0,0,0,0.88)', border: 'none', borderRadius: '8px', padding: '10px 14px', boxShadow: '0 8px 32px rgba(0,0,0,0.2)' };
-function CustomTooltip({ active, payload, label }: any) {
-  if (!active || !payload?.length) return null;
-  return (
-    <div style={ttStyle}>
-      <p style={{ color: '#fff', fontSize: '12px', fontWeight: 700 }}>{label}</p>
-      {payload.map((e: any, i: number) => (
-        <p key={i} style={{ color: e.color || '#aaa', fontSize: '11px' }}>
-          {e.name}: <strong style={{ color: '#fff' }}>{e.value}</strong>
-        </p>
-      ))}
-    </div>
-  );
-}
-
-/* ─── Table styles ─── */
-const thStyle: React.CSSProperties = {
-  padding: '10px 14px', textAlign: 'right', fontSize: '12px', fontWeight: 700,
-  color: 'var(--gray-600)', borderBottom: '2px solid var(--gray-200)',
-  background: 'var(--gray-50)', position: 'sticky', top: 0,
-};
-const tdStyle: React.CSSProperties = {
-  padding: '10px 14px', textAlign: 'right', fontSize: '13px',
-  color: 'var(--gray-700)', borderBottom: '1px solid var(--gray-100)',
-};
-const tfStyle: React.CSSProperties = {
-  padding: '10px 14px', textAlign: 'right', fontSize: '13px',
-  fontWeight: 800, color: 'var(--primary)', borderTop: '2px solid var(--gray-300)',
-  background: 'var(--gray-50)',
-};
-
-/* ─── Main component ─── */
-export default function BookStats({ books, chapters, authorLinks }: BookStatsProps) {
+export default function BookStats({
+  books,
+  chapters,
+  authorLinks,
+}: BookStatsProps) {
   const currentYear = new Date().getFullYear();
-  const [periodYears, setPeriodYears] = useState(5);
+  const [periodYears, setPeriodYears] = useState<number>(5);
   const [customFrom, setCustomFrom] = useState<number | null>(null);
   const [customTo, setCustomTo] = useState<number | null>(null);
 
+  const allYears = useMemo(() => {
+    const yrs: number[] = [];
+    for (const b of books) {
+      if (b.status === 'publicado' && b.year_published !== null) {
+        yrs.push(b.year_published);
+      }
+    }
+    const min = yrs.length > 0 ? Math.min(...yrs) : 2012;
+    const max = yrs.length > 0 ? Math.max(...yrs) : currentYear;
+    return Array.from({ length: Math.max(1, max - min + 1) }, (_, i) => min + i);
+  }, [books, currentYear]);
+
   const yearRange = useMemo(() => {
-    if (customFrom !== null && customTo !== null) return { from: customFrom, to: customTo };
+    if (customFrom !== null && customTo !== null) {
+      return { from: customFrom, to: customTo };
+    }
     if (periodYears === 0) {
-      const years = books.filter(b => b.status === 'publicado').map(b => b.year_published).filter((y): y is number => y !== null);
-      return { from: years.length > 0 ? Math.min(...years) : 2012, to: currentYear };
+      const min = allYears.length > 0 ? allYears[0] : 2012;
+      return { from: min, to: currentYear };
     }
     return { from: currentYear - periodYears + 1, to: currentYear };
-  }, [periodYears, customFrom, customTo, books, currentYear]);
+  }, [periodYears, customFrom, customTo, allYears, currentYear]);
 
   const stats = useMemo(() => {
-    const allPublished = books.filter(b => b.status === 'publicado');
-    const published = allPublished.filter(b => b.year_published && b.year_published >= yearRange.from && b.year_published <= yearRange.to);
-    const publishedIds = new Set(published.map(b => b.id));
+    const published: BookForStats[] = [];
+    const publishedById = new Map<string, BookForStats>();
 
-    const filteredChapters = chapters.filter(ch => publishedIds.has(ch.book_id));
-    const filteredAuthors = authorLinks.filter(al => publishedIds.has(al.book_id));
-    const uniqueAuthors = new Set(filteredAuthors.map(a => a.person_id)).size;
+    for (const b of books) {
+      if (
+        b.status === 'publicado' &&
+        b.year_published !== null &&
+        b.year_published >= yearRange.from &&
+        b.year_published <= yearRange.to
+      ) {
+        published.push(b);
+        publishedById.set(b.id, b);
+      }
+    }
 
-    // Build yearly map
-    const yearMap = new Map<number, { books: number; chapters: number; authors: Set<string>; completo: number; compilatorio: number; memorias: number; cartilla: number; isbnCount: number }>();
+    const yearMap = new Map<
+      number,
+      {
+        books: number;
+        chapters: number;
+        authors: Set<string>;
+        completo: number;
+        compilatorio: number;
+        memorias: number;
+        cartilla: number;
+        isbnCount: number;
+      }
+    >();
+
     for (let y = yearRange.from; y <= yearRange.to; y++) {
-      yearMap.set(y, { books: 0, chapters: 0, authors: new Set(), completo: 0, compilatorio: 0, memorias: 0, cartilla: 0, isbnCount: 0 });
+      yearMap.set(y, {
+        books: 0,
+        chapters: 0,
+        authors: new Set<string>(),
+        completo: 0,
+        compilatorio: 0,
+        memorias: 0,
+        cartilla: 0,
+        isbnCount: 0,
+      });
     }
+
+    const typeCountMap = new Map<string, number>();
+    const fmtCounts = new Map<string, number>();
+    const mincCounts = new Map<string, number>();
+    const subtipoCounts = new Map<string, number>();
+    let hasAnyIsbn = 0;
+    let hasBothIsbn = 0;
+
+    // Single pass over published books (`js-combine-iterations`)
     for (const b of published) {
-      const y = yearMap.get(b.year_published!)!;
-      y.books++;
-      if (b.book_type === 'libro_completo') y.completo++;
-      if (b.book_type === 'libro_compilatorio') y.compilatorio++;
-      if (b.book_type === 'memorias') y.memorias++;
-      if (b.book_type === 'cartilla_manual') y.cartilla++;
-      if (b.isbn_digital || b.isbn_print) y.isbnCount++;
-    }
-    for (const ch of filteredChapters) {
-      const book = published.find(b => b.id === ch.book_id);
-      if (book?.year_published && yearMap.has(book.year_published)) {
-        yearMap.get(book.year_published)!.chapters++;
+      const bucket = yearMap.get(b.year_published!);
+      if (bucket) {
+        bucket.books++;
+        if (b.book_type === 'libro_completo') bucket.completo++;
+        if (b.book_type === 'libro_compilatorio') bucket.compilatorio++;
+        if (b.book_type === 'memorias') bucket.memorias++;
+        if (b.book_type === 'cartilla_manual') bucket.cartilla++;
+        if (b.isbn_digital || b.isbn_print) bucket.isbnCount++;
       }
+
+      if (b.book_type) {
+        typeCountMap.set(b.book_type, (typeCountMap.get(b.book_type) || 0) + 1);
+      }
+      const fmtKey = b.format || 'sin_datos';
+      fmtCounts.set(fmtKey, (fmtCounts.get(fmtKey) || 0) + 1);
+
+      if (b.tipo_minciencias) {
+        mincCounts.set(
+          b.tipo_minciencias,
+          (mincCounts.get(b.tipo_minciencias) || 0) + 1,
+        );
+      }
+      if (b.subtipo_minciencias) {
+        subtipoCounts.set(
+          b.subtipo_minciencias,
+          (subtipoCounts.get(b.subtipo_minciencias) || 0) + 1,
+        );
+      }
+      if (b.isbn_digital || b.isbn_print) hasAnyIsbn++;
+      if (b.isbn_digital && b.isbn_print) hasBothIsbn++;
     }
-    for (const al of filteredAuthors) {
-      const book = published.find(b => b.id === al.book_id);
-      if (book?.year_published && yearMap.has(book.year_published)) {
-        yearMap.get(book.year_published)!.authors.add(al.person_id);
+
+    let filteredChaptersCount = 0;
+    for (const ch of chapters) {
+      const book = publishedById.get(ch.book_id);
+      if (book?.year_published !== null && book?.year_published !== undefined) {
+        filteredChaptersCount++;
+        const bucket = yearMap.get(book.year_published);
+        if (bucket) bucket.chapters++;
       }
     }
 
-    const yearlyData = Array.from(yearMap.entries())
+    const uniqueAuthorsSet = new Set<string>();
+    const roleCounts = new Map<string, number>();
+    for (const al of authorLinks) {
+      const book = publishedById.get(al.book_id);
+      if (book?.year_published !== null && book?.year_published !== undefined) {
+        uniqueAuthorsSet.add(al.person_id);
+        roleCounts.set(al.role, (roleCounts.get(al.role) || 0) + 1);
+        const bucket = yearMap.get(book.year_published);
+        if (bucket) bucket.authors.add(al.person_id);
+      }
+    }
+
+    const yearlyData: YearlyStatRow[] = Array.from(yearMap.entries())
       .sort(([a], [b]) => a - b)
       .map(([year, d]) => ({
         year: year.toString(),
@@ -192,384 +288,932 @@ export default function BookStats({ books, chapters, authorLinks }: BookStatsPro
         isbn: d.isbnCount,
       }));
 
-    // Cumulative
-    let cum = 0;
-    const cumulativeData = yearlyData.map(d => { cum += d.libros; return { ...d, acumulado: cum }; });
+    const { cumulativeData } = yearlyData.reduce<{
+      cum: number;
+      cumulativeData: Array<YearlyStatRow & { acumulado: number }>;
+    }>(
+      (acc, d) => {
+        const nextCum = acc.cum + d.libros;
+        return {
+          cum: nextCum,
+          cumulativeData: [...acc.cumulativeData, { ...d, acumulado: nextCum }],
+        };
+      },
+      { cum: 0, cumulativeData: [] },
+    );
 
-    // Type distribution (filtered period)
-    const typeData = BOOK_TYPES.map(t => ({
+    const typeData = BOOK_TYPES.map((t) => ({
       name: t.label,
-      value: published.filter(b => b.book_type === t.key).length,
+      value: typeCountMap.get(t.key) || 0,
       key: t.key,
-    })).filter(d => d.value > 0);
+    })).filter((d) => d.value > 0);
 
-    // Format distribution (filtered period)
-    const fmtCounts = new Map<string, number>();
-    for (const b of published) { const f = b.format || 'sin_datos'; fmtCounts.set(f, (fmtCounts.get(f) || 0) + 1); }
     const formatData = Array.from(fmtCounts.entries())
-      .map(([key, value]) => ({ name: FORMAT_LABELS[key] || key, value, key }))
+      .map(([key, value]) => ({
+        name: FORMAT_LABELS[key] || key,
+        value,
+        key,
+      }))
       .sort((a, b) => b.value - a.value);
 
-    // Minciencias
-    const mincCounts = new Map<string, number>();
-    for (const b of published) { if (b.tipo_minciencias) mincCounts.set(b.tipo_minciencias, (mincCounts.get(b.tipo_minciencias) || 0) + 1); }
     const mincData = Array.from(mincCounts.entries())
-      .map(([key, value]) => ({ name: TIPO_MINC_LABELS[key] || key, value }))
+      .map(([key, value]) => ({
+        name: TIPO_MINC_LABELS[key] || key,
+        value,
+      }))
       .sort((a, b) => b.value - a.value);
 
-    const subtipoCounts = new Map<string, number>();
-    for (const b of published) { if (b.subtipo_minciencias) subtipoCounts.set(b.subtipo_minciencias, (subtipoCounts.get(b.subtipo_minciencias) || 0) + 1); }
     const subtipoData = Array.from(subtipoCounts.entries())
-      .map(([key, value]) => ({ name: key.length > 35 ? key.slice(0, 35) + '…' : key, value }))
-      .sort((a, b) => b.value - a.value).slice(0, 10);
+      .map(([key, value]) => ({
+        name: key.length > 20 ? `${key.slice(0, 20)}…` : key,
+        fullName: key,
+        value,
+      }))
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 10);
 
-    // Roles
-    const roleCounts = new Map<string, number>();
-    for (const al of filteredAuthors) roleCounts.set(al.role, (roleCounts.get(al.role) || 0) + 1);
-    const roleData = Array.from(roleCounts.entries()).map(([k, v]) => ({ name: k, value: v })).sort((a, b) => b.value - a.value);
+    const roleData = Array.from(roleCounts.entries())
+      .map(([k, v]) => ({ name: k, value: v }))
+      .sort((a, b) => b.value - a.value);
 
-    // ISBN
-    const hasAnyIsbn = published.filter(b => b.isbn_digital || b.isbn_print).length;
-    const hasBothIsbn = published.filter(b => b.isbn_digital && b.isbn_print).length;
+    const totals = yearlyData.reduce(
+      (acc, d) => ({
+        libros: acc.libros + d.libros,
+        capítulos: acc.capítulos + d.capítulos,
+        autores: acc.autores + d.autores,
+        completo: acc.completo + d.completo,
+        compilatorio: acc.compilatorio + d.compilatorio,
+        memorias: acc.memorias + d.memorias,
+        cartilla: acc.cartilla + d.cartilla,
+        isbn: acc.isbn + d.isbn,
+      }),
+      {
+        libros: 0,
+        capítulos: 0,
+        autores: 0,
+        completo: 0,
+        compilatorio: 0,
+        memorias: 0,
+        cartilla: 0,
+        isbn: 0,
+      },
+    );
 
-    // Summary table totals
-    const totals = yearlyData.reduce((acc, d) => ({
-      libros: acc.libros + d.libros,
-      capítulos: acc.capítulos + d.capítulos,
-      autores: acc.autores + d.autores,
-      completo: acc.completo + d.completo,
-      compilatorio: acc.compilatorio + d.compilatorio,
-      memorias: acc.memorias + d.memorias,
-      cartilla: acc.cartilla + d.cartilla,
-      isbn: acc.isbn + d.isbn,
-    }), { libros: 0, capítulos: 0, autores: 0, completo: 0, compilatorio: 0, memorias: 0, cartilla: 0, isbn: 0 });
-
-    const avgBooks = yearlyData.length > 0 ? (totals.libros / yearlyData.length).toFixed(1) : '0';
+    const yearsCount = yearlyData.length;
+    const avgBooks = yearsCount > 0 ? (totals.libros / yearsCount).toFixed(1) : '0';
+    const avgChapters =
+      yearsCount > 0 ? (totals.capítulos / yearsCount).toFixed(1) : '0';
+    const avgAuthors =
+      yearsCount > 0 ? (totals.autores / yearsCount).toFixed(0) : '0';
+    const avgIsbn = yearsCount > 0 ? (totals.isbn / yearsCount).toFixed(1) : '0';
 
     return {
-      published, filteredChapters, uniqueAuthors, yearlyData, cumulativeData,
-      typeData, formatData, mincData, subtipoData, roleData,
-      hasAnyIsbn, hasBothIsbn, totals, avgBooks,
+      publishedCount: published.length,
+      filteredChaptersCount,
+      uniqueAuthors: uniqueAuthorsSet.size,
+      yearlyData,
+      cumulativeData,
+      typeData,
+      formatData,
+      mincData,
+      subtipoData,
+      roleData,
+      hasAnyIsbn,
+      hasBothIsbn,
+      totals,
+      avgBooks,
+      avgChapters,
+      avgAuthors,
+      avgIsbn,
     };
   }, [books, chapters, authorLinks, yearRange]);
 
-  const handlePreset = (years: number) => {
-    setPeriodYears(years);
+  const activePresetValue: PeriodPresetValue =
+    customFrom !== null && customTo !== null
+      ? 'custom'
+      : (String(periodYears) as PeriodPresetValue);
+
+  const handlePresetChange = (next: PeriodPresetValue) => {
+    if (next === 'custom') return;
+    setPeriodYears(Number(next));
     setCustomFrom(null);
     setCustomTo(null);
   };
 
-  const allYears = useMemo(() => {
-    const yrs = books.filter(b => b.status === 'publicado').map(b => b.year_published).filter((y): y is number => y !== null);
-    const min = yrs.length > 0 ? Math.min(...yrs) : 2012;
-    const max = yrs.length > 0 ? Math.max(...yrs) : currentYear;
-    return Array.from({ length: max - min + 1 }, (_, i) => min + i);
-  }, [books, currentYear]);
+  const kpiItems = useMemo<MetrikKpiItem[]>(() => {
+    const yearSpan = Math.max(1, yearRange.to - yearRange.from + 1);
+    const chaptersPerBook =
+      stats.publishedCount > 0
+        ? (stats.filteredChaptersCount / stats.publishedCount).toFixed(1)
+        : '0';
+
+    return [
+      {
+        id: 'stats-published',
+        label: 'Libros Publicados',
+        value: stats.publishedCount.toLocaleString('es-CO'),
+        hint: `Período ${yearRange.from}–${yearRange.to}`,
+        icon: <BookOpen />,
+      },
+      {
+        id: 'stats-chapters',
+        label: 'Capítulos',
+        value: stats.filteredChaptersCount.toLocaleString('es-CO'),
+        hint: `Promedio ${chaptersPerBook} por libro`,
+        icon: <Layers />,
+      },
+      {
+        id: 'stats-authors',
+        label: 'Autores Únicos',
+        value: stats.uniqueAuthors.toLocaleString('es-CO'),
+        hint: 'Participantes en el período',
+        icon: <Users />,
+      },
+      {
+        id: 'stats-avg',
+        label: 'Promedio Anual',
+        value: stats.avgBooks,
+        hint: `${yearSpan} ${yearSpan === 1 ? 'año evaluado' : 'años evaluados'}`,
+        icon: <TrendingUp />,
+      },
+      {
+        id: 'stats-isbn',
+        label: 'ISBN Registrados',
+        value: stats.hasAnyIsbn.toLocaleString('es-CO'),
+        hint: `${stats.hasBothIsbn.toLocaleString('es-CO')} con digital e impreso`,
+        icon: <Hash />,
+      },
+    ];
+  }, [stats, yearRange]);
+
+  const yearlyColumns = useMemo<ColumnDef<YearlyStatRow>[]>(
+    () => [
+      {
+        id: 'anio',
+        header: 'Año',
+        accessorFn: (row) => Number(row.year),
+        cell: ({ row }) => (
+          <span className="font-mono font-semibold tabular-nums text-primary">
+            {row.original.year}
+          </span>
+        ),
+      },
+      {
+        id: 'libros',
+        header: 'Libros',
+        accessorFn: (row) => row.libros,
+        cell: ({ row }) => (
+          <span className="font-semibold tabular-nums text-fg">
+            {row.original.libros > 0
+              ? row.original.libros.toLocaleString('es-CO')
+              : '—'}
+          </span>
+        ),
+      },
+      {
+        id: 'capitulos',
+        header: 'Capítulos',
+        accessorFn: (row) => row.capítulos,
+        cell: ({ row }) => (
+          <span className="tabular-nums text-fg-muted">
+            {row.original.capítulos > 0
+              ? row.original.capítulos.toLocaleString('es-CO')
+              : '—'}
+          </span>
+        ),
+      },
+      {
+        id: 'autores',
+        header: 'Autores',
+        accessorFn: (row) => row.autores,
+        cell: ({ row }) => (
+          <span className="tabular-nums text-fg-muted">
+            {row.original.autores > 0
+              ? row.original.autores.toLocaleString('es-CO')
+              : '—'}
+          </span>
+        ),
+      },
+      {
+        id: 'completo',
+        header: 'Completo',
+        accessorFn: (row) => row.completo,
+        cell: ({ row }) => (
+          <span className="tabular-nums text-fg-muted">
+            {row.original.completo > 0 ? row.original.completo : '—'}
+          </span>
+        ),
+      },
+      {
+        id: 'compilatorio',
+        header: 'Compilatorio',
+        accessorFn: (row) => row.compilatorio,
+        cell: ({ row }) => (
+          <span className="tabular-nums text-fg-muted">
+            {row.original.compilatorio > 0 ? row.original.compilatorio : '—'}
+          </span>
+        ),
+      },
+      {
+        id: 'memorias',
+        header: 'Memorias',
+        accessorFn: (row) => row.memorias,
+        cell: ({ row }) => (
+          <span className="tabular-nums text-fg-muted">
+            {row.original.memorias > 0 ? row.original.memorias : '—'}
+          </span>
+        ),
+      },
+      {
+        id: 'cartilla',
+        header: 'Cartilla',
+        accessorFn: (row) => row.cartilla,
+        cell: ({ row }) => (
+          <span className="tabular-nums text-fg-muted">
+            {row.original.cartilla > 0 ? row.original.cartilla : '—'}
+          </span>
+        ),
+      },
+      {
+        id: 'isbn',
+        header: 'Con ISBN',
+        accessorFn: (row) => row.isbn,
+        cell: ({ row }) => (
+          <span className="tabular-nums font-medium text-fg">
+            {row.original.isbn > 0 ? row.original.isbn : '—'}
+          </span>
+        ),
+      },
+    ],
+    [],
+  );
+
+  const renderLegendLabel = (val: string) => (
+    <span className="text-xs text-fg-muted">{val}</span>
+  );
 
   return (
-    <div>
+    <div className="w-full max-w-full min-w-0 space-y-4 sm:space-y-6">
       {/* ─── Period filter bar ─── */}
-      <div style={{
-        display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '20px',
-        padding: '12px 16px', background: 'var(--card-bg)', borderRadius: '10px',
-        border: '1px solid var(--gray-200)', flexWrap: 'wrap',
-      }}>
-        <Calendar size={16} style={{ color: 'var(--gray-500)' }} />
-        <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--gray-600)', marginRight: '4px' }}>Período:</span>
-        {PERIOD_PRESETS.map(p => (
-          <button
-            key={p.years}
-            onClick={() => handlePreset(p.years)}
-            style={{
-              padding: '5px 14px', borderRadius: '6px', fontSize: '12px', fontWeight: 600,
-              border: 'none', cursor: 'pointer', transition: 'all 0.15s',
-              background: periodYears === p.years && customFrom === null ? 'var(--primary)' : 'var(--gray-100)',
-              color: periodYears === p.years && customFrom === null ? '#fff' : 'var(--gray-600)',
-            }}
-          >
-            {p.label}
-          </button>
-        ))}
-        <div style={{ width: '1px', height: '24px', background: 'var(--gray-200)', margin: '0 4px' }} />
-        <span style={{ fontSize: '11px', color: 'var(--gray-500)' }}>Personalizado:</span>
-        <select
-          value={customFrom ?? ''}
-          onChange={e => {
-            const v = e.target.value ? parseInt(e.target.value) : null;
-            setCustomFrom(v);
-            if (v !== null && (customTo === null || customTo < v)) setCustomTo(currentYear);
-          }}
-          style={{
-            padding: '4px 8px', borderRadius: '6px', border: '1px solid var(--gray-300)',
-            fontSize: '12px', color: 'var(--gray-700)', background: 'var(--card-bg)', cursor: 'pointer',
-          }}
-        >
-          <option value="">Desde</option>
-          {allYears.map(y => <option key={y} value={y}>{y}</option>)}
-        </select>
-        <span style={{ fontSize: '11px', color: 'var(--gray-400)' }}>–</span>
-        <select
-          value={customTo ?? ''}
-          onChange={e => {
-            const v = e.target.value ? parseInt(e.target.value) : null;
-            setCustomTo(v);
-            if (v !== null && (customFrom === null || customFrom > v)) setCustomFrom(v);
-          }}
-          style={{
-            padding: '4px 8px', borderRadius: '6px', border: '1px solid var(--gray-300)',
-            fontSize: '12px', color: 'var(--gray-700)', background: 'var(--card-bg)', cursor: 'pointer',
-          }}
-        >
-          <option value="">Hasta</option>
-          {allYears.map(y => <option key={y} value={y}>{y}</option>)}
-        </select>
-        <div style={{ marginLeft: 'auto', fontSize: '11px', color: 'var(--gray-400)', fontWeight: 500 }}>
-          Mostrando: <strong style={{ color: 'var(--gray-700)' }}>{yearRange.from}–{yearRange.to}</strong>
+      <Card className="w-full max-w-full min-w-0 rounded-xl p-3.5 sm:p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-medium text-fg-muted">
+            <Calendar className="size-4 text-primary shrink-0" aria-hidden="true" />
+            <span>Ventana temporal de análisis</span>
+          </div>
+          <Badge tone="primary" size="sm" dot>
+            Corte {yearRange.from}–{yearRange.to}
+          </Badge>
         </div>
-      </div>
+
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3 min-w-0">
+          <MetrikChipFilterBar
+            items={PERIOD_CHIP_ITEMS}
+            value={activePresetValue}
+            onChange={handlePresetChange}
+            ariaLabel="Seleccionar período estadístico"
+            className="flex-1"
+          />
+
+          <div className="grid grid-cols-2 sm:flex sm:items-end gap-2 shrink-0 min-w-0">
+            <div className="space-y-1 min-w-0">
+              <Label htmlFor="stats-year-from" className="text-[11px] text-fg-subtle">
+                Desde
+              </Label>
+              <Select
+                value={customFrom !== null ? String(customFrom) : NONE_YEAR}
+                onValueChange={(val) => {
+                  const parsed = val === NONE_YEAR ? null : Number.parseInt(val, 10);
+                  setCustomFrom(parsed);
+                  if (parsed !== null && (customTo === null || customTo < parsed)) {
+                    setCustomTo(currentYear);
+                  }
+                }}
+              >
+                <SelectTrigger
+                  id="stats-year-from"
+                  className="w-full sm:w-28 min-w-0 tabular-nums"
+                >
+                  <SelectValue placeholder="Desde" />
+                </SelectTrigger>
+                <SelectContent className="metrik-scope">
+                  <SelectItem value={NONE_YEAR}>Desde</SelectItem>
+                  {allYears.map((y) => (
+                    <SelectItem key={y} value={String(y)}>
+                      {y}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1 min-w-0">
+              <Label htmlFor="stats-year-to" className="text-[11px] text-fg-subtle">
+                Hasta
+              </Label>
+              <Select
+                value={customTo !== null ? String(customTo) : NONE_YEAR}
+                onValueChange={(val) => {
+                  const parsed = val === NONE_YEAR ? null : Number.parseInt(val, 10);
+                  setCustomTo(parsed);
+                  if (parsed !== null && (customFrom === null || customFrom > parsed)) {
+                    setCustomFrom(parsed);
+                  }
+                }}
+              >
+                <SelectTrigger
+                  id="stats-year-to"
+                  className="w-full sm:w-28 min-w-0 tabular-nums"
+                >
+                  <SelectValue placeholder="Hasta" />
+                </SelectTrigger>
+                <SelectContent className="metrik-scope">
+                  <SelectItem value={NONE_YEAR}>Hasta</SelectItem>
+                  {allYears.map((y) => (
+                    <SelectItem key={y} value={String(y)}>
+                      {y}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+        </div>
+      </Card>
 
       {/* ─── KPI Row ─── */}
-      <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginBottom: '24px' }}>
-        <StatCard icon="📚" label="Libros Publicados" value={stats.published.length}
-          sub={`${yearRange.from} – ${yearRange.to}`} color="var(--primary)" />
-        <StatCard icon="📖" label="Capítulos" value={stats.filteredChapters.length}
-          sub={`∅ ${stats.published.length > 0 ? (stats.filteredChapters.length / stats.published.length).toFixed(1) : '0'} por libro`} />
-        <StatCard icon="👥" label="Autores Únicos" value={stats.uniqueAuthors}
-          sub={`en el período`} />
-        <StatCard icon="📊" label="Promedio Anual" value={stats.avgBooks}
-          sub={`${yearRange.to - yearRange.from + 1} años`} />
-        <StatCard icon="🔗" label="ISBN Registrados" value={stats.hasAnyIsbn}
-          sub={`${stats.hasBothIsbn} con ambos`} />
-      </div>
+      <MetrikKpiStrip items={kpiItems} columns={5} />
 
-      {/* ─── Summary Table ─── */}
-      <div style={{
-        background: 'var(--card-bg)', borderRadius: '12px',
-        border: '1px solid var(--gray-200)', marginBottom: '24px', overflow: 'hidden',
-      }}>
-        <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--gray-200)' }}>
-          <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: 'var(--gray-800)' }}>
-            📋 Resumen de Producción por Año
-          </h4>
-          <p style={{ margin: '2px 0 0', fontSize: '11px', color: 'var(--gray-400)' }}>
-            Detalle anual de libros, capítulos y autores ({yearRange.from}–{yearRange.to})
-          </p>
+      {/* ─── Summary Annual Table (MetrikDataTable) ─── */}
+      <MetrikSectionCard
+        eyebrow="Serie Anual Consolidada"
+        title="Resumen de Producción por Año"
+        description={`Detalle anual de libros publicados, capítulos, autores y tipologías (${yearRange.from}–${yearRange.to}).`}
+      >
+        <div className="space-y-3 min-w-0">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 rounded-lg border border-border bg-surface-muted/40 p-3 text-xs tabular-nums">
+            <div className="min-w-0">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                Total Libros
+              </div>
+              <div className="font-display text-base font-bold text-fg">
+                {stats.totals.libros.toLocaleString('es-CO')}
+              </div>
+              <div className="text-[11px] text-fg-muted">
+                Prom. {stats.avgBooks} / año
+              </div>
+            </div>
+            <div className="min-w-0">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                Total Capítulos
+              </div>
+              <div className="font-display text-base font-bold text-fg">
+                {stats.totals.capítulos.toLocaleString('es-CO')}
+              </div>
+              <div className="text-[11px] text-fg-muted">
+                Prom. {stats.avgChapters} / año
+              </div>
+            </div>
+            <div className="min-w-0">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                Participaciones Autorales
+              </div>
+              <div className="font-display text-base font-bold text-fg">
+                {stats.totals.autores.toLocaleString('es-CO')}
+              </div>
+              <div className="text-[11px] text-fg-muted">
+                Prom. {stats.avgAuthors} / año
+              </div>
+            </div>
+            <div className="min-w-0">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                Por Tipología
+              </div>
+              <div className="text-xs font-semibold text-fg">
+                Comp.: {stats.totals.completo} · Cap.: {stats.totals.compilatorio}
+              </div>
+              <div className="text-[11px] text-fg-muted">
+                Mem.: {stats.totals.memorias} · Cart.: {stats.totals.cartilla}
+              </div>
+            </div>
+            <div className="min-w-0 col-span-2 sm:col-span-1">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                Total con ISBN
+              </div>
+              <div className="font-display text-base font-bold text-primary">
+                {stats.totals.isbn.toLocaleString('es-CO')}
+              </div>
+              <div className="text-[11px] text-fg-muted">
+                Prom. {stats.avgIsbn} / año
+              </div>
+            </div>
+          </div>
+
+          <MetrikDataTable
+            columns={yearlyColumns}
+            data={stats.yearlyData}
+            pageSize={20}
+            stackOnMobile
+            hideToolbar
+            resetKey={`${yearRange.from}-${yearRange.to}`}
+            emptyTitle="Sin registros anuales en este rango"
+            emptyDescription="Ajusta el período de consulta para visualizar la producción editorial."
+          />
         </div>
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '700px' }}>
-            <thead>
-              <tr>
-                <th style={{ ...thStyle, textAlign: 'left', position: 'sticky', left: 0, zIndex: 1 }}>Año</th>
-                <th style={thStyle}>Libros</th>
-                <th style={thStyle}>Capítulos</th>
-                <th style={thStyle}>Autores</th>
-                <th style={{ ...thStyle, borderLeft: '2px solid var(--gray-200)' }}>Completo</th>
-                <th style={thStyle}>Compilatorio</th>
-                <th style={thStyle}>Memorias</th>
-                <th style={thStyle}>Cartilla</th>
-                <th style={{ ...thStyle, borderLeft: '2px solid var(--gray-200)' }}>ISBN</th>
-              </tr>
-            </thead>
-            <tbody>
-              {stats.yearlyData.map((d, i) => (
-                <tr key={d.year} style={{ background: i % 2 === 0 ? 'transparent' : 'var(--gray-50)' }}>
-                  <td style={{ ...tdStyle, textAlign: 'left', fontWeight: 700, color: 'var(--primary)', position: 'sticky', left: 0, background: i % 2 === 0 ? 'var(--card-bg)' : 'var(--gray-50)' }}>
-                    {d.year}
-                  </td>
-                  <td style={{ ...tdStyle, fontWeight: 700, fontSize: '14px', color: 'var(--gray-900)' }}>{d.libros || '—'}</td>
-                  <td style={tdStyle}>{d.capítulos || '—'}</td>
-                  <td style={tdStyle}>{d.autores || '—'}</td>
-                  <td style={{ ...tdStyle, borderLeft: '2px solid var(--gray-100)' }}>{d.completo || '—'}</td>
-                  <td style={tdStyle}>{d.compilatorio || '—'}</td>
-                  <td style={tdStyle}>{d.memorias || '—'}</td>
-                  <td style={tdStyle}>{d.cartilla || '—'}</td>
-                  <td style={{ ...tdStyle, borderLeft: '2px solid var(--gray-100)' }}>{d.isbn || '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr>
-                <td style={{ ...tfStyle, textAlign: 'left' }}>Total</td>
-                <td style={{ ...tfStyle, fontSize: '14px' }}>{stats.totals.libros}</td>
-                <td style={tfStyle}>{stats.totals.capítulos}</td>
-                <td style={tfStyle}>{stats.totals.autores}</td>
-                <td style={{ ...tfStyle, borderLeft: '2px solid var(--gray-200)' }}>{stats.totals.completo}</td>
-                <td style={tfStyle}>{stats.totals.compilatorio}</td>
-                <td style={tfStyle}>{stats.totals.memorias}</td>
-                <td style={tfStyle}>{stats.totals.cartilla}</td>
-                <td style={{ ...tfStyle, borderLeft: '2px solid var(--gray-200)' }}>{stats.totals.isbn}</td>
-              </tr>
-              <tr>
-                <td style={{ ...tfStyle, textAlign: 'left', color: 'var(--gray-500)', fontWeight: 600, fontSize: '11px' }}>Promedio/año</td>
-                <td style={{ ...tfStyle, color: 'var(--gray-500)', fontWeight: 600, fontSize: '12px' }}>{stats.avgBooks}</td>
-                <td style={{ ...tfStyle, color: 'var(--gray-500)', fontWeight: 600, fontSize: '12px' }}>{stats.yearlyData.length > 0 ? (stats.totals.capítulos / stats.yearlyData.length).toFixed(1) : '—'}</td>
-                <td style={{ ...tfStyle, color: 'var(--gray-500)', fontWeight: 600, fontSize: '12px' }}>{stats.yearlyData.length > 0 ? (stats.totals.autores / stats.yearlyData.length).toFixed(0) : '—'}</td>
-                <td colSpan={4} style={{ ...tfStyle, color: 'var(--gray-400)', fontWeight: 500, fontSize: '11px', borderLeft: '2px solid var(--gray-200)' }}></td>
-                <td style={{ ...tfStyle, color: 'var(--gray-500)', fontWeight: 600, fontSize: '12px', borderLeft: '2px solid var(--gray-200)' }}>{stats.yearlyData.length > 0 ? (stats.totals.isbn / stats.yearlyData.length).toFixed(1) : '—'}</td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </div>
+      </MetrikSectionCard>
 
-      {/* ─── Row 1: Timeline + Type pie ─── */}
-      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '16px', marginBottom: '16px' }}>
-        <ChartCard title="📈 Producción de Libros por Año" subtitle="Libros publicados y tendencia acumulada">
-          <ResponsiveContainer width="100%" height={300} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
-            <ComposedChart data={stats.cumulativeData} margin={{ top: 5, right: 20, bottom: 5, left: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--gray-200)" />
-              <XAxis dataKey="year" fontSize={11} tick={{ fill: 'var(--gray-500)' }} />
-              <YAxis yAxisId="left" fontSize={11} tick={{ fill: 'var(--gray-500)' }} />
-              <YAxis yAxisId="right" orientation="right" fontSize={11} tick={{ fill: 'var(--gray-400)' }} />
-              <Tooltip content={<CustomTooltip />} />
-              <Legend wrapperStyle={{ fontSize: '11px' }} />
-              <Bar yAxisId="left" dataKey="libros" name="Libros" fill="#2E7D32" radius={[4, 4, 0, 0]} />
-              <Line yAxisId="right" type="monotone" dataKey="acumulado" name="Acumulado" stroke="#FF8F00" strokeWidth={2} dot={{ r: 3 }} />
-            </ComposedChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
-        <ChartCard title="📊 Tipo de Libro" subtitle="Distribución en el período">
-          <ResponsiveContainer width="100%" height={300} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
-            <PieChart>
-              <Pie data={stats.typeData} dataKey="value" nameKey="name" cx="50%" cy="50%"
-                innerRadius={55} outerRadius={95} paddingAngle={3} strokeWidth={0}>
-                {stats.typeData.map((entry, i) => (
-                  <Cell key={entry.key} fill={TYPE_COLORS[entry.key] || COLORS[i % COLORS.length]} />
-                ))}
-              </Pie>
-              <Tooltip content={<CustomTooltip />} />
-              <Legend wrapperStyle={{ fontSize: '10px' }} />
-            </PieChart>
-          </ResponsiveContainer>
-        </ChartCard>
-      </div>
-
-      {/* ─── Row 2: Chapters + Authors per year ─── */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '16px' }}>
-        <ChartCard title="📖 Capítulos por Año" subtitle="Producción de capítulos de libro">
-          <ResponsiveContainer width="100%" height={260} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
-            <AreaChart data={stats.yearlyData} margin={{ top: 5, right: 20, bottom: 5, left: 0 }}>
-              <defs>
-                <linearGradient id="gradChapters" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#1B5E20" stopOpacity={0.3} />
-                  <stop offset="95%" stopColor="#1B5E20" stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--gray-200)" />
-              <XAxis dataKey="year" fontSize={11} tick={{ fill: 'var(--gray-500)' }} />
-              <YAxis fontSize={11} tick={{ fill: 'var(--gray-500)' }} />
-              <Tooltip content={<CustomTooltip />} />
-              <Area type="monotone" dataKey="capítulos" name="Capítulos" stroke="#1B5E20" fill="url(#gradChapters)" strokeWidth={2} />
-            </AreaChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
-        <ChartCard title="👥 Autores Participantes por Año" subtitle="Autores únicos por período">
-          <ResponsiveContainer width="100%" height={260} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
-            <AreaChart data={stats.yearlyData} margin={{ top: 5, right: 20, bottom: 5, left: 0 }}>
-              <defs>
-                <linearGradient id="gradAuthors" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#1565C0" stopOpacity={0.3} />
-                  <stop offset="95%" stopColor="#1565C0" stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--gray-200)" />
-              <XAxis dataKey="year" fontSize={11} tick={{ fill: 'var(--gray-500)' }} />
-              <YAxis fontSize={11} tick={{ fill: 'var(--gray-500)' }} />
-              <Tooltip content={<CustomTooltip />} />
-              <Area type="monotone" dataKey="autores" name="Autores" stroke="#1565C0" fill="url(#gradAuthors)" strokeWidth={2} />
-            </AreaChart>
-          </ResponsiveContainer>
-        </ChartCard>
-      </div>
-
-      {/* ─── Row 3: Stacked types + format pie ─── */}
-      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '16px', marginBottom: '16px' }}>
-        <ChartCard title="📚 Tipos de Libro por Año" subtitle="Composición anual de la producción">
-          <ResponsiveContainer width="100%" height={280} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
-            <BarChart data={stats.yearlyData} margin={{ top: 5, right: 20, bottom: 5, left: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--gray-200)" />
-              <XAxis dataKey="year" fontSize={11} tick={{ fill: 'var(--gray-500)' }} />
-              <YAxis fontSize={11} tick={{ fill: 'var(--gray-500)' }} />
-              <Tooltip content={<CustomTooltip />} />
-              <Legend wrapperStyle={{ fontSize: '10px' }} />
-              <Bar dataKey="completo" name="Completo" stackId="a" fill="#1B5E20" />
-              <Bar dataKey="compilatorio" name="Compilatorio" stackId="a" fill="#43A047" />
-              <Bar dataKey="memorias" name="Memorias" stackId="a" fill="#81C784" />
-              <Bar dataKey="cartilla" name="Cartilla" stackId="a" fill="#C8E6C9" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
-        <ChartCard title="💿 Formato de Publicación" subtitle="Digital, Impreso o Ambos">
-          <ResponsiveContainer width="100%" height={280} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
-            <PieChart>
-              <Pie data={stats.formatData} dataKey="value" nameKey="name" cx="50%" cy="50%"
-                innerRadius={50} outerRadius={90} paddingAngle={3} strokeWidth={0}>
-                {stats.formatData.map((entry, i) => (
-                  <Cell key={entry.key} fill={FORMAT_COLORS[entry.key] || COLORS[i % COLORS.length]} />
-                ))}
-              </Pie>
-              <Tooltip content={<CustomTooltip />} />
-              <Legend wrapperStyle={{ fontSize: '10px' }} />
-            </PieChart>
-          </ResponsiveContainer>
-        </ChartCard>
-      </div>
-
-      {/* ─── Row 4: Minciencias + Subtipo ─── */}
-      {(stats.mincData.length > 0 || stats.subtipoData.length > 0) && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '16px' }}>
-          {stats.mincData.length > 0 && (
-            <ChartCard title="🏛️ Tipo Minciencias" subtitle="Clasificación por tipo de producto">
-              <ResponsiveContainer width="100%" height={260} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
-                <BarChart data={stats.mincData} layout="vertical" margin={{ top: 5, right: 20, bottom: 5, left: 80 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--gray-200)" />
-                  <XAxis type="number" fontSize={11} tick={{ fill: 'var(--gray-500)' }} />
-                  <YAxis type="category" dataKey="name" fontSize={11} tick={{ fill: 'var(--gray-600)' }} width={75} />
-                  <Tooltip content={<CustomTooltip />} />
-                  <Bar dataKey="value" name="Libros" fill="#2E7D32" radius={[0, 6, 6, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </ChartCard>
-          )}
-
-          {stats.subtipoData.length > 0 && (
-            <ChartCard title="📋 Subtipo Minciencias" subtitle="Top 10 subclasificaciones">
-              <ResponsiveContainer width="100%" height={260} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
-                <BarChart data={stats.subtipoData} layout="vertical" margin={{ top: 5, right: 20, bottom: 5, left: 120 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--gray-200)" />
-                  <XAxis type="number" fontSize={11} tick={{ fill: 'var(--gray-500)' }} />
-                  <YAxis type="category" dataKey="name" fontSize={10} tick={{ fill: 'var(--gray-600)' }} width={115} />
-                  <Tooltip content={<CustomTooltip />} />
-                  <Bar dataKey="value" name="Libros" fill="#43A047" radius={[0, 6, 6, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </ChartCard>
-          )}
-        </div>
-      )}
-
-      {/* ─── Row 5: Roles ─── */}
-      {stats.roleData.length > 0 && (
-        <div style={{ marginBottom: '16px' }}>
-          <ChartCard title="🎭 Roles de Autoría" subtitle="Distribución de roles en el período">
-            <ResponsiveContainer width="100%" height={220} initialDimension={{ width: 520, height: 260 }} minWidth={0}>
-              <PieChart>
-                <Pie data={stats.roleData} dataKey="value" nameKey="name" cx="50%" cy="50%"
-                  innerRadius={45} outerRadius={80} paddingAngle={3} strokeWidth={0}>
-                  {stats.roleData.map((_, i) => (
-                    <Cell key={i} fill={COLORS[i % COLORS.length]} />
-                  ))}
-                </Pie>
-                <Tooltip content={<CustomTooltip />} />
-                <Legend wrapperStyle={{ fontSize: '10px' }} />
-              </PieChart>
+      {/* ─── 8+ Recharts Analytical Panels in Responsive 2-Col Grid ─── */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 min-w-0">
+        {/* Chart 1: Producción de Libros por Año */}
+        <MetrikSectionCard
+          eyebrow="Evolución Histórica"
+          title="Producción de Libros por Año"
+          description="Obras publicadas por vigencia y curva acumulada del período."
+        >
+          <div className="h-60 sm:h-72 w-full min-w-0">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+              <ComposedChart
+                data={stats.cumulativeData}
+                margin={{ top: 8, right: 16, bottom: 4, left: 0 }}
+              >
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  stroke={METRIK_CHART_COLORS.border}
+                  vertical={false}
+                />
+                <XAxis
+                  dataKey="year"
+                  tick={METRIK_CHART_AXIS_TICK}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  yAxisId="left"
+                  tick={METRIK_CHART_AXIS_TICK}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  yAxisId="right"
+                  orientation="right"
+                  tick={METRIK_CHART_AXIS_TICK}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip contentStyle={METRIK_CHART_TOOLTIP_STYLE} />
+                <Legend
+                  iconType="circle"
+                  iconSize={8}
+                  formatter={renderLegendLabel}
+                />
+                <Bar
+                  yAxisId="left"
+                  dataKey="libros"
+                  name="Libros"
+                  fill={METRIK_CHART_COLORS.teal}
+                  radius={[4, 4, 0, 0]}
+                />
+                <Line
+                  yAxisId="right"
+                  type="monotone"
+                  dataKey="acumulado"
+                  name="Acumulado"
+                  stroke={METRIK_CHART_COLORS.blue}
+                  strokeWidth={2}
+                  dot={{ r: 3 }}
+                />
+              </ComposedChart>
             </ResponsiveContainer>
-          </ChartCard>
-        </div>
-      )}
+          </div>
+        </MetrikSectionCard>
+
+        {/* Chart 2: Tipo de Libro */}
+        <MetrikSectionCard
+          eyebrow="Composición Editorial"
+          title="Distribución por Tipo de Libro"
+          description="Participación por modalidad bibliográfica en el período."
+        >
+          {stats.typeData.length === 0 ? (
+            <EmptyState
+              icon={<BarChart3 aria-hidden="true" />}
+              title="Sin obras publicadas en el período"
+              description="Selecciona un rango de años con publicaciones activas."
+            />
+          ) : (
+            <div className="h-60 sm:h-72 w-full min-w-0">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                <PieChart>
+                  <Pie
+                    data={stats.typeData}
+                    dataKey="value"
+                    nameKey="name"
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={52}
+                    outerRadius={88}
+                    paddingAngle={3}
+                    strokeWidth={0}
+                  >
+                    {stats.typeData.map((entry, idx) => (
+                      <Cell
+                        key={entry.key}
+                        fill={
+                          TYPE_COLORS[entry.key] ||
+                          METRIK_CHART_COLORS.categorical[
+                            idx % METRIK_CHART_COLORS.categorical.length
+                          ]
+                        }
+                      />
+                    ))}
+                  </Pie>
+                  <Tooltip contentStyle={METRIK_CHART_TOOLTIP_STYLE} />
+                  <Legend
+                    iconType="circle"
+                    iconSize={8}
+                    formatter={renderLegendLabel}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </MetrikSectionCard>
+
+        {/* Chart 3: Capítulos por Año */}
+        <MetrikSectionCard
+          eyebrow="Producción Capitular"
+          title="Capítulos de Libro por Año"
+          description="Volumen anual de capítulos arbitrados vinculados al catálogo."
+        >
+          <div className="h-60 sm:h-72 w-full min-w-0">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+              <AreaChart
+                data={stats.yearlyData}
+                margin={{ top: 8, right: 16, bottom: 4, left: 0 }}
+              >
+                <defs>
+                  <linearGradient id="metrikGradChapters" x1="0" y1="0" x2="0" y2="1">
+                    <stop
+                      offset="5%"
+                      stopColor={METRIK_CHART_COLORS.teal}
+                      stopOpacity={0.28}
+                    />
+                    <stop
+                      offset="95%"
+                      stopColor={METRIK_CHART_COLORS.teal}
+                      stopOpacity={0}
+                    />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  stroke={METRIK_CHART_COLORS.border}
+                  vertical={false}
+                />
+                <XAxis
+                  dataKey="year"
+                  tick={METRIK_CHART_AXIS_TICK}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  tick={METRIK_CHART_AXIS_TICK}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip contentStyle={METRIK_CHART_TOOLTIP_STYLE} />
+                <Area
+                  type="monotone"
+                  dataKey="capítulos"
+                  name="Capítulos"
+                  stroke={METRIK_CHART_COLORS.teal}
+                  fill="url(#metrikGradChapters)"
+                  strokeWidth={2}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </MetrikSectionCard>
+
+        {/* Chart 4: Autores Participantes por Año */}
+        <MetrikSectionCard
+          eyebrow="Comunidad Autoral"
+          title="Autores Participantes por Año"
+          description="Investigadores y coautores únicos con obras publicadas por año."
+        >
+          <div className="h-60 sm:h-72 w-full min-w-0">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+              <AreaChart
+                data={stats.yearlyData}
+                margin={{ top: 8, right: 16, bottom: 4, left: 0 }}
+              >
+                <defs>
+                  <linearGradient id="metrikGradAuthors" x1="0" y1="0" x2="0" y2="1">
+                    <stop
+                      offset="5%"
+                      stopColor={METRIK_CHART_COLORS.blue}
+                      stopOpacity={0.28}
+                    />
+                    <stop
+                      offset="95%"
+                      stopColor={METRIK_CHART_COLORS.blue}
+                      stopOpacity={0}
+                    />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  stroke={METRIK_CHART_COLORS.border}
+                  vertical={false}
+                />
+                <XAxis
+                  dataKey="year"
+                  tick={METRIK_CHART_AXIS_TICK}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  tick={METRIK_CHART_AXIS_TICK}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip contentStyle={METRIK_CHART_TOOLTIP_STYLE} />
+                <Area
+                  type="monotone"
+                  dataKey="autores"
+                  name="Autores"
+                  stroke={METRIK_CHART_COLORS.blue}
+                  fill="url(#metrikGradAuthors)"
+                  strokeWidth={2}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </MetrikSectionCard>
+
+        {/* Chart 5: Tipos de Libro por Año */}
+        <MetrikSectionCard
+          eyebrow="Mix Anual"
+          title="Tipos de Libro por Año"
+          description="Composición anual entre libros completos, compilatorios, memorias y cartillas."
+        >
+          <div className="h-60 sm:h-72 w-full min-w-0">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+              <BarChart
+                data={stats.yearlyData}
+                margin={{ top: 8, right: 16, bottom: 4, left: 0 }}
+              >
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  stroke={METRIK_CHART_COLORS.border}
+                  vertical={false}
+                />
+                <XAxis
+                  dataKey="year"
+                  tick={METRIK_CHART_AXIS_TICK}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  tick={METRIK_CHART_AXIS_TICK}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip contentStyle={METRIK_CHART_TOOLTIP_STYLE} />
+                <Legend
+                  iconType="circle"
+                  iconSize={8}
+                  formatter={renderLegendLabel}
+                />
+                <Bar
+                  dataKey="completo"
+                  name="Completo"
+                  stackId="a"
+                  fill={METRIK_CHART_COLORS.teal}
+                />
+                <Bar
+                  dataKey="compilatorio"
+                  name="Compilatorio"
+                  stackId="a"
+                  fill={METRIK_CHART_COLORS.blue}
+                />
+                <Bar
+                  dataKey="memorias"
+                  name="Memorias"
+                  stackId="a"
+                  fill={METRIK_CHART_COLORS.amber}
+                />
+                <Bar
+                  dataKey="cartilla"
+                  name="Cartilla"
+                  stackId="a"
+                  fill={METRIK_CHART_COLORS.coral}
+                  radius={[4, 4, 0, 0]}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </MetrikSectionCard>
+
+        {/* Chart 6: Formato de Publicación */}
+        <MetrikSectionCard
+          eyebrow="Soporte Editorial"
+          title="Formato de Publicación"
+          description="Proporción entre ediciones digitales, impresas y mixtas."
+        >
+          {stats.formatData.length === 0 ? (
+            <EmptyState
+              icon={<BarChart3 aria-hidden="true" />}
+              title="Sin formatos registrados"
+              description="No existen obras publicadas en el rango seleccionado."
+            />
+          ) : (
+            <div className="h-60 sm:h-72 w-full min-w-0">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                <PieChart>
+                  <Pie
+                    data={stats.formatData}
+                    dataKey="value"
+                    nameKey="name"
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={50}
+                    outerRadius={86}
+                    paddingAngle={3}
+                    strokeWidth={0}
+                  >
+                    {stats.formatData.map((entry, idx) => (
+                      <Cell
+                        key={entry.key}
+                        fill={
+                          FORMAT_COLORS[entry.key] ||
+                          METRIK_CHART_COLORS.categorical[
+                            idx % METRIK_CHART_COLORS.categorical.length
+                          ]
+                        }
+                      />
+                    ))}
+                  </Pie>
+                  <Tooltip contentStyle={METRIK_CHART_TOOLTIP_STYLE} />
+                  <Legend
+                    iconType="circle"
+                    iconSize={8}
+                    formatter={renderLegendLabel}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </MetrikSectionCard>
+
+        {/* Chart 7: Tipo Minciencias */}
+        <MetrikSectionCard
+          eyebrow="Modelo de Medición"
+          title="Clasificación Tipo Minciencias"
+          description="Obras agrupadas por macro-categoría de reconocimiento."
+        >
+          {stats.mincData.length === 0 ? (
+            <EmptyState
+              icon={<BarChart3 aria-hidden="true" />}
+              title="Sin clasificación Minciencias en el período"
+              description="Las obras de este rango aún no registran tipología Minciencias."
+            />
+          ) : (
+            <div className="h-60 sm:h-72 w-full min-w-0">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                <BarChart
+                  data={stats.mincData}
+                  layout="vertical"
+                  margin={{ top: 6, right: 16, bottom: 6, left: 4 }}
+                >
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke={METRIK_CHART_COLORS.border}
+                    horizontal={false}
+                  />
+                  <XAxis
+                    type="number"
+                    tick={METRIK_CHART_AXIS_TICK}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    type="category"
+                    dataKey="name"
+                    tick={METRIK_CHART_AXIS_TICK}
+                    width={104}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip contentStyle={METRIK_CHART_TOOLTIP_STYLE} />
+                  <Bar
+                    dataKey="value"
+                    name="Libros"
+                    fill={METRIK_CHART_COLORS.teal}
+                    radius={[0, 4, 4, 0]}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </MetrikSectionCard>
+
+        {/* Chart 8: Subtipo Minciencias */}
+        <MetrikSectionCard
+          eyebrow="Subtipologías"
+          title="Top 10 Subtipos Minciencias"
+          description="Desglose específico por subtipo certificado del catálogo."
+        >
+          {stats.subtipoData.length === 0 ? (
+            <EmptyState
+              icon={<BarChart3 aria-hidden="true" />}
+              title="Sin subtipos registrados"
+              description="No hay subclasificaciones Minciencias en este rango de años."
+            />
+          ) : (
+            <div className="h-60 sm:h-72 w-full min-w-0">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                <BarChart
+                  data={stats.subtipoData}
+                  layout="vertical"
+                  margin={{ top: 6, right: 16, bottom: 6, left: 4 }}
+                >
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke={METRIK_CHART_COLORS.border}
+                    horizontal={false}
+                  />
+                  <XAxis
+                    type="number"
+                    tick={METRIK_CHART_AXIS_TICK}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    type="category"
+                    dataKey="name"
+                    tick={METRIK_CHART_AXIS_TICK}
+                    width={112}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip contentStyle={METRIK_CHART_TOOLTIP_STYLE} />
+                  <Bar
+                    dataKey="value"
+                    name="Libros"
+                    fill={METRIK_CHART_COLORS.blue}
+                    radius={[0, 4, 4, 0]}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </MetrikSectionCard>
+
+        {/* Additional Chart: Roles de Autoría when present */}
+        {stats.roleData.length > 0 ? (
+          <MetrikSectionCard
+            eyebrow="Créditos Editoriales"
+            title="Distribución de Roles de Autoría"
+            description="Participación por rol editorial (autor, compilador, coordinador, editor)."
+            className="lg:col-span-2"
+          >
+            <div className="h-60 sm:h-72 w-full min-w-0">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                <PieChart>
+                  <Pie
+                    data={stats.roleData}
+                    dataKey="value"
+                    nameKey="name"
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={48}
+                    outerRadius={84}
+                    paddingAngle={3}
+                    strokeWidth={0}
+                  >
+                    {stats.roleData.map((entry, idx) => (
+                      <Cell
+                        key={entry.name}
+                        fill={
+                          METRIK_CHART_COLORS.categorical[
+                            idx % METRIK_CHART_COLORS.categorical.length
+                          ]
+                        }
+                      />
+                    ))}
+                  </Pie>
+                  <Tooltip contentStyle={METRIK_CHART_TOOLTIP_STYLE} />
+                  <Legend
+                    iconType="circle"
+                    iconSize={8}
+                    formatter={renderLegendLabel}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+          </MetrikSectionCard>
+        ) : null}
+      </div>
     </div>
   );
 }

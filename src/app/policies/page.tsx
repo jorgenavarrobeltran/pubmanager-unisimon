@@ -1,9 +1,141 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
+import {
+  BookOpen,
+  Building2,
+  Calendar,
+  Download,
+  File,
+  FileCheck2,
+  FileSpreadsheet,
+  FileText,
+  FolderKanban,
+  Library,
+  Plus,
+  Trash2,
+  User,
+  type LucideIcon,
+} from 'lucide-react';
+import { FileDropzone } from '@juanarenas31/metrik-ui/forms';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
-import { FileText, Search, Plus, X, Download, Trash2, FileSpreadsheet, File, User } from 'lucide-react';
+import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardFooter,
+  EmptyState,
+  Input,
+  Label,
+  MetrikActiveFilterBar,
+  MetrikChipFilterBar,
+  MetrikErrorState,
+  MetrikKpiStrip,
+  MetrikLoadingState,
+  MetrikNativeShareButton,
+  MetrikPageHeader,
+  MetrikPageShell,
+  MetrikResponsiveSheet,
+  MetrikSearchInput,
+  MetrikSegmentedBar,
+  MetrikShareViewButton,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Textarea,
+  cn,
+  toast,
+  type MetrikBadgeTone,
+  type MetrikChipFilterItem,
+  type MetrikKpiItem,
+  type MetrikSegmentItem,
+  type MetrikSegmentTone,
+} from '@/components/ui/metrik-patterns';
+
+/* ─── Tipos y Constantes ─────────────────────────────────────────────────── */
+
+type PolicyCategoryKey =
+  | 'general'
+  | 'revistas'
+  | 'libros'
+  | 'administrativo'
+  | 'formatos';
+type CategoryFilterValue = 'all' | PolicyCategoryKey;
+type GroupFilterValue = 'all' | 'normativo' | 'editorial';
+
+const ALLOWED_CATEGORIES: readonly CategoryFilterValue[] = [
+  'all',
+  'general',
+  'revistas',
+  'libros',
+  'administrativo',
+  'formatos',
+];
+
+const ALLOWED_GROUPS: readonly GroupFilterValue[] = [
+  'all',
+  'normativo',
+  'editorial',
+];
+
+interface PolicyCategoryConfig {
+  value: PolicyCategoryKey;
+  label: string;
+  badgeTone: MetrikBadgeTone;
+  segmentTone: MetrikSegmentTone;
+  icon: LucideIcon;
+}
+
+const CATEGORIES: readonly PolicyCategoryConfig[] = [
+  {
+    value: 'general',
+    label: 'General',
+    badgeTone: 'primary',
+    segmentTone: 'primary',
+    icon: FileCheck2,
+  },
+  {
+    value: 'revistas',
+    label: 'Revistas',
+    badgeTone: 'info',
+    segmentTone: 'info',
+    icon: BookOpen,
+  },
+  {
+    value: 'libros',
+    label: 'Libros',
+    badgeTone: 'success',
+    segmentTone: 'success',
+    icon: Library,
+  },
+  {
+    value: 'administrativo',
+    label: 'Administrativo',
+    badgeTone: 'neutral',
+    segmentTone: 'neutral',
+    icon: Building2,
+  },
+  {
+    value: 'formatos',
+    label: 'Formatos / Plantillas',
+    badgeTone: 'warning',
+    segmentTone: 'warning',
+    icon: FolderKanban,
+  },
+];
 
 interface Policy {
   id: string;
@@ -18,62 +150,283 @@ interface Policy {
   updated_at: string;
 }
 
-interface UserProfile {
+interface UserProfileRow {
   id: string;
   full_name: string | null;
   email: string;
 }
 
-const CATEGORIES = [
-  { value: 'general', label: 'General' },
-  { value: 'revistas', label: 'Revistas' },
-  { value: 'libros', label: 'Libros' },
-  { value: 'administrativo', label: 'Administrativo' },
-  { value: 'formatos', label: 'Formatos / Plantillas' },
-];
+interface FileVisualMeta {
+  icon: LucideIcon;
+  containerClass: string;
+  extLabel: string;
+}
+
+function getFileVisualMeta(fileName: string): FileVisualMeta {
+  const ext = fileName.split('.').pop()?.toLowerCase() ?? '';
+  if (ext === 'pdf') {
+    return {
+      icon: FileText,
+      containerClass: 'bg-danger-soft text-danger border-danger/20',
+      extLabel: 'PDF',
+    };
+  }
+  if (ext === 'doc' || ext === 'docx') {
+    return {
+      icon: FileText,
+      containerClass: 'bg-info-soft text-info border-info/20',
+      extLabel: 'WORD',
+    };
+  }
+  if (ext === 'xls' || ext === 'xlsx') {
+    return {
+      icon: FileSpreadsheet,
+      containerClass: 'bg-success-soft text-success border-success/20',
+      extLabel: 'EXCEL',
+    };
+  }
+  return {
+    icon: File,
+    containerClass: 'bg-surface-muted text-fg-muted border-border',
+    extLabel: ext ? ext.toUpperCase() : 'ARCHIVO',
+  };
+}
+
+function getCategoryConfig(category: string): PolicyCategoryConfig {
+  return CATEGORIES.find((c) => c.value === category) ?? CATEGORIES[0];
+}
+
+/* ─── Componente Principal ───────────────────────────────────────────────── */
 
 export default function PoliciesPage() {
   const { profile, isReadOnly: checkReadOnly } = useAuth();
-  const [policies, setPolicies] = useState<Policy[]>([]);
-  const [users, setUsers] = useState<UserProfile[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [filterCategory, setFilterCategory] = useState('');
-
-  // Modal
-  const [showModal, setShowModal] = useState(false);
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [category, setCategory] = useState('general');
-  const [version, setVersion] = useState('');
-  const [file, setFile] = useState<File | null>(null);
-  const [saving, setSaving] = useState(false);
-
   const isReadOnly = checkReadOnly('policies');
 
-  const loadData = async () => {
-    setLoading(true);
-    const supabase = createClient();
-    
-    const [pRes, uRes] = await Promise.all([
-      supabase.from('policies').select('*').order('created_at', { ascending: false }),
-      supabase.from('user_profiles').select('id, full_name, email')
-    ]);
-    
-    setPolicies(pRes.data || []);
-    setUsers(uRes.data || []);
-    setLoading(false);
-  };
+  const [policies, setPolicies] = useState<Policy[]>([]);
+  const [users, setUsers] = useState<UserProfileRow[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  useEffect(() => {
-    loadData();
+  // Filtros sincronizados con URL
+  const [filterCategory, setFilterCategory] = useState<CategoryFilterValue>(() =>
+    readInitialUrlParam('categoria', 'all', ALLOWED_CATEGORIES),
+  );
+  const [groupFilter, setGroupFilter] = useState<GroupFilterValue>(() =>
+    readInitialUrlParam('grupo', 'all', ALLOWED_GROUPS),
+  );
+  const [search, setSearch] = useState<string>(() => readInitialUrlParam('q', ''));
+  const deferredSearch = useDeferredValue(search);
+
+  // Sheet Subir Documento
+  const [showModal, setShowModal] = useState<boolean>(false);
+  const [title, setTitle] = useState<string>('');
+  const [description, setDescription] = useState<string>('');
+  const [category, setCategory] = useState<PolicyCategoryKey>('general');
+  const [version, setVersion] = useState<string>('');
+  const [file, setFile] = useState<File | null>(null);
+  const [saving, setSaving] = useState<boolean>(false);
+
+  // AlertDialog Eliminar Documento
+  const [deleteTarget, setDeleteTarget] = useState<Policy | null>(null);
+  const [deleting, setDeleting] = useState<boolean>(false);
+
+  const syncPoliciesUrl = useCallback(
+    (next: {
+      categoria?: CategoryFilterValue;
+      grupo?: GroupFilterValue;
+      q?: string;
+    }) => {
+      syncParamsToUrl(
+        {
+          categoria: next.categoria ?? filterCategory,
+          grupo: next.grupo ?? groupFilter,
+          q: next.q ?? search,
+        },
+        {
+          categoria: 'all',
+          grupo: 'all',
+          q: '',
+        },
+      );
+    },
+    [filterCategory, groupFilter, search],
+  );
+
+  const loadData = useCallback(async () => {
+    setErrorMessage(null);
+    try {
+      const supabase = createClient();
+      const [pRes, uRes] = await Promise.all([
+        supabase
+          .from('policies')
+          .select('*')
+          .order('created_at', { ascending: false }),
+        supabase.from('user_profiles').select('id, full_name, email'),
+      ]);
+
+      if (pRes.error) throw pRes.error;
+      if (uRes.error) throw uRes.error;
+
+      setPolicies((pRes.data as Policy[] | null) ?? []);
+      setUsers((uRes.data as UserProfileRow[] | null) ?? []);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'No fue posible cargar el repositorio de políticas y lineamientos.';
+      setErrorMessage(msg);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files.length > 0) {
-      setFile(e.target.files[0]);
+  useEffect(() => {
+    const timerId = window.setTimeout(() => {
+      void loadData();
+    }, 0);
+    return () => window.clearTimeout(timerId);
+  }, [loadData]);
+
+  /* ─── Mapas y helpers O(1) ─────────────────────────────────────────────── */
+
+  const usersById = useMemo(() => {
+    const map = new Map<string, UserProfileRow>();
+    for (const u of users) {
+      map.set(u.id, u);
     }
+    return map;
+  }, [users]);
+
+  const getUploaderName = useCallback(
+    (id: string | null): string => {
+      if (!id) return 'Sistema';
+      const u = usersById.get(id);
+      return u?.full_name || u?.email || 'Desconocido';
+    },
+    [usersById],
+  );
+
+  /* ─── Filtrado y métricas en una sola pasada (js-combine-iterations) ───── */
+
+  const {
+    filteredPolicies,
+    chipCountsByCategory,
+    filteredCountsByCategory,
+    totalMatchingSearch,
+    generalCount,
+    editorialCount,
+    templatesCount,
+  } = useMemo(() => {
+    const q = deferredSearch.trim().toLowerCase();
+
+    const chipCounts: Record<PolicyCategoryKey, number> = {
+      general: 0,
+      revistas: 0,
+      libros: 0,
+      administrativo: 0,
+      formatos: 0,
+    };
+
+    const filteredCatCounts: Record<PolicyCategoryKey, number> = {
+      general: 0,
+      revistas: 0,
+      libros: 0,
+      administrativo: 0,
+      formatos: 0,
+    };
+
+    const result: Policy[] = [];
+    let searchTotal = 0;
+    let generalAndAdmin = 0;
+    let editorial = 0;
+    let templates = 0;
+
+    for (const p of policies) {
+      if (q) {
+        const matchesTitle = p.title.toLowerCase().includes(q);
+        const matchesDesc = (p.description ?? '').toLowerCase().includes(q);
+        const matchesFile = p.file_name.toLowerCase().includes(q);
+        if (!matchesTitle && !matchesDesc && !matchesFile) continue;
+      }
+
+      const catKey = (
+        ALLOWED_CATEGORIES.includes(p.category as CategoryFilterValue) &&
+        p.category !== 'all'
+          ? p.category
+          : 'general'
+      ) as PolicyCategoryKey;
+
+      chipCounts[catKey] += 1;
+      searchTotal += 1;
+
+      if (groupFilter === 'normativo') {
+        if (p.category !== 'general' && p.category !== 'administrativo') continue;
+      } else if (groupFilter === 'editorial') {
+        if (p.category !== 'revistas' && p.category !== 'libros') continue;
+      }
+
+      if (filterCategory !== 'all' && p.category !== filterCategory) continue;
+
+      result.push(p);
+      filteredCatCounts[catKey] += 1;
+
+      if (p.category === 'general' || p.category === 'administrativo') {
+        generalAndAdmin += 1;
+      } else if (p.category === 'revistas' || p.category === 'libros') {
+        editorial += 1;
+      } else if (p.category === 'formatos') {
+        templates += 1;
+      }
+    }
+
+    return {
+      filteredPolicies: result,
+      chipCountsByCategory: chipCounts,
+      filteredCountsByCategory: filteredCatCounts,
+      totalMatchingSearch: searchTotal,
+      generalCount: generalAndAdmin,
+      editorialCount: editorial,
+      templatesCount: templates,
+    };
+  }, [policies, deferredSearch, filterCategory, groupFilter]);
+
+  /* ─── Handlers de filtros ──────────────────────────────────────────────── */
+
+  const handleCategoryChange = useCallback(
+    (next: CategoryFilterValue) => {
+      setFilterCategory(next);
+      setGroupFilter('all');
+      syncPoliciesUrl({ categoria: next, grupo: 'all' });
+    },
+    [syncPoliciesUrl],
+  );
+
+  const handleToggleGroup = useCallback(
+    (target: GroupFilterValue) => {
+      const next: GroupFilterValue = groupFilter === target ? 'all' : target;
+      setGroupFilter(next);
+      setFilterCategory('all');
+      syncPoliciesUrl({ categoria: 'all', grupo: next });
+    },
+    [groupFilter, syncPoliciesUrl],
+  );
+
+  const handleSearchChange = (next: string) => {
+    setSearch(next);
+    syncPoliciesUrl({ q: next });
   };
+
+  const resetFilters = useCallback(() => {
+    setFilterCategory('all');
+    setGroupFilter('all');
+    setSearch('');
+    syncPoliciesUrl({ categoria: 'all', grupo: 'all', q: '' });
+  }, [syncPoliciesUrl]);
+
+  const hasPolicyFilters =
+    filterCategory !== 'all' || groupFilter !== 'all' || search.trim().length > 0;
+
+  /* ─── Subida y borrado en Supabase Storage + DB ────────────────────────── */
 
   const openNew = () => {
     setTitle('');
@@ -90,7 +443,6 @@ export default function PoliciesPage() {
     const supabase = createClient();
 
     try {
-      // 1. Upload file
       const fileExt = file.name.split('.').pop();
       const fileName = `${Math.random().toString(36).substring(2, 15)}_${Date.now()}.${fileExt}`;
       const filePath = `policies/${fileName}`;
@@ -101,12 +453,10 @@ export default function PoliciesPage() {
 
       if (uploadError) throw uploadError;
 
-      // 2. Get public URL
       const { data: publicUrlData } = supabase.storage
         .from('policies_files')
         .getPublicUrl(filePath);
 
-      // 3. Save to DB
       const { error: dbError } = await supabase.from('policies').insert({
         title: title.trim(),
         description: description.trim() || null,
@@ -114,402 +464,537 @@ export default function PoliciesPage() {
         file_url: publicUrlData.publicUrl,
         file_name: file.name,
         version: version.trim() || null,
-        uploaded_by: profile?.id
+        uploaded_by: profile?.id ?? null,
       });
 
       if (dbError) throw dbError;
 
       setShowModal(false);
-      loadData();
-    } catch (err: any) {
-      alert('Error al guardar: ' + err.message);
+      toast.success('Documento oficial publicado correctamente.');
+      await loadData();
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : 'No fue posible subir el documento.';
+      toast.error(`Error al guardar: ${msg}`);
     } finally {
       setSaving(false);
     }
   };
 
-  const handleDelete = async (policy: Policy) => {
-    if (!confirm(`¿Eliminar permanentemente "${policy.title}"?`)) return;
-    
+  const confirmDeletePolicy = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     const supabase = createClient();
-    
-    // Attempt to delete file from storage (extract path from URL)
+
     try {
-      const pathMatch = policy.file_url.match(/policies_files\/(.*)$/);
-      if (pathMatch && pathMatch[1]) {
-        await supabase.storage.from('policies_files').remove([pathMatch[1]]);
+      try {
+        const pathMatch = deleteTarget.file_url.match(/policies_files\/(.*)$/);
+        if (pathMatch && pathMatch[1]) {
+          await supabase.storage.from('policies_files').remove([pathMatch[1]]);
+        }
+      } catch {
+        // Continúa eliminando el registro en base de datos si el archivo ya no existía en bucket
       }
-    } catch (e) {
-      console.error('Error deleting file', e);
+
+      const { error } = await supabase
+        .from('policies')
+        .delete()
+        .eq('id', deleteTarget.id);
+
+      if (error) throw error;
+
+      setDeleteTarget(null);
+      toast.success('Documento eliminado del repositorio.');
+      await loadData();
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : 'No fue posible eliminar el documento.';
+      toast.error(msg);
+    } finally {
+      setDeleting(false);
     }
-
-    // Delete from DB
-    await supabase.from('policies').delete().eq('id', policy.id);
-    loadData();
   };
 
-  const getFileIcon = (fileName: string) => {
-    const ext = fileName.split('.').pop()?.toLowerCase();
-    if (ext === 'pdf') return <FileText size={24} color="#E53935" />;
-    if (['doc', 'docx'].includes(ext || '')) return <FileText size={24} color="#1E88E5" />;
-    if (['xls', 'xlsx'].includes(ext || '')) return <FileSpreadsheet size={24} color="#43A047" />;
-    return <File size={24} color="var(--gray-500)" />;
-  };
+  /* ─── Configuración de KPIs, Barra Segmentada y Chips ──────────────────── */
 
-  const getUploaderName = (id: string | null) => {
-    if (!id) return 'Sistema';
-    const u = users.find(u => u.id === id);
-    return u?.full_name || u?.email || 'Desconocido';
-  };
-
-  const filteredPolicies = policies.filter(p => {
-    if (filterCategory && p.category !== filterCategory) return false;
-    if (search && !p.title.toLowerCase().includes(search.toLowerCase()) && 
-        !(p.description || '').toLowerCase().includes(search.toLowerCase())) return false;
-    return true;
-  });
-
-  if (loading) return (
-    <div className="page-container" style={{ display: 'flex', justifyContent: 'center', padding: '100px' }}>
-      <div className="spinner" />
-    </div>
+  const kpiItems = useMemo<MetrikKpiItem[]>(
+    () => [
+      {
+        id: 'total',
+        label: hasPolicyFilters ? 'Documentos Filtrados' : 'Documentos Oficiales',
+        value: filteredPolicies.length.toLocaleString('es-CO'),
+        hint: hasPolicyFilters
+          ? `de ${policies.length} verificados en repositorio`
+          : 'Repositorio institucional activo',
+        icon: <FileText aria-hidden="true" />,
+        active: !hasPolicyFilters,
+        onClick: () => {
+          setFilterCategory('all');
+          setGroupFilter('all');
+          syncPoliciesUrl({ categoria: 'all', grupo: 'all' });
+        },
+      },
+      {
+        id: 'normativos',
+        label: 'Políticas Generales',
+        value: generalCount.toLocaleString('es-CO'),
+        hint: 'Comité Editorial y gestión administrativa',
+        badge: { text: 'Normativo', tone: 'primary' },
+        active: groupFilter === 'normativo',
+        onClick: () => handleToggleGroup('normativo'),
+      },
+      {
+        id: 'editoriales',
+        label: 'Libros y Revistas',
+        value: editorialCount.toLocaleString('es-CO'),
+        hint: 'Guías específicas Sello y OJS',
+        badge: { text: 'Editorial', tone: 'info' },
+        active: groupFilter === 'editorial',
+        onClick: () => handleToggleGroup('editorial'),
+      },
+      {
+        id: 'formatos',
+        label: 'Formatos y Plantillas',
+        value: templatesCount.toLocaleString('es-CO'),
+        hint: 'Descarga inmediata autorizada',
+        badge: { text: 'Plantillas', tone: 'warning' },
+        active: filterCategory === 'formatos' && groupFilter === 'all',
+        onClick: () =>
+          handleCategoryChange(filterCategory === 'formatos' ? 'all' : 'formatos'),
+      },
+    ],
+    [
+      hasPolicyFilters,
+      filteredPolicies.length,
+      policies.length,
+      generalCount,
+      editorialCount,
+      templatesCount,
+      groupFilter,
+      filterCategory,
+      syncPoliciesUrl,
+      handleToggleGroup,
+      handleCategoryChange,
+    ],
   );
 
-  const generalCount = filteredPolicies.filter(p => p.category === 'general' || p.category === 'administrativo').length;
-  const editorialCount = filteredPolicies.filter(p => p.category === 'revistas' || p.category === 'libros').length;
-  const templatesCount = filteredPolicies.filter(p => p.category === 'formatos').length;
-  const hasPolicyFilters = Boolean(filterCategory || search.trim());
+  const categorySegments = useMemo<MetrikSegmentItem[]>(
+    () =>
+      CATEGORIES.map((c) => ({
+        id: c.value,
+        label: c.label,
+        value: filteredCountsByCategory[c.value],
+        tone: c.segmentTone,
+        detail: `${filteredCountsByCategory[c.value]}`,
+      })),
+    [filteredCountsByCategory],
+  );
+
+  const categoryChipItems = useMemo<MetrikChipFilterItem<CategoryFilterValue>[]>(
+    () => [
+      { value: 'all', label: 'Todos', count: totalMatchingSearch },
+      ...CATEGORIES.map((c) => {
+        const Icon = c.icon;
+        return {
+          value: c.value as CategoryFilterValue,
+          label: c.label,
+          count: chipCountsByCategory[c.value],
+          icon: <Icon aria-hidden="true" />,
+        };
+      }),
+    ],
+    [totalMatchingSearch, chipCountsByCategory],
+  );
+
+  const activeFilterParts = useMemo(() => {
+    const parts: string[] = [];
+    if (groupFilter === 'normativo') {
+      parts.push('Agrupación: Políticas Generales y Administrativo');
+    } else if (groupFilter === 'editorial') {
+      parts.push('Agrupación: Libros y Revistas');
+    }
+    if (filterCategory !== 'all') {
+      parts.push(`Categoría: ${getCategoryConfig(filterCategory).label}`);
+    }
+    if (search.trim()) {
+      parts.push(`Búsqueda: "${search.trim()}"`);
+    }
+    return parts;
+  }, [groupFilter, filterCategory, search]);
+
+  const shareSummary = `Repositorio de Políticas y Lineamientos Unisimón: ${filteredPolicies.length} documentos disponibles (${generalCount} normativos, ${editorialCount} guías editoriales, ${templatesCount} formatos).`;
+
+  if (loading && policies.length === 0) {
+    return (
+      <MetrikPageShell>
+        <MetrikLoadingState kpiCount={4} rows={4} />
+      </MetrikPageShell>
+    );
+  }
 
   return (
-    <div className="page-container">
-      {/* ─── BANNER HERO INSTITUCIONAL ESMERALDA UNISIMÓN ─── */}
-      <div
-        style={{
-          background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
-          borderRadius: '20px',
-          padding: '28px 32px',
-          color: 'white',
-          marginBottom: '22px',
-          boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '24px',
-          position: 'relative',
-          overflow: 'hidden',
-        }}
-      >
-        <div style={{ position: 'absolute', right: '-35px', top: '-40px', opacity: 0.09, pointerEvents: 'none' }}>
-          <FileText size={265} />
-        </div>
-
-        <div style={{ zIndex: 1, maxWidth: '650px' }}>
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              background: 'rgba(255,255,255,0.16)',
-              backdropFilter: 'blur(8px)',
-              padding: '5px 14px',
-              borderRadius: '30px',
-              fontSize: '11.5px',
-              fontWeight: 700,
-              letterSpacing: '0.5px',
-              marginBottom: '12px',
-              border: '1px solid rgba(255,255,255,0.26)',
-            }}
-          >
-            <FileText size={14} /> GOBERNANZA EDITORIAL Y NORMATIVIDAD · SELLO Y REVISTAS
-          </div>
-          <h1 style={{ fontSize: '29px', fontWeight: 800, margin: '0 0 8px 0', lineHeight: 1.2, letterSpacing: '-0.4px' }}>
-            Políticas, Lineamientos y Documentos Oficiales
-          </h1>
-          <p style={{ fontSize: '13.5px', color: 'rgba(255,255,255,0.9)', margin: 0, lineHeight: 1.55 }}>
-            Repositorio normativo central del Departamento de Publicaciones: políticas editoriales, reglamento del Comité Editorial, lineamientos vigentes de apoyo a la publicación y formatos institucionales.
-          </p>
-        </div>
-
-        {/* Tarjeta Gobernanza */}
-        <div
-          style={{
-            zIndex: 1,
-            background: 'rgba(255, 255, 255, 0.14)',
-            backdropFilter: 'blur(12px)',
-            border: '1px solid rgba(255, 255, 255, 0.28)',
-            borderRadius: '16px',
-            padding: '16px 20px',
-            minWidth: '300px',
-          }}
-        >
-          <div style={{ fontSize: '10.5px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.8px', color: '#A7F3D0', marginBottom: '6px' }}>
-            MARCO NORMATIVO VIGENTE
-          </div>
-          <div style={{ fontSize: '15px', fontWeight: 800, color: '#FFFFFF' }}>
-            Comité y Sello Editorial Unisimón
-          </div>
-          <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.85)', marginTop: '3px' }}>
-            Lineamiento de Publicación 2026 activo
-          </div>
-          <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.75)', marginTop: '8px', paddingTop: '8px', borderTop: '1px solid rgba(255,255,255,0.18)' }}>
-            {policies.length} documentos verificados en nube
-          </div>
-        </div>
-      </div>
-
-      {/* ─── PESTAÑAS SEGMENTADAS POR CATEGORÍA + SUBIR DOCUMENTO ─── */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '14px', marginBottom: '18px' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', background: 'var(--gray-100)', padding: '4px', borderRadius: '12px', gap: '4px' }}>
-          {[
-            { value: '', label: `Todos (${policies.length})` },
-            ...CATEGORIES.map(c => ({
-              value: c.value,
-              label: `${c.label} (${policies.filter(p => p.category === c.value).length})`,
-            })),
-          ].map((tab) => {
-            const active = filterCategory === tab.value;
-            return (
-              <button
-                key={tab.value || 'all'}
+    <MetrikPageShell>
+      <MetrikPageHeader
+        eyebrow="GOBERNANZA EDITORIAL Y NORMATIVIDAD"
+        badgeText="Comité y Sello Editorial"
+        badgeTone="primary"
+        title="Políticas, Lineamientos y Documentos Oficiales"
+        description="Repositorio normativo central del Departamento de Publicaciones: políticas editoriales, reglamento del Comité Editorial, lineamientos vigentes de apoyo a la publicación y formatos institucionales."
+        actions={
+          <>
+            <MetrikShareViewButton
+              title="Políticas y Lineamientos — PubManager Unisimón"
+              summaryText={shareSummary}
+            />
+            {!isReadOnly ? (
+              <Button
                 type="button"
-                onClick={() => setFilterCategory(tab.value)}
-                style={{
-                  padding: '8.5px 14px',
-                  borderRadius: '9px',
-                  border: 'none',
-                  cursor: 'pointer',
-                  fontSize: '13px',
-                  fontWeight: active ? 700 : 600,
-                  background: active ? 'white' : 'transparent',
-                  color: active ? '#09843B' : 'var(--gray-600)',
-                  boxShadow: active ? '0 2px 8px rgba(0,0,0,0.08)' : 'none',
-                  transition: 'all 0.15s ease',
-                }}
+                variant="primary"
+                size="sm"
+                leftIcon={<Plus aria-hidden="true" />}
+                onClick={openNew}
               >
-                {tab.label}
-              </button>
+                Subir Documento
+              </Button>
+            ) : null}
+          </>
+        }
+      />
+
+      {errorMessage ? (
+        <MetrikErrorState message={errorMessage} onRetry={() => void loadData()} />
+      ) : null}
+
+      <MetrikKpiStrip columns={4} items={kpiItems} />
+
+      {/* Distribución por categoría + filtros rápidos + buscador */}
+      <Card className="w-full max-w-full min-w-0 rounded-xl">
+        <CardContent className="p-4 sm:px-5 sm:py-4 space-y-4">
+          {filteredPolicies.length > 0 ? (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+                  Composición documental por categoría
+                </span>
+                <span className="font-mono text-xs tabular-nums text-fg-muted">
+                  {filteredPolicies.length} documentos activos
+                </span>
+              </div>
+              <MetrikSegmentedBar
+                segments={categorySegments}
+                ariaLabel="Distribución de documentos oficiales por categoría"
+              />
+            </div>
+          ) : null}
+
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+            <MetrikChipFilterBar
+              items={categoryChipItems}
+              value={groupFilter === 'all' ? filterCategory : 'all'}
+              onChange={handleCategoryChange}
+              ariaLabel="Filtrar documentos por categoría"
+              className="flex-1"
+            />
+            <MetrikSearchInput
+              value={search}
+              onChange={handleSearchChange}
+              placeholder="Buscar documento o lineamiento..."
+              ariaLabel="Buscar documento o lineamiento oficial"
+              className="w-full lg:w-80 shrink-0"
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      <MetrikActiveFilterBar
+        visible={hasPolicyFilters}
+        summary={
+          <span>
+            Mostrando <strong className="tabular-nums">{filteredPolicies.length}</strong> de{' '}
+            <strong className="tabular-nums">{policies.length}</strong> documentos ·{' '}
+            {activeFilterParts.join(' · ')}
+          </span>
+        }
+        onReset={resetFilters}
+      />
+
+      {/* Grilla de tarjetas documentales */}
+      {filteredPolicies.length === 0 ? (
+        <Card className="w-full max-w-full min-w-0 rounded-xl">
+          <CardContent className="py-8">
+            <EmptyState
+              icon={<FileText aria-hidden="true" />}
+              title="No se encontraron documentos oficiales"
+              description={
+                hasPolicyFilters
+                  ? 'Ningún documento coincide con la categoría o el término buscado.'
+                  : 'Aún no se han cargado políticas o formatos en el repositorio institucional.'
+              }
+              action={
+                hasPolicyFilters ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={resetFilters}
+                  >
+                    Restablecer filtros
+                  </Button>
+                ) : !isReadOnly ? (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    leftIcon={<Plus aria-hidden="true" />}
+                    onClick={openNew}
+                  >
+                    Subir Documento
+                  </Button>
+                ) : undefined
+              }
+            />
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 w-full max-w-full min-w-0">
+          {filteredPolicies.map((policy) => {
+            const fileMeta = getFileVisualMeta(policy.file_name);
+            const FileIcon = fileMeta.icon;
+            const catCfg = getCategoryConfig(policy.category);
+
+            return (
+              <Card
+                key={policy.id}
+                className="flex flex-col justify-between min-w-0 rounded-xl border border-border bg-surface transition-colors duration-fast hover:border-border-strong overflow-hidden"
+              >
+                <CardContent className="p-4 sm:p-5 space-y-3 flex-1">
+                  <div className="flex items-start gap-3.5 min-w-0">
+                    <div
+                      className={cn(
+                        'size-11 rounded-xl border flex items-center justify-center shrink-0',
+                        fileMeta.containerClass,
+                      )}
+                    >
+                      <FileIcon className="size-5" aria-hidden="true" />
+                    </div>
+
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone={catCfg.badgeTone} size="sm">
+                          {catCfg.label}
+                        </Badge>
+                        {policy.version ? (
+                          <Badge tone="neutral" size="sm" className="font-mono tabular-nums">
+                            Versión {policy.version}
+                          </Badge>
+                        ) : null}
+                        <span className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle ml-auto">
+                          {fileMeta.extLabel}
+                        </span>
+                      </div>
+
+                      <h2 className="font-display text-base font-semibold text-fg leading-snug break-words">
+                        {policy.title}
+                      </h2>
+                    </div>
+                  </div>
+
+                  {policy.description ? (
+                    <p className="text-xs sm:text-sm text-fg-muted leading-relaxed line-clamp-2 break-words">
+                      {policy.description}
+                    </p>
+                  ) : null}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-fg-subtle">
+                    <span className="inline-flex items-center gap-1.5 min-w-0">
+                      <User className="size-3.5 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{getUploaderName(policy.uploaded_by)}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 font-mono text-[11px] tabular-nums shrink-0">
+                      <Calendar className="size-3 shrink-0" aria-hidden="true" />
+                      <span>
+                        {new Date(policy.created_at).toLocaleDateString('es-CO')}
+                      </span>
+                    </span>
+                  </div>
+                </CardContent>
+
+                <CardFooter className="border-t border-border bg-surface-muted/40 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                  <Button
+                    asChild
+                    variant="outline"
+                    size="sm"
+                    leftIcon={<Download aria-hidden="true" />}
+                  >
+                    <a
+                      href={policy.file_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Descargar
+                    </a>
+                  </Button>
+
+                  <div className="flex items-center gap-1">
+                    <MetrikNativeShareButton
+                      title={policy.title}
+                      text={`${policy.title}${policy.version ? ` (Versión ${policy.version})` : ''} — ${catCfg.label} · Repositorio Oficial PubManager Unisimón.`}
+                      url={policy.file_url}
+                      variant="ghost"
+                      size="sm"
+                      label="Compartir"
+                    />
+                    {!isReadOnly ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Eliminar ${policy.title}`}
+                        onClick={() => setDeleteTarget(policy)}
+                        className="size-8 text-danger hover:bg-danger-soft hover:text-danger"
+                      >
+                        <Trash2 aria-hidden="true" />
+                      </Button>
+                    ) : null}
+                  </div>
+                </CardFooter>
+              </Card>
             );
           })}
         </div>
+      )}
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          <div className="search-bar" style={{ minWidth: '240px' }}>
-            <Search size={16} className="search-icon" />
-            <input
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder="Buscar documento o lineamiento..."
+      {/* ─── SHEET RESPONSIVE: SUBIR DOCUMENTO OFICIAL ─── */}
+      <MetrikResponsiveSheet
+        open={showModal}
+        onOpenChange={setShowModal}
+        eyebrow="REPOSITORIO INSTITUCIONAL"
+        title="Subir documento oficial"
+        description="Publica lineamientos, reglamentos o plantillas verificadas para consulta y descarga."
+        desktopClassName="sm:max-w-lg"
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 w-full">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setShowModal(false)}
+              disabled={saving}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              loading={saving}
+              disabled={saving || !title.trim() || !file}
+              onClick={() => void handleSave()}
+            >
+              Guardar Documento
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="policy-title" required>
+              Título del documento
+            </Label>
+            <Input
+              id="policy-title"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Ej. Lineamiento de Apoyo a la Publicación"
             />
           </div>
-          {!isReadOnly && (
-            <button
-              type="button"
-              onClick={openNew}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '9px 15px',
-                borderRadius: '10px',
-                border: 'none',
-                background: '#09843B',
-                color: 'white',
-                fontSize: '13px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                boxShadow: '0 4px 12px rgba(9,132,59,0.22)',
-              }}
-            >
-              <Plus size={16} /> Subir Documento
-            </button>
-          )}
-        </div>
-      </div>
 
-      {/* ─── FRANJA EJECUTIVA DE 4 KPIs NORMATIVOS ─── */}
-      <div
-        style={{
-          background: 'white',
-          borderRadius: '18px',
-          border: '1px solid var(--gray-200)',
-          padding: '20px 24px',
-          marginBottom: '20px',
-          boxShadow: '0 4px 20px rgba(0,0,0,0.035)',
+          <div className="space-y-1.5">
+            <Label htmlFor="policy-description">Descripción</Label>
+            <Textarea
+              id="policy-description"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              rows={3}
+              placeholder="Alcance normativo, comité emisor o resumen del formato..."
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="policy-category">Categoría</Label>
+              <Select
+                value={category}
+                onValueChange={(v) => setCategory(v as PolicyCategoryKey)}
+              >
+                <SelectTrigger id="policy-category">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="z-toast">
+                  {CATEGORIES.map((c) => (
+                    <SelectItem key={c.value} value={c.value}>
+                      {c.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="policy-version">Versión (opcional)</Label>
+              <Input
+                id="policy-version"
+                value={version}
+                onChange={(e) => setVersion(e.target.value)}
+                placeholder="Ej. 2026, v1.2"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label required>Archivo oficial (PDF, Word, Excel)</Label>
+            <FileDropzone
+              value={file ? [file] : []}
+              onFilesChange={(files) => setFile(files[0] ?? null)}
+              accept=".pdf,.doc,.docx,.xls,.xlsx"
+              multiple={false}
+              disabled={saving}
+              hint="Formatos admitidos: PDF, Word (.doc, .docx) o Excel (.xls, .xlsx)"
+            />
+          </div>
+        </div>
+      </MetrikResponsiveSheet>
+
+      {/* ─── ALERT DIALOG: CONFIRMACIÓN DE BORRADO ─── */}
+      <AlertDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setDeleteTarget(null);
         }}
       >
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}>
-          <div style={{ padding: '14px 16px', background: '#F8FAFC', borderRadius: '12px', borderLeft: '4px solid #0F172A' }}>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-              {hasPolicyFilters ? 'Documentos Filtrados' : 'Documentos Oficiales'}
-            </div>
-            <div style={{ fontSize: '26px', fontWeight: 900, color: '#0F172A', marginTop: '4px', lineHeight: 1.1 }}>
-              {filteredPolicies.length}
-            </div>
-            <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '5px', fontWeight: 600 }}>
-              {hasPolicyFilters ? `de ${policies.length} en repositorio` : 'Repositorio institucional activo'}
-            </div>
-          </div>
-
-          <div style={{ padding: '14px 16px', background: '#F0FDF4', borderRadius: '12px', borderLeft: '4px solid #09843B' }}>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: '#166534', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-              Políticas Generales
-            </div>
-            <div style={{ fontSize: '26px', fontWeight: 900, color: '#09843B', marginTop: '4px', lineHeight: 1.1 }}>
-              {generalCount}
-            </div>
-            <div style={{ fontSize: '11.5px', color: '#166534', marginTop: '5px', fontWeight: 600 }}>
-              Comité Editorial y lineamientos
-            </div>
-          </div>
-
-          <div style={{ padding: '14px 16px', background: '#ECFEFF', borderRadius: '12px', borderLeft: '4px solid #0891B2' }}>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: '#0E7490', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-              Libros y Revistas
-            </div>
-            <div style={{ fontSize: '26px', fontWeight: 900, color: '#0E7490', marginTop: '4px', lineHeight: 1.1 }}>
-              {editorialCount}
-            </div>
-            <div style={{ fontSize: '11.5px', color: '#155E75', marginTop: '5px', fontWeight: 600 }}>
-              Guías específicas Sello y OJS
-            </div>
-          </div>
-
-          <div style={{ padding: '14px 16px', background: '#EEF2FF', borderRadius: '12px', borderLeft: '4px solid #4F46E5' }}>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: '#3730A3', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-              Formatos y Plantillas
-            </div>
-            <div style={{ fontSize: '26px', fontWeight: 900, color: '#4338CA', marginTop: '4px', lineHeight: 1.1 }}>
-              {templatesCount}
-            </div>
-            <div style={{ fontSize: '11.5px', color: '#4338CA', marginTop: '5px', fontWeight: 600 }}>
-              Descarga inmediata autorizada
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div>
-      {/* Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(285px, 1fr))', gap: '18px' }}>
-        {filteredPolicies.map(p => (
-          <div
-            key={p.id}
-            className="card"
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              padding: '0',
-              overflow: 'hidden',
-              borderRadius: '16px',
-              border: '1px solid var(--gray-200)',
-              boxShadow: '0 4px 16px rgba(0,0,0,0.03)',
-            }}
-          >
-            <div style={{ padding: '20px', display: 'flex', gap: '15px', flex: 1 }}>
-              <div style={{ 
-                width: '48px', height: '48px', borderRadius: '12px', 
-                background: '#ECFDF5', border: '1px solid #A7F3D0',
-                display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 
-              }}>
-                {getFileIcon(p.file_name)}
-              </div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <h4 style={{ margin: '0 0 5px', fontSize: '14.5px', fontWeight: 800, color: '#0F172A' }}>
-                  {p.title}
-                </h4>
-                {p.version && (
-                  <span style={{ display: 'inline-block', fontSize: '11px', fontWeight: 700, padding: '2px 8px', background: '#ECFDF5', color: '#065F46', borderRadius: '999px', marginBottom: '6px' }}>
-                    Versión {p.version}
-                  </span>
-                )}
-                {p.description && (
-                  <p style={{ margin: 0, fontSize: '12px', color: '#64748B', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                    {p.description}
-                  </p>
-                )}
-              </div>
-            </div>
-            
-            <div style={{ padding: '12px 20px', background: '#F8FAFC', borderTop: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div style={{ fontSize: '11.5px', color: '#475569', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}>
-                <User size={13} color="#09843B" /> {getUploaderName(p.uploaded_by)}
-              </div>
-              <div style={{ display: 'flex', gap: '4px' }}>
-                <a 
-                  href={p.file_url} 
-                  target="_blank" 
-                  rel="noopener noreferrer"
-                  className="btn btn-ghost btn-icon" 
-                  title="Descargar/Ver"
-                >
-                  <Download size={15} color="#09843B" />
-                </a>
-                {!isReadOnly && (
-                  <button className="btn btn-ghost btn-icon" title="Eliminar" onClick={() => handleDelete(p)}>
-                    <Trash2 size={15} color="#E53935" />
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        ))}
-        {filteredPolicies.length === 0 && (
-          <div style={{ gridColumn: '1 / -1', padding: '60px 20px', textAlign: 'center', color: 'var(--gray-500)', background: 'white', borderRadius: '16px', border: '1px solid var(--gray-200)' }}>
-            No se encontraron documentos.
-          </div>
-        )}
-      </div>
-
-      {/* Modal */}
-      {showModal && (
-        <div className="modal-overlay" onClick={() => setShowModal(false)}>
-          <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: '500px' }}>
-            <div className="modal-header">
-              <h3>Subir Documento</h3>
-              <button className="btn btn-ghost btn-icon" onClick={() => setShowModal(false)}><X size={18} /></button>
-            </div>
-            <div className="modal-body">
-              <div className="form-group">
-                <label>Título *</label>
-                <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Ej. Lineamiento de Publicación" />
-              </div>
-              <div className="form-group">
-                <label>Descripción</label>
-                <textarea value={description} onChange={e => setDescription(e.target.value)} rows={2} placeholder="Breve descripción del documento..." />
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                <div className="form-group">
-                  <label>Categoría</label>
-                  <select value={category} onChange={e => setCategory(e.target.value)}>
-                    {CATEGORIES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label>Versión (Opcional)</label>
-                  <input value={version} onChange={e => setVersion(e.target.value)} placeholder="Ej. 2026, v1.2" />
-                </div>
-              </div>
-              <div className="form-group">
-                <label>Archivo * (PDF, Word, Excel)</label>
-                <input 
-                  type="file" 
-                  accept=".pdf,.doc,.docx,.xls,.xlsx" 
-                  onChange={handleFileChange} 
-                  style={{ border: '1px dashed var(--gray-300)', padding: '16px', borderRadius: 'var(--radius-md)', width: '100%', background: 'var(--gray-50)' }}
-                />
-              </div>
-            </div>
-            <div className="modal-footer">
-              <button className="btn btn-ghost" onClick={() => setShowModal(false)}>Cancelar</button>
-              <button className="btn btn-primary" onClick={handleSave} disabled={saving || !title.trim() || !file}>
-                {saving ? 'Subiendo...' : 'Guardar Documento'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-      </div>
-    </div>
+        <AlertDialogContent className="w-[92vw] max-w-md z-toast">
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Eliminar documento oficial?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Se eliminará permanentemente{' '}
+              <strong className="text-fg">{deleteTarget?.title}</strong> del
+              repositorio normativo y del almacenamiento en nube. Esta acción no se
+              puede deshacer.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deleting}
+              onClick={(e) => {
+                e.preventDefault();
+                void confirmDeletePolicy();
+              }}
+              className="bg-danger text-white hover:bg-coral-700"
+            >
+              {deleting ? 'Eliminando...' : 'Eliminar documento'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </MetrikPageShell>
   );
 }

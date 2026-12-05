@@ -1,40 +1,247 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
-  ShieldCheck,
-  Globe,
-  Download,
-  Copy,
-  Check,
-  Users,
-  FileText,
-  Package,
-  Award,
-  Plus,
-  RefreshCw,
-  CheckCircle2,
   AlertTriangle,
+  Award,
+  BookOpen,
+  Check,
+  CheckCircle2,
+  Copy,
+  Download,
   ExternalLink,
+  FileText,
+  Globe,
+  Package,
+  Plus,
+  ShieldCheck,
+  Wallet,
 } from 'lucide-react';
+import type {
+  BookMetadataHealthResult,
+  MincienciasBookShield,
+} from '@/lib/booksOmpSimehEngine';
+import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  Checkbox,
+  EmptyState,
+  Input,
+  Label,
+  type MetrikBadgeTone,
+  MetrikErrorState,
+  MetrikKpiStrip,
+  type MetrikKpiItem,
+  MetrikScrollableTabsList,
+  MetrikSectionCard,
+  MetrikSegmentedBar,
+  Progress,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Skeleton,
+  Tabs,
+  TabsContent,
+  TabsTrigger,
+  Textarea,
+  toast,
+} from '@/components/ui/metrik-patterns';
 
-interface BookOmpWorkspaceProps {
+export interface BookOmpWorkspaceProps {
   bookId: string;
   canEdit: boolean;
   onBookUpdated?: () => void;
 }
 
-const fmtCOP = (n: number) =>
-  new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(n || 0);
+type WorkspaceTab =
+  | 'omp_meta'
+  | 'peers_minciencias'
+  | 'stages_docs'
+  | 'erp_kardex';
 
-export default function BookOmpWorkspace({ bookId, canEdit, onBookUpdated }: BookOmpWorkspaceProps) {
-  const [data, setData] = useState<any>(null);
+interface WorkspaceBookRecord {
+  id: string;
+  title?: string | null;
+  year_published?: number | null;
+  isbn_digital?: string | null;
+  isbn_print?: string | null;
+  synopsis_es?: string | null;
+  synopsis_en?: string | null;
+  notes?: string | null;
+  keywords_es?: string | null;
+  collection_series?: string | null;
+  thema?: string | null;
+  license_cc?: string | null;
+  deposit_number?: string | null;
+  editorial_committee_act?: string | null;
+  compilatio_pct?: number | null;
+  print_run?: number | null;
+  retail_price_cop?: number | null;
+  project_name?: string | null;
+  research_group_code?: string | null;
+  in_doab?: boolean | null;
+  in_scopus_books?: boolean | null;
+  final_cost?: number | null;
+  estimated_cost?: number | null;
+}
+
+interface PeerReviewRow {
+  id: string;
+  reviewer_name: string;
+  reviewer_institution: string | null;
+  reviewer_degree: string | null;
+  reviewer_orcid: string | null;
+  reviewer_country: string | null;
+  result: string;
+  sent_date: string | null;
+  response_date: string | null;
+  document_url: string | null;
+  comments?: string | null;
+}
+
+interface StageEntryRow {
+  id: string;
+  stage_name: string;
+  status?: string | null;
+  responsible_person?: string | null;
+  started_at?: string | null;
+  completed_at?: string | null;
+  notes?: string | null;
+}
+
+interface DocumentRow {
+  id: string;
+  document_type: string;
+  file_name: string;
+  file_url?: string | null;
+  notes?: string | null;
+}
+
+interface QuoteRow {
+  id: string;
+  cost_category: string;
+  supplier_name?: string | null;
+  amount: number;
+  purchase_order_ref?: string | null;
+  notes?: string | null;
+}
+
+interface InventoryMovementRow {
+  id: string;
+  movement_date: string;
+  movement_type: string;
+  direction: 'entrada' | 'salida' | string;
+  quantity: number;
+  recipient_or_event?: string | null;
+  notes?: string | null;
+}
+
+interface DatawaveOrderRow {
+  poNumber?: string | number;
+  supplierName?: string;
+  totalAmount?: number;
+}
+
+interface WorkspaceResponse {
+  book: WorkspaceBookRecord;
+  metadataHealth: BookMetadataHealthResult;
+  mincienciasShield: MincienciasBookShield;
+  citations: {
+    apa7: string;
+    ieee: string;
+    vancouver: string;
+    bibtex: string;
+  };
+  stages: StageEntryRow[];
+  peerReviews: PeerReviewRow[];
+  documents: DocumentRow[];
+  quotes: QuoteRow[];
+  inventory: {
+    basePrintRun: number;
+    entriesExtra: number;
+    exitsTotal: number;
+    currentStock: number;
+    movements: InventoryMovementRow[];
+  };
+  linkedDatawaveOrders?: DatawaveOrderRow[];
+}
+
+const fmtCOP = (n: number) =>
+  new Intl.NumberFormat('es-CO', {
+    style: 'currency',
+    currency: 'COP',
+    maximumFractionDigits: 0,
+  }).format(n || 0);
+
+const STAGE_LABELS: Record<string, string> = {
+  recepcion: '1. Recepción y Revisión Similitud Compilatio',
+  evaluacion_pares: '2. Evaluación Doble Ciego por Pares Externos',
+  correccion_estilo: '3. Corrección de Estilo',
+  diagramacion: '4. Diseño de Cubierta y Diagramación',
+  tramite_isbn: '5. Trámite ISBN, Catalogación y DOI Crossref',
+  publicado: '6. Publicación en Bonga, DOAB y Distribución',
+};
+
+const DOC_TYPE_LABELS: Record<string, string> = {
+  manuscrito_original: 'Manuscrito Original Postulado',
+  reporte_compilatio: 'Informe Similitud Compilatio (≤20%)',
+  cesion_derechos: 'Carta de Cesión Patrimonial y Aval Grupo',
+  correccion_estilo: 'Versión con Corrección de Estilo',
+  galerada_pdf: 'Galerada Final PDF (Acceso Abierto)',
+  galerada_epub: 'Galerada Digital ePub / HTML',
+};
+
+const MOVEMENT_TYPE_LABELS: Record<string, string> = {
+  deposito_legal_bn: 'Salida: Depósito Legal (Biblioteca Nacional)',
+  biblioteca_unisimon: 'Salida: Sistema Bibliotecas Unisimón',
+  entrega_autores: 'Salida: Ejemplares Reglamentarios Autores',
+  feria_filsai: 'Salida: Feria FILSAI San Andrés',
+  feria_filbo: 'Salida: Feria Internacional del Libro FILBo',
+  canje_academico: 'Salida: Canje Interbibliotecario / Cortesía',
+  tiraje_inicial: 'Entrada: Recepción Tiraje Impreso',
+  reimpresion: 'Entrada: Reimpresión Bajo Demanda (POD)',
+};
+
+function getPeerResultBadge(result: string): {
+  label: string;
+  tone: MetrikBadgeTone;
+} {
+  if (result === 'aprobado') {
+    return { label: 'Aprobado', tone: 'success' };
+  }
+  if (result === 'aprobado_con_ajustes') {
+    return { label: 'Aprobado con ajustes', tone: 'info' };
+  }
+  if (result === 'rechazado') {
+    return { label: 'No aprobado', tone: 'danger' };
+  }
+  return {
+    label: result,
+    tone: result.startsWith('aprobado') ? 'success' : 'warning',
+  };
+}
+
+export default function BookOmpWorkspace({
+  bookId,
+  canEdit,
+  onBookUpdated,
+}: BookOmpWorkspaceProps) {
+  const [data, setData] = useState<WorkspaceResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<'omp_meta' | 'peers_minciencias' | 'stages_docs' | 'erp_kardex'>('omp_meta');
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [tab, setTab] = useState<WorkspaceTab>('omp_meta');
   const [saving, setSaving] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
 
   // OMP Metadata form state
   const [metaForm, setMetaForm] = useState({
@@ -56,7 +263,7 @@ export default function BookOmpWorkspace({ bookId, canEdit, onBookUpdated }: Boo
   });
 
   // Peer review form
-  const [peerForm, setPeerForm] = useState({
+  const [peerForm, setPeerForm] = useState(() => ({
     reviewerName: '',
     reviewerInstitution: '',
     reviewerDegree: 'Doctorado (PhD)',
@@ -67,7 +274,7 @@ export default function BookOmpWorkspace({ bookId, canEdit, onBookUpdated }: Boo
     responseDate: new Date().toISOString().slice(0, 10),
     documentUrl: '',
     comments: '',
-  });
+  }));
 
   // Stage & document forms
   const [stageForm, setStageForm] = useState({
@@ -98,16 +305,26 @@ export default function BookOmpWorkspace({ bookId, canEdit, onBookUpdated }: Boo
     notes: '',
   });
 
-  const loadWorkspace = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/books-20?mode=book-detail&bookId=${encodeURIComponent(bookId)}`, {
-        cache: 'no-store',
-      });
-      if (res.ok) {
-        const json = await res.json();
+  const fetchWorkspaceData = useCallback(
+    async (isCancelled?: () => boolean) => {
+      try {
+        const res = await fetch(
+          `/api/books-20?mode=book-detail&bookId=${encodeURIComponent(bookId)}`,
+          { cache: 'no-store' },
+        );
+        if (isCancelled?.()) return;
+        if (!res.ok) {
+          setLoadError(
+            'No fue posible obtener el expediente OMP / SIMEH de esta obra.',
+          );
+          setLoading(false);
+          return;
+        }
+        const json = (await res.json()) as WorkspaceResponse;
+        if (isCancelled?.()) return;
         setData(json);
-        const b = json.book || {};
+        setLoadError(null);
+        const b = json.book || ({} as WorkspaceBookRecord);
         setMetaForm({
           synopsis_es: b.synopsis_es || b.notes || '',
           synopsis_en: b.synopsis_en || '',
@@ -117,30 +334,54 @@ export default function BookOmpWorkspace({ bookId, canEdit, onBookUpdated }: Boo
           license_cc: b.license_cc || 'CC BY-NC-ND 4.0',
           deposit_number: b.deposit_number || '',
           editorial_committee_act: b.editorial_committee_act || '',
-          compilatio_pct: b.compilatio_pct != null ? String(b.compilatio_pct) : '',
+          compilatio_pct:
+            b.compilatio_pct != null ? String(b.compilatio_pct) : '',
           print_run: b.print_run != null ? String(b.print_run) : '',
-          retail_price_cop: b.retail_price_cop != null ? String(b.retail_price_cop) : '',
+          retail_price_cop:
+            b.retail_price_cop != null ? String(b.retail_price_cop) : '',
           project_name: b.project_name || '',
           research_group_code: b.research_group_code || '',
           in_doab: Boolean(b.in_doab),
           in_scopus_books: Boolean(b.in_scopus_books),
         });
+      } catch {
+        if (!isCancelled?.()) {
+          setLoadError(
+            'Error de red al consultar el motor OMP / SIMEH (ONIX 3.0).',
+          );
+        }
+      } finally {
+        if (!isCancelled?.()) {
+          setLoading(false);
+        }
       }
-    } finally {
-      setLoading(false);
-    }
-  }, [bookId]);
+    },
+    [bookId],
+  );
 
+  // Deferred initial load (strictly avoids synchronous setState inside useEffect)
   useEffect(() => {
-    loadWorkspace();
-  }, [loadWorkspace]);
+    let cancelled = false;
+    const timerId = window.setTimeout(() => {
+      void fetchWorkspaceData(() => cancelled);
+    }, 0);
 
-  const notify = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 3500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timerId);
+    };
+  }, [fetchWorkspaceData]);
+
+  const handleRetryWorkspace = () => {
+    setLoading(true);
+    setLoadError(null);
+    void fetchWorkspaceData();
   };
 
-  const postAction = async (payload: Record<string, any>, successMsg: string) => {
+  const postAction = async (
+    payload: Record<string, unknown>,
+    successMsg: string,
+  ) => {
     setSaving(true);
     try {
       const res = await fetch('/api/books-20', {
@@ -149,11 +390,15 @@ export default function BookOmpWorkspace({ bookId, canEdit, onBookUpdated }: Boo
         body: JSON.stringify({ bookId, ...payload }),
       });
       if (res.ok) {
-        notify(successMsg);
-        await loadWorkspace();
+        toast.success(successMsg);
+        await fetchWorkspaceData();
         onBookUpdated?.();
         return true;
       }
+      toast.error('No se pudo guardar la operación en el expediente OMP.');
+      return false;
+    } catch {
+      toast.error('Error de conexión al guardar en el expediente OMP.');
       return false;
     } finally {
       setSaving(false);
@@ -161,633 +406,1508 @@ export default function BookOmpWorkspace({ bookId, canEdit, onBookUpdated }: Boo
   };
 
   const copyText = (key: string, val: string) => {
-    navigator.clipboard.writeText(val);
+    void navigator.clipboard.writeText(val);
     setCopiedKey(key);
-    setTimeout(() => setCopiedKey(null), 2000);
+    toast.success('Citación copiada al portapapeles.');
+    window.setTimeout(() => setCopiedKey(null), 2000);
   };
+
+  const peerColumns = useMemo<ColumnDef<PeerReviewRow>[]>(
+    () => [
+      {
+        id: 'evaluador',
+        header: 'Par Evaluador',
+        accessorFn: (pr) => pr.reviewer_name,
+        cell: ({ row }) => (
+          <span className="font-semibold text-fg">
+            {row.original.reviewer_name}
+          </span>
+        ),
+      },
+      {
+        id: 'institucion',
+        header: 'Institución / País',
+        accessorFn: (pr) =>
+          `${pr.reviewer_institution || ''} ${pr.reviewer_country || 'Colombia'}`,
+        cell: ({ row }) => (
+          <span className="text-fg-muted">
+            {row.original.reviewer_institution || 'Externa'} (
+            {row.original.reviewer_country || 'Colombia'})
+          </span>
+        ),
+      },
+      {
+        id: 'formacion',
+        header: 'Formación / ORCID',
+        accessorFn: (pr) =>
+          `${pr.reviewer_degree || 'PhD'} ${pr.reviewer_orcid || ''}`,
+        cell: ({ row }) => (
+          <div className="space-y-0.5">
+            <div className="text-fg">{row.original.reviewer_degree || 'PhD'}</div>
+            {row.original.reviewer_orcid ? (
+              <div className="font-mono text-xs text-fg-subtle tabular-nums">
+                ORCID: {row.original.reviewer_orcid}
+              </div>
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        id: 'fechas',
+        header: 'Envío → Concepto',
+        accessorFn: (pr) => pr.response_date || pr.sent_date || '',
+        cell: ({ row }) => (
+          <span className="font-mono text-xs text-fg-muted tabular-nums">
+            {row.original.sent_date || '—'} → {row.original.response_date || '—'}
+          </span>
+        ),
+      },
+      {
+        id: 'dictamen',
+        header: 'Dictamen',
+        accessorFn: (pr) => pr.result,
+        cell: ({ row }) => {
+          const badge = getPeerResultBadge(row.original.result);
+          return (
+            <Badge tone={badge.tone} size="sm" dot>
+              {badge.label}
+            </Badge>
+          );
+        },
+      },
+      {
+        id: 'soporte',
+        header: 'Soporte',
+        enableSorting: false,
+        accessorFn: (pr) => pr.document_url || '',
+        cell: ({ row }) =>
+          row.original.document_url ? (
+            <a
+              href={row.original.document_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-info hover:underline"
+            >
+              <span>Ver PDF</span>
+              <ExternalLink className="size-3.5" aria-hidden="true" />
+            </a>
+          ) : (
+            <span className="text-xs text-fg-subtle">—</span>
+          ),
+      },
+    ],
+    [],
+  );
+
+  const quoteColumns = useMemo<ColumnDef<QuoteRow>[]>(
+    () => [
+      {
+        id: 'rubro',
+        header: 'Rubro',
+        accessorFn: (q) => q.cost_category,
+        cell: ({ row }) => (
+          <span className="font-semibold text-fg">
+            {row.original.cost_category}
+          </span>
+        ),
+      },
+      {
+        id: 'proveedor_oc',
+        header: 'Proveedor / OC',
+        accessorFn: (q) =>
+          `${q.supplier_name || ''} ${q.purchase_order_ref || ''}`,
+        cell: ({ row }) => (
+          <div className="space-y-0.5">
+            <div className="text-fg">
+              {row.original.supplier_name || 'Proveedor editorial'}
+            </div>
+            {row.original.purchase_order_ref ? (
+              <div className="font-mono text-xs text-fg-subtle tabular-nums">
+                OC {row.original.purchase_order_ref}
+              </div>
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        id: 'valor_cop',
+        header: 'Valor (COP)',
+        accessorFn: (q) => Number(q.amount || 0),
+        cell: ({ row }) => (
+          <div className="sm:text-right font-mono font-semibold text-fg tabular-nums sm:whitespace-nowrap">
+            {fmtCOP(Number(row.original.amount || 0))}
+          </div>
+        ),
+      },
+    ],
+    [],
+  );
+
+  const movementColumns = useMemo<ColumnDef<InventoryMovementRow>[]>(
+    () => [
+      {
+        id: 'fecha',
+        header: 'Fecha',
+        accessorFn: (m) => m.movement_date || '',
+        cell: ({ row }) => (
+          <span className="font-mono text-xs text-fg-muted tabular-nums sm:whitespace-nowrap">
+            {row.original.movement_date || '—'}
+          </span>
+        ),
+      },
+      {
+        id: 'destino',
+        header: 'Destino / Evento',
+        accessorFn: (m) =>
+          `${m.movement_type} ${m.recipient_or_event || ''}`,
+        cell: ({ row }) => (
+          <div className="space-y-0.5">
+            <div className="font-semibold text-fg">
+              {MOVEMENT_TYPE_LABELS[row.original.movement_type] ||
+                row.original.movement_type}
+            </div>
+            {row.original.recipient_or_event ? (
+              <div className="text-xs text-fg-muted">
+                {row.original.recipient_or_event}
+              </div>
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        id: 'cantidad',
+        header: 'Cantidad',
+        accessorFn: (m) =>
+          (m.direction === 'entrada' ? 1 : -1) * Number(m.quantity || 0),
+        cell: ({ row }) => {
+          const isEntry = row.original.direction === 'entrada';
+          return (
+            <div className="sm:text-right">
+              <Badge tone={isEntry ? 'success' : 'warning'} size="sm">
+                <span className="font-mono tabular-nums">
+                  {isEntry
+                    ? `+${row.original.quantity}`
+                    : `-${row.original.quantity}`}
+                </span>
+              </Badge>
+            </div>
+          );
+        },
+      },
+    ],
+    [],
+  );
 
   if (loading) {
     return (
-      <div className="card" style={{ padding: '24px', marginTop: '20px', textAlign: 'center', color: '#64748B' }}>
-        <RefreshCw size={20} color="#09843B" style={{ margin: '0 auto 6px' }} />
-        Cargando expediente avanzado OMP + SIMEH (ONIX 3.0 / Crossref) + ERP Editorial...
-      </div>
+      <Card
+        role="status"
+        aria-busy="true"
+        className="w-full max-w-full min-w-0 rounded-xl"
+      >
+        <CardHeader className="px-4 pt-4 pb-3 sm:px-5 sm:pt-5 sm:pb-4 border-b border-border space-y-2">
+          <Skeleton className="h-3 w-48 sm:w-64" />
+          <Skeleton className="h-5 w-64 sm:w-96" />
+        </CardHeader>
+        <CardContent className="px-4 py-4 sm:px-5 space-y-3">
+          <div className="flex flex-wrap gap-2">
+            <Skeleton className="h-8 w-36" />
+            <Skeleton className="h-8 w-40" />
+            <Skeleton className="h-8 w-36" />
+          </div>
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-24 w-full" />
+        </CardContent>
+      </Card>
     );
   }
 
-  if (!data) return null;
+  if (loadError || !data) {
+    return (
+      <MetrikErrorState
+        title="Expediente OMP / SIMEH no disponible"
+        message={
+          loadError ||
+          'No se encontraron datos extendidos OMP para este registro.'
+        }
+        onRetry={handleRetryWorkspace}
+      />
+    );
+  }
 
   const health = data.metadataHealth;
   const shield = data.mincienciasShield;
   const inv = data.inventory;
   const book = data.book;
 
+  const healthTone: MetrikBadgeTone =
+    health.score >= 82 ? 'success' : health.score >= 55 ? 'warning' : 'danger';
+  const progressTone: 'success' | 'warning' | 'danger' =
+    health.score >= 82 ? 'success' : health.score >= 55 ? 'warning' : 'danger';
+
+  const kardexKpis: MetrikKpiItem[] = [
+    {
+      id: 'tiraje_entradas',
+      label: 'Tiraje + Entradas',
+      value: `${inv.basePrintRun + inv.entriesExtra} ej.`,
+      hint: `Tiraje base: ${inv.basePrintRun} ej.`,
+      icon: <BookOpen />,
+    },
+    {
+      id: 'entregas_ferias',
+      label: 'Entregas y Ferias',
+      value: `${inv.exitsTotal} ej.`,
+      hint: 'Depósito legal, autores y stands',
+      icon: <Package />,
+    },
+    {
+      id: 'saldo_bodega',
+      label: 'Saldo en Bodega',
+      value: `${inv.currentStock} ej.`,
+      hint: 'Disponibles para distribución',
+      badge: {
+        text: inv.currentStock > 0 ? 'Disponible' : 'Agotado',
+        tone: inv.currentStock > 0 ? 'success' : 'neutral',
+      },
+      icon: <ShieldCheck />,
+    },
+  ];
+
+  const totalEnteredUnits = inv.basePrintRun + inv.entriesExtra;
+
   return (
-    <div className="card" style={{ padding: '22px 24px', marginTop: '20px', borderTop: '4px solid #09843B' }}>
-      {/* Cabecera Ejecutiva: Salud ONIX + Blindaje Minciencias + Descargas XML en 1 Clic */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '14px', flexWrap: 'wrap', marginBottom: '16px' }}>
-        <div>
-          <span style={{ fontSize: '10.5px', fontWeight: 800, color: '#09843B', textTransform: 'uppercase', letterSpacing: '0.6px' }}>
-            Libros 2.0 · Estándar PKP OMP + SIMEH (ONIX 3.0 / Crossref) + ERP Editorial Universitario
-          </span>
-          <h3 style={{ margin: '3px 0 0', fontSize: '18px', fontWeight: 900, color: '#0F172A' }}>
-            Expediente Integral de Metadatos, Evaluación por Pares, Producción y Distribución
-          </h3>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '8px' }}>
-            <span style={{
-              padding: '4px 10px', borderRadius: '999px', fontSize: '11.5px', fontWeight: 800,
-              background: health.score >= 82 ? '#DCFCE7' : health.score >= 55 ? '#FEF3C7' : '#FEE2E2',
-              color: health.score >= 82 ? '#15803D' : health.score >= 55 ? '#B45309' : '#B91C1C',
-            }}>
-              🌐 Salud Metadatos SIMEH: {health.score}/100
+    <MetrikSectionCard
+      eyebrow="Libros 2.0 · Estándar PKP OMP + SIMEH (ONIX 3.0 / Crossref) + ERP Editorial"
+      title="Expediente Integral de Metadatos, Evaluación por Pares, Producción y Distribución"
+      description={
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <Badge tone={healthTone} size="sm" dot>
+            <span className="tabular-nums">
+              Salud Metadatos SIMEH: {health.score}/100
             </span>
-            <span style={{
-              padding: '4px 10px', borderRadius: '999px', fontSize: '11.5px', fontWeight: 800,
-              background: shield.readyForMinciencias ? '#DCFCE7' : '#EFF6FF',
-              color: shield.readyForMinciencias ? '#15803D' : '#1D4ED8',
-            }}>
-              🛡️ Blindaje Minciencias: {shield.completedPillars}/{shield.totalPillars} pilares
+          </Badge>
+          <Badge
+            tone={shield.readyForMinciencias ? 'success' : 'info'}
+            size="sm"
+            dot
+          >
+            <span className="tabular-nums">
+              Blindaje Minciencias: {shield.completedPillars}/
+              {shield.totalPillars} pilares
             </span>
-            {health.doabReady && (
-              <span style={{ padding: '4px 10px', borderRadius: '999px', fontSize: '11.5px', fontWeight: 800, background: '#F0FDFA', color: '#0F766E' }}>
-                ✓ Apto DOAB Open Access
+          </Badge>
+          {health.doabReady ? (
+            <Badge tone="primary" size="sm">
+              Apto DOAB Open Access
+            </Badge>
+          ) : null}
+          {health.crossrefReady ? (
+            <Badge tone="neutral" size="sm">
+              Crossref Ready
+            </Badge>
+          ) : null}
+        </div>
+      }
+      actions={
+        <>
+          <Button type="button" variant="outline" size="sm" asChild>
+            <a
+              href={`/api/books-20?mode=export-onix&bookId=${encodeURIComponent(bookId)}`}
+            >
+              <Download className="size-3.5" aria-hidden="true" />
+              <span>Exportar ONIX 3.0 XML</span>
+            </a>
+          </Button>
+          <Button type="button" variant="outline" size="sm" asChild>
+            <a
+              href={`/api/books-20?mode=export-crossref&bookId=${encodeURIComponent(bookId)}`}
+            >
+              <Download className="size-3.5" aria-hidden="true" />
+              <span>Crossref XML (Libro + Cap.)</span>
+            </a>
+          </Button>
+          <Button type="button" variant="secondary" size="sm" asChild>
+            <Link
+              href={`/solicitar-certificado?origin=interno&title=${encodeURIComponent(book.title || '')}&year=${encodeURIComponent(String(book.year_published || ''))}&isbn=${encodeURIComponent(book.isbn_digital || book.isbn_print || '')}`}
+            >
+              <Award className="size-3.5" aria-hidden="true" />
+              <span>Emitir Certificado Minciencias</span>
+            </Link>
+          </Button>
+        </>
+      }
+    >
+      <Tabs
+        value={tab}
+        onValueChange={(next) => setTab(next as WorkspaceTab)}
+        className="w-full min-w-0 space-y-5"
+      >
+        <MetrikScrollableTabsList>
+          <TabsTrigger value="omp_meta" className="gap-1.5">
+            <Globe className="size-4 shrink-0" aria-hidden="true" />
+            <span>Ficha OMP, ONIX 3.0 y Citaciones</span>
+          </TabsTrigger>
+          <TabsTrigger value="peers_minciencias" className="gap-1.5">
+            <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />
+            <span className="tabular-nums">
+              Pares Externos ({data.peerReviews.length}) y Minciencias
+            </span>
+          </TabsTrigger>
+          <TabsTrigger value="stages_docs" className="gap-1.5">
+            <FileText className="size-4 shrink-0" aria-hidden="true" />
+            <span className="tabular-nums">
+              Etapas y Galeradas ({data.documents.length})
+            </span>
+          </TabsTrigger>
+          <TabsTrigger value="erp_kardex" className="gap-1.5">
+            <Package className="size-4 shrink-0" aria-hidden="true" />
+            <span className="tabular-nums">
+              ERP: Costos y Kardex (Stock: {inv.currentStock})
+            </span>
+          </TabsTrigger>
+        </MetrikScrollableTabsList>
+
+        {/* ══════════════════════════════════════════════════════════════════ */}
+        {/* TAB 1: FICHA OMP, METADATOS ONIX 3.0 Y CITACIÓN AUTOMÁTICA        */}
+        {/* ══════════════════════════════════════════════════════════════════ */}
+        <TabsContent value="omp_meta" className="space-y-5 min-w-0">
+          {/* Salud ONIX compacta */}
+          <div className="rounded-xl border border-border bg-surface-muted/40 p-4 space-y-2.5 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-mono uppercase tracking-widest text-fg-subtle">
+                Índice de Completitud Internacional SIMEH / ONIX 3.0
               </span>
+              <span className="font-display font-bold text-sm text-fg tabular-nums">
+                {health.score} / 100 pts
+              </span>
+            </div>
+            <Progress value={health.score} tone={progressTone} />
+            {health.missingFields.length > 0 ? (
+              <p className="text-xs text-fg-muted">
+                Campos sugeridos para mejorar indexación internacional:{' '}
+                <span className="font-medium text-fg">
+                  {health.missingFields.join(' · ')}
+                </span>
+              </p>
+            ) : (
+              <p className="text-xs text-fg-muted">
+                Metadatos completos para distribución ONIX 3.0, DOAB y depósito Crossref.
+              </p>
             )}
           </div>
-        </div>
 
-        {/* Botonera XML Internacional + Certificado Minciencias */}
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          <a
-            href={`/api/books-20?mode=export-onix&bookId=${encodeURIComponent(bookId)}`}
-            style={{
-              display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 12px',
-              borderRadius: '9px', background: '#0F172A', color: 'white', fontSize: '12px', fontWeight: 800, textDecoration: 'none',
-            }}
-          >
-            <Download size={14} /> Exportar ONIX 3.0 XML
-          </a>
-          <a
-            href={`/api/books-20?mode=export-crossref&bookId=${encodeURIComponent(bookId)}`}
-            style={{
-              display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 12px',
-              borderRadius: '9px', background: '#1D4ED8', color: 'white', fontSize: '12px', fontWeight: 800, textDecoration: 'none',
-            }}
-          >
-            <Download size={14} /> Crossref XML (Libro + Cap.)
-          </a>
-          <Link
-            href={`/solicitar-certificado?origin=interno&title=${encodeURIComponent(book.title)}&year=${encodeURIComponent(String(book.year_published || ''))}&isbn=${encodeURIComponent(book.isbn_digital || book.isbn_print || '')}`}
-            style={{
-              display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 12px',
-              borderRadius: '9px', background: '#ECFDF5', border: '1px solid #86EFAC', color: '#065F46', fontSize: '12px', fontWeight: 800, textDecoration: 'none',
-            }}
-          >
-            <Award size={14} /> Emitir Certificado Minciencias
-          </Link>
-        </div>
-      </div>
-
-      {toast && (
-        <div style={{ marginBottom: '14px', padding: '10px 14px', borderRadius: '10px', background: '#ECFDF5', border: '1px solid #A7F3D0', color: '#065F46', fontSize: '12.5px', fontWeight: 700 }}>
-          ✅ {toast}
-        </div>
-      )}
-
-      {/* Pestañas OMP + SIMEH + Minciencias + ERP */}
-      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', borderBottom: '2px solid #E2E8F0', paddingBottom: '10px', marginBottom: '18px' }}>
-        {[
-          { id: 'omp_meta' as const, label: '🌐 Ficha OMP, ONIX 3.0 & Citaciones', Icon: Globe },
-          { id: 'peers_minciencias' as const, label: `🛡️ Pares Externos (${data.peerReviews.length}) & Minciencias`, Icon: ShieldCheck },
-          { id: 'stages_docs' as const, label: `📄 Etapas & Galeradas (${data.documents.length})`, Icon: FileText },
-          { id: 'erp_kardex' as const, label: `🏭 ERP: Costos y Kardex Ferias (Stock: ${inv.currentStock})`, Icon: Package },
-        ].map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id)}
-            style={{
-              display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px',
-              borderRadius: '9px', border: 'none', cursor: 'pointer', fontSize: '12.5px', fontWeight: 800,
-              background: tab === t.id ? '#09843B' : '#F1F5F9',
-              color: tab === t.id ? 'white' : '#334155',
-            }}
-          >
-            <t.Icon size={14} /> {t.label}
-          </button>
-        ))}
-      </div>
-
-      {/* ==================================================================== */}
-      {/* TAB 1: FICHA OMP, METADATOS ONIX 3.0 Y CITACIÓN AUTOMÁTICA           */}
-      {/* ==================================================================== */}
-      {tab === 'omp_meta' && (
-        <div style={{ display: 'grid', gap: '18px' }}>
           {/* Citación académica instantánea en 4 estilos */}
-          <div style={{ padding: '14px 16px', borderRadius: '12px', background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
-            <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#0F172A', marginBottom: '10px' }}>
-              📚 Citación Bibliográfica Instantánea (Estilo Catálogo PKP OMP)
+          <div className="rounded-xl border border-border bg-surface p-4 space-y-3 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="font-display text-sm font-semibold text-fg">
+                Citación Bibliográfica Instantánea (Catálogo PKP OMP)
+              </h4>
+              <Badge tone="neutral" size="sm">
+                4 formatos
+              </Badge>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '10px' }}>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 min-w-0">
               {[
-                { key: 'apa7', label: 'APA 7.ª Edición', val: data.citations.apa7 },
-                { key: 'ieee', label: 'IEEE', val: data.citations.ieee },
-                { key: 'vancouver', label: 'Vancouver', val: data.citations.vancouver },
-                { key: 'bibtex', label: 'BibTeX (.bib)', val: data.citations.bibtex },
-              ].map((c) => (
-                <div key={c.key} style={{ padding: '10px 12px', borderRadius: '8px', background: 'white', border: '1px solid #E2E8F0', fontSize: '11.5px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                    <strong style={{ color: '#1E293B' }}>{c.label}</strong>
-                    <button
-                      type="button"
-                      onClick={() => copyText(c.key, c.val)}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 8px', borderRadius: '6px', border: '1px solid #CBD5E1', background: '#F8FAFC', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}
+                {
+                  key: 'apa7',
+                  label: 'APA 7.ª Edición',
+                  val: data.citations.apa7,
+                  mono: false,
+                },
+                {
+                  key: 'ieee',
+                  label: 'IEEE',
+                  val: data.citations.ieee,
+                  mono: false,
+                },
+                {
+                  key: 'vancouver',
+                  label: 'Vancouver',
+                  val: data.citations.vancouver,
+                  mono: false,
+                },
+                {
+                  key: 'bibtex',
+                  label: 'BibTeX (.bib)',
+                  val: data.citations.bibtex,
+                  mono: true,
+                },
+              ].map((c) => {
+                const isCopied = copiedKey === c.key;
+                return (
+                  <div
+                    key={c.key}
+                    className="rounded-lg border border-border bg-bg/70 p-3 space-y-2 min-w-0"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] uppercase tracking-wider font-semibold text-fg">
+                        {c.label}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        leftIcon={
+                          isCopied ? (
+                            <Check className="text-success" aria-hidden="true" />
+                          ) : (
+                            <Copy aria-hidden="true" />
+                          )
+                        }
+                        onClick={() => copyText(c.key, c.val)}
+                      >
+                        {isCopied ? 'Copiada' : 'Copiar'}
+                      </Button>
+                    </div>
+                    <div
+                      className={
+                        c.mono
+                          ? 'font-mono text-[11px] text-fg-muted whitespace-pre-wrap break-words'
+                          : 'text-xs text-fg-muted break-words leading-relaxed'
+                      }
                     >
-                      {copiedKey === c.key ? <Check size={12} color="#09843B" /> : <Copy size={12} />}
-                      {copiedKey === c.key ? 'Copiada' : 'Copiar'}
-                    </button>
+                      {c.val}
+                    </div>
                   </div>
-                  <div style={{ color: '#475569', whiteSpace: c.key === 'bibtex' ? 'pre-wrap' : 'normal', fontFamily: c.key === 'bibtex' ? 'monospace' : 'inherit', fontSize: c.key === 'bibtex' ? '10.5px' : '11.5px' }}>
-                    {c.val}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
           {/* Formulario de Metadatos Internacionales ONIX 3.0 / DOAB */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px' }}>
-            <div>
-              <label style={{ fontSize: '11.5px', fontWeight: 800, color: '#334155' }}>Colección / Serie Editorial (OMP)</label>
-              <input className="form-input" value={metaForm.collection_series} disabled={!canEdit} onChange={(e) => setMetaForm({ ...metaForm, collection_series: e.target.value })} placeholder="Ej. Colección Ciencias Sociales y Jurídicas" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 min-w-0">
+            <div className="space-y-1.5 min-w-0">
+              <Label htmlFor="omp-collection-series">
+                Colección / Serie Editorial (OMP)
+              </Label>
+              <Input
+                id="omp-collection-series"
+                value={metaForm.collection_series}
+                disabled={!canEdit || saving}
+                onChange={(e) =>
+                  setMetaForm({ ...metaForm, collection_series: e.target.value })
+                }
+                placeholder="Ej. Colección Ciencias Sociales y Jurídicas"
+              />
             </div>
-            <div>
-              <label style={{ fontSize: '11.5px', fontWeight: 800, color: '#334155' }}>Código Temático Internacional Thema (ONIX)</label>
-              <input className="form-input" value={metaForm.thema} disabled={!canEdit} onChange={(e) => setMetaForm({ ...metaForm, thema: e.target.value })} placeholder="Ej. JBF, LAQ, MK, KJM" />
+
+            <div className="space-y-1.5 min-w-0">
+              <Label htmlFor="omp-thema">
+                Código Temático Thema (ONIX)
+              </Label>
+              <Input
+                id="omp-thema"
+                value={metaForm.thema}
+                disabled={!canEdit || saving}
+                onChange={(e) =>
+                  setMetaForm({ ...metaForm, thema: e.target.value })
+                }
+                placeholder="Ej. JBF, LAQ, MK, KJM"
+                className="font-mono"
+              />
             </div>
-            <div>
-              <label style={{ fontSize: '11.5px', fontWeight: 800, color: '#334155' }}>Licencia Acceso Abierto (DOAB / Crossref)</label>
-              <select className="form-input" value={metaForm.license_cc} disabled={!canEdit} onChange={(e) => setMetaForm({ ...metaForm, license_cc: e.target.value })}>
-                <option value="CC BY-NC-ND 4.0">CC BY-NC-ND 4.0 (Institucional Estándar)</option>
-                <option value="CC BY-NC-SA 4.0">CC BY-NC-SA 4.0</option>
-                <option value="CC BY 4.0">CC BY 4.0 ( Ciencia Abierta Plena)</option>
-                <option value="Todos los derechos reservados">Todos los derechos reservados (Comercial)</option>
-              </select>
+
+            <div className="space-y-1.5 min-w-0">
+              <Label htmlFor="omp-license-cc">
+                Licencia Acceso Abierto (DOAB / Crossref)
+              </Label>
+              <Select
+                value={metaForm.license_cc}
+                onValueChange={(val) =>
+                  setMetaForm({ ...metaForm, license_cc: val })
+                }
+                disabled={!canEdit || saving}
+              >
+                <SelectTrigger id="omp-license-cc">
+                  <SelectValue placeholder="Selecciona licencia" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="CC BY-NC-ND 4.0">
+                    CC BY-NC-ND 4.0 (Institucional Estándar)
+                  </SelectItem>
+                  <SelectItem value="CC BY-NC-SA 4.0">
+                    CC BY-NC-SA 4.0
+                  </SelectItem>
+                  <SelectItem value="CC BY 4.0">
+                    CC BY 4.0 (Ciencia Abierta Plena)
+                  </SelectItem>
+                  <SelectItem value="Todos los derechos reservados">
+                    Todos los derechos reservados (Comercial)
+                  </SelectItem>
+                </SelectContent>
+              </Select>
             </div>
-            <div>
-              <label style={{ fontSize: '11.5px', fontWeight: 800, color: '#334155' }}>Acta Comité Editorial (Minciencias)</label>
-              <input className="form-input" value={metaForm.editorial_committee_act} disabled={!canEdit} onChange={(e) => setMetaForm({ ...metaForm, editorial_committee_act: e.target.value })} placeholder="Ej. Acta N.º 04-2026 Comité Editorial" />
+
+            <div className="space-y-1.5 min-w-0">
+              <Label htmlFor="omp-committee-act">
+                Acta Comité Editorial (Minciencias)
+              </Label>
+              <Input
+                id="omp-committee-act"
+                value={metaForm.editorial_committee_act}
+                disabled={!canEdit || saving}
+                onChange={(e) =>
+                  setMetaForm({
+                    ...metaForm,
+                    editorial_committee_act: e.target.value,
+                  })
+                }
+                placeholder="Ej. Acta N.º 04-2026 Comité Editorial"
+              />
             </div>
-            <div>
-              <label style={{ fontSize: '11.5px', fontWeight: 800, color: '#334155' }}>N.º Depósito Legal (Biblioteca Nacional)</label>
-              <input className="form-input" value={metaForm.deposit_number} disabled={!canEdit} onChange={(e) => setMetaForm({ ...metaForm, deposit_number: e.target.value })} placeholder="Ej. DL-2026-00841" />
+
+            <div className="space-y-1.5 min-w-0">
+              <Label htmlFor="omp-deposit-number">
+                N.º Depósito Legal (Biblioteca Nacional)
+              </Label>
+              <Input
+                id="omp-deposit-number"
+                value={metaForm.deposit_number}
+                disabled={!canEdit || saving}
+                onChange={(e) =>
+                  setMetaForm({ ...metaForm, deposit_number: e.target.value })
+                }
+                placeholder="Ej. DL-2026-00841"
+                className="font-mono tabular-nums"
+              />
             </div>
-            <div>
-              <label style={{ fontSize: '11.5px', fontWeight: 800, color: '#334155' }}>% Similitud Compilatio Verificado</label>
-              <input type="number" className="form-input" value={metaForm.compilatio_pct} disabled={!canEdit} onChange={(e) => setMetaForm({ ...metaForm, compilatio_pct: e.target.value })} placeholder="Ej. 11" />
+
+            <div className="space-y-1.5 min-w-0">
+              <Label htmlFor="omp-compilatio-pct">
+                % Similitud Compilatio Verificado
+              </Label>
+              <Input
+                id="omp-compilatio-pct"
+                type="number"
+                min={0}
+                max={100}
+                value={metaForm.compilatio_pct}
+                disabled={!canEdit || saving}
+                onChange={(e) =>
+                  setMetaForm({ ...metaForm, compilatio_pct: e.target.value })
+                }
+                placeholder="Ej. 11"
+                className="tabular-nums"
+              />
             </div>
-            <div>
-              <label style={{ fontSize: '11.5px', fontWeight: 800, color: '#334155' }}>Proyecto de Investigación Origen</label>
-              <input className="form-input" value={metaForm.project_name} disabled={!canEdit} onChange={(e) => setMetaForm({ ...metaForm, project_name: e.target.value })} placeholder="Nombre/código del proyecto" />
+
+            <div className="space-y-1.5 min-w-0">
+              <Label htmlFor="omp-project-name">
+                Proyecto de Investigación Origen
+              </Label>
+              <Input
+                id="omp-project-name"
+                value={metaForm.project_name}
+                disabled={!canEdit || saving}
+                onChange={(e) =>
+                  setMetaForm({ ...metaForm, project_name: e.target.value })
+                }
+                placeholder="Nombre o código del proyecto"
+              />
             </div>
-            <div>
-              <label style={{ fontSize: '11.5px', fontWeight: 800, color: '#334155' }}>Código Grupo Scienti (COL...)</label>
-              <input className="form-input" value={metaForm.research_group_code} disabled={!canEdit} onChange={(e) => setMetaForm({ ...metaForm, research_group_code: e.target.value })} placeholder="Ej. COL0012345" />
+
+            <div className="space-y-1.5 min-w-0">
+              <Label htmlFor="omp-group-code">
+                Código Grupo Scienti (COL...)
+              </Label>
+              <Input
+                id="omp-group-code"
+                value={metaForm.research_group_code}
+                disabled={!canEdit || saving}
+                onChange={(e) =>
+                  setMetaForm({
+                    ...metaForm,
+                    research_group_code: e.target.value,
+                  })
+                }
+                placeholder="Ej. COL0012345"
+                className="font-mono tabular-nums"
+              />
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '12px' }}>
-            <div>
-              <label style={{ fontSize: '11.5px', fontWeight: 800, color: '#334155' }}>Sinopsis Académica en Español (ONIX TextType 03)</label>
-              <textarea rows={3} className="form-input" value={metaForm.synopsis_es} disabled={!canEdit} onChange={(e) => setMetaForm({ ...metaForm, synopsis_es: e.target.value })} placeholder="Resumen académico completo para ONIX 3.0, DOAB y Bonga..." />
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 min-w-0">
+            <div className="space-y-1.5 min-w-0">
+              <Label htmlFor="omp-synopsis-es">
+                Sinopsis Académica en Español (ONIX TextType 03)
+              </Label>
+              <Textarea
+                id="omp-synopsis-es"
+                rows={3}
+                value={metaForm.synopsis_es}
+                disabled={!canEdit || saving}
+                onChange={(e) =>
+                  setMetaForm({ ...metaForm, synopsis_es: e.target.value })
+                }
+                placeholder="Resumen académico completo para ONIX 3.0, DOAB y Bonga..."
+              />
             </div>
-            <div>
-              <label style={{ fontSize: '11.5px', fontWeight: 800, color: '#334155' }}>Synopsis / Abstract in English (DOAB / Scopus Books)</label>
-              <textarea rows={3} className="form-input" value={metaForm.synopsis_en} disabled={!canEdit} onChange={(e) => setMetaForm({ ...metaForm, synopsis_en: e.target.value })} placeholder="English abstract for international indexing (DOAB, Scopus Books, WoS)..." />
+
+            <div className="space-y-1.5 min-w-0">
+              <Label htmlFor="omp-synopsis-en">
+                Synopsis / Abstract in English (DOAB / Scopus Books)
+              </Label>
+              <Textarea
+                id="omp-synopsis-en"
+                rows={3}
+                value={metaForm.synopsis_en}
+                disabled={!canEdit || saving}
+                onChange={(e) =>
+                  setMetaForm({ ...metaForm, synopsis_en: e.target.value })
+                }
+                placeholder="English abstract for international indexing (DOAB, Scopus Books, WoS)..."
+              />
             </div>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', gap: '16px', fontSize: '12.5px', fontWeight: 700, color: '#334155' }}>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
-                <input type="checkbox" checked={metaForm.in_doab} disabled={!canEdit} onChange={(e) => setMetaForm({ ...metaForm, in_doab: e.target.checked })} />
-                Indexado en DOAB
-              </label>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
-                <input type="checkbox" checked={metaForm.in_scopus_books} disabled={!canEdit} onChange={(e) => setMetaForm({ ...metaForm, in_scopus_books: e.target.checked })} />
-                Indexado en Scopus Books / WoS BCI
-              </label>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-2 border-t border-border">
+            <div className="flex flex-wrap items-center gap-5">
+              <div className="inline-flex items-center gap-2">
+                <Checkbox
+                  id="omp-in-doab"
+                  checked={metaForm.in_doab}
+                  disabled={!canEdit || saving}
+                  onCheckedChange={(checked) =>
+                    setMetaForm({ ...metaForm, in_doab: Boolean(checked) })
+                  }
+                />
+                <Label htmlFor="omp-in-doab" className="cursor-pointer">
+                  Indexado en DOAB
+                </Label>
+              </div>
+
+              <div className="inline-flex items-center gap-2">
+                <Checkbox
+                  id="omp-in-scopus-books"
+                  checked={metaForm.in_scopus_books}
+                  disabled={!canEdit || saving}
+                  onCheckedChange={(checked) =>
+                    setMetaForm({
+                      ...metaForm,
+                      in_scopus_books: Boolean(checked),
+                    })
+                  }
+                />
+                <Label htmlFor="omp-in-scopus-books" className="cursor-pointer">
+                  Indexado en Scopus Books / WoS BCI
+                </Label>
+              </div>
             </div>
 
-            {canEdit && (
-              <button
+            {canEdit ? (
+              <Button
                 type="button"
-                disabled={saving}
-                onClick={() =>
-                  postAction(
+                variant="primary"
+                size="sm"
+                loading={saving}
+                onClick={() => {
+                  void postAction(
                     {
                       action: 'update_book_omp_metadata',
                       patch: {
                         ...metaForm,
-                        compilatio_pct: metaForm.compilatio_pct ? Number(metaForm.compilatio_pct) : null,
-                        print_run: metaForm.print_run ? Number(metaForm.print_run) : null,
-                        retail_price_cop: metaForm.retail_price_cop ? Number(metaForm.retail_price_cop) : 0,
+                        compilatio_pct: metaForm.compilatio_pct
+                          ? Number(metaForm.compilatio_pct)
+                          : null,
+                        print_run: metaForm.print_run
+                          ? Number(metaForm.print_run)
+                          : null,
+                        retail_price_cop: metaForm.retail_price_cop
+                          ? Number(metaForm.retail_price_cop)
+                          : 0,
                       },
                     },
-                    'Metadatos internacionales ONIX 3.0 / OMP actualizados.'
-                  )
-                }
-                className="btn btn-primary btn-sm"
-              >
-                {saving ? 'Guardando...' : 'Guardar Ficha ONIX 3.0 & Gobernanza'}
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ==================================================================== */}
-      {/* TAB 2: EVALUACIÓN DOBLE CIEGO Y BLINDAJE MINCIENCIAS                 */}
-      {/* ==================================================================== */}
-      {tab === 'peers_minciencias' && (
-        <div style={{ display: 'grid', gap: '18px' }}>
-          {/* Los 4 pilares Minciencias */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '10px' }}>
-            {shield.pillars.map((p: any) => (
-              <div
-                key={p.key}
-                style={{
-                  padding: '12px 14px', borderRadius: '10px',
-                  background: p.ok ? '#F0FDF4' : '#FFFBEB',
-                  border: `1px solid ${p.ok ? '#BBF7D0' : '#FDE68A'}`,
+                    'Metadatos internacionales ONIX 3.0 / OMP actualizados.',
+                  );
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 800, color: p.ok ? '#15803D' : '#92400E' }}>
-                  {p.ok ? <CheckCircle2 size={15} /> : <AlertTriangle size={15} />}
-                  {p.label}
-                </div>
-                <div style={{ fontSize: '11px', color: '#475569', marginTop: '4px' }}>{p.detail}</div>
-              </div>
+                Guardar ficha ONIX 3.0 y gobernanza
+              </Button>
+            ) : null}
+          </div>
+        </TabsContent>
+
+        {/* ══════════════════════════════════════════════════════════════════ */}
+        {/* TAB 2: EVALUACIÓN DOBLE CIEGO Y BLINDAJE MINCIENCIAS               */}
+        {/* ══════════════════════════════════════════════════════════════════ */}
+        <TabsContent value="peers_minciencias" className="space-y-5 min-w-0">
+          {/* Los 4 pilares Minciencias */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+            {shield.pillars.map((p) => (
+              <Alert
+                key={p.key}
+                tone={p.ok ? 'success' : 'warning'}
+                icon={
+                  p.ok ? (
+                    <CheckCircle2 className="size-4" aria-hidden="true" />
+                  ) : (
+                    <AlertTriangle className="size-4" aria-hidden="true" />
+                  )
+                }
+              >
+                <AlertTitle>{p.label}</AlertTitle>
+                <AlertDescription>{p.detail}</AlertDescription>
+              </Alert>
             ))}
           </div>
 
           {/* Tabla de Pares Evaluadores Externos */}
-          <div>
-            <h4 style={{ margin: '0 0 8px', fontSize: '14px', fontWeight: 800, color: '#0F172A' }}>
-               Evaluadores Externos Doble Ciego Registrados ({data.peerReviews.length})
-            </h4>
-            {data.peerReviews.length === 0 ? (
-              <div style={{ padding: '16px', borderRadius: '10px', background: '#F8FAFC', color: '#64748B', fontSize: '12.5px' }}>
-                Aún no se han cargado los conceptos nominales de los pares evaluadores externos para este libro.
-              </div>
-            ) : (
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
-                  <thead>
-                    <tr style={{ background: '#F8FAFC', borderBottom: '2px solid #E2E8F0', textAlign: 'left', color: '#475569' }}>
-                      <th style={{ padding: '8px' }}>Par Evaluador Externo</th>
-                      <th style={{ padding: '8px' }}>Institución / País</th>
-                      <th style={{ padding: '8px' }}>Formación / ORCID</th>
-                      <th style={{ padding: '8px', textAlign: 'center' }}>Fechas (Envío → Concepto)</th>
-                      <th style={{ padding: '8px', textAlign: 'center' }}>Dictamen</th>
-                      <th style={{ padding: '8px', textAlign: 'right' }}>Soporte</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.peerReviews.map((pr: any) => (
-                      <tr key={pr.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                        <td style={{ padding: '8px', fontWeight: 800, color: '#0F172A' }}>{pr.reviewer_name}</td>
-                        <td style={{ padding: '8px' }}>{pr.reviewer_institution} ({pr.reviewer_country || 'Colombia'})</td>
-                        <td style={{ padding: '8px' }}>
-                          {pr.reviewer_degree || 'PhD'} {pr.reviewer_orcid ? `· ORCID: ${pr.reviewer_orcid}` : ''}
-                        </td>
-                        <td style={{ padding: '8px', textAlign: 'center', fontSize: '11px' }}>
-                          {pr.sent_date || '—'} → {pr.response_date || '—'}
-                        </td>
-                        <td style={{ padding: '8px', textAlign: 'center' }}>
-                          <span style={{
-                            padding: '2px 8px', borderRadius: '999px', fontSize: '11px', fontWeight: 800,
-                            background: String(pr.result).startsWith('aprobado') ? '#DCFCE7' : '#FEF3C7',
-                            color: String(pr.result).startsWith('aprobado') ? '#15803D' : '#92400E',
-                          }}>
-                            {pr.result}
-                          </span>
-                        </td>
-                        <td style={{ padding: '8px', textAlign: 'right' }}>
-                          {pr.document_url ? (
-                            <a href={pr.document_url} target="_blank" rel="noreferrer" style={{ color: '#1D4ED8', fontWeight: 700 }}>
-                              Ver PDF ↗
-                            </a>
-                          ) : '—'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+          <div className="space-y-3 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="font-display text-sm font-semibold text-fg tabular-nums">
+                Evaluadores Externos Doble Ciego Registrados (
+                {data.peerReviews.length})
+              </h4>
+            </div>
+
+            <MetrikDataTable
+              columns={peerColumns}
+              data={data.peerReviews}
+              stackOnMobile
+              hideToolbar={data.peerReviews.length <= 5}
+              pageSize={10}
+              emptyTitle="Sin conceptos de pares externos"
+              emptyDescription="Aún no se han registrado los dictámenes nominales de pares evaluadores externos para esta obra."
+            />
           </div>
 
-          {canEdit && (
-            <div style={{ padding: '14px 16px', borderRadius: '12px', background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
-              <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#0F172A', marginBottom: '10px' }}>
-                + Registrar Par Evaluador Externo (Doble Ciego Minciencias)
+          {canEdit ? (
+            <div className="rounded-xl border border-border bg-surface-muted/40 p-4 space-y-3 min-w-0">
+              <h4 className="font-display text-sm font-semibold text-fg">
+                Registrar Par Evaluador Externo (Doble Ciego Minciencias)
+              </h4>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 min-w-0">
+                <div className="space-y-1.5 min-w-0">
+                  <Label htmlFor="peer-name" required>
+                    Nombre completo del par
+                  </Label>
+                  <Input
+                    id="peer-name"
+                    placeholder="Nombres y apellidos"
+                    value={peerForm.reviewerName}
+                    disabled={saving}
+                    onChange={(e) =>
+                      setPeerForm({ ...peerForm, reviewerName: e.target.value })
+                    }
+                  />
+                </div>
+
+                <div className="space-y-1.5 min-w-0">
+                  <Label htmlFor="peer-institution" required>
+                    Universidad / Institución externa
+                  </Label>
+                  <Input
+                    id="peer-institution"
+                    placeholder="Institución de filiación externa"
+                    value={peerForm.reviewerInstitution}
+                    disabled={saving}
+                    onChange={(e) =>
+                      setPeerForm({
+                        ...peerForm,
+                        reviewerInstitution: e.target.value,
+                      })
+                    }
+                  />
+                </div>
+
+                <div className="space-y-1.5 min-w-0">
+                  <Label htmlFor="peer-degree">Nivel de formación</Label>
+                  <Select
+                    value={peerForm.reviewerDegree}
+                    onValueChange={(val) =>
+                      setPeerForm({ ...peerForm, reviewerDegree: val })
+                    }
+                    disabled={saving}
+                  >
+                    <SelectTrigger id="peer-degree">
+                      <SelectValue placeholder="Nivel académico" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Doctorado (PhD)">
+                        Doctorado (PhD)
+                      </SelectItem>
+                      <SelectItem value="Posdoctorado">Posdoctorado</SelectItem>
+                      <SelectItem value="Maestría (MSc/MA)">
+                        Maestría (MSc/MA)
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5 min-w-0">
+                  <Label htmlFor="peer-orcid">ORCID del evaluador</Label>
+                  <Input
+                    id="peer-orcid"
+                    placeholder="0000-0002-..."
+                    value={peerForm.reviewerOrcid}
+                    disabled={saving}
+                    className="font-mono tabular-nums"
+                    onChange={(e) =>
+                      setPeerForm({
+                        ...peerForm,
+                        reviewerOrcid: e.target.value,
+                      })
+                    }
+                  />
+                </div>
+
+                <div className="space-y-1.5 min-w-0">
+                  <Label htmlFor="peer-result">Dictamen académico</Label>
+                  <Select
+                    value={peerForm.result}
+                    onValueChange={(val) =>
+                      setPeerForm({ ...peerForm, result: val })
+                    }
+                    disabled={saving}
+                  >
+                    <SelectTrigger id="peer-result">
+                      <SelectValue placeholder="Selecciona dictamen" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="aprobado">
+                        Aprobado sin modificaciones
+                      </SelectItem>
+                      <SelectItem value="aprobado_con_ajustes">
+                        Aprobado con ajustes menores
+                      </SelectItem>
+                      <SelectItem value="rechazado">No aprobado</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5 min-w-0">
+                  <Label htmlFor="peer-doc-url">
+                    URL instrumento firmado (opcional)
+                  </Label>
+                  <Input
+                    id="peer-doc-url"
+                    placeholder="https://..."
+                    value={peerForm.documentUrl}
+                    disabled={saving}
+                    onChange={(e) =>
+                      setPeerForm({ ...peerForm, documentUrl: e.target.value })
+                    }
+                  />
+                </div>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '10px' }}>
-                <input className="form-input" placeholder="Nombre completo del par *" value={peerForm.reviewerName} onChange={(e) => setPeerForm({ ...peerForm, reviewerName: e.target.value })} />
-                <input className="form-input" placeholder="Universidad / Institución externa *" value={peerForm.reviewerInstitution} onChange={(e) => setPeerForm({ ...peerForm, reviewerInstitution: e.target.value })} />
-                <select className="form-input" value={peerForm.reviewerDegree} onChange={(e) => setPeerForm({ ...peerForm, reviewerDegree: e.target.value })}>
-                  <option value="Doctorado (PhD)">Doctorado (PhD)</option>
-                  <option value="Posdoctorado">Posdoctorado</option>
-                  <option value="Maestría (MSc/MA)">Maestría (MSc/MA)</option>
-                </select>
-                <input className="form-input" placeholder="ORCID (0000-0002-...)" value={peerForm.reviewerOrcid} onChange={(e) => setPeerForm({ ...peerForm, reviewerOrcid: e.target.value })} />
-                <select className="form-input" value={peerForm.result} onChange={(e) => setPeerForm({ ...peerForm, result: e.target.value })}>
-                  <option value="aprobado">Aprobado sin modificaciones</option>
-                  <option value="aprobado_con_ajustes">Aprobado con ajustes menores</option>
-                  <option value="rechazado">No aprobado</option>
-                </select>
-                <input className="form-input" placeholder="URL instrumento firmado (opcional)" value={peerForm.documentUrl} onChange={(e) => setPeerForm({ ...peerForm, documentUrl: e.target.value })} />
-              </div>
-              <div style={{ marginTop: '10px', textAlign: 'right' }}>
-                <button
+
+              <div className="flex justify-end pt-1">
+                <Button
                   type="button"
-                  disabled={saving || !peerForm.reviewerName.trim()}
+                  variant="primary"
+                  size="sm"
+                  loading={saving}
+                  disabled={!peerForm.reviewerName.trim()}
+                  leftIcon={<Plus aria-hidden="true" />}
                   onClick={async () => {
                     const ok = await postAction(
                       { action: 'add_peer_review', ...peerForm },
-                      'Concepto de par evaluador externo registrado en el expediente.'
+                      'Concepto de par evaluador externo registrado en el expediente.',
                     );
-                    if (ok) setPeerForm({ ...peerForm, reviewerName: '', reviewerInstitution: '', reviewerOrcid: '', documentUrl: '' });
+                    if (ok) {
+                      setPeerForm((prev) => ({
+                        ...prev,
+                        reviewerName: '',
+                        reviewerInstitution: '',
+                        reviewerOrcid: '',
+                        documentUrl: '',
+                      }));
+                    }
                   }}
-                  className="btn btn-primary btn-sm"
                 >
-                  <Plus size={14} /> Guardar Evaluación de Par
-                </button>
+                  Guardar evaluación de par
+                </Button>
               </div>
             </div>
-          )}
-        </div>
-      )}
+          ) : null}
+        </TabsContent>
 
-      {/* ==================================================================== */}
-      {/* TAB 3: TRAZABILIDAD POR ETAPAS Y GALERADAS (OMP)                     */}
-      {/* ==================================================================== */}
-      {tab === 'stages_docs' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '18px' }}>
-          <div>
-            <h4 style={{ margin: '0 0 8px', fontSize: '14px', fontWeight: 800 }}>Bitácora Auditable de Etapas Editoriales (`book_stages`)</h4>
-            <div style={{ display: 'grid', gap: '8px', marginBottom: '12px' }}>
+        {/* ══════════════════════════════════════════════════════════════════ */}
+        {/* TAB 3: TRAZABILIDAD POR ETAPAS Y GALERADAS (OMP)                   */}
+        {/* ══════════════════════════════════════════════════════════════════ */}
+        <TabsContent value="stages_docs" className="min-w-0">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 min-w-0">
+            {/* Columna 1: Bitácora Auditable de Etapas */}
+            <div className="space-y-3 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="font-display text-sm font-semibold text-fg">
+                  Bitácora Auditable de Etapas Editoriales
+                </h4>
+                <Badge tone="neutral" size="sm">
+                  <span className="tabular-nums">{data.stages.length} hitos</span>
+                </Badge>
+              </div>
+
               {data.stages.length === 0 ? (
-                <div style={{ padding: '12px', borderRadius: '8px', background: '#F8FAFC', fontSize: '12px', color: '#64748B' }}>
-                  Sin hitos registrados aún en la bitácora detallada.
-                </div>
+                <EmptyState
+                  icon={<FileText aria-hidden="true" />}
+                  title="Sin hitos en la bitácora detallada"
+                  description="Registra las actas o cierres de cada etapa editorial OMP para trazabilidad de auditoría."
+                />
               ) : (
-                data.stages.map((st: any) => (
-                  <div key={st.id} style={{ padding: '10px 12px', borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '12px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, color: '#0F172A' }}>
-                      <span>{st.stage_name}</span>
-                      <span style={{ color: '#09843B' }}>{st.completed_at || st.started_at}</span>
+                <div className="space-y-2 min-w-0">
+                  {data.stages.map((st) => (
+                    <div
+                      key={st.id}
+                      className="rounded-xl border border-border bg-surface p-3 space-y-1 min-w-0"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-sans text-xs font-semibold text-fg">
+                          {STAGE_LABELS[st.stage_name] || st.stage_name}
+                        </span>
+                        <Badge tone="success" size="sm">
+                          <span className="font-mono tabular-nums">
+                            {st.completed_at || st.started_at || 'Registrado'}
+                          </span>
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-fg-muted break-words">
+                        Responsable: {st.responsible_person || 'Equipo Editorial'}
+                        {st.notes ? ` · ${st.notes}` : ''}
+                      </p>
                     </div>
-                    <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>
-                      Responsable: {st.responsible_person} {st.notes ? `· ${st.notes}` : ''}
-                    </div>
-                  </div>
-                ))
+                  ))}
+                </div>
               )}
+
+              {canEdit ? (
+                <div className="rounded-xl border border-border bg-surface-muted/40 p-3.5 space-y-3 min-w-0">
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor="omp-stage-select">Etapa editorial OMP</Label>
+                    <Select
+                      value={stageForm.stageName}
+                      onValueChange={(val) =>
+                        setStageForm({ ...stageForm, stageName: val })
+                      }
+                      disabled={saving}
+                    >
+                      <SelectTrigger id="omp-stage-select">
+                        <SelectValue placeholder="Selecciona etapa" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Object.entries(STAGE_LABELS).map(([key, label]) => (
+                          <SelectItem key={key} value={key}>
+                            {label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor="omp-stage-notes">
+                      Observación del hito o acta
+                    </Label>
+                    <Input
+                      id="omp-stage-notes"
+                      placeholder="Ej. Aprobado en sesión ordinaria..."
+                      value={stageForm.notes}
+                      disabled={saving}
+                      onChange={(e) =>
+                        setStageForm({ ...stageForm, notes: e.target.value })
+                      }
+                    />
+                  </div>
+
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      loading={saving}
+                      onClick={async () => {
+                        const ok = await postAction(
+                          { action: 'add_stage_entry', ...stageForm },
+                          'Hito editorial registrado en la bitácora.',
+                        );
+                        if (ok) {
+                          setStageForm((prev) => ({ ...prev, notes: '' }));
+                        }
+                      }}
+                    >
+                      Registrar hito en bitácora
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
             </div>
 
-            {canEdit && (
-              <div style={{ display: 'grid', gap: '8px', padding: '12px', borderRadius: '10px', background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
-                <select className="form-input" value={stageForm.stageName} onChange={(e) => setStageForm({ ...stageForm, stageName: e.target.value })}>
-                  <option value="recepcion">1. Recepción y Revisión Similitud Compilatio</option>
-                  <option value="evaluacion_pares">2. Evaluación Doble Ciego por Pares Externos</option>
-                  <option value="correccion_estilo">3. Corrección de Estilo</option>
-                  <option value="diagramacion">4. Diseño de Cubierta y Diagramación</option>
-                  <option value="tramite_isbn">5. Trámite ISBN, Catalogación y DOI Crossref</option>
-                  <option value="publicado">6. Publicación en Bonga, DOAB y Distribución</option>
-                </select>
-                <input className="form-input" placeholder="Observación del hito / acta..." value={stageForm.notes} onChange={(e) => setStageForm({ ...stageForm, notes: e.target.value })} />
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={async () => {
-                    const ok = await postAction({ action: 'add_stage_entry', ...stageForm }, 'Hito editorial registrado.');
-                    if (ok) setStageForm({ ...stageForm, notes: '' });
-                  }}
-                  className="btn btn-primary btn-sm"
-                >
-                  Registrar Hito en Bitácora
-                </button>
+            {/* Columna 2: Archivos y Galeradas OMP */}
+            <div className="space-y-3 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="font-display text-sm font-semibold text-fg">
+                  Archivos y Galeradas OMP
+                </h4>
+                <Badge tone="neutral" size="sm">
+                  <span className="tabular-nums">
+                    {data.documents.length} archivos
+                  </span>
+                </Badge>
               </div>
-            )}
-          </div>
 
-          <div>
-            <h4 style={{ margin: '0 0 8px', fontSize: '14px', fontWeight: 800 }}>Archivos y Galeradas OMP (`book_documents`)</h4>
-            <div style={{ display: 'grid', gap: '8px', marginBottom: '12px' }}>
               {data.documents.length === 0 ? (
-                <div style={{ padding: '12px', borderRadius: '8px', background: '#F8FAFC', fontSize: '12px', color: '#64748B' }}>
-                  Sin galeradas o soportes adjuntos registrados.
-                </div>
+                <EmptyState
+                  icon={<FileText aria-hidden="true" />}
+                  title="Sin galeradas o soportes adjuntos"
+                  description="Vincula enlaces a manuscritos, informes Compilatio, cesiones patrimoniales o galeradas finales."
+                />
               ) : (
-                data.documents.map((d: any) => (
-                  <div key={d.id} style={{ padding: '10px 12px', borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div>
-                      <div style={{ fontWeight: 800, color: '#0F172A' }}>{d.file_name}</div>
-                      <div style={{ fontSize: '11px', color: '#64748B' }}>Tipo: {d.document_type}</div>
+                <div className="space-y-2 min-w-0">
+                  {data.documents.map((d) => (
+                    <div
+                      key={d.id}
+                      className="rounded-xl border border-border bg-surface p-3 flex items-center justify-between gap-3 min-w-0"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-sans text-xs font-semibold text-fg truncate">
+                          {d.file_name}
+                        </div>
+                        <div className="text-xs text-fg-muted truncate">
+                          {DOC_TYPE_LABELS[d.document_type] || d.document_type}
+                        </div>
+                      </div>
+                      {d.file_url ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          asChild
+                          className="shrink-0"
+                        >
+                          <a
+                            href={d.file_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            <span>Abrir</span>
+                            <ExternalLink
+                              className="size-3.5"
+                              aria-hidden="true"
+                            />
+                          </a>
+                        </Button>
+                      ) : null}
                     </div>
-                    {d.file_url && (
-                      <a href={d.file_url} target="_blank" rel="noreferrer" style={{ fontSize: '11.5px', fontWeight: 800, color: '#1D4ED8' }}>
-                        Abrir <ExternalLink size={12} style={{ display: 'inline' }} />
-                      </a>
-                    )}
-                  </div>
-                ))
+                  ))}
+                </div>
               )}
-            </div>
 
-            {canEdit && (
-              <div style={{ display: 'grid', gap: '8px', padding: '12px', borderRadius: '10px', background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
-                <select className="form-input" value={docForm.documentType} onChange={(e) => setDocForm({ ...docForm, documentType: e.target.value })}>
-                  <option value="manuscrito_original">Manuscrito Original Postulado</option>
-                  <option value="reporte_compilatio">Informe Similitud Compilatio (≤20%)</option>
-                  <option value="cesion_derechos">Carta de Cesión Patrimonial y Aval Grupo</option>
-                  <option value="correccion_estilo">Versión con Corrección de Estilo</option>
-                  <option value="galerada_pdf">Galerada Final PDF (Acceso Abierto)</option>
-                  <option value="galerada_epub">Galerada Digital ePub / HTML</option>
-                </select>
-                <input className="form-input" placeholder="Nombre del archivo / entregable *" value={docForm.fileName} onChange={(e) => setDocForm({ ...docForm, fileName: e.target.value })} />
-                <input className="form-input" placeholder="Enlace Drive / Bonga / Storage (opcional)" value={docForm.fileUrl} onChange={(e) => setDocForm({ ...docForm, fileUrl: e.target.value })} />
-                <button
-                  type="button"
-                  disabled={saving || !docForm.fileName.trim()}
-                  onClick={async () => {
-                    const ok = await postAction({ action: 'add_document', ...docForm }, 'Soporte documental agregado.');
-                    if (ok) setDocForm({ ...docForm, fileName: '', fileUrl: '' });
-                  }}
-                  className="btn btn-primary btn-sm"
-                >
-                  Vincular Archivo / Galerada
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+              {canEdit ? (
+                <div className="rounded-xl border border-border bg-surface-muted/40 p-3.5 space-y-3 min-w-0">
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor="omp-doc-type">Tipo de soporte OMP</Label>
+                    <Select
+                      value={docForm.documentType}
+                      onValueChange={(val) =>
+                        setDocForm({ ...docForm, documentType: val })
+                      }
+                      disabled={saving}
+                    >
+                      <SelectTrigger id="omp-doc-type">
+                        <SelectValue placeholder="Selecciona tipo" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Object.entries(DOC_TYPE_LABELS).map(([key, label]) => (
+                          <SelectItem key={key} value={key}>
+                            {label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
 
-      {/* ==================================================================== */}
-      {/* TAB 4: ERP UNIVERSITARIO — COSTEO DATAWAVE Y KARDEX DE EJEMPLARES    */}
-      {/* ==================================================================== */}
-      {tab === 'erp_kardex' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '20px' }}>
-          {/* Costeo por Obra + Órdenes de Compra DataWave */}
-          <div>
-            <h4 style={{ margin: '0 0 8px', fontSize: '14px', fontWeight: 800 }}>
-              💰 Costeo de Producción por Rubro (`book_quotes` & DataWave)
-            </h4>
-            <div style={{ padding: '10px 12px', borderRadius: '10px', background: '#ECFDF5', border: '1px solid #A7F3D0', marginBottom: '10px', fontSize: '12.5px' }}>
-              Costo acumulado registrado en esta obra: <strong style={{ color: '#065F46', fontSize: '15px' }}>{fmtCOP(Number(book.final_cost || book.estimated_cost || 0))}</strong>
-            </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+                    <div className="space-y-1.5 min-w-0">
+                      <Label htmlFor="omp-doc-name" required>
+                        Nombre del entregable
+                      </Label>
+                      <Input
+                        id="omp-doc-name"
+                        placeholder="Ej. Galerada_Final_v2.pdf"
+                        value={docForm.fileName}
+                        disabled={saving}
+                        onChange={(e) =>
+                          setDocForm({ ...docForm, fileName: e.target.value })
+                        }
+                      />
+                    </div>
 
-            {data.quotes.length > 0 && (
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', marginBottom: '12px' }}>
-                <thead>
-                  <tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', textAlign: 'left' }}>
-                    <th style={{ padding: '6px' }}>Rubro</th>
-                    <th style={{ padding: '6px' }}>Proveedor / OC</th>
-                    <th style={{ padding: '6px', textAlign: 'right' }}>Valor COP</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.quotes.map((q: any) => (
-                    <tr key={q.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                      <td style={{ padding: '6px', fontWeight: 700 }}>{q.cost_category}</td>
-                      <td style={{ padding: '6px', fontSize: '11px' }}>
-                        {q.supplier_name} {q.purchase_order_ref ? `(OC ${q.purchase_order_ref})` : ''}
-                      </td>
-                      <td style={{ padding: '6px', textAlign: 'right', fontWeight: 800, color: '#09843B' }}>{fmtCOP(q.amount)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
+                    <div className="space-y-1.5 min-w-0">
+                      <Label htmlFor="omp-doc-url">
+                        Enlace Drive / Bonga / Storage
+                      </Label>
+                      <Input
+                        id="omp-doc-url"
+                        placeholder="https://..."
+                        value={docForm.fileUrl}
+                        disabled={saving}
+                        onChange={(e) =>
+                          setDocForm({ ...docForm, fileUrl: e.target.value })
+                        }
+                      />
+                    </div>
+                  </div>
 
-            {canEdit && (
-              <div style={{ display: 'grid', gap: '8px', padding: '12px', borderRadius: '10px', background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
-                <div style={{ fontSize: '12px', fontWeight: 800 }}>+ Agregar Rubro de Producción / Orden DataWave</div>
-                <select className="form-input" value={quoteForm.costCategory} onChange={(e) => setQuoteForm({ ...quoteForm, costCategory: e.target.value })}>
-                  <option value="Corrección de Estilo">Corrección de Estilo</option>
-                  <option value="Diseño de Cubierta">Diseño de Cubierta</option>
-                  <option value="Diagramación y Armada">Diagramación y Armada</option>
-                  <option value="Impresión Tiraje / POD">Impresión Tiraje / POD</option>
-                  <option value="Registro ISBN y DOI">Registro ISBN (Cámara del Libro) y DOI</option>
-                </select>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                  <input className="form-input" placeholder="Proveedor" value={quoteForm.supplierName} onChange={(e) => setQuoteForm({ ...quoteForm, supplierName: e.target.value })} />
-                  <input className="form-input" placeholder="N.º OC DataWave" value={quoteForm.purchaseOrderRef} onChange={(e) => setQuoteForm({ ...quoteForm, purchaseOrderRef: e.target.value })} />
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      loading={saving}
+                      disabled={!docForm.fileName.trim()}
+                      onClick={async () => {
+                        const ok = await postAction(
+                          { action: 'add_document', ...docForm },
+                          'Soporte documental vinculado al expediente.',
+                        );
+                        if (ok) {
+                          setDocForm((prev) => ({
+                            ...prev,
+                            fileName: '',
+                            fileUrl: '',
+                          }));
+                        }
+                      }}
+                    >
+                      Vincular archivo / galerada
+                    </Button>
+                  </div>
                 </div>
-                <input type="number" className="form-input" placeholder="Valor en COP *" value={quoteForm.amount} onChange={(e) => setQuoteForm({ ...quoteForm, amount: e.target.value })} />
-                <button
-                  type="button"
-                  disabled={saving || !quoteForm.amount}
-                  onClick={async () => {
-                    const ok = await postAction({ action: 'add_cost_quote', ...quoteForm }, 'Rubro de costo sumado a la obra.');
-                    if (ok) setQuoteForm({ ...quoteForm, amount: '', purchaseOrderRef: '' });
-                  }}
-                  className="btn btn-primary btn-sm"
-                >
-                  Registrar Costo en Obra
-                </button>
-              </div>
-            )}
+              ) : null}
+            </div>
           </div>
+        </TabsContent>
 
-          {/* Kardex de Tiraje Impreso, Depósito Legal, Autores y Ferias */}
-          <div>
-            <h4 style={{ margin: '0 0 8px', fontSize: '14px', fontWeight: 800 }}>
-              📦 Kardex de Ejemplares Impresos, Ley y Ferias (`FILSAI` / `FILBo`)
-            </h4>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', marginBottom: '12px', fontSize: '11.5px' }}>
-              <div style={{ padding: '8px 10px', borderRadius: '8px', background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
-                <div style={{ color: '#64748B' }}>Tiraje + Entradas</div>
-                <div style={{ fontWeight: 900, fontSize: '15px' }}>{inv.basePrintRun + inv.entriesExtra} ej.</div>
+        {/* ══════════════════════════════════════════════════════════════════ */}
+        {/* TAB 4: ERP UNIVERSITARIO — COSTEO DATAWAVE Y KARDEX DE EJEMPLARES  */}
+        {/* ══════════════════════════════════════════════════════════════════ */}
+        <TabsContent value="erp_kardex" className="min-w-0">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 min-w-0">
+            {/* Columna 1: Costeo de Producción por Obra + DataWave */}
+            <div className="space-y-4 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="font-display text-sm font-semibold text-fg flex items-center gap-1.5">
+                  <Wallet
+                    className="size-4 text-primary shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>Costeo de Producción por Rubro y DataWave</span>
+                </h4>
               </div>
-              <div style={{ padding: '8px 10px', borderRadius: '8px', background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
-                <div style={{ color: '#64748B' }}>Entregas / Ferias</div>
-                <div style={{ fontWeight: 900, fontSize: '15px', color: '#1D4ED8' }}>{inv.exitsTotal} ej.</div>
+
+              <div className="rounded-xl border border-border bg-surface-muted/50 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-fg-muted">
+                  Costo acumulado registrado en esta obra
+                </span>
+                <span className="font-display text-lg font-bold text-fg tabular-nums">
+                  {fmtCOP(
+                    Number(book.final_cost || book.estimated_cost || 0),
+                  )}
+                </span>
               </div>
-              <div style={{ padding: '8px 10px', borderRadius: '8px', background: '#ECFDF5', border: '1px solid #A7F3D0' }}>
-                <div style={{ color: '#065F46' }}>Saldo en Bodega</div>
-                <div style={{ fontWeight: 900, fontSize: '15px', color: '#09843B' }}>{inv.currentStock} ej.</div>
-              </div>
+
+              {data.linkedDatawaveOrders &&
+              data.linkedDatawaveOrders.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5 text-xs text-fg-muted">
+                  <span>Órdenes DataWave conciliadas:</span>
+                  {data.linkedDatawaveOrders.map((po, idx) => (
+                    <Badge key={`${String(po.poNumber)}-${idx}`} tone="info" size="sm">
+                      <span className="font-mono tabular-nums">
+                        OC {String(po.poNumber)}
+                      </span>
+                    </Badge>
+                  ))}
+                </div>
+              ) : null}
+
+              <MetrikDataTable
+                columns={quoteColumns}
+                data={data.quotes}
+                stackOnMobile
+                hideToolbar={data.quotes.length <= 5}
+                pageSize={8}
+                emptyTitle="Sin rubros desglosados"
+                emptyDescription="Registra rubros individuales de corrección, diseño, diagramación o impresión asociados a la obra."
+              />
+
+              {canEdit ? (
+                <div className="rounded-xl border border-border bg-surface-muted/40 p-3.5 space-y-3 min-w-0">
+                  <div className="font-sans text-xs font-semibold text-fg">
+                    Agregar Rubro de Producción / Orden DataWave
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+                    <div className="sm:col-span-2 space-y-1.5 min-w-0">
+                      <Label htmlFor="erp-cost-category">Rubro editorial</Label>
+                      <Select
+                        value={quoteForm.costCategory}
+                        onValueChange={(val) =>
+                          setQuoteForm({ ...quoteForm, costCategory: val })
+                        }
+                        disabled={saving}
+                      >
+                        <SelectTrigger id="erp-cost-category">
+                          <SelectValue placeholder="Selecciona rubro" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="Corrección de Estilo">
+                            Corrección de Estilo
+                          </SelectItem>
+                          <SelectItem value="Diseño de Cubierta">
+                            Diseño de Cubierta
+                          </SelectItem>
+                          <SelectItem value="Diagramación y Armada">
+                            Diagramación y Armada
+                          </SelectItem>
+                          <SelectItem value="Impresión Tiraje / POD">
+                            Impresión Tiraje / POD
+                          </SelectItem>
+                          <SelectItem value="Registro ISBN y DOI">
+                            Registro ISBN (Cámara del Libro) y DOI
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-1.5 min-w-0">
+                      <Label htmlFor="erp-supplier-name">Proveedor</Label>
+                      <Input
+                        id="erp-supplier-name"
+                        placeholder="Razón social o contratista"
+                        value={quoteForm.supplierName}
+                        disabled={saving}
+                        onChange={(e) =>
+                          setQuoteForm({
+                            ...quoteForm,
+                            supplierName: e.target.value,
+                          })
+                        }
+                      />
+                    </div>
+
+                    <div className="space-y-1.5 min-w-0">
+                      <Label htmlFor="erp-po-ref">N.º OC DataWave</Label>
+                      <Input
+                        id="erp-po-ref"
+                        placeholder="Ej. 4500012890"
+                        value={quoteForm.purchaseOrderRef}
+                        disabled={saving}
+                        className="font-mono tabular-nums"
+                        onChange={(e) =>
+                          setQuoteForm({
+                            ...quoteForm,
+                            purchaseOrderRef: e.target.value,
+                          })
+                        }
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2 space-y-1.5 min-w-0">
+                      <Label htmlFor="erp-quote-amount" required>
+                        Valor en COP
+                      </Label>
+                      <Input
+                        id="erp-quote-amount"
+                        type="number"
+                        min={0}
+                        placeholder="Ej. 2450000"
+                        value={quoteForm.amount}
+                        disabled={saving}
+                        className="tabular-nums"
+                        onChange={(e) =>
+                          setQuoteForm({ ...quoteForm, amount: e.target.value })
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      loading={saving}
+                      disabled={!quoteForm.amount}
+                      onClick={async () => {
+                        const ok = await postAction(
+                          { action: 'add_cost_quote', ...quoteForm },
+                          'Rubro de costo sumado a la obra.',
+                        );
+                        if (ok) {
+                          setQuoteForm((prev) => ({
+                            ...prev,
+                            amount: '',
+                            purchaseOrderRef: '',
+                          }));
+                        }
+                      }}
+                    >
+                      Registrar costo en obra
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
             </div>
 
-            {inv.movements.length > 0 && (
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', marginBottom: '12px' }}>
-                <thead>
-                  <tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', textAlign: 'left' }}>
-                    <th style={{ padding: '6px' }}>Fecha</th>
-                    <th style={{ padding: '6px' }}>Destino / Evento</th>
-                    <th style={{ padding: '6px', textAlign: 'right' }}>Cant.</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {inv.movements.map((m: any) => (
-                    <tr key={m.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                      <td style={{ padding: '6px' }}>{m.movement_date}</td>
-                      <td style={{ padding: '6px', fontWeight: 700 }}>
-                        {m.movement_type} {m.recipient_or_event ? `· ${m.recipient_or_event}` : ''}
-                      </td>
-                      <td style={{ padding: '6px', textAlign: 'right', fontWeight: 800, color: m.direction === 'entrada' ? '#09843B' : '#B45309' }}>
-                        {m.direction === 'entrada' ? `+${m.quantity}` : `-${m.quantity}`}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-
-            {canEdit && (
-              <div style={{ display: 'grid', gap: '8px', padding: '12px', borderRadius: '10px', background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
-                <div style={{ fontSize: '12px', fontWeight: 800 }}>+ Registrar Movimiento de Ejemplares</div>
-                <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '8px' }}>
-                  <select className="form-input" value={kardexForm.movementType} onChange={(e) => {
-                    const mt = e.target.value;
-                    setKardexForm({
-                      ...kardexForm,
-                      movementType: mt,
-                      direction: mt === 'tiraje_inicial' || mt === 'reimpresion' ? 'entrada' : 'salida',
-                    });
-                  }}>
-                    <option value="deposito_legal_bn">Salida: Depósito Legal (Biblioteca Nacional)</option>
-                    <option value="biblioteca_unisimon">Salida: Sistema Bibliotecas Unisimón</option>
-                    <option value="entrega_autores">Salida: Ejemplares Reglamentarios Autores</option>
-                    <option value="feria_filsai">Salida: Feria FILSAI San Andrés</option>
-                    <option value="feria_filbo">Salida: Feria Internacional del Libro FILBo</option>
-                    <option value="canje_academico">Salida: Canje Interbibliotecario / Cortesía</option>
-                    <option value="tiraje_inicial">Entrada: Recepción Tiraje Impreso</option>
-                    <option value="reimpresion">Entrada: Reimpresión Bajo Demanda (POD)</option>
-                  </select>
-                  <input type="number" className="form-input" placeholder="Cant." value={kardexForm.quantity} onChange={(e) => setKardexForm({ ...kardexForm, quantity: e.target.value })} />
-                </div>
-                <input className="form-input" placeholder="Destinatario / Acta / Stand de feria" value={kardexForm.recipientOrEvent} onChange={(e) => setKardexForm({ ...kardexForm, recipientOrEvent: e.target.value })} />
-                <button
-                  type="button"
-                  disabled={saving || !kardexForm.quantity}
-                  onClick={async () => {
-                    const ok = await postAction({ action: 'add_inventory_movement', ...kardexForm }, 'Movimiento registrado en Kardex de ejemplares.');
-                    if (ok) setKardexForm({ ...kardexForm, recipientOrEvent: '' });
-                  }}
-                  className="btn btn-primary btn-sm"
-                >
-                  Registrar en Kardex
-                </button>
+            {/* Columna 2: Kardex de Ejemplares Impresos, Ley y Ferias */}
+            <div className="space-y-4 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="font-display text-sm font-semibold text-fg flex items-center gap-1.5">
+                  <Package
+                    className="size-4 text-info shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    Kardex de Ejemplares Impresos, Ley y Ferias (FILSAI / FILBo)
+                  </span>
+                </h4>
               </div>
-            )}
+
+              <MetrikKpiStrip columns={3} items={kardexKpis} />
+
+              {totalEnteredUnits > 0 ? (
+                <MetrikSegmentedBar
+                  ariaLabel="Conciliación de inventario físico de ejemplares"
+                  segments={[
+                    {
+                      id: 'bodega',
+                      label: 'Saldo en bodega',
+                      value: inv.currentStock,
+                      tone: 'success',
+                      detail: `${inv.currentStock} ej.`,
+                    },
+                    {
+                      id: 'entregas',
+                      label: 'Entregas / ferias',
+                      value: inv.exitsTotal,
+                      tone: 'info',
+                      detail: `${inv.exitsTotal} ej.`,
+                    },
+                  ]}
+                />
+              ) : null}
+
+              <MetrikDataTable
+                columns={movementColumns}
+                data={inv.movements}
+                stackOnMobile
+                hideToolbar={inv.movements.length <= 5}
+                pageSize={8}
+                emptyTitle="Sin movimientos de ejemplares"
+                emptyDescription="Registra entradas de tiraje o salidas hacia depósito legal, bibliotecas, autores y ferias."
+              />
+
+              {canEdit ? (
+                <div className="rounded-xl border border-border bg-surface-muted/40 p-3.5 space-y-3 min-w-0">
+                  <div className="font-sans text-xs font-semibold text-fg">
+                    Registrar Movimiento de Ejemplares
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 min-w-0">
+                    <div className="sm:col-span-2 space-y-1.5 min-w-0">
+                      <Label htmlFor="kardex-movement-type">
+                        Tipo de movimiento
+                      </Label>
+                      <Select
+                        value={kardexForm.movementType}
+                        onValueChange={(mt) => {
+                          setKardexForm({
+                            ...kardexForm,
+                            movementType: mt,
+                            direction:
+                              mt === 'tiraje_inicial' || mt === 'reimpresion'
+                                ? 'entrada'
+                                : 'salida',
+                          });
+                        }}
+                        disabled={saving}
+                      >
+                        <SelectTrigger id="kardex-movement-type">
+                          <SelectValue placeholder="Selecciona movimiento" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {Object.entries(MOVEMENT_TYPE_LABELS).map(
+                            ([key, label]) => (
+                              <SelectItem key={key} value={key}>
+                                {label}
+                              </SelectItem>
+                            ),
+                          )}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-1.5 min-w-0">
+                      <Label htmlFor="kardex-quantity" required>
+                        Cantidad
+                      </Label>
+                      <Input
+                        id="kardex-quantity"
+                        type="number"
+                        min={1}
+                        placeholder="Cant."
+                        value={kardexForm.quantity}
+                        disabled={saving}
+                        className="tabular-nums"
+                        onChange={(e) =>
+                          setKardexForm({
+                            ...kardexForm,
+                            quantity: e.target.value,
+                          })
+                        }
+                      />
+                    </div>
+
+                    <div className="sm:col-span-3 space-y-1.5 min-w-0">
+                      <Label htmlFor="kardex-recipient">
+                        Destinatario, acta o stand de feria
+                      </Label>
+                      <Input
+                        id="kardex-recipient"
+                        placeholder="Ej. Acta entrega Biblioteca Nacional / Stand FILBo Pabellón Universitario"
+                        value={kardexForm.recipientOrEvent}
+                        disabled={saving}
+                        onChange={(e) =>
+                          setKardexForm({
+                            ...kardexForm,
+                            recipientOrEvent: e.target.value,
+                          })
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      loading={saving}
+                      disabled={!kardexForm.quantity}
+                      onClick={async () => {
+                        const ok = await postAction(
+                          { action: 'add_inventory_movement', ...kardexForm },
+                          'Movimiento registrado en Kardex de ejemplares.',
+                        );
+                        if (ok) {
+                          setKardexForm((prev) => ({
+                            ...prev,
+                            recipientOrEvent: '',
+                          }));
+                        }
+                      }}
+                    >
+                      Registrar en Kardex
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
           </div>
-        </div>
-      )}
-    </div>
+        </TabsContent>
+      </Tabs>
+    </MetrikSectionCard>
   );
 }

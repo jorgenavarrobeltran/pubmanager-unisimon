@@ -1,32 +1,48 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   Bell,
-  CheckCheck,
-  MailCheck,
-  Inbox,
-  FileSignature,
-  DollarSign,
-  Sparkles,
-  Clock,
-  HelpCircle,
+  BellRing,
   Camera,
-  User,
-  UserCheck,
-  LogOut,
+  CheckCheck,
   ChevronDown,
+  Clock,
+  DollarSign,
+  FileSignature,
+  HelpCircle,
+  Inbox,
+  LogOut,
+  MailCheck,
+  Menu,
+  Sparkles,
+  UserCheck,
   X,
 } from 'lucide-react';
+import {
+  Badge,
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  cn,
+} from '@/components/ui/metrik-patterns';
 import { useAuth } from '@/contexts/AuthContext';
 import { createClient } from '@/lib/supabase/client';
+
+type NotificationSeverity = 'info' | 'success' | 'warning' | 'critical';
+type NotificationFilter = 'all' | 'unread' | 'sla';
 
 interface NotificationItem {
   id: string;
   category: string;
-  severity: 'info' | 'success' | 'warning' | 'critical';
+  severity: NotificationSeverity;
   title: string;
   message: string;
   action_url: string | null;
@@ -37,26 +53,85 @@ interface NotificationItem {
   created_at: string;
 }
 
+interface NotificationsApiResponse {
+  notifications?: NotificationItem[];
+  unreadCount?: number;
+}
+
+interface ApprovalsSummaryResponse {
+  totalMyPending?: number;
+}
+
+interface TrmResponse {
+  trm?: {
+    usdCop?: number;
+    vigenciaDesde?: string;
+  };
+}
+
 const APPROVAL_ROLES = new Set(['admin', 'gestor_firmas', 'editor_libros']);
 
-export default function NotificationBellBar() {
+const SEVERITY_CARD_STYLES: Record<
+  NotificationSeverity,
+  { dotClass: string; unreadClass: string }
+> = {
+  critical: {
+    dotClass: 'bg-danger',
+    unreadClass: 'bg-danger-soft/30 hover:bg-danger-soft/45 border-l-2 border-l-danger',
+  },
+  warning: {
+    dotClass: 'bg-warning',
+    unreadClass: 'bg-warning-soft/45 hover:bg-warning-soft/65 border-l-2 border-l-warning',
+  },
+  success: {
+    dotClass: 'bg-success',
+    unreadClass: 'bg-success-soft/35 hover:bg-success-soft/55 border-l-2 border-l-success',
+  },
+  info: {
+    dotClass: 'bg-info',
+    unreadClass: 'bg-info-soft/35 hover:bg-info-soft/55 border-l-2 border-l-info',
+  },
+};
+
+function formatNotificationDate(iso: string): string {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return '';
+  return parsed.toLocaleDateString('es-CO', { day: '2-digit', month: 'short' });
+}
+
+export default function NotificationBellBar({
+  onOpenMobileMenu,
+}: {
+  onOpenMobileMenu?: () => void;
+} = {}) {
   const { profile, user, hasAccess, signOut } = useAuth();
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
-  const [filter, setFilter] = useState<'all' | 'unread' | 'sla'>('all');
+  const [filter, setFilter] = useState<NotificationFilter>('all');
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [pendingApprovalsCount, setPendingApprovalsCount] = useState<number>(0);
   const [trmToday, setTrmToday] = useState<{ usdCop: number; vigenciaDesde?: string } | null>(null);
+  const [syncingSla, setSyncingSla] = useState(false);
   const [sendingTest, setSendingTest] = useState(false);
+  const [pushPerm, setPushPerm] = useState<NotificationPermission | 'unsupported'>(() =>
+    typeof window !== 'undefined' && 'Notification' in window
+      ? Notification.permission
+      : 'unsupported',
+  );
+  const swRegRef = useRef<ServiceWorkerRegistration | null>(null);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
-  const profileMenuRef = useRef<HTMLDivElement | null>(null);
 
-  const isNatalyDirector = (profile?.email || '').toLowerCase().trim() === 'nataly.galan@unisimon.edu.co';
-  const canUseApprovalsInbox = Boolean((profile?.role && APPROVAL_ROLES.has(profile.role)) || isNatalyDirector);
+  const isNatalyDirector =
+    (profile?.email || '').toLowerCase().trim() === 'nataly.galan@unisimon.edu.co';
+  const canUseApprovalsInbox = Boolean(
+    (profile?.role && APPROVAL_ROLES.has(profile.role)) || isNatalyDirector,
+  );
   const canSeeTrm = Boolean(
-    profile?.role && ['admin', 'director', 'coord_proyectos'].includes(profile.role)
+    profile?.role && ['admin', 'director', 'coord_proyectos'].includes(profile.role),
+  );
+  const canEvaluateSla = Boolean(
+    profile?.role && !['investigador', 'decano_facultad'].includes(profile.role),
   );
 
   const loadNotifications = useCallback(async () => {
@@ -64,9 +139,9 @@ export default function NotificationBellBar() {
     try {
       const res = await fetch('/api/notifications', { cache: 'no-store' });
       if (res.ok) {
-        const json = await res.json();
-        setNotifications(json.notifications || []);
-        setUnreadCount(Number(json.unreadCount || 0));
+        const json = (await res.json()) as NotificationsApiResponse;
+        setNotifications(json.notifications ?? []);
+        setUnreadCount(Number(json.unreadCount ?? 0));
       }
     } catch {
       // ignore transient network errors
@@ -77,7 +152,7 @@ export default function NotificationBellBar() {
     if (!user || !profile) return;
     if (canUseApprovalsInbox) {
       fetch('/api/approvals-inbox?summary=1', { cache: 'no-store' })
-        .then((r) => (r.ok ? r.json() : null))
+        .then((r) => (r.ok ? (r.json() as Promise<ApprovalsSummaryResponse>) : null))
         .then((j) => {
           if (j && typeof j.totalMyPending === 'number') {
             setPendingApprovalsCount(j.totalMyPending);
@@ -87,9 +162,9 @@ export default function NotificationBellBar() {
     }
     if (canSeeTrm) {
       fetch('/api/finance-reconciliation?onlyTrm=1', { cache: 'no-store' })
-        .then((r) => (r.ok ? r.json() : null))
+        .then((r) => (r.ok ? (r.json() as Promise<TrmResponse>) : null))
         .then((j) => {
-          if (j?.trm?.usdCop) {
+          if (typeof j?.trm?.usdCop === 'number' && j.trm.usdCop > 0) {
             setTrmToday({ usdCop: j.trm.usdCop, vigenciaDesde: j.trm.vigenciaDesde });
           }
         })
@@ -98,12 +173,15 @@ export default function NotificationBellBar() {
   }, [user, profile, canUseApprovalsInbox, canSeeTrm]);
 
   useEffect(() => {
-    loadNotifications();
-    loadAuxCounters();
+    const initTimer = window.setTimeout(() => {
+      void loadNotifications();
+      void loadAuxCounters();
+    }, 0);
 
     // Trigger SLA breach check once silently after mount for staff
+    let tSla: number | undefined;
     if (profile?.role && !['investigador', 'decano_facultad'].includes(profile.role)) {
-      const tSla = setTimeout(() => {
+      tSla = window.setTimeout(() => {
         fetch('/api/notifications', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -112,11 +190,81 @@ export default function NotificationBellBar() {
           .then(() => loadNotifications())
           .catch(() => {});
       }, 2800);
-      return () => clearTimeout(tSla);
     }
+
+    return () => {
+      window.clearTimeout(initTimer);
+      if (tSla !== undefined) {
+        window.clearTimeout(tSla);
+      }
+    };
   }, [loadNotifications, loadAuxCounters, profile?.role]);
 
-  // Supabase Realtime channel + 45s lightweight fallback poll
+  // Register lightweight PWA Service Worker + Optimistic VoBo listener
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker
+        .register('/sw.js')
+        .then((reg) => {
+          swRegRef.current = reg;
+        })
+        .catch(() => {});
+    }
+
+    const onOptimisticVoBo = (e: Event) => {
+      const detail = (e as CustomEvent<{ delta?: number; exact?: number }>).detail;
+      if (!detail) return;
+      if (typeof detail.exact === 'number') {
+        setPendingApprovalsCount(Math.max(0, detail.exact));
+      } else if (typeof detail.delta === 'number') {
+        const deltaValue = detail.delta;
+        setPendingApprovalsCount((prev) => Math.max(0, prev + deltaValue));
+      }
+    };
+    window.addEventListener('pubmanager-approvals-updated', onOptimisticVoBo);
+    return () => window.removeEventListener('pubmanager-approvals-updated', onOptimisticVoBo);
+  }, []);
+
+  // Sync App Badging API (globito contador en el ícono instalado en celular/escritorio)
+  useEffect(() => {
+    if (typeof navigator === 'undefined') return;
+    const navWithBadge = navigator as Navigator & {
+      setAppBadge?: (count?: number) => Promise<void>;
+      clearAppBadge?: () => Promise<void>;
+    };
+    const badgeTotal = Math.max(
+      0,
+      unreadCount + (canUseApprovalsInbox ? pendingApprovalsCount : 0),
+    );
+    if (badgeTotal > 0 && typeof navWithBadge.setAppBadge === 'function') {
+      navWithBadge.setAppBadge(badgeTotal).catch(() => {});
+    } else if (badgeTotal === 0 && typeof navWithBadge.clearAppBadge === 'function') {
+      navWithBadge.clearAppBadge().catch(() => {});
+    }
+  }, [unreadCount, pendingApprovalsCount, canUseApprovalsInbox]);
+
+  const requestMobilePushAlerts = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    try {
+      const perm = await Notification.requestPermission();
+      setPushPerm(perm);
+      if (perm === 'granted' && swRegRef.current) {
+        swRegRef.current
+          .showNotification('PubManager Unisimón — Alertas Activas', {
+            body: 'Recibirás avisos inmediatos en este dispositivo cuando ingrese un VoBo o trámite urgente.',
+            icon: '/boletin/monograma-unisimon.png',
+            badge: '/boletin/monograma-unisimon.png',
+            data: { url: '/' },
+          })
+          .catch(() => {});
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  // Supabase Realtime channel + 45s lightweight fallback poll + Native Push trigger
   useEffect(() => {
     if (!user) return;
     const supabase = createClient();
@@ -125,35 +273,83 @@ export default function NotificationBellBar() {
       .on(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'app_notifications' },
-        () => {
-          loadNotifications();
-          loadAuxCounters();
-        }
+        (payload: { new?: Record<string, unknown> }) => {
+          void loadNotifications();
+          void loadAuxCounters();
+          const row = payload?.new;
+          if (
+            row &&
+            typeof window !== 'undefined' &&
+            'Notification' in window &&
+            Notification.permission === 'granted'
+          ) {
+            const targetMail = String(row.recipient_email || '')
+              .toLowerCase()
+              .trim();
+            const targetRole = String(row.recipient_role || '').trim();
+            const myMail = (profile?.email || user.email || '').toLowerCase().trim();
+            const isForMe =
+              (!targetMail && !targetRole) ||
+              (Boolean(targetMail) && targetMail === myMail) ||
+              (Boolean(targetRole) && targetRole === profile?.role);
+            if (isForMe) {
+              const title = String(row.title || 'Nueva alerta en PubManager');
+              const body = String(row.message || '');
+              const url = String(row.action_url || '/');
+              if (swRegRef.current) {
+                swRegRef.current
+                  .showNotification(title, {
+                    body,
+                    icon: '/boletin/monograma-unisimon.png',
+                    badge: '/boletin/monograma-unisimon.png',
+                    data: { url },
+                  })
+                  .catch(() => {});
+              } else {
+                try {
+                  new Notification(title, {
+                    body,
+                    icon: '/boletin/monograma-unisimon.png',
+                  });
+                } catch {
+                  // ignore
+                }
+              }
+            }
+          }
+        },
       )
       .subscribe();
 
-    const interval = setInterval(() => {
-      loadNotifications();
+    const interval = window.setInterval(() => {
+      void loadNotifications();
     }, 45_000);
 
     return () => {
-      clearInterval(interval);
-      supabase.removeChannel(channel);
+      window.clearInterval(interval);
+      void supabase.removeChannel(channel);
     };
-  }, [user, loadNotifications, loadAuxCounters]);
+  }, [user, profile?.email, profile?.role, loadNotifications, loadAuxCounters]);
 
   useEffect(() => {
-    const onDocClick = (ev: MouseEvent) => {
+    if (!open) return;
+    const onDocMouseDown = (ev: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(ev.target as Node)) {
         setOpen(false);
       }
-      if (profileMenuRef.current && !profileMenuRef.current.contains(ev.target as Node)) {
-        setProfileMenuOpen(false);
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        setOpen(false);
       }
     };
-    if (open || profileMenuOpen) document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
-  }, [open, profileMenuOpen]);
+    document.addEventListener('mousedown', onDocMouseDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocMouseDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
 
   const markRead = async (id: string) => {
     await fetch('/api/notifications', {
@@ -165,7 +361,9 @@ export default function NotificationBellBar() {
       setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
       setUnreadCount(0);
     } else {
-      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)),
+      );
       setUnreadCount((c) => Math.max(0, c - 1));
     }
   };
@@ -177,14 +375,33 @@ export default function NotificationBellBar() {
     setOpen(false);
     if (n.action_url) {
       let targetUrl = n.action_url;
-      // Ensure mentoring alerts always land directly in Mentorías -> Registro (and highlight/open the notified request)
-      if (targetUrl === '/mentorias' || (n.category === 'mentorias' && targetUrl.startsWith('/mentorias') && !targetUrl.includes('tab='))) {
+      const focusParam = encodeURIComponent(n.id);
+      if (
+        targetUrl === '/mentorias' ||
+        (n.category === 'mentorias' &&
+          targetUrl.startsWith('/mentorias') &&
+          !targetUrl.includes('tab='))
+      ) {
         const qPart = n.actor_name ? `&q=${encodeURIComponent(n.actor_name)}` : '';
-        targetUrl = `/mentorias?tab=registro${qPart}&t=${Date.now()}`;
+        targetUrl = `/mentorias?tab=registro${qPart}&t=${focusParam}`;
       } else if (n.category === 'mentorias' && targetUrl.startsWith('/mentorias')) {
-        targetUrl = `${targetUrl}${targetUrl.includes('?') ? '&' : '?'}t=${Date.now()}`;
+        targetUrl = `${targetUrl}${targetUrl.includes('?') ? '&' : '?'}t=${focusParam}`;
       }
       router.push(targetUrl);
+    }
+  };
+
+  const handleSyncSla = async () => {
+    setSyncingSla(true);
+    try {
+      await fetch('/api/notifications', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'sync_sla_alerts' }),
+      });
+      await loadNotifications();
+    } finally {
+      setSyncingSla(false);
     }
   };
 
@@ -204,564 +421,444 @@ export default function NotificationBellBar() {
 
   if (!user || !profile) return null;
 
+  const slaCount = notifications.reduce(
+    (acc, item) => (item.category === 'sla' ? acc + 1 : acc),
+    0,
+  );
+
   const filteredList = notifications.filter((n) => {
     if (filter === 'unread') return !n.is_read;
     if (filter === 'sla') return n.category === 'sla';
     return true;
   });
 
-  const severityColors: Record<string, { bg: string; border: string; dot: string }> = {
-    critical: { bg: '#FEF2F2', border: '#FECACA', dot: '#DC2626' },
-    warning: { bg: '#FFFBEB', border: '#FDE68A', dot: '#D97706' },
-    success: { bg: '#F0FDF4', border: '#BBF7D0', dot: '#16A34A' },
-    info: { bg: '#F8FAFC', border: '#E2E8F0', dot: '#0284C7' },
-  };
+  const initials = (profile.full_name || profile.email || 'US')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() || '')
+    .join('');
+
+  const firstName = (profile.full_name || 'Mi Perfil').split(' ')[0] || 'Perfil';
+  const secondaryIdentity = profile.email?.endsWith('@docentes.unisimon.local')
+    ? `Doc: ${profile.doc_id || ''}`
+    : profile.email;
 
   return (
-    <div
-      style={{
-        position: 'sticky',
-        top: 0,
-        zIndex: 45,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'flex-end',
-        gap: '10px',
-        padding: '10px 24px',
-        background: 'rgba(248, 250, 252, 0.88)',
-        backdropFilter: 'blur(10px)',
-        borderBottom: '1px solid #E2E8F0',
-      }}
-    >
-      {canSeeTrm && trmToday && (
+    <header className="metrik-scope print:hidden sticky top-0 z-30 h-12 sm:h-14 px-3 sm:px-6 bg-surface/95 backdrop-blur border-b border-border flex items-center justify-end gap-1.5 sm:gap-2.5">
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
+        onClick={onOpenMobileMenu}
+        aria-label="Abrir menú principal"
+        className="lg:hidden mr-auto size-8 sm:size-9 shrink-0"
+      >
+        <Menu className="size-4" aria-hidden="true" />
+      </Button>
+
+      {canSeeTrm && trmToday !== null ? (
         <Link
           href={profile.role === 'admin' ? '/finances?tab=conciliacion' : '/apc'}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '6px 12px',
-            borderRadius: '999px',
-            background: '#ECFDF5',
-            border: '1px solid #A7F3D0',
-            color: '#065F46',
-            fontSize: '12px',
-            fontWeight: 700,
-            textDecoration: 'none',
-          }}
           title={
             profile.role === 'admin'
               ? 'TRM Oficial Superfinanciera · Clic para Conciliación Contable DataWave'
               : 'TRM Oficial Superfinanciera · Clic para Simulador Cambiario APC'
           }
+          className="hidden md:inline-flex shrink-0 no-underline rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <DollarSign size={13} />
-          TRM Hoy: ${Math.round(trmToday.usdCop).toLocaleString('es-CO')} COP
+          <Badge
+            tone="primary"
+            size="sm"
+            className="hidden md:inline-flex items-center gap-1 font-mono tabular-nums hover:opacity-90 transition-opacity"
+          >
+            <DollarSign className="size-3 shrink-0" aria-hidden="true" />
+            <span>TRM Hoy: ${Math.round(trmToday.usdCop).toLocaleString('es-CO')} COP</span>
+          </Badge>
         </Link>
-      )}
+      ) : null}
 
-      {canUseApprovalsInbox && (
+      {canUseApprovalsInbox ? (
         <Link
           href="/aprobaciones"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '7px',
-            padding: '6px 13px',
-            borderRadius: '999px',
-            background: pendingApprovalsCount > 0 ? '#FFF7ED' : '#FFFFFF',
-            border: `1px solid ${pendingApprovalsCount > 0 ? '#FDBA74' : '#CBD5E1'}`,
-            color: pendingApprovalsCount > 0 ? '#9A3412' : '#334155',
-            fontSize: '12px',
-            fontWeight: 800,
-            textDecoration: 'none',
-            boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
-          }}
+          className={cn(
+            'inline-flex h-8 items-center gap-1.5 rounded-md border px-2 sm:px-3 text-xs font-medium no-underline transition-colors duration-fast shrink-0',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            pendingApprovalsCount > 0
+              ? 'border-warning/50 bg-warning-soft/50 text-fg hover:bg-warning-soft/80'
+              : 'border-border bg-surface text-fg hover:bg-surface-muted/70',
+          )}
         >
-          <FileSignature size={14} />
-          {isNatalyDirector ? 'Aprobar APC y Traducciones' : 'Firmas y VoBo en Lote'}
-          {pendingApprovalsCount > 0 && (
-            <span
-              style={{
-                background: '#EA580C',
-                color: 'white',
-                borderRadius: '999px',
-                padding: '1px 7px',
-                fontSize: '11px',
-                fontWeight: 900,
-              }}
-            >
+          <FileSignature className="size-3.5 text-fg-muted shrink-0" aria-hidden="true" />
+          <span className="md:hidden">VoBo</span>
+          <span className="hidden md:inline">
+            {isNatalyDirector ? 'Aprobar APC y Traducciones' : 'Firmas y VoBo'}
+          </span>
+          {pendingApprovalsCount > 0 ? (
+            <Badge tone="warning" size="sm" className="tabular-nums">
               {pendingApprovalsCount}
-            </span>
-          )}
+            </Badge>
+          ) : null}
         </Link>
-      )}
+      ) : null}
 
-      <Link
-        href="/ayuda"
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '6px',
-          padding: '6px 12px',
-          borderRadius: '999px',
-          background: '#FFFFFF',
-          border: '1px solid #CBD5E1',
-          color: '#0F172A',
-          fontSize: '12px',
-          fontWeight: 700,
-          textDecoration: 'none',
-          boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
-        }}
-        title="Centro de Ayuda, Metodología de Medición, Preguntas Frecuentes y Buzón de Retroalimentación"
-      >
-        <HelpCircle size={14} color="#09843B" />
-        Ayuda & FAQ
-      </Link>
-
-      <div ref={dropdownRef} style={{ position: 'relative' }}>
-        <button
+      {pushPerm === 'default' ? (
+        <Button
           type="button"
-          onClick={() => setOpen((v) => !v)}
-          aria-label="Campana de notificaciones"
-          style={{
-            position: 'relative',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '7px 12px',
-            borderRadius: '999px',
-            border: '1px solid #CBD5E1',
-            background: open ? '#0F172A' : '#FFFFFF',
-            color: open ? '#FFFFFF' : '#0F172A',
-            fontSize: '12.5px',
-            fontWeight: 700,
-            cursor: 'pointer',
-            boxShadow: '0 1px 3px rgba(15, 23, 42, 0.06)',
-          }}
+          variant="outline"
+          size="sm"
+          onClick={() => void requestMobilePushAlerts()}
+          title="Activar notificaciones instantáneas en este dispositivo"
+          leftIcon={<BellRing className="size-3.5 text-primary" aria-hidden="true" />}
+          className="h-8 px-2 sm:px-2.5 text-xs shrink-0"
         >
-          <Bell size={15} />
-          <span>Alertas</span>
-          {unreadCount > 0 && (
-            <span
-              style={{
-                background: '#DC2626',
-                color: '#FFFFFF',
-                borderRadius: '999px',
-                padding: '1px 6px',
-                fontSize: '10.5px',
-                fontWeight: 900,
-                lineHeight: 1.3,
-              }}
-            >
-              {unreadCount > 99 ? '99+' : unreadCount}
-            </span>
-          )}
-        </button>
+          <span className="sm:hidden">Push</span>
+          <span className="hidden sm:inline">Activar Push</span>
+        </Button>
+      ) : null}
 
-        {open && (
+      <Button
+        asChild
+        variant="ghost"
+        size="sm"
+        className="hidden lg:inline-flex h-8 px-2.5 text-xs text-fg-muted hover:text-fg shrink-0"
+      >
+        <Link
+          href="/ayuda"
+          aria-label="Centro de Ayuda y FAQ"
+          title="Centro de Ayuda, Metodología de Medición, Preguntas Frecuentes y Buzón de Retroalimentación"
+          className="no-underline inline-flex items-center gap-1.5"
+        >
+          <HelpCircle className="size-3.5 text-primary shrink-0" aria-hidden="true" />
+          <span>Ayuda & FAQ</span>
+        </Link>
+      </Button>
+
+      <div ref={dropdownRef} className="static sm:relative shrink-0">
+        <Button
+          type="button"
+          variant={open ? 'secondary' : 'outline'}
+          size="sm"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          aria-label="Campana de notificaciones"
+          className={cn(
+            'h-8 px-2.5 sm:px-3 text-xs gap-1.5',
+            open && 'border-primary bg-primary-soft/50 text-fg',
+          )}
+        >
+          <Bell className="size-3.5 shrink-0" aria-hidden="true" />
+          <span className="hidden sm:inline">Alertas</span>
+          {unreadCount > 0 ? (
+            <Badge tone="danger" size="sm" className="tabular-nums">
+              {unreadCount > 99 ? '99+' : unreadCount}
+            </Badge>
+          ) : null}
+        </Button>
+
+        {open ? (
           <div
-            style={{
-              position: 'absolute',
-              right: 0,
-              top: 'calc(100% + 8px)',
-              width: '410px',
-              maxWidth: '92vw',
-              background: '#FFFFFF',
-              borderRadius: '16px',
-              border: '1px solid #CBD5E1',
-              boxShadow: '0 20px 45px -12px rgba(15, 23, 42, 0.25)',
-              overflow: 'hidden',
-              zIndex: 80,
-            }}
+            role="dialog"
+            aria-label="Centro de notificaciones en vivo"
+            className="fixed inset-x-3 top-13 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[26rem] max-w-[calc(100vw-1.5rem)] bg-surface border border-border rounded-xl shadow-lg overflow-hidden z-50"
           >
-            <div
-              style={{
-                padding: '14px 16px',
-                background: 'linear-gradient(135deg, #04391B 0%, #09843B 60%, #0E7490 100%)',
-                color: 'white',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-              }}
-            >
-              <div>
-                <div style={{ fontWeight: 800, fontSize: '14px' }}>Centro de Notificaciones en Vivo</div>
-                <div style={{ fontSize: '11px', opacity: 0.88 }}>
-                  {unreadCount} sin leer · PostgreSQL Realtime + Correo Institucional
+            <div className="px-4 py-3 border-b border-border bg-surface flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="font-display text-sm font-semibold text-fg truncate">
+                  Centro de Notificaciones
+                </div>
+                <div className="text-[11px] text-fg-muted tabular-nums mt-0.5">
+                  {unreadCount} sin leer · Tiempo real + correo institucional
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                {unreadCount > 0 && (
-                  <button
+              <div className="flex items-center gap-1 shrink-0">
+                {unreadCount > 0 ? (
+                  <Button
                     type="button"
-                    onClick={() => markRead('all')}
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void markRead('all')}
                     title="Marcar todas como leídas"
-                    style={{
-                      border: '1px solid rgba(255,255,255,0.35)',
-                      background: 'rgba(255,255,255,0.15)',
-                      color: 'white',
-                      borderRadius: '8px',
-                      padding: '4px 8px',
-                      fontSize: '11px',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                    }}
+                    leftIcon={<CheckCheck className="size-3.5" aria-hidden="true" />}
+                    className="h-7 px-2 text-xs"
                   >
-                    <CheckCheck size={13} /> Leídas
-                  </button>
-                )}
-                <button
+                    Marcar leídas
+                  </Button>
+                ) : null}
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="icon"
                   onClick={() => setOpen(false)}
-                  style={{ background: 'transparent', border: 'none', color: 'white', cursor: 'pointer', padding: '2px' }}
+                  aria-label="Cerrar bandeja de notificaciones"
+                  className="size-7 text-fg-muted hover:text-fg"
                 >
-                  <X size={16} />
-                </button>
+                  <X className="size-4" aria-hidden="true" />
+                </Button>
               </div>
             </div>
 
-            <div
-              style={{
-                padding: '8px 12px',
-                background: '#F8FAFC',
-                borderBottom: '1px solid #E2E8F0',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: '6px',
-              }}
-            >
-              <div style={{ display: 'flex', gap: '4px' }}>
-                {[
-                  { key: 'all', label: `Todas (${notifications.length})` },
-                  { key: 'unread', label: `No leídas (${unreadCount})` },
-                  { key: 'sla', label: 'SLA' },
-                ].map((t) => (
-                  <button
-                    key={t.key}
+            <div className="px-3 py-2 border-b border-border bg-surface-muted/50 flex flex-wrap items-center justify-between gap-2">
+              <div
+                role="tablist"
+                aria-label="Filtrar notificaciones"
+                className="inline-flex items-center gap-1 rounded-lg bg-surface-muted p-0.5"
+              >
+                {(
+                  [
+                    { key: 'all', label: 'Todas', count: notifications.length },
+                    { key: 'unread', label: 'No leídas', count: unreadCount },
+                    { key: 'sla', label: 'SLA', count: slaCount },
+                  ] as const
+                ).map((tab) => {
+                  const active = filter === tab.key;
+                  return (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setFilter(tab.key)}
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs transition-colors duration-fast tabular-nums',
+                        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        active
+                          ? 'bg-surface text-fg font-semibold shadow-xs'
+                          : 'text-fg-muted hover:text-fg font-medium',
+                      )}
+                    >
+                      <span>{tab.label}</span>
+                      <span className="font-mono text-[10.5px] text-fg-subtle">
+                        {tab.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0">
+                {canEvaluateSla ? (
+                  <Button
                     type="button"
-                    onClick={() => setFilter(t.key as any)}
-                    style={{
-                      padding: '4px 10px',
-                      borderRadius: '999px',
-                      border: 'none',
-                      fontSize: '11.5px',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      background: filter === t.key ? '#09843B' : '#E2E8F0',
-                      color: filter === t.key ? '#FFFFFF' : '#475569',
-                    }}
+                    variant="outline"
+                    size="sm"
+                    loading={syncingSla}
+                    onClick={() => void handleSyncSla()}
+                    leftIcon={<Clock className="size-3.5" aria-hidden="true" />}
+                    className="h-7 px-2.5 text-xs bg-surface"
                   >
-                    {t.label}
-                  </button>
-                ))}
+                    Evaluar SLA
+                  </Button>
+                ) : null}
+                {profile.role === 'admin' ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    loading={sendingTest}
+                    onClick={() => void handleSendTest()}
+                    aria-label="Enviar alerta de prueba"
+                    title="Enviar alerta de prueba"
+                    className="size-7 text-fg-muted hover:text-primary"
+                  >
+                    <Sparkles className="size-3.5" aria-hidden="true" />
+                  </Button>
+                ) : null}
               </div>
-
-              {profile.role === 'admin' && (
-                <button
-                  type="button"
-                  disabled={sendingTest}
-                  onClick={handleSendTest}
-                  style={{
-                    border: '1px solid #CBD5E1',
-                    background: 'white',
-                    color: '#0F172A',
-                    borderRadius: '7px',
-                    padding: '3px 8px',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                  }}
-                >
-                  <Sparkles size={11} /> {sendingTest ? '...' : 'Probar'}
-                </button>
-              )}
             </div>
 
-            <div style={{ maxHeight: '390px', overflowY: 'auto' }}>
+            <div className="max-h-96 overflow-y-auto divide-y divide-border">
               {filteredList.length === 0 ? (
-                <div style={{ padding: '36px 20px', textAlign: 'center', color: '#64748B', fontSize: '13px' }}>
-                  <Inbox size={28} color="#94A3B8" style={{ margin: '0 auto 8px' }} />
-                  No tienes notificaciones en esta vista.
+                <div className="px-5 py-9 text-center">
+                  <div className="mx-auto mb-2.5 size-10 rounded-full bg-surface-muted text-fg-subtle flex items-center justify-center">
+                    <Inbox className="size-5" aria-hidden="true" />
+                  </div>
+                  <p className="text-xs font-medium text-fg">Sin notificaciones</p>
+                  <p className="text-xs text-fg-muted mt-0.5">
+                    No tienes alertas registradas en esta vista.
+                  </p>
                 </div>
               ) : (
                 filteredList.map((n) => {
-                  const st = severityColors[n.severity] || severityColors.info;
+                  const styleSpec =
+                    SEVERITY_CARD_STYLES[n.severity] ?? SEVERITY_CARD_STYLES.info;
                   return (
-                    <div
+                    <button
                       key={n.id}
-                      onClick={() => handleOpenNotification(n)}
-                      style={{
-                        padding: '12px 15px',
-                        borderBottom: '1px solid #F1F5F9',
-                        background: n.is_read ? '#FFFFFF' : st.bg,
-                        cursor: 'pointer',
-                        transition: 'background 0.15s',
-                      }}
+                      type="button"
+                      onClick={() => void handleOpenNotification(n)}
+                      className={cn(
+                        'w-full text-left px-4 py-3 transition-colors duration-fast',
+                        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                        n.is_read
+                          ? 'bg-surface hover:bg-surface-muted/60'
+                          : styleSpec.unreadClass,
+                      )}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', fontWeight: n.is_read ? 700 : 800, color: '#0F172A' }}>
-                          {!n.is_read && (
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex items-center gap-2">
+                          {!n.is_read ? (
                             <span
-                              style={{
-                                width: '8px',
-                                height: '8px',
-                                borderRadius: '50%',
-                                background: st.dot,
-                                flexShrink: 0,
-                              }}
+                              aria-hidden="true"
+                              className={cn(
+                                'size-2 rounded-full shrink-0',
+                                styleSpec.dotClass,
+                              )}
                             />
-                          )}
-                          <span>{n.title}</span>
-                        </div>
-                        <span style={{ fontSize: '10.5px', color: '#64748B', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                          <Clock size={10} />
-                          {new Date(n.created_at).toLocaleDateString('es-CO', { day: '2-digit', month: 'short' })}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: '12px', color: '#475569', marginTop: '4px', lineHeight: 1.45 }}>
-                        {n.message}
-                      </div>
-                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginTop: '6px', fontSize: '10.5px', color: '#64748B' }}>
-                        {n.entity_code && (
-                          <span style={{ background: '#F1F5F9', padding: '1px 6px', borderRadius: '5px', fontWeight: 700, color: '#334155' }}>
-                            {n.entity_code}
+                          ) : null}
+                          <span
+                            className={cn(
+                              'text-xs text-fg line-clamp-2',
+                              n.is_read ? 'font-medium' : 'font-semibold',
+                            )}
+                          >
+                            {n.title}
                           </span>
-                        )}
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                          <MailCheck size={11} color={n.email_status === 'sent' ? '#16A34A' : '#64748B'} />
-                          {n.email_status === 'sent' ? 'Correo enviado' : 'Registrada en bandeja'}
+                        </div>
+                        <span className="inline-flex items-center gap-1 text-[10.5px] text-fg-subtle tabular-nums shrink-0">
+                          <Clock className="size-3" aria-hidden="true" />
+                          <span>{formatNotificationDate(n.created_at)}</span>
                         </span>
                       </div>
-                    </div>
+
+                      <p className="text-xs text-fg-muted mt-1 leading-relaxed line-clamp-3">
+                        {n.message}
+                      </p>
+
+                      <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-fg-muted">
+                        {n.entity_code ? (
+                          <Badge tone="neutral" size="sm" className="font-mono">
+                            {n.entity_code}
+                          </Badge>
+                        ) : null}
+                        <span className="inline-flex items-center gap-1">
+                          <MailCheck
+                            className={cn(
+                              'size-3 shrink-0',
+                              n.email_status === 'sent' ? 'text-success' : 'text-fg-subtle',
+                            )}
+                            aria-hidden="true"
+                          />
+                          <span>
+                            {n.email_status === 'sent'
+                              ? 'Correo enviado'
+                              : 'Registrada en bandeja'}
+                          </span>
+                        </span>
+                      </div>
+                    </button>
                   );
                 })
               )}
             </div>
           </div>
-        )}
+        ) : null}
       </div>
 
-      {/* Avatar y acceso directo a Mi Perfil / Subir Foto */}
-      <div ref={profileMenuRef} style={{ position: 'relative' }}>
-        <button
-          type="button"
-          onClick={() => {
-            setOpen(false);
-            setProfileMenuOpen((v) => !v);
-          }}
-          aria-label="Abrir menú de mi perfil"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '4px 10px 4px 4px',
-            borderRadius: '999px',
-            border: '1px solid #CBD5E1',
-            background: profileMenuOpen ? '#ECFDF5' : '#FFFFFF',
-            color: '#0F172A',
-            cursor: 'pointer',
-            boxShadow: '0 1px 3px rgba(15, 23, 42, 0.06)',
-          }}
-        >
-          {profile.avatar_url ? (
-            <img
-              src={profile.avatar_url}
-              alt={profile.full_name || 'Mi perfil'}
-              style={{
-                width: '28px',
-                height: '28px',
-                borderRadius: '50%',
-                objectFit: 'cover',
-                border: '1.5px solid #09843B',
-              }}
-            />
-          ) : (
-            <span
-              style={{
-                width: '28px',
-                height: '28px',
-                borderRadius: '50%',
-                background: 'linear-gradient(135deg, #04391B 0%, #09843B 100%)',
-                color: '#FFFFFF',
-                fontSize: '11.5px',
-                fontWeight: 800,
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              {(profile.full_name || profile.email || 'US')
-                .split(/\s+/)
-                .filter(Boolean)
-                .slice(0, 2)
-                .map((w) => w[0]?.toUpperCase() || '')
-                .join('')}
-            </span>
-          )}
-          <span style={{ fontSize: '12px', fontWeight: 800, maxWidth: '120px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {(profile.full_name || 'Mi Perfil').split(' ')[0]}
-          </span>
-          <ChevronDown size={13} color="#64748B" />
-        </button>
-
-        {profileMenuOpen && (
-          <div
-            style={{
-              position: 'absolute',
-              right: 0,
-              top: 'calc(100% + 8px)',
-              width: '275px',
-              background: '#FFFFFF',
-              borderRadius: '16px',
-              border: '1px solid #CBD5E1',
-              boxShadow: '0 20px 45px -12px rgba(15, 23, 42, 0.25)',
-              overflow: 'hidden',
-              zIndex: 85,
-            }}
+      <DropdownMenu
+        onOpenChange={(nextOpen) => {
+          if (nextOpen) setOpen(false);
+        }}
+      >
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label="Abrir menú de mi perfil"
+            className={cn(
+              'inline-flex h-8 sm:h-9 items-center gap-1.5 sm:gap-2 rounded-full border border-border bg-surface hover:bg-surface-muted/70 py-1 pl-1 pr-2 sm:pr-2.5 text-xs font-semibold text-fg transition-colors duration-fast shrink-0',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            )}
           >
-            <div style={{ padding: '14px 15px', background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', display: 'flex', alignItems: 'center', gap: '10px' }}>
+            {profile.avatar_url ? (
+              <Image
+                src={profile.avatar_url}
+                alt={profile.full_name || 'Mi perfil'}
+                width={28}
+                height={28}
+                unoptimized
+                className="size-6 sm:size-7 rounded-full object-cover ring-1 ring-primary/40 shrink-0"
+              />
+            ) : (
+              <span className="size-6 sm:size-7 rounded-full bg-primary text-primary-fg text-[11px] font-bold inline-flex items-center justify-center shrink-0">
+                {initials}
+              </span>
+            )}
+            <span className="hidden sm:inline max-w-28 truncate">{firstName}</span>
+            <ChevronDown
+              className="hidden sm:inline size-3.5 text-fg-subtle shrink-0"
+              aria-hidden="true"
+            />
+          </button>
+        </DropdownMenuTrigger>
+
+        <DropdownMenuContent align="end" sideOffset={8} className="w-64 rounded-xl p-1.5">
+          <DropdownMenuLabel className="px-2.5 py-2 font-normal normal-case tracking-normal">
+            <div className="flex items-center gap-2.5">
               {profile.avatar_url ? (
-                <img
+                <Image
                   src={profile.avatar_url}
                   alt={profile.full_name || 'Mi foto'}
-                  style={{ width: '42px', height: '42px', borderRadius: '12px', objectFit: 'cover', border: '1.5px solid #09843B', flexShrink: 0 }}
+                  width={36}
+                  height={36}
+                  unoptimized
+                  className="size-9 rounded-lg object-cover ring-1 ring-primary/40 shrink-0"
                 />
               ) : (
-                <div
-                  style={{
-                    width: '42px',
-                    height: '42px',
-                    borderRadius: '12px',
-                    background: 'linear-gradient(135deg, #04391B 0%, #09843B 100%)',
-                    color: 'white',
-                    fontWeight: 800,
-                    fontSize: '14px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                  }}
-                >
-                  {(profile.full_name || profile.email || 'US').slice(0, 2).toUpperCase()}
+                <div className="size-9 rounded-lg bg-primary text-primary-fg font-display text-xs font-bold flex items-center justify-center shrink-0">
+                  {initials}
                 </div>
               )}
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <div style={{ fontSize: '13px', fontWeight: 800, color: '#0F172A', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-semibold text-fg truncate">
                   {profile.full_name || 'Usuario Institucional'}
                 </div>
-                <div style={{ fontSize: '11px', color: '#64748B', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {profile.email?.endsWith('@docentes.unisimon.local') ? `Doc: ${profile.doc_id || ''}` : profile.email}
+                <div className="text-[11px] text-fg-muted truncate">
+                  {secondaryIdentity}
                 </div>
               </div>
             </div>
+          </DropdownMenuLabel>
 
-            <div style={{ padding: '6px' }}>
-              <Link
-                href="/perfil"
-                onClick={() => setProfileMenuOpen(false)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '9px',
-                  padding: '9px 11px',
-                  borderRadius: '10px',
-                  color: '#0F172A',
-                  fontSize: '12.5px',
-                  fontWeight: 800,
-                  textDecoration: 'none',
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.background = '#ECFDF5')}
-                onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-              >
-                <Camera size={15} color="#09843B" />
-                <span>Mi Perfil y Subir Foto</span>
+          <DropdownMenuSeparator />
+
+          <DropdownMenuItem asChild className="cursor-pointer">
+            <Link href="/perfil" className="no-underline flex items-center gap-2.5">
+              <Camera className="size-4 text-primary shrink-0" aria-hidden="true" />
+              <span>Mi Perfil y Subir Foto</span>
+            </Link>
+          </DropdownMenuItem>
+
+          {hasAccess('mi-panel') ? (
+            <DropdownMenuItem asChild className="cursor-pointer">
+              <Link href="/mi-panel" className="no-underline flex items-center gap-2.5">
+                <UserCheck className="size-4 text-info shrink-0" aria-hidden="true" />
+                <span>Mi Panel 360°</span>
               </Link>
+            </DropdownMenuItem>
+          ) : null}
 
-              {hasAccess('mi-panel') && (
-                <Link
-                  href="/mi-panel"
-                  onClick={() => setProfileMenuOpen(false)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '9px',
-                    padding: '9px 11px',
-                    borderRadius: '10px',
-                    color: '#334155',
-                    fontSize: '12.5px',
-                    fontWeight: 700,
-                    textDecoration: 'none',
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.background = '#F8FAFC')}
-                  onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-                >
-                  <UserCheck size={15} color="#0284C7" />
-                  <span>Mi Panel 360°</span>
-                </Link>
-              )}
+          <DropdownMenuItem asChild className="cursor-pointer">
+            <Link href="/ayuda" className="no-underline flex items-center gap-2.5">
+              <HelpCircle className="size-4 text-fg-muted shrink-0" aria-hidden="true" />
+              <span>Ayuda, Metodología y FAQ</span>
+            </Link>
+          </DropdownMenuItem>
 
-              <Link
-                href="/ayuda"
-                onClick={() => setProfileMenuOpen(false)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '9px',
-                  padding: '9px 11px',
-                  borderRadius: '10px',
-                  color: '#334155',
-                  fontSize: '12.5px',
-                  fontWeight: 700,
-                  textDecoration: 'none',
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.background = '#F8FAFC')}
-                onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-              >
-                <HelpCircle size={15} color="#7C3AED" />
-                <span>Ayuda, Metodología y FAQ</span>
-              </Link>
+          <DropdownMenuSeparator />
 
-              <div style={{ height: '1px', background: '#E2E8F0', margin: '5px 4px' }} />
-
-              <button
-                type="button"
-                onClick={() => {
-                  setProfileMenuOpen(false);
-                  signOut();
-                }}
-                style={{
-                  width: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '9px',
-                  padding: '9px 11px',
-                  borderRadius: '10px',
-                  border: 'none',
-                  background: 'transparent',
-                  color: '#DC2626',
-                  fontSize: '12.5px',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.background = '#FEF2F2')}
-                onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-              >
-                <LogOut size={15} />
-                <span>Cerrar sesión</span>
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+          <DropdownMenuItem
+            destructive
+            onSelect={() => {
+              void signOut();
+            }}
+            className="cursor-pointer font-medium"
+          >
+            <LogOut className="size-4 shrink-0" aria-hidden="true" />
+            <span>Cerrar sesión</span>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </header>
   );
 }

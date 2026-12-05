@@ -1,13 +1,94 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import {
+  useEffect,
+  useState,
+  type ChangeEvent,
+  type Dispatch,
+  type FormEvent,
+  type SetStateAction,
+} from 'react';
+import { AlertTriangle } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import Modal from '@/components/Modal';
-import { BOOK_TYPES, EDITION_TYPES, BOOK_STAGES, BOOK_STATUSES, PRODUCT_TYPOLOGIES, findTypology } from '@/lib/constants';
+import {
+  BOOK_STAGES,
+  BOOK_STATUSES,
+  BOOK_TYPES,
+  EDITION_TYPES,
+  PRODUCT_TYPOLOGIES,
+  findTypology,
+} from '@/lib/constants';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  Input,
+  Label,
+  MetrikResponsiveSheet,
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+  Textarea,
+  toast,
+} from '@/components/ui/metrik-patterns';
 
-const TYPOLOGY_GROUPS = ['Nuevo Conocimiento', 'Divulgación Pública de la Ciencia', 'Formación'] as const;
+const TYPOLOGY_GROUPS = [
+  'Nuevo Conocimiento',
+  'Divulgación Pública de la Ciencia',
+  'Formación',
+] as const;
 
-interface Faculty { id: string; name: string; }
+const NONE_SENTINEL = '__none__';
+const ACTUAL_SENTINEL = '__actual__';
+
+interface FacultyOption {
+  id: string;
+  name: string;
+}
+
+interface DocenteCompactOption {
+  id: string;
+  name: string;
+  docId?: string | null;
+  email?: string | null;
+  faculty?: string | null;
+  groupCode?: string | null;
+}
+
+export interface BookFormRecord {
+  id?: string;
+  title?: string | null;
+  subtitle?: string | null;
+  book_type?: string | null;
+  edition_type?: string | null;
+  tipo_minciencias?: string | null;
+  subtipo_minciencias?: string | null;
+  requester_name?: string | null;
+  requester_email?: string | null;
+  received_date?: string | null;
+  faculty_id?: string | null;
+  isbn_digital?: string | null;
+  isbn_print?: string | null;
+  doi?: string | null;
+  issn?: string | null;
+  repository_url?: string | null;
+  editorial?: string | null;
+  current_stage?: string | null;
+  status?: string | null;
+  year_published?: number | null;
+  page_count?: number | null;
+  print_run?: number | null;
+  format?: string | null;
+  project_name?: string | null;
+  research_group_code?: string | null;
+  notes?: string | null;
+  updated_at?: string | null;
+}
 
 interface BookFormData {
   title: string;
@@ -37,150 +118,269 @@ interface BookFormData {
   notes: string;
 }
 
-interface Props {
+export interface BookFormProps {
   isOpen: boolean;
   onClose: () => void;
   onSaved: () => void;
-  book?: any;
+  book?: BookFormRecord | null;
 }
 
-const emptyForm: BookFormData = {
-  title: '', subtitle: '', book_type: 'libro_completo', edition_type: 'propio',
-  tipo_minciencias: '', subtipo_minciencias: '', requester_name: '', requester_email: '', received_date: '',
-  faculty_id: '', isbn_digital: '', isbn_print: '', doi: '', issn: '', repository_url: '',
-  editorial: 'Ediciones Universidad Simón Bolívar', current_stage: 'propuesta',
-  status: 'en_proceso', year_published: null, page_count: null, print_run: null,
-  format: 'digital', project_name: '', research_group_code: '', notes: '',
-};
+function buildInitialBookForm(book?: BookFormRecord | null): BookFormData {
+  if (!book) {
+    return {
+      title: '',
+      subtitle: '',
+      book_type: 'libro_completo',
+      edition_type: 'propio',
+      tipo_minciencias: '',
+      subtipo_minciencias: '',
+      requester_name: '',
+      requester_email: '',
+      received_date: '',
+      faculty_id: '',
+      isbn_digital: '',
+      isbn_print: '',
+      doi: '',
+      issn: '',
+      repository_url: '',
+      editorial: 'Ediciones Universidad Simón Bolívar',
+      current_stage: 'propuesta',
+      status: 'en_proceso',
+      year_published: null,
+      page_count: null,
+      print_run: null,
+      format: 'digital',
+      project_name: '',
+      research_group_code: '',
+      notes: '',
+    };
+  }
 
-export default function BookForm({ isOpen, onClose, onSaved, book }: Props) {
-  const [form, setForm] = useState<BookFormData>(emptyForm);
-  const [faculties, setFaculties] = useState<Faculty[]>([]);
-  const [docentesOptions, setDocentesOptions] = useState<any[]>([]);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
+  return {
+    title: book.title || '',
+    subtitle: book.subtitle || '',
+    book_type: book.book_type || 'libro_completo',
+    edition_type: book.edition_type || 'propio',
+    tipo_minciencias: book.tipo_minciencias || '',
+    subtipo_minciencias: book.subtipo_minciencias || '',
+    requester_name: book.requester_name || '',
+    requester_email: book.requester_email || '',
+    received_date: book.received_date ? String(book.received_date).slice(0, 10) : '',
+    faculty_id: book.faculty_id || '',
+    isbn_digital: book.isbn_digital || '',
+    isbn_print: book.isbn_print || '',
+    doi: book.doi || '',
+    issn: book.issn || '',
+    repository_url: book.repository_url || '',
+    editorial: book.editorial || 'Ediciones Universidad Simón Bolívar',
+    current_stage: book.current_stage || 'propuesta',
+    status: book.status || 'en_proceso',
+    year_published: book.year_published ?? null,
+    page_count: book.page_count ?? null,
+    print_run: book.print_run ?? null,
+    format: book.format || 'digital',
+    project_name: book.project_name || '',
+    research_group_code: book.research_group_code || '',
+    notes: book.notes || '',
+  };
+}
 
-  useEffect(() => {
-    if (!isOpen || faculties.length > 0) return;
-    async function load() {
-      const supabase = createClient();
-      const [{ data }, docRes] = await Promise.all([
-        supabase.from('faculties').select('id, name').order('name'),
-        fetch('/api/docentes?compact=1', { cache: 'no-store' }).catch(() => null),
-      ]);
-      setFaculties(data || []);
-      if (docRes && docRes.ok) {
-        const dJson = await docRes.json();
-        if (Array.isArray(dJson.docentes)) setDocentesOptions(dJson.docentes);
-      }
-    }
-    load();
-  }, [isOpen, faculties.length]);
+interface BookFormFieldsProps {
+  book?: BookFormRecord | null;
+  faculties: FacultyOption[];
+  docentesOptions: DocenteCompactOption[];
+  saving: boolean;
+  setSaving: Dispatch<SetStateAction<boolean>>;
+  onClose: () => void;
+  onSaved: () => void;
+}
 
-  useEffect(() => {
-    if (book) {
-      setForm({
-        title: book.title || '', subtitle: book.subtitle || '',
-        book_type: book.book_type || 'libro_completo', edition_type: book.edition_type || 'propio',
-        tipo_minciencias: book.tipo_minciencias || '', subtipo_minciencias: book.subtipo_minciencias || '',
-        requester_name: book.requester_name || '', requester_email: book.requester_email || '',
-        received_date: book.received_date ? String(book.received_date).slice(0, 10) : '',
-        faculty_id: book.faculty_id || '', isbn_digital: book.isbn_digital || '',
-        isbn_print: book.isbn_print || '', doi: book.doi || '', issn: book.issn || '',
-        repository_url: book.repository_url || '',
-        editorial: book.editorial || 'Ediciones Universidad Simón Bolívar',
-        current_stage: book.current_stage || 'propuesta', status: book.status || 'en_proceso',
-        year_published: book.year_published || null, page_count: book.page_count || null,
-        print_run: book.print_run || null, format: book.format || 'digital',
-        project_name: book.project_name || '', research_group_code: book.research_group_code || '',
-        notes: book.notes || '',
-      });
-    } else {
-      setForm(emptyForm);
-    }
-  }, [book, isOpen]);
+function BookFormFields({
+  book,
+  faculties,
+  docentesOptions,
+  saving,
+  setSaving,
+  onClose,
+  onSaved,
+}: BookFormFieldsProps) {
+  const [form, setForm] = useState<BookFormData>(() => buildInitialBookForm(book));
+  const [error, setError] = useState<string>('');
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
+  const handleInputChange = (
+    e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
+  ) => {
     const { name, value } = e.target;
     const numFields = ['year_published', 'page_count', 'print_run'];
-    setForm(prev => ({ ...prev, [name]: numFields.includes(name) ? (value ? parseInt(value) : null) : value }));
+    if (error) setError('');
+    setForm((prev) => ({
+      ...prev,
+      [name]: numFields.includes(name)
+        ? value
+          ? Number.parseInt(value, 10)
+          : null
+        : value,
+    }));
   };
 
-  const typology = findTypology(form.tipo_minciencias, form.subtipo_minciencias, form.book_type);
-  const typologyValue = typology ? typology.key : (form.subtipo_minciencias ? '__actual__' : '');
+  const typology = findTypology(
+    form.tipo_minciencias,
+    form.subtipo_minciencias,
+    form.book_type,
+  );
+  const typologySelectValue = typology
+    ? typology.key
+    : form.subtipo_minciencias
+      ? ACTUAL_SENTINEL
+      : NONE_SENTINEL;
 
-  const handleTypology = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const t = PRODUCT_TYPOLOGIES.find(x => x.key === e.target.value);
-    if (!t) {
-      if (e.target.value === '') setForm(prev => ({ ...prev, tipo_minciencias: '', subtipo_minciencias: '' }));
+  const handleTypologyChange = (selectedKey: string) => {
+    if (selectedKey === NONE_SENTINEL) {
+      setForm((prev) => ({
+        ...prev,
+        tipo_minciencias: '',
+        subtipo_minciencias: '',
+      }));
       return;
     }
-    setForm(prev => ({ ...prev, tipo_minciencias: t.tipo, subtipo_minciencias: t.subtipo, book_type: t.bookType }));
+    const found = PRODUCT_TYPOLOGIES.find((item) => item.key === selectedKey);
+    if (!found) return;
+    setForm((prev) => ({
+      ...prev,
+      tipo_minciencias: found.tipo,
+      subtipo_minciencias: found.subtipo,
+      book_type: found.bookType,
+    }));
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!form.title.trim()) { setError('El título es obligatorio'); return; }
-    if (form.requester_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.requester_email.trim())) {
-      setError('El correo del solicitante no es válido'); return;
+    if (saving) return;
+
+    if (!form.title.trim()) {
+      setError('El título del libro es obligatorio.');
+      return;
     }
-    setSaving(true); setError('');
+    if (
+      form.requester_email &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.requester_email.trim())
+    ) {
+      setError('El correo institucional del solicitante no tiene un formato válido.');
+      return;
+    }
 
-    const supabase = createClient();
-    const payload = {
-      ...form,
-      faculty_id: form.faculty_id || null,
-      tipo_minciencias: form.tipo_minciencias || null,
-      subtipo_minciencias: form.subtipo_minciencias || null,
-      requester_name: form.requester_name.trim() || null,
-      requester_email: form.requester_email.trim().toLowerCase() || null,
-      received_date: form.received_date || null,
-    };
+    setSaving(true);
+    setError('');
 
-    const result = book
-      ? await supabase.from('books').update(payload).eq('id', book.id)
-      : await supabase.from('books').insert(payload);
+    try {
+      const supabase = createClient();
+      const payload = {
+        ...form,
+        faculty_id: form.faculty_id || null,
+        tipo_minciencias: form.tipo_minciencias || null,
+        subtipo_minciencias: form.subtipo_minciencias || null,
+        requester_name: form.requester_name.trim() || null,
+        requester_email: form.requester_email.trim().toLowerCase() || null,
+        received_date: form.received_date || null,
+      };
 
-    if (result.error) { setError(result.error.message); setSaving(false); return; }
-    setSaving(false); onSaved(); onClose();
+      const result = book?.id
+        ? await supabase.from('books').update(payload).eq('id', book.id)
+        : await supabase.from('books').insert(payload);
+
+      if (result.error) {
+        setError(result.error.message);
+        return;
+      }
+
+      toast.success(
+        book?.id
+          ? 'Metadatos del libro actualizados correctamente.'
+          : 'Libro registrado en el catálogo editorial.',
+      );
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'No fue posible guardar el libro. Intenta nuevamente.',
+      );
+    } finally {
+      setSaving(false);
+    }
   };
+
+  const exceedsMaxPages = Boolean(
+    typology?.maxPages &&
+      form.page_count &&
+      form.page_count > typology.maxPages,
+  );
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={book ? 'Editar Libro' : 'Nuevo Libro'} size="lg"
-      footer={<>
-        <button className="btn btn-secondary" onClick={onClose}>Cancelar</button>
-        <button className="btn btn-primary" onClick={handleSubmit} disabled={saving}>
-          {saving ? 'Guardando...' : book ? 'Guardar Cambios' : 'Crear Libro'}
-        </button>
-      </>}
+    <form
+      id="book-editorial-form"
+      onSubmit={handleSubmit}
+      noValidate
+      className="space-y-4 min-w-0"
     >
-      {error && <div style={{ background: '#FFEBEE', color: '#C62828', padding: '10px 14px', borderRadius: 'var(--radius-md)', marginBottom: '16px', fontSize: '13px' }}>{error}</div>}
+      {error ? (
+        <Alert tone="danger">
+          <AlertTitle>Validación del formulario</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
 
-      <form onSubmit={handleSubmit} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-        <div className="form-group" style={{ gridColumn: '1 / -1' }}>
-          <label className="form-label">Título *</label>
-          <input className="form-input" name="title" value={form.title} onChange={handleChange} placeholder="Título del libro" required />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+        <div className="sm:col-span-2 space-y-1.5 min-w-0">
+          <Label htmlFor="book-title" required>
+            Título
+          </Label>
+          <Input
+            id="book-title"
+            name="title"
+            value={form.title}
+            onChange={handleInputChange}
+            placeholder="Título principal de la obra"
+            required
+            disabled={saving}
+            state={error && !form.title.trim() ? 'error' : 'default'}
+          />
         </div>
 
-        <div className="form-group" style={{ gridColumn: '1 / -1' }}>
-          <label className="form-label">Subtítulo</label>
-          <input className="form-input" name="subtitle" value={form.subtitle} onChange={handleChange} placeholder="Subtítulo (opcional)" />
+        <div className="sm:col-span-2 space-y-1.5 min-w-0">
+          <Label htmlFor="book-subtitle">Subtítulo</Label>
+          <Input
+            id="book-subtitle"
+            name="subtitle"
+            value={form.subtitle}
+            onChange={handleInputChange}
+            placeholder="Subtítulo complementario (opcional)"
+            disabled={saving}
+          />
         </div>
 
-        <div className="form-group">
-          <label className="form-label">👤 Docente Solicitante (Directorio Maestro)</label>
-          <input
-            className="form-input"
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="book-requester-name">
+            Docente solicitante (Directorio Maestro)
+          </Label>
+          <Input
+            id="book-requester-name"
             name="requester_name"
             list="docentes-master-books"
             value={form.requester_name}
+            disabled={saving}
             onChange={(e) => {
               const val = e.target.value;
-              const hit = docentesOptions.find((d: any) => d.name === val);
+              const hit = docentesOptions.find((d) => d.name === val);
               const matchedFac = hit?.faculty
-                ? faculties.find(f => f.name.toLowerCase().includes(hit.faculty.toLowerCase()) || hit.faculty.toLowerCase().includes(f.name.toLowerCase()))
+                ? faculties.find(
+                    (f) =>
+                      f.name.toLowerCase().includes(hit.faculty!.toLowerCase()) ||
+                      hit.faculty!.toLowerCase().includes(f.name.toLowerCase()),
+                  )
                 : null;
-              setForm(prev => ({
+              setForm((prev) => ({
                 ...prev,
                 requester_name: val,
                 requester_email: hit?.email || prev.requester_email,
@@ -188,152 +388,508 @@ export default function BookForm({ isOpen, onClose, onSaved, book }: Props) {
                 research_group_code: hit?.groupCode || prev.research_group_code,
               }));
             }}
-            placeholder="Escribe nombre o cédula del docente Unisimón..."
+            placeholder="Nombre o cédula del docente Unisimón..."
           />
           <datalist id="docentes-master-books">
-            {docentesOptions.map((d: any) => (
-              <option key={d.id} value={d.name} label={`CC ${d.docId || 'S/D'} • ${d.faculty || ''}`} />
+            {docentesOptions.map((d) => (
+              <option
+                key={d.id}
+                value={d.name}
+                label={`CC ${d.docId || 'S/D'} · ${d.faculty || ''}`}
+              />
             ))}
           </datalist>
         </div>
 
-        <div className="form-group">
-          <label className="form-label">✉️ Correo del solicitante</label>
-          <input className="form-input" name="requester_email" type="email" value={form.requester_email} onChange={handleChange} placeholder="correo@unisimon.edu.co" />
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="book-requester-email">Correo del solicitante</Label>
+          <Input
+            id="book-requester-email"
+            name="requester_email"
+            type="email"
+            value={form.requester_email}
+            onChange={handleInputChange}
+            placeholder="correo@unisimon.edu.co"
+            disabled={saving}
+          />
         </div>
 
-        <div className="form-group">
-          <label className="form-label">📅 Fecha de solicitud</label>
-          <input className="form-input" name="received_date" type="date" value={form.received_date} onChange={handleChange} />
-        </div>
-        <div />
-
-        <div className="form-group" style={{ gridColumn: '1 / -1' }}>
-          <label className="form-label">Tipología del producto (Minciencias)</label>
-          <select className="form-select" value={typologyValue} onChange={handleTypology}>
-            <option value="">— Seleccione la tipología —</option>
-            {TYPOLOGY_GROUPS.map(g => (
-              <optgroup key={g} label={g}>
-                {PRODUCT_TYPOLOGIES.filter(t => t.group === g).map(t => (
-                  <option key={t.key} value={t.key}>{t.label} ({t.code}){t.maxPages ? ` · máx. ${t.maxPages} pág.` : ''}</option>
-                ))}
-              </optgroup>
-            ))}
-            {typologyValue === '__actual__' && (
-              <option value="__actual__">Valor actual: {form.tipo_minciencias || '—'} / {form.subtipo_minciencias}</option>
-            )}
-          </select>
-          {typology && (
-            <div style={{ marginTop: '8px', padding: '10px 12px', background: typology.group === 'Nuevo Conocimiento' ? '#E8F5E9' : '#E3F2FD', borderRadius: 'var(--radius-md)', fontSize: '12px', lineHeight: 1.5 }}>
-              <div style={{ fontWeight: 600, marginBottom: '2px' }}>{typology.group} · {typology.code} · {typology.ref}</div>
-              <div><strong>Requisitos:</strong> {typology.requisitos}</div>
-              {!!typology.maxPages && !!form.page_count && form.page_count > typology.maxPages && (
-                <div style={{ color: '#C62828', marginTop: '4px' }}>⚠️ Supera el máximo de {typology.maxPages} páginas para esta tipología.</div>
-              )}
-            </div>
-          )}
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="book-received-date">Fecha de solicitud</Label>
+          <Input
+            id="book-received-date"
+            name="received_date"
+            type="date"
+            value={form.received_date}
+            onChange={handleInputChange}
+            disabled={saving}
+            className="tabular-nums"
+          />
         </div>
 
-        <div className="form-group">
-          <label className="form-label">Tipo de libro</label>
-          <select className="form-select" name="book_type" value={form.book_type} onChange={handleChange}>
-            {BOOK_TYPES.map(t => <option key={t.key} value={t.key}>{t.label}</option>)}
-          </select>
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="book-faculty-select">Facultad / Unidad académica</Label>
+          <Select
+            value={form.faculty_id || NONE_SENTINEL}
+            onValueChange={(val) =>
+              setForm((prev) => ({
+                ...prev,
+                faculty_id: val === NONE_SENTINEL ? '' : val,
+              }))
+            }
+            disabled={saving}
+          >
+            <SelectTrigger
+              id="book-faculty-select"
+              className="w-full min-w-0 [&>span]:truncate"
+            >
+              <SelectValue placeholder="Sin asignar" />
+            </SelectTrigger>
+            <SelectContent className="z-toast metrik-scope">
+              <SelectItem value={NONE_SENTINEL}>Sin asignar</SelectItem>
+              {faculties.map((f) => (
+                <SelectItem key={f.id} value={f.id}>
+                  {f.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
-        <div className="form-group">
-          <label className="form-label">Tipo de edición</label>
-          <select className="form-select" name="edition_type" value={form.edition_type} onChange={handleChange}>
-            {EDITION_TYPES.map(t => <option key={t.key} value={t.key}>{t.label}</option>)}
-          </select>
+        <div className="sm:col-span-2 space-y-1.5 min-w-0">
+          <Label htmlFor="book-typology-select">
+            Tipología del producto (Minciencias)
+          </Label>
+          <Select
+            value={typologySelectValue}
+            onValueChange={handleTypologyChange}
+            disabled={saving}
+          >
+            <SelectTrigger
+              id="book-typology-select"
+              className="w-full min-w-0 [&>span]:truncate"
+            >
+              <SelectValue placeholder="Seleccione la tipología" />
+            </SelectTrigger>
+            <SelectContent className="z-toast metrik-scope">
+              <SelectItem value={NONE_SENTINEL}>
+                Sin tipología asignada
+              </SelectItem>
+              {TYPOLOGY_GROUPS.map((groupName) => (
+                <SelectGroup key={groupName}>
+                  <SelectLabel>{groupName}</SelectLabel>
+                  {PRODUCT_TYPOLOGIES.filter((t) => t.group === groupName).map(
+                    (t) => (
+                      <SelectItem key={t.key} value={t.key}>
+                        {t.label} ({t.code})
+                        {t.maxPages ? ` · máx. ${t.maxPages} pág.` : ''}
+                      </SelectItem>
+                    ),
+                  )}
+                </SelectGroup>
+              ))}
+              {typologySelectValue === ACTUAL_SENTINEL ? (
+                <SelectItem value={ACTUAL_SENTINEL}>
+                  Valor actual: {form.tipo_minciencias || '—'} /{' '}
+                  {form.subtipo_minciencias}
+                </SelectItem>
+              ) : null}
+            </SelectContent>
+          </Select>
+
+          {typology ? (
+            <Alert
+              tone={
+                exceedsMaxPages
+                  ? 'warning'
+                  : typology.group === 'Nuevo Conocimiento'
+                    ? 'success'
+                    : 'info'
+              }
+              className="mt-2"
+            >
+              <AlertTitle>
+                {typology.group} · {typology.code} · {typology.ref}
+              </AlertTitle>
+              <AlertDescription className="space-y-1">
+                <div>
+                  <strong>Requisitos:</strong> {typology.requisitos}
+                </div>
+                {exceedsMaxPages ? (
+                  <div className="flex items-center gap-1.5 font-medium text-danger">
+                    <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      Supera el máximo de {typology.maxPages} páginas permitido para esta tipología.
+                    </span>
+                  </div>
+                ) : null}
+              </AlertDescription>
+            </Alert>
+          ) : null}
         </div>
 
-        <div className="form-group">
-          <label className="form-label">Facultad</label>
-          <select className="form-select" name="faculty_id" value={form.faculty_id} onChange={handleChange}>
-            <option value="">— Sin asignar —</option>
-            {faculties.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
-          </select>
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="book-type-select">Tipo de libro</Label>
+          <Select
+            value={form.book_type}
+            onValueChange={(val) =>
+              setForm((prev) => ({ ...prev, book_type: val }))
+            }
+            disabled={saving}
+          >
+            <SelectTrigger
+              id="book-type-select"
+              className="w-full min-w-0 [&>span]:truncate"
+            >
+              <SelectValue placeholder="Seleccione tipo" />
+            </SelectTrigger>
+            <SelectContent className="z-toast metrik-scope">
+              {BOOK_TYPES.map((t) => (
+                <SelectItem key={t.key} value={t.key}>
+                  {t.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
-        <div className="form-group">
-          <label className="form-label">Editorial</label>
-          <input className="form-input" name="editorial" value={form.editorial} onChange={handleChange} />
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="book-edition-select">Tipo de edición</Label>
+          <Select
+            value={form.edition_type}
+            onValueChange={(val) =>
+              setForm((prev) => ({ ...prev, edition_type: val }))
+            }
+            disabled={saving}
+          >
+            <SelectTrigger
+              id="book-edition-select"
+              className="w-full min-w-0 [&>span]:truncate"
+            >
+              <SelectValue placeholder="Seleccione edición" />
+            </SelectTrigger>
+            <SelectContent className="z-toast metrik-scope">
+              {EDITION_TYPES.map((t) => (
+                <SelectItem key={t.key} value={t.key}>
+                  {t.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
-        <div className="form-group">
-          <label className="form-label">ISBN Digital</label>
-          <input className="form-input" name="isbn_digital" value={form.isbn_digital} onChange={handleChange} placeholder="978-..." />
+        <div className="sm:col-span-2 space-y-1.5 min-w-0">
+          <Label htmlFor="book-editorial">Editorial</Label>
+          <Input
+            id="book-editorial"
+            name="editorial"
+            value={form.editorial}
+            onChange={handleInputChange}
+            disabled={saving}
+          />
         </div>
 
-        <div className="form-group">
-          <label className="form-label">ISBN Impreso</label>
-          <input className="form-input" name="isbn_print" value={form.isbn_print} onChange={handleChange} placeholder="978-..." />
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="book-isbn-digital">ISBN Digital</Label>
+          <Input
+            id="book-isbn-digital"
+            name="isbn_digital"
+            value={form.isbn_digital}
+            onChange={handleInputChange}
+            placeholder="978-..."
+            disabled={saving}
+            className="font-mono tabular-nums"
+          />
         </div>
 
-        <div className="form-group">
-          <label className="form-label">DOI</label>
-          <input className="form-input" name="doi" value={form.doi} onChange={handleChange} placeholder="10.17081/..." />
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="book-isbn-print">ISBN Impreso</Label>
+          <Input
+            id="book-isbn-print"
+            name="isbn_print"
+            value={form.isbn_print}
+            onChange={handleInputChange}
+            placeholder="978-..."
+            disabled={saving}
+            className="font-mono tabular-nums"
+          />
         </div>
 
-        <div className="form-group">
-          <label className="form-label">ISSN (si aplica)</label>
-          <input className="form-input" name="issn" value={form.issn} onChange={handleChange} />
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="book-doi">DOI</Label>
+          <Input
+            id="book-doi"
+            name="doi"
+            value={form.doi}
+            onChange={handleInputChange}
+            placeholder="10.17081/..."
+            disabled={saving}
+            className="font-mono"
+          />
         </div>
 
-        <div className="form-group" style={{ gridColumn: '1 / -1' }}>
-          <label className="form-label">🔗 Enlace Repositorio / Bonga</label>
-          <input className="form-input" name="repository_url" value={form.repository_url} onChange={handleChange} placeholder="https://bonga.unisimon.edu.co/handle/..." />
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="book-issn">ISSN (si aplica)</Label>
+          <Input
+            id="book-issn"
+            name="issn"
+            value={form.issn}
+            onChange={handleInputChange}
+            disabled={saving}
+            className="font-mono tabular-nums"
+          />
         </div>
 
-        <div className="form-group">
-          <label className="form-label">Etapa actual</label>
-          <select className="form-select" name="current_stage" value={form.current_stage} onChange={handleChange}>
-            {BOOK_STAGES.map(s => <option key={s.key} value={s.key}>{s.icon} {s.label}</option>)}
-          </select>
+        <div className="sm:col-span-2 space-y-1.5 min-w-0">
+          <Label htmlFor="book-repository-url">Enlace Repositorio Bonga</Label>
+          <Input
+            id="book-repository-url"
+            name="repository_url"
+            value={form.repository_url}
+            onChange={handleInputChange}
+            placeholder="https://bonga.unisimon.edu.co/handle/..."
+            disabled={saving}
+          />
         </div>
 
-        <div className="form-group">
-          <label className="form-label">Estado</label>
-          <select className="form-select" name="status" value={form.status} onChange={handleChange}>
-            {BOOK_STATUSES.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
-          </select>
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="book-stage-select">Etapa editorial actual</Label>
+          <Select
+            value={form.current_stage}
+            onValueChange={(val) =>
+              setForm((prev) => ({ ...prev, current_stage: val }))
+            }
+            disabled={saving}
+          >
+            <SelectTrigger
+              id="book-stage-select"
+              className="w-full min-w-0 [&>span]:truncate"
+            >
+              <SelectValue placeholder="Seleccione etapa" />
+            </SelectTrigger>
+            <SelectContent className="z-toast metrik-scope">
+              {BOOK_STAGES.map((s) => (
+                <SelectItem key={s.key} value={s.key}>
+                  {s.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
-        <div className="form-group">
-          <label className="form-label">Año publicación</label>
-          <input className="form-input" name="year_published" type="number" value={form.year_published ?? ''} onChange={handleChange} placeholder="2026" />
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="book-status-select">Estado editorial</Label>
+          <Select
+            value={form.status}
+            onValueChange={(val) =>
+              setForm((prev) => ({ ...prev, status: val }))
+            }
+            disabled={saving}
+          >
+            <SelectTrigger
+              id="book-status-select"
+              className="w-full min-w-0 [&>span]:truncate"
+            >
+              <SelectValue placeholder="Seleccione estado" />
+            </SelectTrigger>
+            <SelectContent className="z-toast metrik-scope">
+              {BOOK_STATUSES.map((s) => (
+                <SelectItem key={s.key} value={s.key}>
+                  {s.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
-        <div className="form-group">
-          <label className="form-label">Formato</label>
-          <select className="form-select" name="format" value={form.format} onChange={handleChange}>
-            <option value="digital">Digital</option>
-            <option value="impreso">Impreso</option>
-            <option value="ambos">Digital + Impreso</option>
-          </select>
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="book-year-published">Año de publicación</Label>
+          <Input
+            id="book-year-published"
+            name="year_published"
+            type="number"
+            inputMode="numeric"
+            value={form.year_published ?? ''}
+            onChange={handleInputChange}
+            placeholder="2026"
+            disabled={saving}
+            className="tabular-nums"
+          />
         </div>
 
-        <div className="form-group">
-          <label className="form-label">Páginas</label>
-          <input className="form-input" name="page_count" type="number" value={form.page_count ?? ''} onChange={handleChange} />
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="book-format-select">Formato</Label>
+          <Select
+            value={form.format}
+            onValueChange={(val) =>
+              setForm((prev) => ({ ...prev, format: val }))
+            }
+            disabled={saving}
+          >
+            <SelectTrigger
+              id="book-format-select"
+              className="w-full min-w-0 [&>span]:truncate"
+            >
+              <SelectValue placeholder="Seleccione formato" />
+            </SelectTrigger>
+            <SelectContent className="z-toast metrik-scope">
+              <SelectItem value="digital">Digital</SelectItem>
+              <SelectItem value="impreso">Impreso</SelectItem>
+              <SelectItem value="ambos">Digital + Impreso</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
 
-        <div className="form-group">
-          <label className="form-label">Tiraje</label>
-          <input className="form-input" name="print_run" type="number" value={form.print_run ?? ''} onChange={handleChange} />
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="book-page-count">Número de páginas</Label>
+          <Input
+            id="book-page-count"
+            name="page_count"
+            type="number"
+            inputMode="numeric"
+            value={form.page_count ?? ''}
+            onChange={handleInputChange}
+            disabled={saving}
+            className="tabular-nums"
+          />
         </div>
 
-        <div className="form-group" style={{ gridColumn: '1 / -1' }}>
-          <label className="form-label">Proyecto / Convocatoria</label>
-          <input className="form-input" name="project_name" value={form.project_name} onChange={handleChange} placeholder="Nombre del proyecto de investigación" />
+        <div className="space-y-1.5 min-w-0">
+          <Label htmlFor="book-print-run">Tiraje impreso</Label>
+          <Input
+            id="book-print-run"
+            name="print_run"
+            type="number"
+            inputMode="numeric"
+            value={form.print_run ?? ''}
+            onChange={handleInputChange}
+            disabled={saving}
+            className="tabular-nums"
+          />
         </div>
 
-        <div className="form-group" style={{ gridColumn: '1 / -1' }}>
-          <label className="form-label">Notas</label>
-          <textarea className="form-textarea" name="notes" value={form.notes} onChange={handleChange} rows={2} />
+        <div className="sm:col-span-2 space-y-1.5 min-w-0">
+          <Label htmlFor="book-project-name">Proyecto / Convocatoria</Label>
+          <Input
+            id="book-project-name"
+            name="project_name"
+            value={form.project_name}
+            onChange={handleInputChange}
+            placeholder="Nombre del proyecto de investigación vinculado"
+            disabled={saving}
+          />
         </div>
-      </form>
-    </Modal>
+
+        <div className="sm:col-span-2 space-y-1.5 min-w-0">
+          <Label htmlFor="book-notes">Notas editoriales</Label>
+          <Textarea
+            id="book-notes"
+            name="notes"
+            value={form.notes}
+            onChange={handleInputChange}
+            rows={3}
+            placeholder="Observaciones internas de curaduría, comité editorial o producción..."
+            disabled={saving}
+          />
+        </div>
+      </div>
+    </form>
+  );
+}
+
+export default function BookForm({
+  isOpen,
+  onClose,
+  onSaved,
+  book,
+}: BookFormProps) {
+  const [faculties, setFaculties] = useState<FacultyOption[]>([]);
+  const [docentesOptions, setDocentesOptions] = useState<DocenteCompactOption[]>([]);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen || faculties.length > 0) return;
+    let cancelled = false;
+    const timerId = window.setTimeout(() => {
+      async function loadAuxCatalogs() {
+        try {
+          const supabase = createClient();
+          const [{ data }, docRes] = await Promise.all([
+            supabase.from('faculties').select('id, name').order('name'),
+            fetch('/api/docentes?compact=1', { cache: 'no-store' }).catch(
+              () => null,
+            ),
+          ]);
+          if (cancelled) return;
+          setFaculties((data as FacultyOption[] | null) || []);
+          if (docRes && docRes.ok) {
+            const dJson = await docRes.json();
+            if (!cancelled && Array.isArray(dJson.docentes)) {
+              setDocentesOptions(dJson.docentes as DocenteCompactOption[]);
+            }
+          }
+        } catch {
+          // Non-blocking catalog lookup failure
+        }
+      }
+      void loadAuxCatalogs();
+    }, 0);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timerId);
+    };
+  }, [isOpen, faculties.length]);
+
+  const formKey = `${book?.id ?? 'new'}-${book?.updated_at ?? ''}`;
+
+  return (
+    <MetrikResponsiveSheet
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open && !saving) onClose();
+      }}
+      eyebrow="Sello Editorial · Ediciones Unisimón"
+      title={book?.id ? 'Editar Libro' : 'Nuevo Libro'}
+      description={
+        book?.id
+          ? 'Actualiza la clasificación Minciencias, identificadores ISBN/DOI y etapa OMP de la obra.'
+          : 'Registra una nueva obra en el flujo editorial PKP OMP con vinculación al directorio docente.'
+      }
+      desktopClassName="sm:max-w-2xl metrik-scope"
+      footer={
+        <div className="flex flex-wrap items-center justify-end gap-2 w-full">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onClose}
+            disabled={saving}
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="submit"
+            form="book-editorial-form"
+            variant="primary"
+            loading={saving}
+          >
+            {book?.id ? 'Guardar cambios' : 'Crear libro'}
+          </Button>
+        </div>
+      }
+    >
+      {isOpen ? (
+        <BookFormFields
+          key={formKey}
+          book={book}
+          faculties={faculties}
+          docentesOptions={docentesOptions}
+          saving={saving}
+          setSaving={setSaving}
+          onClose={onClose}
+          onSaved={onSaved}
+        />
+      ) : null}
+    </MetrikResponsiveSheet>
   );
 }

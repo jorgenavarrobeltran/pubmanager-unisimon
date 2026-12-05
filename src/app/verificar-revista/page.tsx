@@ -1,91 +1,68 @@
 'use client';
 
 import Link from 'next/link';
-import { ShieldCheck, ArrowLeft, FileText } from 'lucide-react';
-import JournalPredatoryChecker from '@/components/JournalPredatoryChecker';
+import dynamic from 'next/dynamic';
+import { ArrowLeft, BookOpen, FileText } from 'lucide-react';
+import {
+  Button,
+  MetrikLoadingState,
+  MetrikPageHeader,
+  MetrikPageShell,
+  MetrikShareViewButton,
+} from '@/components/ui/metrik-patterns';
+
+const JournalPredatoryChecker = dynamic(
+  () => import('@/components/JournalPredatoryChecker'),
+  { loading: () => <MetrikLoadingState kpiCount={4} rows={5} /> },
+);
 
 export default function VerificarRevistaPublicPage() {
   return (
-    <div className="page-container">
-      <div>
-        <div
-          style={{
-            background: 'linear-gradient(135deg, #064E24 0%, #09843B 58%, #0F766E 100%)',
-            borderRadius: '22px',
-            padding: '28px 32px',
-            color: 'white',
-            marginBottom: '22px',
-            boxShadow: '0 14px 32px rgba(9, 132, 59, 0.25)',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '16px' }}>
-            <div style={{ maxWidth: '720px' }}>
-              <div
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  padding: '5px 12px',
-                  borderRadius: '99px',
-                  background: 'rgba(255,255,255,0.16)',
-                  fontSize: '11.5px',
-                  fontWeight: 800,
-                  letterSpacing: '0.4px',
-                  marginBottom: '10px',
-                }}
+    <MetrikPageShell>
+      <div className="mx-auto w-full max-w-6xl min-w-0 space-y-4 sm:space-y-6">
+        <MetrikPageHeader
+          eyebrow="EVALUADOR DE REVISTAS CIENTÍFICAS · UNISIMÓN"
+          badgeText="Scopus · SCImago · DOAJ"
+          badgeTone="primary"
+          title="Evaluador de Idoneidad de Revistas y Prevención Anti-Depredadoras"
+          description="Consulta cobertura activa en Scopus, cuartil SCImago, registro DOAJ y autoevaluación de 15 criterios dicotómicos para prevenir revistas depredadoras o secuestradas antes de someter o pagar APC."
+          actions={
+            <>
+              <MetrikShareViewButton
+                title="Evaluador de Revistas Científicas — PubManager Unisimón"
+                summaryText="Consulta de cobertura activa en Scopus, SCImago, DOAJ y protocolo de 15 criterios anti-depredadoras — Universidad Simón Bolívar."
+                label="Compartir evaluador"
+              />
+              <Button
+                asChild
+                variant="secondary"
+                size="sm"
+                leftIcon={<FileText aria-hidden="true" />}
               >
-                <ShieldCheck size={15} /> EVALUADOR DE REVISTAS CIENTÍFICAS · UNISIMÓN
-              </div>
-              <h1 style={{ margin: '0 0 8px', fontSize: '26px', fontWeight: 900 }}>
-                Evaluador de Idoneidad de Revistas (Scopus / SCImago / DOAJ / Anti-Depredadoras)
-              </h1>
-              <p style={{ margin: 0, fontSize: '13.5px', opacity: 0.92, lineHeight: 1.55 }}>
-                Consulta cobertura activa en Scopus, cuartil SCImago, registro DOAJ y autoevaluación de 15 criterios dicotómicos para prevenir revistas depredadoras o secuestradas antes de someter o pagar APC.
-              </p>
-            </div>
-
-            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-              <Link
-                href="/solicitar"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '7px',
-                  padding: '10px 16px',
-                  borderRadius: '12px',
-                  background: 'white',
-                  color: '#064E24',
-                  fontSize: '13px',
-                  fontWeight: 800,
-                  textDecoration: 'none',
-                }}
+                <Link href="/solicitar">Ir a Ventanilla Docente</Link>
+              </Button>
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                leftIcon={<BookOpen aria-hidden="true" />}
               >
-                <FileText size={15} /> Ir a Ventanilla Docente
-              </Link>
-              <Link
-                href="/mi-panel"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '7px',
-                  padding: '10px 16px',
-                  borderRadius: '12px',
-                  background: 'rgba(255,255,255,0.15)',
-                  border: '1px solid rgba(255,255,255,0.3)',
-                  color: 'white',
-                  fontSize: '13px',
-                  fontWeight: 700,
-                  textDecoration: 'none',
-                }}
+                <Link href="/portal-investigador">Portal Investigador</Link>
+              </Button>
+              <Button
+                asChild
+                variant="ghost"
+                size="sm"
+                leftIcon={<ArrowLeft aria-hidden="true" />}
               >
-                <ArrowLeft size={15} /> Mi Panel 360°
-              </Link>
-            </div>
-          </div>
-        </div>
+                <Link href="/mi-panel">Mi Panel 360°</Link>
+              </Button>
+            </>
+          }
+        />
 
         <JournalPredatoryChecker />
       </div>
-    </div>
+    </MetrikPageShell>
   );
 }

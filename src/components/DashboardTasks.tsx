@@ -1,12 +1,26 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { ArrowUpRight, CheckCircle2, Clock, RefreshCw } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
-import { Clock, CheckCircle2, ChevronRight, AlertTriangle, ArrowUpRight } from 'lucide-react';
-import Link from 'next/link';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  MetrikErrorState,
+  MetrikScrollableTabsList,
+  MetrikSectionCard,
+  Skeleton,
+  Tabs,
+  TabsTrigger,
+  type MetrikBadgeTone,
+} from '@/components/ui/metrik-patterns';
 
-interface Task {
+type TaskViewFilter = 'mine' | 'team';
+
+interface TaskRow {
   id: string;
   title: string;
   status: string;
@@ -15,125 +29,246 @@ interface Task {
   assigned_to: string | null;
 }
 
+function isTaskOverdue(dueDate: string | null): boolean {
+  if (!dueDate) return false;
+  const trimmed = dueDate.trim();
+  if (!trimmed) return false;
+  const parsed =
+    trimmed.length === 10
+      ? new Date(`${trimmed}T23:59:59`)
+      : new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return false;
+  return parsed.getTime() < Date.now();
+}
+
+function formatDueDate(dueDate: string): string {
+  const trimmed = dueDate.trim();
+  const parsed =
+    trimmed.length === 10
+      ? new Date(`${trimmed}T12:00:00`)
+      : new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return dueDate;
+  return parsed.toLocaleDateString('es-CO', { day: 'numeric', month: 'short' });
+}
+
+function resolvePriorityBadge(priority: string): {
+  label: string;
+  tone: MetrikBadgeTone;
+} {
+  const normalized = (priority || '').toLowerCase().trim();
+  if (normalized === 'alta') {
+    return { label: 'Prioridad alta', tone: 'danger' };
+  }
+  if (normalized === 'media') {
+    return { label: 'Prioridad media', tone: 'warning' };
+  }
+  return { label: 'Prioridad baja', tone: 'success' };
+}
+
+function formatTaskStatus(status: string): string {
+  const cleaned = (status || '').replace(/_/g, ' ').trim();
+  if (!cleaned) return 'Pendiente';
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
 export default function DashboardTasks() {
   const { profile } = useAuth();
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [viewFilter, setViewFilter] = useState<'mine' | 'team'>('mine');
+  const isAdmin = profile?.role === 'admin';
+  const profileId = profile?.id ?? null;
+
+  const [tasks, setTasks] = useState<TaskRow[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [viewFilter, setViewFilter] = useState<TaskViewFilter>('mine');
+
+  const loadTasks = useCallback(
+    async (manual = false) => {
+      if (!profileId) {
+        setLoading(false);
+        return;
+      }
+
+      if (manual) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+      setErrorMessage(null);
+
+      try {
+        const supabase = createClient();
+        let query = supabase
+          .from('tasks')
+          .select('id, title, status, priority, due_date, assigned_to')
+          .neq('status', 'completada')
+          .order('due_date', { ascending: true, nullsFirst: false });
+
+        if (!isAdmin || viewFilter === 'mine') {
+          query = query.eq('assigned_to', profileId);
+        }
+
+        const { data, error } = await query.limit(5);
+        if (error) {
+          throw new Error(error.message);
+        }
+
+        setTasks((data as TaskRow[] | null) ?? []);
+      } catch (err: unknown) {
+        setErrorMessage(
+          err instanceof Error
+            ? err.message
+            : 'No fue posible consultar las tareas pendientes.',
+        );
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [isAdmin, profileId, viewFilter],
+  );
 
   useEffect(() => {
-    async function loadTasks() {
-      setLoading(true);
-      const supabase = createClient();
-      
-      let query = supabase.from('tasks')
-        .select('id, title, status, priority, due_date, assigned_to')
-        .neq('status', 'completada')
-        .order('due_date', { ascending: true, nullsFirst: false });
-        
-      // Filter logic
-      if (profile?.role !== 'admin' || viewFilter === 'mine') {
-        query = query.eq('assigned_to', profile?.id);
-      }
-      
-      const { data } = await query.limit(5);
-      setTasks(data || []);
-      setLoading(false);
-    }
-    
-    if (profile) {
-      loadTasks();
-    }
-  }, [profile, viewFilter]);
-
-  if (loading) return <div className="card" style={{ height: '200px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>Cargando tareas...</div>;
-
-  const isOverdue = (date: string | null) => {
-    if (!date) return false;
-    return new Date(date) < new Date();
-  };
-
-  const getPriorityColor = (p: string) => {
-    if (p === 'alta') return '#E53935';
-    if (p === 'media') return '#F9A825';
-    return '#43A047';
-  };
+    const id = window.setTimeout(() => {
+      void loadTasks(false);
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [loadTasks]);
 
   return (
-    <div className="card h-full">
-      <div className="card-header" style={{ display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'stretch' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <h3 style={{ margin: 0 }}>📋 Tareas Pendientes</h3>
-          <Link href="/planner" className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }}>
-            Ver todas <ArrowUpRight size={14} />
-          </Link>
-        </div>
-        
-        {profile?.role === 'admin' && (
-          <div style={{ display: 'flex', background: 'var(--gray-50)', padding: '4px', borderRadius: 'var(--radius-md)' }}>
-            <button
-              onClick={() => setViewFilter('mine')}
-              style={{
-                flex: 1, padding: '6px', fontSize: '12px', fontWeight: 600, border: 'none', borderRadius: 'var(--radius-sm)',
-                cursor: 'pointer', background: viewFilter === 'mine' ? 'white' : 'transparent',
-                color: viewFilter === 'mine' ? 'var(--gray-900)' : 'var(--gray-500)',
-                boxShadow: viewFilter === 'mine' ? 'var(--shadow-sm)' : 'none',
-                transition: 'all 0.2s'
-              }}
-            >Mis Tareas</button>
-            <button
-              onClick={() => setViewFilter('team')}
-              style={{
-                flex: 1, padding: '6px', fontSize: '12px', fontWeight: 600, border: 'none', borderRadius: 'var(--radius-sm)',
-                cursor: 'pointer', background: viewFilter === 'team' ? 'white' : 'transparent',
-                color: viewFilter === 'team' ? 'var(--gray-900)' : 'var(--gray-500)',
-                boxShadow: viewFilter === 'team' ? 'var(--shadow-sm)' : 'none',
-                transition: 'all 0.2s'
-              }}
-            >Del Equipo</button>
+    <MetrikSectionCard
+      eyebrow="PLANIFICADOR OPERATIVO"
+      title="Tareas Prioritarias"
+      description="Próximas entregas pendientes ordenadas por fecha de vencimiento."
+      actions={
+        <>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            loading={refreshing}
+            aria-label="Actualizar tareas prioritarias"
+            onClick={() => void loadTasks(true)}
+          >
+            <RefreshCw aria-hidden="true" />
+          </Button>
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            rightIcon={<ArrowUpRight aria-hidden="true" />}
+          >
+            <Link href="/planner">Ver planificador</Link>
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {isAdmin ? (
+          <Tabs
+            value={viewFilter}
+            onValueChange={(next) =>
+              setViewFilter(next === 'team' ? 'team' : 'mine')
+            }
+          >
+            <MetrikScrollableTabsList>
+              <TabsTrigger value="mine">Mis tareas</TabsTrigger>
+              <TabsTrigger value="team">Del equipo</TabsTrigger>
+            </MetrikScrollableTabsList>
+          </Tabs>
+        ) : null}
+
+        {loading ? (
+          <div className="space-y-2.5" role="status" aria-busy="true">
+            <span className="sr-only">Cargando tareas prioritarias...</span>
+            <Skeleton className="h-14 w-full rounded-lg" />
+            <Skeleton className="h-14 w-full rounded-lg" />
+            <Skeleton className="h-14 w-full rounded-lg" />
+            <Skeleton className="h-14 w-full rounded-lg" />
           </div>
-        )}
-      </div>
-      <div className="card-body" style={{ padding: '0 0 16px 0' }}>
-        {tasks.length === 0 ? (
-          <div style={{ padding: '24px', textAlign: 'center', color: 'var(--gray-500)', fontSize: '14px' }}>
-            No hay tareas pendientes en este momento.
-          </div>
+        ) : errorMessage ? (
+          <MetrikErrorState
+            title="Error al consultar el planificador"
+            message={errorMessage}
+            onRetry={() => void loadTasks(true)}
+          />
+        ) : tasks.length === 0 ? (
+          <EmptyState
+            icon={<CheckCircle2 aria-hidden="true" />}
+            title="Sin tareas pendientes"
+            description={
+              viewFilter === 'team'
+                ? 'El equipo editorial no registra entregas pendientes en este momento.'
+                : 'No tienes tareas operativas pendientes en este momento.'
+            }
+            action={
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                rightIcon={<ArrowUpRight aria-hidden="true" />}
+              >
+                <Link href="/planner">Abrir planificador</Link>
+              </Button>
+            }
+          />
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column' }}>
-            {tasks.map(task => (
-              <div key={task.id} style={{
-                padding: '12px 20px', 
-                borderBottom: '1px solid var(--gray-100)',
-                display: 'flex', alignItems: 'center', gap: '12px'
-              }}>
-                <div style={{
-                  width: '8px', height: '8px', borderRadius: '50%',
-                  background: getPriorityColor(task.priority), flexShrink: 0
-                }} />
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <p style={{ margin: 0, fontSize: '13px', fontWeight: 600, color: 'var(--gray-900)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {task.title}
-                  </p>
-                  <p style={{ margin: '2px 0 0', fontSize: '11px', color: 'var(--gray-500)' }}>
-                    Estado: <span style={{ textTransform: 'capitalize' }}>{task.status.replace('_', ' ')}</span>
-                  </p>
-                </div>
-                {task.due_date && (
-                  <div style={{
-                    fontSize: '11px', padding: '4px 8px', borderRadius: '4px',
-                    background: isOverdue(task.due_date) ? '#FFEBEE' : 'var(--gray-50)',
-                    color: isOverdue(task.due_date) ? '#E53935' : 'var(--gray-600)',
-                    fontWeight: isOverdue(task.due_date) ? 600 : 500,
-                  }}>
-                    {new Date(task.due_date).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' })}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
+          <ul className="divide-y divide-border rounded-lg border border-border bg-surface overflow-hidden">
+            {tasks.map((task) => {
+              const priorityBadge = resolvePriorityBadge(task.priority);
+              const overdue = isTaskOverdue(task.due_date);
+
+              return (
+                <li key={task.id} className="min-w-0">
+                  <Link
+                    href="/planner"
+                    className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 px-3.5 py-3 hover:bg-surface-muted/60 transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="text-sm font-semibold text-fg break-words">
+                        {task.title}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone={priorityBadge.tone} size="sm" dot>
+                          {priorityBadge.label}
+                        </Badge>
+                        <Badge tone="neutral" size="sm">
+                          {formatTaskStatus(task.status)}
+                        </Badge>
+                      </div>
+                    </div>
+
+                    {task.due_date ? (
+                      <div className="shrink-0 flex items-center">
+                        <Badge
+                          tone={overdue ? 'danger' : 'info'}
+                          size="sm"
+                          className="tabular-nums"
+                        >
+                          <Clock
+                            aria-hidden="true"
+                            className="size-3 mr-1 shrink-0"
+                          />
+                          <span>
+                            {overdue ? 'Vencida · ' : 'Vence · '}
+                            {formatDueDate(task.due_date)}
+                          </span>
+                        </Badge>
+                      </div>
+                    ) : (
+                      <div className="shrink-0 flex items-center">
+                        <Badge tone="neutral" size="sm">
+                          Sin fecha límite
+                        </Badge>
+                      </div>
+                    )}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </div>
-    </div>
+    </MetrikSectionCard>
   );
 }

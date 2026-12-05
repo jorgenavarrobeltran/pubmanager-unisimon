@@ -1,31 +1,84 @@
 'use client';
 
-import { useState, useEffect, useMemo, useCallback, Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import Link from 'next/link';
 import {
-  ShieldCheck,
-  CheckCircle2,
-  XCircle,
-  UploadCloud,
-  FileText,
-  ExternalLink,
-  Search,
-  RefreshCw,
   AlertTriangle,
+  ArrowRight,
   Award,
-  Receipt,
-  Languages,
-  CheckSquare,
-  Square,
-  Eye,
-  Trash2,
-  Sparkles,
+  Building2,
+  CheckCircle2,
+  ClipboardCheck,
   Download,
+  ExternalLink,
+  Eye,
+  FileText,
+  Inbox,
+  Languages,
+  Layers,
+  Receipt,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  UploadCloud,
+  X,
+  XCircle,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { invalidateInstantClientCache } from '@/lib/clientFastCache';
+import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
 import type { MentorEnrichmentSheet } from '@/lib/articlesTypesAndConstants';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Checkbox,
+  EmptyState,
+  Input,
+  Label,
+  MetrikActiveFilterBar,
+  MetrikChipFilterBar,
+  MetrikKpiStrip,
+  MetrikLoadingState,
+  MetrikNativeShareButton,
+  MetrikPageHeader,
+  MetrikPageShell,
+  MetrikResponsiveSheet,
+  MetrikScrollableTabsList,
+  MetrikSearchInput,
+  MetrikSectionCard,
+  MetrikShareViewButton,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Skeleton,
+  Tabs,
+  TabsContent,
+  TabsTrigger,
+  cn,
+  toast,
+  type MetrikBadgeTone,
+  type MetrikChipFilterItem,
+  type MetrikKpiItem,
+} from '@/components/ui/metrik-patterns';
+
+/* ─── Tipos de Dominio ───────────────────────────────────────────────────── */
 
 type ApprovalItemKind =
   | 'ENAGO_VOBO_DIRECCION'
@@ -33,6 +86,23 @@ type ApprovalItemKind =
   | 'APC_VOBO_DIRECCION'
   | 'APC_AUTH_VICERRECTORIA'
   | 'CERT_EN_FIRMA';
+
+type FilterScope = 'ALL' | 'MINE' | ApprovalItemKind;
+
+const ALLOWED_TABS = ['cola', 'carga-masiva'] as const;
+type AprobacionesTab = (typeof ALLOWED_TABS)[number];
+
+const ALLOWED_SCOPES: readonly FilterScope[] = [
+  'MINE',
+  'ALL',
+  'ENAGO_VOBO_DIRECCION',
+  'APC_PROYECTOS',
+  'APC_VOBO_DIRECCION',
+  'APC_AUTH_VICERRECTORIA',
+  'CERT_EN_FIRMA',
+];
+
+const UNASSIGNED_CERT_VALUE = '__UNASSIGNED__';
 
 interface ApprovalItem {
   uid: string;
@@ -88,6 +158,42 @@ interface StagedSignedPdf {
   matchReason: string;
 }
 
+interface BulkUploadResultItem {
+  fileName: string;
+  matched: boolean;
+  consecutiveNumber?: number;
+  recipientName?: string;
+  publicUrl?: string;
+  error?: string;
+}
+
+/* ─── Hook SSR-safe para detectar split-screen de escritorio (>= 1024px) ── */
+
+function subscribeDesktopSplitQuery(callback: () => void) {
+  if (typeof window === 'undefined') return () => {};
+  const mql = window.matchMedia('(min-width: 1024px)');
+  mql.addEventListener('change', callback);
+  return () => mql.removeEventListener('change', callback);
+}
+
+function getDesktopSplitSnapshot() {
+  return typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches;
+}
+
+function getDesktopSplitServerSnapshot() {
+  return false;
+}
+
+function useIsDesktopSplit(): boolean {
+  return useSyncExternalStore(
+    subscribeDesktopSplitQuery,
+    getDesktopSplitSnapshot,
+    getDesktopSplitServerSnapshot,
+  );
+}
+
+/* ─── Utilidades Puras ───────────────────────────────────────────────────── */
+
 function normAlphaNum(s?: string | null): string {
   return String(s || '')
     .normalize('NFD')
@@ -97,7 +203,10 @@ function normAlphaNum(s?: string | null): string {
     .trim();
 }
 
-function autoMatchFileToCert(file: File, certs: SignableCert[]): { certId: string; reason: string } {
+function autoMatchFileToCert(
+  file: File,
+  certs: SignableCert[],
+): { certId: string; reason: string } {
   const baseName = file.name.replace(/\.[^.]+$/, '');
   const upperName = baseName.toUpperCase();
 
@@ -126,7 +235,9 @@ function autoMatchFileToCert(file: File, certs: SignableCert[]): { certId: strin
   // 3. Cédula o nombre normalizado del docente en certificados pendientes de firma
   const normFile = normAlphaNum(baseName);
   const digitsInFile = baseName.replace(/\D/g, '');
-  const pendingPool = certs.filter((c) => ['en_firma', 'generado', 'solicitado'].includes(c.status));
+  const pendingPool = certs.filter((c) =>
+    ['en_firma', 'generado', 'solicitado'].includes(c.status),
+  );
   const byPerson = pendingPool.find((c) => {
     const ced = String(c.recipientCedula || '').replace(/\D/g, '');
     if (ced.length >= 6 && digitsInFile.includes(ced)) return true;
@@ -137,7 +248,10 @@ function autoMatchFileToCert(file: File, certs: SignableCert[]): { certId: strin
     return { certId: byPerson.id, reason: `Cédula / Autor (${byPerson.recipientName})` };
   }
 
-  return { certId: '', reason: 'Sin coincidencia automática — selecciona el certificado manualmente' };
+  return {
+    certId: '',
+    reason: 'Sin coincidencia automática — selecciona el certificado manualmente',
+  };
 }
 
 function getPreviewIframeSrc(url: string): string {
@@ -148,46 +262,450 @@ function getPreviewIframeSrc(url: string): string {
   return url;
 }
 
+function getKindBadgeTone(kind: ApprovalItemKind): MetrikBadgeTone {
+  switch (kind) {
+    case 'ENAGO_VOBO_DIRECCION':
+      return 'info';
+    case 'CERT_EN_FIRMA':
+      return 'warning';
+    case 'APC_AUTH_VICERRECTORIA':
+      return 'accent';
+    case 'APC_PROYECTOS':
+    case 'APC_VOBO_DIRECCION':
+    default:
+      return 'primary';
+  }
+}
+
+function buildItemShareSummary(item: ApprovalItem): string {
+  const lines = [
+    `Trámite: ${item.kindLabel}`,
+    `Radicado: ${item.code}${item.secondaryCode ? ` (${item.secondaryCode})` : ''}`,
+    `Obra / Referencia: ${item.title}`,
+    `Solicitante: ${item.authorName}${item.faculty ? ` · ${item.faculty}` : ''}`,
+    `Detalle / Valor: ${item.amountLabel}`,
+  ];
+  return lines.join('\n');
+}
+
+/* ─── Subcomponente: Detalle de Trámite, Ficha Mentor y Visor PDF ────────── */
+
+interface FocusedApprovalDetailProps {
+  item: ApprovalItem;
+  activeSupportIdx: number;
+  onSelectSupport: (idx: number) => void;
+  canUploadCerts: boolean;
+  processingBatch: boolean;
+  onDecide: (target: ApprovalItem, approved: boolean) => void;
+  onGoToBulkUpload: () => void;
+  inSheet?: boolean;
+}
+
+function FocusedApprovalDetail({
+  item,
+  activeSupportIdx,
+  onSelectSupport,
+  canUploadCerts,
+  processingBatch,
+  onDecide,
+  onGoToBulkUpload,
+  inSheet = false,
+}: FocusedApprovalDetailProps) {
+  const currentSupport = item.supports[activeSupportIdx];
+  const shareUrl = typeof window !== 'undefined' ? window.location.href : undefined;
+
+  return (
+    <div className="space-y-4 min-w-0">
+      {/* Barra de acciones de compartición y apertura externa */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+          <Badge tone={getKindBadgeTone(item.kind)} size="sm">
+            {item.kindLabel}
+          </Badge>
+          <span className="font-mono text-xs font-semibold text-fg">{item.code}</span>
+          {item.secondaryCode ? (
+            <span className="font-mono text-xs text-fg-muted">· {item.secondaryCode}</span>
+          ) : null}
+          <span className="font-mono text-xs font-semibold text-primary tabular-nums">
+            · {item.amountLabel}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <MetrikNativeShareButton
+            title={`${item.kindLabel} · ${item.code}`}
+            text={buildItemShareSummary(item)}
+            url={shareUrl}
+            label="Compartir referencia"
+            size="sm"
+            variant="outline"
+          />
+          {currentSupport?.url ? (
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              leftIcon={<ExternalLink aria-hidden="true" />}
+            >
+              <a href={currentSupport.url} target="_blank" rel="noopener noreferrer">
+                Abrir pestaña
+              </a>
+            </Button>
+          ) : null}
+        </div>
+      </div>
+
+      {/* Alertas de lineamientos institucionales si existen */}
+      {item.policyAlerts.length > 0 ? (
+        <Alert tone="warning">
+          <AlertTitle>Observaciones preventivas de lineamientos</AlertTitle>
+          <AlertDescription>
+            <ul className="list-disc pl-4 space-y-0.5 text-xs">
+              {item.policyAlerts.map((alertText, idx) => (
+                <li key={`${item.uid}-alert-${idx}`}>{alertText}</li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {/* Revisión previa de Proyectos si aplica */}
+      {item.projectsReview ? (
+        <div className="rounded-lg border border-border bg-bg/70 px-3.5 py-2.5 text-xs text-fg space-y-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-fg">
+              Verificación previa de Proyectos
+            </span>
+            {item.projectsReview.bankVerified !== undefined ? (
+              <Badge
+                tone={item.projectsReview.bankVerified ? 'success' : 'warning'}
+                size="sm"
+              >
+                {item.projectsReview.bankVerified
+                  ? 'Datos bancarios verificados'
+                  : 'Revisión bancaria pendiente'}
+              </Badge>
+            ) : null}
+          </div>
+          {item.projectsReview.reviewedBy ? (
+            <div className="text-fg-muted">
+              Revisado por: <span className="font-medium text-fg">{item.projectsReview.reviewedBy}</span>
+            </div>
+          ) : null}
+          {item.projectsReview.comments ? (
+            <div className="text-fg">{item.projectsReview.comments}</div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Ficha Técnica Verificada por el Mentor */}
+      {item.mentorSheet ? (
+        <div className="rounded-xl border border-border bg-bg/60 p-3.5 sm:p-4 space-y-3 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-border">
+            <div className="flex items-center gap-2 min-w-0">
+              <ClipboardCheck
+                aria-hidden="true"
+                className="size-4 text-primary shrink-0"
+              />
+              <span className="font-display text-xs sm:text-sm font-semibold text-fg">
+                Ficha Técnica Verificada por el Mentor (Información VoBo Dirección)
+              </span>
+            </div>
+            {item.mentorSheet.mentorRecommendation ? (
+              <Badge tone="success" size="sm">
+                {item.mentorSheet.mentorRecommendation}
+              </Badge>
+            ) : null}
+          </div>
+
+          {item.kind === 'ENAGO_VOBO_DIRECCION' ? (
+            <Alert tone="info">
+              <AlertDescription className="text-xs">
+                Flujo ENAGO: Cotización actual bajo{' '}
+                <strong className="font-mono">{item.secondaryCode || 'INQ'}</strong> (
+                <span className="tabular-nums">{item.amountLabel}</span>). Una vez aprobada
+                por Dirección, ENAGO generará el código <strong className="font-mono">UNISIL</strong>.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-xs text-fg min-w-0">
+            <div className="min-w-0 break-words">
+              <span className="text-fg-muted font-medium">Docente / Cédula:</span>{' '}
+              <strong className="text-fg">{item.authorName}</strong>{' '}
+              {item.recipientCedula ? (
+                <span className="font-mono tabular-nums">({item.recipientCedula})</span>
+              ) : null}
+            </div>
+            <div className="min-w-0 break-words">
+              <span className="text-fg-muted font-medium">Sede / Facultad:</span>{' '}
+              {item.campus ? `${item.campus} · ` : ''}
+              {item.faculty || '—'}
+            </div>
+            <div className="min-w-0 break-words">
+              <span className="text-fg-muted font-medium">Cat. Minciencias:</span>{' '}
+              <strong>{item.mentorSheet.mincienciasCategory || '—'}</strong>
+            </div>
+            <div className="min-w-0 break-words">
+              <span className="text-fg-muted font-medium">Grupo / Categoría:</span>{' '}
+              {item.mentorSheet.groupNameVerified || '—'} (
+              {item.mentorSheet.groupCategory || '—'})
+            </div>
+            <div className="min-w-0 break-words">
+              <span className="text-fg-muted font-medium">CvLAC / GrupLAC:</span>{' '}
+              {item.mentorSheet.cvlacGruplacLinked || 'Sí'} · Afiliación USB:{' '}
+              {item.mentorSheet.institutionalAffiliationOk || 'Sí'}
+            </div>
+            <div className="min-w-0 break-words">
+              <span className="text-fg-muted font-medium">Correspondencia USB:</span>{' '}
+              <strong>{item.mentorSheet.correspondingAuthorUsb || 'Sí'}</strong>
+            </div>
+            <div className="sm:col-span-2 min-w-0 break-words">
+              <span className="text-fg-muted font-medium">Apoyos previos docente:</span>{' '}
+              <strong>
+                {item.mentorSheet.priorSupportsSummary || 'Sin apoyos previos registrados'}
+              </strong>
+            </div>
+            <div className="min-w-0 break-words">
+              <span className="text-fg-muted font-medium">Revista / ISSN:</span>{' '}
+              <strong>
+                {item.mentorSheet.verifiedJournal || item.journalOrPublisher || '—'}
+              </strong>{' '}
+              · <span className="font-mono">{item.mentorSheet.verifiedIssn || 'S/N'}</span>
+            </div>
+            <div className="min-w-0 break-words">
+              <span className="text-fg-muted font-medium">Editorial:</span>{' '}
+              {item.mentorSheet.verifiedPublisher || '—'}
+            </div>
+            <div className="min-w-0 break-words">
+              <span className="text-fg-muted font-medium">Vigencia / Cuartil:</span>{' '}
+              <strong>{item.mentorSheet.scopusCoverageStatus || 'Vigente'}</strong> · Scopus{' '}
+              {item.mentorSheet.quartileScopus || item.quartile || 'S/C'} (
+              {item.mentorSheet.quartileWosOrPublindex || 'N/A'})
+            </div>
+            <div className="min-w-0 break-words">
+              <span className="text-fg-muted font-medium">Similitud Compilatio:</span>{' '}
+              <strong
+                className={cn(
+                  'tabular-nums',
+                  item.mentorSheet.similarityPctVerified != null &&
+                    item.mentorSheet.similarityPctVerified <= 20
+                    ? 'text-success'
+                    : 'text-warning',
+                )}
+              >
+                {item.mentorSheet.similarityPctVerified != null
+                  ? `${item.mentorSheet.similarityPctVerified}%`
+                  : 'Pendiente'}
+              </strong>{' '}
+              · Anti-Depred.:{' '}
+              <strong>{item.mentorSheet.predatoryVerdict || 'Verificada'}</strong>
+            </div>
+            <div className="min-w-0 break-words">
+              <span className="text-fg-muted font-medium">Modalidad / Fuente:</span>{' '}
+              {item.mentorSheet.openAccessModality || '—'} ·{' '}
+              {item.mentorSheet.paymentSourceLabel || '—'}
+            </div>
+            <div className="min-w-0 break-words">
+              <span className="text-fg-muted font-medium">Servicio / Mentor:</span>{' '}
+              {item.serviceDetail || '—'} ·{' '}
+              <strong>
+                {item.mentorSheet.completedBy || item.assignedMentorName || 'Mentor'}
+              </strong>
+            </div>
+          </div>
+
+          {item.mentorSheet.mentorNotesForDirector ? (
+            <div className="rounded-lg border border-border bg-surface px-3 py-2 text-xs text-fg break-words">
+              <strong className="text-fg">Observación del Mentor para Dirección:</strong>{' '}
+              {item.mentorSheet.mentorNotesForDirector}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Visor Embebido de Soportes PDF / Word */}
+      {item.supports.length > 0 ? (
+        <div className="space-y-2.5 min-w-0">
+          <div
+            role="group"
+            aria-label="Soportes documentales del trámite"
+            className="flex items-center gap-2 overflow-x-auto sm:flex-wrap pb-1 sm:pb-0 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
+            {item.supports.map((sup, idx) => {
+              const isSelected = activeSupportIdx === idx;
+              return (
+                <Button
+                  key={`${sup.url}-${idx}`}
+                  type="button"
+                  size="sm"
+                  variant={isSelected ? 'secondary' : 'outline'}
+                  leftIcon={<FileText aria-hidden="true" />}
+                  aria-pressed={isSelected}
+                  onClick={() => onSelectSupport(idx)}
+                  className={cn(
+                    'shrink-0',
+                    isSelected && 'border-primary bg-primary-soft text-teal-800',
+                  )}
+                >
+                  {sup.label}
+                </Button>
+              );
+            })}
+          </div>
+
+          <iframe
+            key={currentSupport?.url}
+            src={getPreviewIframeSrc(currentSupport?.url || '')}
+            title={currentSupport?.label || 'Soporte documental'}
+            className={cn(
+              'w-full rounded-xl border border-border bg-surface-muted',
+              inSheet ? 'h-[360px] sm:h-[460px]' : 'h-[520px]',
+            )}
+          />
+        </div>
+      ) : (
+        <div className="rounded-xl border border-dashed border-border-strong bg-bg/60 p-4">
+          <EmptyState
+            icon={<FileText aria-hidden="true" />}
+            title="Sin soporte PDF adjunto en nube"
+            description="Puedes revisar los metadatos verificados del expediente o ejecutar tu decisión directamente si ya validaste la solicitud."
+          />
+        </div>
+      )}
+
+      {/* Acciones de decisión rápida al pie del visor de escritorio */}
+      {!inSheet ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-border">
+          <span className="text-xs text-fg-muted">
+            Decisión directa sobre <strong className="font-mono text-fg">{item.code}</strong>
+          </span>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {item.kind === 'CERT_EN_FIRMA' &&
+            item.certStatus === 'en_firma' &&
+            canUploadCerts ? (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                leftIcon={<UploadCloud aria-hidden="true" />}
+                onClick={onGoToBulkUpload}
+              >
+                Subir PDF Firmado
+              </Button>
+            ) : item.canApprove ? (
+              <>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  disabled={processingBatch}
+                  leftIcon={<CheckCircle2 aria-hidden="true" />}
+                  onClick={() => onDecide(item, true)}
+                >
+                  {item.kind === 'CERT_EN_FIRMA' ? 'Pasar a Firma' : 'Aprobar 1-Clic'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={processingBatch}
+                  leftIcon={<XCircle aria-hidden="true" />}
+                  onClick={() => onDecide(item, false)}
+                  className="border-danger/40 text-danger hover:bg-danger-soft"
+                >
+                  Observar / Devolver
+                </Button>
+              </>
+            ) : (
+              <Badge tone="neutral" size="sm">
+                Solo lectura para tu rol
+              </Badge>
+            )}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/* ─── Componente Principal de Bandeja ────────────────────────────────────── */
+
 function AprobacionesInner() {
   const { profile } = useAuth();
-  const searchParams = useSearchParams();
-  const initialTab = searchParams.get('tab') === 'carga-masiva' ? 'carga-masiva' : 'cola';
+  const isDesktopSplit = useIsDesktopSplit();
 
-  const [activeTab, setActiveTab] = useState<'cola' | 'carga-masiva'>(initialTab);
+  // Estado sincronizado con URL (cero setState síncrono en useEffect)
+  const [activeTab, setActiveTab] = useState<AprobacionesTab>(() =>
+    readInitialUrlParam('tab', 'cola', ALLOWED_TABS),
+  );
+  const [filterScope, setFilterScope] = useState<FilterScope>(() =>
+    readInitialUrlParam('scope', 'MINE', ALLOWED_SCOPES),
+  );
+  const [selectedFaculty, setSelectedFaculty] = useState<string>(() =>
+    readInitialUrlParam('fac', 'ALL'),
+  );
+  const [searchQuery, setSearchQuery] = useState<string>(() =>
+    readInitialUrlParam('q', ''),
+  );
+
+  // Datos operativos de bandeja
   const [loading, setLoading] = useState(true);
   const [items, setItems] = useState<ApprovalItem[]>([]);
   const [signableCertificates, setSignableCertificates] = useState<SignableCert[]>([]);
 
-  // Filtros reactivos
-  const [filterScope, setFilterScope] = useState<'ALL' | 'MINE' | ApprovalItemKind>('MINE');
-  const [selectedFaculty, setSelectedFaculty] = useState<string>('ALL');
-  const [searchQuery, setSearchQuery] = useState('');
-
-  // Selección en lote y visor lateral
+  // Selección en lote, foco y visor móvil
   const [selectedUids, setSelectedUids] = useState<Set<string>>(new Set());
   const [focusedUid, setFocusedUid] = useState<string | null>(null);
-  const [activeSupportIdx, setActiveSupportIdx] = useState(0);
+  const [supportSelection, setSupportSelection] = useState<{
+    uid: string;
+    index: number;
+  }>({ uid: '', index: 0 });
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [batchComment, setBatchComment] = useState('');
   const [processingBatch, setProcessingBatch] = useState(false);
-  const [feedbackBanner, setFeedbackBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [feedbackBanner, setFeedbackBanner] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
 
   // Carga masiva Drag & Drop de PDFs firmados
   const [isDragging, setIsDragging] = useState(false);
   const [stagedFiles, setStagedFiles] = useState<StagedSignedPdf[]>([]);
   const [uploadingBulk, setUploadingBulk] = useState(false);
-  const [bulkUploadResults, setBulkUploadResults] = useState<
-    Array<{
-      fileName: string;
-      matched: boolean;
-      consecutiveNumber?: number;
-      recipientName?: string;
-      publicUrl?: string;
-      error?: string;
-    }>
-  >([]);
+  const [bulkUploadResults, setBulkUploadResults] = useState<BulkUploadResultItem[]>([]);
 
-  const loadInbox = useCallback(async () => {
-    setLoading(true);
+  // RBAC estricto
+  const isNatalyDirector =
+    (profile?.email || '').toLowerCase().trim() === 'nataly.galan@unisimon.edu.co';
+  const canUploadCerts =
+    ['admin', 'gestor_firmas', 'editor_libros'].includes(profile?.role || '') &&
+    !isNatalyDirector;
+
+  const effectiveTab: AprobacionesTab =
+    activeTab === 'carga-masiva' && !canUploadCerts ? 'cola' : activeTab;
+
+  // Sincronización limpia con la barra de direcciones
+  useEffect(() => {
+    syncParamsToUrl(
+      {
+        tab: profile && !canUploadCerts ? 'cola' : activeTab,
+        scope: filterScope,
+        fac: selectedFaculty,
+        q: searchQuery.trim() || null,
+      },
+      {
+        tab: 'cola',
+        scope: 'MINE',
+        fac: 'ALL',
+      },
+    );
+  }, [profile, canUploadCerts, activeTab, filterScope, selectedFaculty, searchQuery]);
+
+  // Carga de bandeja (con modo silencioso en segundo plano para aprobación optimista < 50 ms)
+  const loadInbox = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await fetch('/api/approvals-inbox', { cache: 'no-store' });
       if (res.ok) {
@@ -195,33 +713,44 @@ function AprobacionesInner() {
         const loadedItems: ApprovalItem[] = data.items || [];
         setItems(loadedItems);
         setSignableCertificates(data.signableCertificates || []);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent('pubmanager-approvals-updated', {
+              detail: { exact: loadedItems.filter((i) => i.canApprove).length },
+            }),
+          );
+        }
         if (loadedItems.length > 0) {
           const defaultFocus = loadedItems.find((i) => i.canApprove) || loadedItems[0];
-          setFocusedUid((prev) => (prev && loadedItems.some((i) => i.uid === prev) ? prev : defaultFocus.uid));
+          setFocusedUid((prev) =>
+            prev && loadedItems.some((i) => i.uid === prev) ? prev : defaultFocus.uid,
+          );
         } else {
           setFocusedUid(null);
         }
         // Si el usuario no tiene pendientes propios pero hay pendientes globales, mostrar TODOS automáticamente
-        if (loadedItems.filter((i) => i.canApprove).length === 0 && loadedItems.length > 0) {
-          setFilterScope('ALL');
+        if (
+          !silent &&
+          loadedItems.filter((i) => i.canApprove).length === 0 &&
+          loadedItems.length > 0
+        ) {
+          setFilterScope((prev) => (prev === 'MINE' ? 'ALL' : prev));
         }
       }
     } catch {
       // silent
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
+  // Disparo inicial asíncrono con cleanup (cumple react-hooks/set-state-in-effect)
   useEffect(() => {
-    loadInbox();
+    const timerId = window.setTimeout(() => {
+      void loadInbox(false);
+    }, 0);
+    return () => window.clearTimeout(timerId);
   }, [loadInbox]);
-
-  useEffect(() => {
-    if (searchParams.get('tab') === 'carga-masiva') {
-      setActiveTab('carga-masiva');
-    }
-  }, [searchParams]);
 
   const faculties = useMemo(() => {
     const s = new Set<string>();
@@ -231,15 +760,46 @@ function AprobacionesInner() {
     return Array.from(s).sort();
   }, [items]);
 
+  // Conteos en una sola pasada para chips de tipo de trámite
+  const scopeCounts = useMemo(() => {
+    let mine = 0;
+    let enago = 0;
+    let apcProyectos = 0;
+    let apcDireccion = 0;
+    let apcVicerrectoria = 0;
+    let certs = 0;
+
+    for (const it of items) {
+      if (it.canApprove) mine += 1;
+      if (it.kind === 'ENAGO_VOBO_DIRECCION') enago += 1;
+      else if (it.kind === 'APC_PROYECTOS') apcProyectos += 1;
+      else if (it.kind === 'APC_VOBO_DIRECCION') apcDireccion += 1;
+      else if (it.kind === 'APC_AUTH_VICERRECTORIA') apcVicerrectoria += 1;
+      else if (it.kind === 'CERT_EN_FIRMA') certs += 1;
+    }
+
+    return {
+      mine,
+      total: items.length,
+      ENAGO_VOBO_DIRECCION: enago,
+      APC_PROYECTOS: apcProyectos,
+      APC_VOBO_DIRECCION: apcDireccion,
+      APC_AUTH_VICERRECTORIA: apcVicerrectoria,
+      CERT_EN_FIRMA: certs,
+    };
+  }, [items]);
+
   const filteredItems = useMemo(() => {
     const q = normAlphaNum(searchQuery);
     return items.filter((it) => {
       if (filterScope === 'MINE' && !it.canApprove) return false;
-      if (filterScope !== 'ALL' && filterScope !== 'MINE' && it.kind !== filterScope) return false;
+      if (filterScope !== 'ALL' && filterScope !== 'MINE' && it.kind !== filterScope) {
+        return false;
+      }
       if (selectedFaculty !== 'ALL' && it.faculty !== selectedFaculty) return false;
       if (q) {
         const hay = normAlphaNum(
-          `${it.code} ${it.secondaryCode || ''} ${it.title} ${it.authorName} ${it.faculty || ''} ${it.journalOrPublisher || ''}`
+          `${it.code} ${it.secondaryCode || ''} ${it.title} ${it.authorName} ${it.faculty || ''} ${it.journalOrPublisher || ''}`,
         );
         if (!hay.includes(q)) return false;
       }
@@ -247,30 +807,218 @@ function AprobacionesInner() {
     });
   }, [items, filterScope, selectedFaculty, searchQuery]);
 
-  // Tarjetas KPI 100% reactivas a los filtros activos
+  // KPIs 100% reactivos a los filtros activos en una sola iteración
   const kpiStats = useMemo(() => {
-    const base = selectedFaculty === 'ALL' && !searchQuery ? items : filteredItems;
+    const base = selectedFaculty === 'ALL' && !searchQuery.trim() ? items : filteredItems;
+    let myPending = 0;
+    let apcAndEnago = 0;
+    let certsQueue = 0;
+    let enagoCount = 0;
+
+    for (const i of base) {
+      if (i.canApprove) myPending += 1;
+      if (i.kind === 'CERT_EN_FIRMA') {
+        certsQueue += 1;
+      } else {
+        apcAndEnago += 1;
+        if (i.kind === 'ENAGO_VOBO_DIRECCION') enagoCount += 1;
+      }
+    }
+
     return {
-      myPending: base.filter((i) => i.canApprove).length,
+      myPending,
       totalQueue: base.length,
-      apcAndEnago: base.filter((i) => i.kind !== 'CERT_EN_FIRMA').length,
-      certsQueue: base.filter((i) => i.kind === 'CERT_EN_FIRMA').length,
+      apcAndEnago,
+      certsQueue,
+      enagoCount,
     };
   }, [items, filteredItems, selectedFaculty, searchQuery]);
 
+  const kpiItems = useMemo<MetrikKpiItem[]>(() => {
+    const isApcOrEnagoFilter =
+      filterScope === 'ENAGO_VOBO_DIRECCION' ||
+      filterScope === 'APC_PROYECTOS' ||
+      filterScope === 'APC_VOBO_DIRECCION' ||
+      filterScope === 'APC_AUTH_VICERRECTORIA';
+
+    const common: MetrikKpiItem[] = [
+      {
+        id: 'kpi-mine',
+        label: 'Mis Pendientes Directos',
+        value: kpiStats.myPending,
+        hint: 'Habilitados para tu perfil hoy',
+        icon: <ShieldCheck aria-hidden="true" />,
+        badge:
+          kpiStats.myPending > 0 ? { text: 'Acción', tone: 'primary' } : undefined,
+        active: effectiveTab === 'cola' && filterScope === 'MINE',
+        onClick: () => {
+          setActiveTab('cola');
+          setFilterScope('MINE');
+        },
+      },
+      {
+        id: 'kpi-total',
+        label: 'Total en Cola Institucional',
+        value: kpiStats.totalQueue,
+        hint: 'Dirección, Proyectos y Vicerrectoría',
+        icon: <Layers aria-hidden="true" />,
+        active: effectiveTab === 'cola' && filterScope === 'ALL',
+        onClick: () => {
+          setActiveTab('cola');
+          setFilterScope('ALL');
+        },
+      },
+      {
+        id: 'kpi-apc-enago',
+        label: 'Apoyos APC + ENAGO',
+        value: kpiStats.apcAndEnago,
+        hint: 'Cotizaciones INQ y facturas por avalar',
+        icon: <Receipt aria-hidden="true" />,
+        active: effectiveTab === 'cola' && isApcOrEnagoFilter,
+        onClick: () => {
+          setActiveTab('cola');
+          if (isApcOrEnagoFilter) {
+            setFilterScope('ALL');
+          } else {
+            setFilterScope(
+              scopeCounts.ENAGO_VOBO_DIRECCION > 0
+                ? 'ENAGO_VOBO_DIRECCION'
+                : 'APC_VOBO_DIRECCION',
+            );
+          }
+        },
+      },
+    ];
+
+    if (isNatalyDirector) {
+      return [
+        ...common,
+        {
+          id: 'kpi-enago-inq',
+          label: 'Traducciones ENAGO (INQ)',
+          value: kpiStats.enagoCount,
+          hint: 'Cotizaciones listas para VoBo Dirección',
+          icon: <Languages aria-hidden="true" />,
+          active: effectiveTab === 'cola' && filterScope === 'ENAGO_VOBO_DIRECCION',
+          onClick: () => {
+            setActiveTab('cola');
+            setFilterScope(
+              filterScope === 'ENAGO_VOBO_DIRECCION' ? 'MINE' : 'ENAGO_VOBO_DIRECCION',
+            );
+          },
+        },
+      ];
+    }
+
+    return [
+      ...common,
+      {
+        id: 'kpi-certs',
+        label: 'Certificados en Firma',
+        value: kpiStats.certsQueue,
+        hint: 'Listos para firma o carga en lote',
+        icon: <Award aria-hidden="true" />,
+        active: effectiveTab === 'cola' && filterScope === 'CERT_EN_FIRMA',
+        onClick: () => {
+          setActiveTab('cola');
+          setFilterScope(filterScope === 'CERT_EN_FIRMA' ? 'ALL' : 'CERT_EN_FIRMA');
+        },
+      },
+    ];
+  }, [kpiStats, effectiveTab, filterScope, scopeCounts, isNatalyDirector]);
+
+  const chipFilterItems = useMemo<MetrikChipFilterItem<FilterScope>[]>(() => {
+    if (isNatalyDirector) {
+      return [
+        { value: 'MINE', label: 'Mis Pendientes', count: scopeCounts.mine },
+        { value: 'ALL', label: 'Todos', count: scopeCounts.total },
+        {
+          value: 'ENAGO_VOBO_DIRECCION',
+          label: 'Traducciones ENAGO (INQ)',
+          count: scopeCounts.ENAGO_VOBO_DIRECCION,
+        },
+        {
+          value: 'APC_VOBO_DIRECCION',
+          label: 'Pagos APC',
+          count: scopeCounts.APC_VOBO_DIRECCION,
+        },
+      ];
+    }
+
+    return [
+      { value: 'MINE', label: 'Mis Pendientes', count: scopeCounts.mine },
+      { value: 'ALL', label: 'Todos', count: scopeCounts.total },
+      {
+        value: 'ENAGO_VOBO_DIRECCION',
+        label: 'ENAGO VoBo (INQ)',
+        count: scopeCounts.ENAGO_VOBO_DIRECCION,
+      },
+      {
+        value: 'APC_PROYECTOS',
+        label: 'APC Proyectos',
+        count: scopeCounts.APC_PROYECTOS,
+      },
+      {
+        value: 'APC_VOBO_DIRECCION',
+        label: 'APC VoBo Dir.',
+        count: scopeCounts.APC_VOBO_DIRECCION,
+      },
+      {
+        value: 'APC_AUTH_VICERRECTORIA',
+        label: 'APC Vicerrectoría',
+        count: scopeCounts.APC_AUTH_VICERRECTORIA,
+      },
+      {
+        value: 'CERT_EN_FIRMA',
+        label: 'Certificados',
+        count: scopeCounts.CERT_EN_FIRMA,
+      },
+    ];
+  }, [isNatalyDirector, scopeCounts]);
+
   const focusedItem = useMemo(
-    () => filteredItems.find((i) => i.uid === focusedUid) || items.find((i) => i.uid === focusedUid) || filteredItems[0] || null,
-    [filteredItems, items, focusedUid]
+    () =>
+      filteredItems.find((i) => i.uid === focusedUid) ||
+      items.find((i) => i.uid === focusedUid) ||
+      filteredItems[0] ||
+      null,
+    [filteredItems, items, focusedUid],
   );
 
-  useEffect(() => {
-    setActiveSupportIdx(0);
-  }, [focusedItem?.uid]);
+  // Índice de soporte derivado sin useEffect
+  const activeSupportIdx =
+    focusedItem &&
+    supportSelection.uid === focusedItem.uid &&
+    supportSelection.index < focusedItem.supports.length
+      ? supportSelection.index
+      : 0;
 
   const approvableVisibleUids = useMemo(
     () => filteredItems.filter((i) => i.canApprove).map((i) => i.uid),
-    [filteredItems]
+    [filteredItems],
   );
+
+  const selectedApprovableItems = useMemo(
+    () => items.filter((i) => selectedUids.has(i.uid) && i.canApprove),
+    [items, selectedUids],
+  );
+
+  const allVisibleSelected =
+    approvableVisibleUids.length > 0 &&
+    approvableVisibleUids.every((u) => selectedUids.has(u));
+  const someVisibleSelected =
+    !allVisibleSelected && approvableVisibleUids.some((u) => selectedUids.has(u));
+
+  const hasSubFilters =
+    selectedFaculty !== 'ALL' ||
+    searchQuery.trim().length > 0 ||
+    (filterScope !== 'MINE' && filterScope !== 'ALL');
+
+  const handleResetFilters = useCallback(() => {
+    setFilterScope(scopeCounts.mine > 0 ? 'MINE' : 'ALL');
+    setSelectedFaculty('ALL');
+    setSearchQuery('');
+  }, [scopeCounts.mine]);
 
   const toggleSelect = (uid: string) => {
     setSelectedUids((prev) => {
@@ -282,18 +1030,74 @@ function AprobacionesInner() {
   };
 
   const toggleSelectAllVisible = () => {
-    const allSelected = approvableVisibleUids.length > 0 && approvableVisibleUids.every((u) => selectedUids.has(u));
-    if (allSelected) {
+    if (allVisibleSelected) {
       setSelectedUids(new Set());
     } else {
       setSelectedUids(new Set(approvableVisibleUids));
     }
   };
 
+  /* ─── Decisión Optimista < 50 ms con Rollback en Error (Preservación 100%) ── */
+
   const executeDecision = async (targetItems: ApprovalItem[], approved: boolean) => {
     if (targetItems.length === 0) return;
+
+    const prevItems = items;
+    const prevSelected = new Set(selectedUids);
+    const prevFocused = focusedUid;
+    const removedUids = new Set(targetItems.map((it) => it.uid));
+    const rawOwnApproved = targetItems.filter((it) => it.canApprove).length;
+    const ownApprovedDelta = rawOwnApproved > 0 ? rawOwnApproved : targetItems.length;
+    const commentText = batchComment.trim();
+
     setProcessingBatch(true);
-    setFeedbackBanner(null);
+    setItems((cur) => cur.filter((it) => !removedUids.has(it.uid)));
+    setSelectedUids((prev) => {
+      const next = new Set(prev);
+      removedUids.forEach((u) => next.delete(u));
+      return next;
+    });
+    if (focusedUid && removedUids.has(focusedUid)) {
+      const remaining = prevItems.filter((it) => !removedUids.has(it.uid));
+      const prevIdx = prevItems.findIndex((it) => it.uid === focusedUid);
+      const nextAfter =
+        prevIdx >= 0
+          ? prevItems.slice(prevIdx + 1).find((it) => !removedUids.has(it.uid))
+          : undefined;
+      setFocusedUid(nextAfter?.uid ?? remaining[0]?.uid ?? null);
+    }
+    if (mobileDetailOpen && focusedUid && removedUids.has(focusedUid)) {
+      setMobileDetailOpen(false);
+    }
+
+    setFeedbackBanner({
+      type: 'ok',
+      text: `${approved ? 'Aprobados / Firmados' : 'Observados'} ${targetItems.length} trámite(s) al instante — confirmando en segundo plano...`,
+    });
+
+    if (typeof window !== 'undefined' && ownApprovedDelta > 0) {
+      window.dispatchEvent(
+        new CustomEvent('pubmanager-approvals-updated', {
+          detail: { delta: -ownApprovedDelta },
+        }),
+      );
+    }
+
+    const rollbackOptimistic = (errorMessage: string) => {
+      setItems(prevItems);
+      setSelectedUids(prevSelected);
+      setFocusedUid(prevFocused);
+      if (typeof window !== 'undefined' && ownApprovedDelta > 0) {
+        window.dispatchEvent(
+          new CustomEvent('pubmanager-approvals-updated', {
+            detail: { delta: ownApprovedDelta },
+          }),
+        );
+      }
+      setFeedbackBanner({ type: 'err', text: errorMessage });
+      toast.error(errorMessage);
+    };
+
     try {
       const res = await fetch('/api/approvals-inbox', {
         method: 'POST',
@@ -305,32 +1109,39 @@ function AprobacionesInner() {
             kind: it.kind,
             approved,
             comments:
-              batchComment.trim() ||
+              commentText ||
               (approved
                 ? 'VoBo / Autorización otorgada desde Bandeja Ejecutiva Unificada.'
                 : 'Devuelto con observación desde Bandeja Ejecutiva Unificada.'),
           })),
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setFeedbackBanner({ type: 'err', text: data.error || 'No fue posible procesar la decisión.' });
+        rollbackOptimistic(data.error || 'No fue posible procesar la decisión.');
       } else {
+        const confirmedCount =
+          typeof data.processedCount === 'number'
+            ? data.processedCount
+            : targetItems.length;
+        const confirmedMsg = `${approved ? 'Aprobados / Firmados' : 'Observados'} ${confirmedCount} trámite(s) con notificación automática disparada.`;
         setFeedbackBanner({
           type: 'ok',
-          text: `${approved ? '✅ Aprobados / Firmados' : '⚠️ Observados'} ${data.processedCount} trámite(s) con notificación automática disparada.`,
+          text: confirmedMsg,
         });
-        setSelectedUids(new Set());
+        toast.success(confirmedMsg);
         setBatchComment('');
         invalidateInstantClientCache();
-        await loadInbox();
+        void loadInbox(true);
       }
     } catch {
-      setFeedbackBanner({ type: 'err', text: 'Error de red procesando la aprobación en lote.' });
+      rollbackOptimistic('Error de red procesando la aprobación en lote.');
     } finally {
       setProcessingBatch(false);
     }
   };
+
+  /* ─── Emparejamiento y Publicación Masiva de PDFs Firmados ─────────────── */
 
   const handleFilesAdded = (fileList: FileList | File[]) => {
     const arr = Array.from(fileList).filter((f) => f.size > 0);
@@ -365,32 +1176,42 @@ function AprobacionesInner() {
         method: 'POST',
         body: fd,
       });
-      const data = await res.json();
+      const data = (await res.json()) as {
+        error?: string;
+        publishedCount?: number;
+        totalFiles?: number;
+        results?: BulkUploadResultItem[];
+      };
       if (!res.ok) {
-        setFeedbackBanner({ type: 'err', text: data.error || 'Error subiendo lote de certificados firmados.' });
+        const errMsg = data.error || 'Error subiendo lote de certificados firmados.';
+        setFeedbackBanner({ type: 'err', text: errMsg });
+        toast.error(errMsg);
       } else {
-        setBulkUploadResults(data.results || []);
+        const results = data.results || [];
+        setBulkUploadResults(results);
+        const okMsg = `Publicados ${data.publishedCount ?? 0} de ${data.totalFiles ?? stagedFiles.length} certificado(s) firmado(s) con código QR activo y notificación al docente.`;
         setFeedbackBanner({
           type: 'ok',
-          text: `📜 Publicados ${data.publishedCount} de ${data.totalFiles} certificado(s) firmado(s) con código QR activo y notificación al docente.`,
+          text: okMsg,
         });
-        // Dejar en staging únicamente los que no tuvieron coincidencia para que el usuario los asigne si desea
+        toast.success(okMsg);
         const failedNames = new Set(
-          (data.results || []).filter((r: any) => !r.matched || r.error).map((r: any) => r.fileName)
+          results.filter((r) => !r.matched || Boolean(r.error)).map((r) => r.fileName),
         );
         setStagedFiles((prev) => prev.filter((sf) => failedNames.has(sf.file.name)));
         invalidateInstantClientCache();
         await loadInbox();
       }
     } catch {
-      setFeedbackBanner({ type: 'err', text: 'Error de conexión durante la carga masiva de PDFs.' });
+      const netMsg = 'Error de conexión durante la carga masiva de PDFs.';
+      setFeedbackBanner({ type: 'err', text: netMsg });
+      toast.error(netMsg);
     } finally {
       setUploadingBulk(false);
     }
   };
 
-  const isNatalyDirector = (profile?.email || '').toLowerCase().trim() === 'nataly.galan@unisimon.edu.co';
-  const canUploadCerts = ['admin', 'gestor_firmas', 'editor_libros'].includes(profile?.role || '') && !isNatalyDirector;
+  /* ─── Exportación Dinámica Excel Relación Mentor ───────────────────────── */
 
   const handleExportMentorExcel = async () => {
     const XLSX = await import('xlsx');
@@ -400,7 +1221,10 @@ function AprobacionesInner() {
       return {
         No: idx + 1,
         Radicado: it.code,
-        Tramite: it.kind === 'ENAGO_VOBO_DIRECCION' ? 'Traducción ENAGO (Cotización INQ)' : 'Pago APC',
+        Tramite:
+          it.kind === 'ENAGO_VOBO_DIRECCION'
+            ? 'Traducción ENAGO (Cotización INQ)'
+            : 'Pago APC',
         'Código INQ / Factura': it.secondaryCode || 'S/N',
         'Investigador Solicitante': it.authorName,
         Cédula: it.recipientCedula || '',
@@ -423,7 +1247,8 @@ function AprobacionesInner() {
         'WoS / Publindex': ms.quartileWosOrPublindex || '',
         'Modalidad Acceso': ms.openAccessModality || '',
         'Veredicto Anti-Depredadoras': ms.predatoryVerdict || '',
-        '% Similitud Compilatio': ms.similarityPctVerified != null ? `${ms.similarityPctVerified}%` : 'Pendiente',
+        '% Similitud Compilatio':
+          ms.similarityPctVerified != null ? `${ms.similarityPctVerified}%` : 'Pendiente',
         'Detalle Servicio': it.serviceDetail || '',
         'Valor Solicitud': it.amountLabel,
         'Fuente / Paquete': ms.paymentSourceLabel || '',
@@ -432,472 +1257,361 @@ function AprobacionesInner() {
         'Observaciones para Dirección': ms.mentorNotesForDirector || '',
       };
     });
-    const ws = XLSX.utils.json_to_sheet(data.length ? data : [{ Mensaje: 'Sin solicitudes pendientes en este filtro' }]);
+    const ws = XLSX.utils.json_to_sheet(
+      data.length
+        ? data
+        : [{ Mensaje: 'Sin solicitudes pendientes en este filtro' }],
+    );
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Relacion_Mentor_VoBo');
-    XLSX.writeFile(wb, `Relacion_Solicitudes_Traduccion_y_APC_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.writeFile(
+      wb,
+      `Relacion_Solicitudes_Traduccion_y_APC_${new Date().toISOString().slice(0, 10)}.xlsx`,
+    );
+    toast.success('Relación técnica exportada en formato Excel (.xlsx).');
   };
 
+  const linkedStagedCount = useMemo(
+    () => stagedFiles.filter((s) => Boolean(s.matchedCertId)).length,
+    [stagedFiles],
+  );
+
   return (
-    <div className="page-container">
-      {/* ─── HERO BANNER INSTITUCIONAL UNISIMÓN ─── */}
-      <div
-        style={{
-          background: 'linear-gradient(135deg, #04391B 0%, #09843B 50%, #0E7490 100%)',
-          borderRadius: '20px',
-          padding: '26px 32px',
-          color: 'white',
-          marginBottom: '20px',
-          boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '20px',
-        }}
-      >
-        <div style={{ maxWidth: '680px' }}>
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              background: 'rgba(255,255,255,0.16)',
-              padding: '4px 13px',
-              borderRadius: '30px',
-              fontSize: '11.5px',
-              fontWeight: 700,
-              marginBottom: '10px',
-              border: '1px solid rgba(255,255,255,0.25)',
-            }}
-          >
-            <ShieldCheck size={14} />{' '}
-            {isNatalyDirector
-              ? 'DIRECCIÓN DE INVESTIGACIÓN · VISTO BUENO DE TRADUCCIONES ENAGO (INQ) Y PAGOS APC'
-              : 'VENTANILLA EJECUTIVA UNIFICADA · CERO DESCARGAS MANUALES'}
-          </div>
-          <h1 style={{ fontSize: '27px', fontWeight: 800, margin: '0 0 6px 0', letterSpacing: '-0.3px' }}>
-            {isNatalyDirector
-              ? 'Aprobación Ejecutiva de Traducciones (INQ) y Pagos APC'
-              : 'Bandeja Rápida de Firmas, VoBo en Lote y Carga Masiva PDF'}
-          </h1>
-          <p style={{ fontSize: '13.5px', color: 'rgba(255,255,255,0.9)', margin: 0, lineHeight: 1.55 }}>
-            {isNatalyDirector
-              ? 'Consulta en pantalla toda la ficha técnica consolidada por el mentor (categoría, grupo, similitud Compilatio, vigencia Scopus, cuartil y cotización INQ) junto con sus soportes PDF para aprobar o devolver en 1 clic.'
-              : 'Revisa soportes PDF en pantalla dividida, aprueba múltiples cotizaciones ENAGO, facturas APC y pases a firma en 1 clic, o arrastra decenas de certificados firmados para publicarlos y notificar automáticamente al autor.'}
-          </p>
-        </div>
-
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            onClick={loadInbox}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '7px',
-              padding: '10px 16px',
-              borderRadius: '12px',
-              border: '1px solid rgba(255,255,255,0.35)',
-              background: 'rgba(255,255,255,0.14)',
-              color: 'white',
-              fontSize: '13px',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            <RefreshCw size={15} /> Actualizar Cola
-          </button>
-          <button
-            type="button"
-            onClick={handleExportMentorExcel}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '7px',
-              padding: '10px 16px',
-              borderRadius: '12px',
-              border: 'none',
-              background: 'white',
-              color: '#04391B',
-              fontSize: '13px',
-              fontWeight: 800,
-              cursor: 'pointer',
-            }}
-          >
-            <Download size={15} /> Exportar Relación Mentor (.xlsx)
-          </button>
-          {!isNatalyDirector && (
-            <Link
-              href="/certificates"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '7px',
-                padding: '10px 16px',
-                borderRadius: '12px',
-                background: 'rgba(255,255,255,0.16)',
-                border: '1px solid rgba(255,255,255,0.35)',
-                color: 'white',
-                fontSize: '13px',
-                fontWeight: 800,
-                textDecoration: 'none',
-              }}
+    <MetrikPageShell>
+      {/* ─── CABECERA EJECUTIVA UNIFICADA ─────────────────────────────────── */}
+      <MetrikPageHeader
+        eyebrow={
+          isNatalyDirector
+            ? 'Dirección de Investigación · VoBo Ejecutivo'
+            : 'Ventanilla Ejecutiva Unificada · 1-Clic'
+        }
+        badgeText={
+          isNatalyDirector
+            ? 'Traducciones INQ y Pagos APC'
+            : 'Cero descargas manuales'
+        }
+        badgeTone="primary"
+        title={
+          isNatalyDirector
+            ? 'Aprobación Ejecutiva de Traducciones (INQ) y Pagos APC'
+            : 'Bandeja Rápida de Firmas, VoBo en Lote y Carga Masiva PDF'
+        }
+        description={
+          isNatalyDirector
+            ? 'Consulta la ficha técnica verificada por el mentor (categoría, grupo, similitud Compilatio, vigencia Scopus y cotización INQ) junto con sus soportes PDF para aprobar u observar en 1 clic.'
+            : 'Revisa soportes PDF sin descargas manuales, aprueba cotizaciones ENAGO, facturas APC y pases a firma en 1 clic, o arrastra lotes de certificados firmados para publicarlos y notificar al autor.'
+        }
+        actions={
+          <>
+            <MetrikShareViewButton
+              title="Bandeja Ejecutiva de Firmas y VoBo — PubManager Unisimón"
+              summaryText={`Bandeja Ejecutiva Unisimón: ${kpiStats.myPending} pendientes directos · ${kpiStats.totalQueue} trámites en cola institucional.`}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              loading={loading}
+              leftIcon={<RefreshCw aria-hidden="true" />}
+              onClick={() => void loadInbox(false)}
             >
-              <Award size={15} /> Certificados
-            </Link>
-          )}
-        </div>
-      </div>
-
-      {/* ─── TARJETAS KPI REACTIVAS ─── */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-          gap: '14px',
-          marginBottom: '18px',
-        }}
-      >
-        <div className="card" style={{ padding: '16px 18px', borderLeft: '4px solid #09843B' }}>
-          <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>
-            Mis Pendientes Directos
-          </div>
-          <div style={{ fontSize: '28px', fontWeight: 800, color: '#09843B', marginTop: '4px' }}>
-            {kpiStats.myPending}
-          </div>
-          <div style={{ fontSize: '12px', color: '#475569' }}>Habilitados para tu perfil hoy</div>
-        </div>
-
-        <div className="card" style={{ padding: '16px 18px', borderLeft: '4px solid #0284C7' }}>
-          <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>
-            Total en Cola Institucional
-          </div>
-          <div style={{ fontSize: '28px', fontWeight: 800, color: '#0F172A', marginTop: '4px' }}>
-            {kpiStats.totalQueue}
-          </div>
-          <div style={{ fontSize: '12px', color: '#475569' }}>Dirección, Proyectos y Vicerrectoría</div>
-        </div>
-
-        <div className="card" style={{ padding: '16px 18px', borderLeft: '4px solid #7C3AED' }}>
-          <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>
-            Apoyos APC + ENAGO
-          </div>
-          <div style={{ fontSize: '28px', fontWeight: 800, color: '#6D28D9', marginTop: '4px' }}>
-            {kpiStats.apcAndEnago}
-          </div>
-          <div style={{ fontSize: '12px', color: '#475569' }}>Cotizaciones y facturas por avalar</div>
-        </div>
-
-        {!isNatalyDirector && (
-          <div className="card" style={{ padding: '16px 18px', borderLeft: '4px solid #D97706' }}>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>
-              Certificados en Firma / Proyectados
-            </div>
-            <div style={{ fontSize: '28px', fontWeight: 800, color: '#B45309', marginTop: '4px' }}>
-              {kpiStats.certsQueue}
-            </div>
-            <div style={{ fontSize: '12px', color: '#475569' }}>Listos para firma o carga en lote</div>
-          </div>
-        )}
-      </div>
-
-      {feedbackBanner && (
-        <div
-          style={{
-            padding: '12px 16px',
-            borderRadius: '12px',
-            marginBottom: '16px',
-            background: feedbackBanner.type === 'ok' ? '#ECFDF5' : '#FEF2F2',
-            border: `1px solid ${feedbackBanner.type === 'ok' ? '#A7F3D0' : '#FECACA'}`,
-            color: feedbackBanner.type === 'ok' ? '#065F46' : '#991B1B',
-            fontSize: '13px',
-            fontWeight: 700,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '12px',
-          }}
-        >
-          <span>{feedbackBanner.text}</span>
-          <button
-            type="button"
-            onClick={() => setFeedbackBanner(null)}
-            style={{ border: 'none', background: 'transparent', cursor: 'pointer', fontWeight: 800, color: 'inherit' }}
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
-      {/* ─── SELECTOR DE PESTAÑA PRINCIPAL ─── */}
-      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '16px' }}>
-        <button
-          type="button"
-          onClick={() => setActiveTab('cola')}
-          style={{
-            padding: '10px 18px',
-            borderRadius: '11px',
-            border: activeTab === 'cola' ? '1px solid #09843B' : '1px solid #E2E8F0',
-            background: activeTab === 'cola' ? '#09843B' : 'white',
-            color: activeTab === 'cola' ? 'white' : '#334155',
-            fontWeight: 800,
-            fontSize: '13px',
-            cursor: 'pointer',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-          }}
-        >
-          <Sparkles size={15} /> Cola de VoBo y Firmas 1-Clic ({items.length})
-        </button>
-
-        {canUploadCerts && (
-          <button
-            type="button"
-            onClick={() => setActiveTab('carga-masiva')}
-            style={{
-              padding: '10px 18px',
-              borderRadius: '11px',
-              border: activeTab === 'carga-masiva' ? '1px solid #09843B' : '1px solid #E2E8F0',
-              background: activeTab === 'carga-masiva' ? '#09843B' : 'white',
-              color: activeTab === 'carga-masiva' ? 'white' : '#334155',
-              fontWeight: 800,
-              fontSize: '13px',
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-            }}
-          >
-            <UploadCloud size={16} /> Carga Masiva Drag & Drop de Certificados Firmados
-          </button>
-        )}
-      </div>
-
-      {activeTab === 'cola' ? (
-        <>
-          {/* ─── BARRA DE FILTROS Y LOTE ─── */}
-          <div className="card" style={{ padding: '14px 16px', marginBottom: '16px' }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                {(isNatalyDirector
-                  ? [
-                      { id: 'MINE', label: `Mis Pendientes (${items.filter((i) => i.canApprove).length})` },
-                      { id: 'ENAGO_VOBO_DIRECCION', label: 'Traducciones ENAGO (INQ)' },
-                      { id: 'APC_VOBO_DIRECCION', label: 'Pagos APC' },
-                    ]
-                  : [
-                      { id: 'MINE', label: `Mis Pendientes (${items.filter((i) => i.canApprove).length})` },
-                      { id: 'ALL', label: `Todos (${items.length})` },
-                      { id: 'ENAGO_VOBO_DIRECCION', label: 'ENAGO VoBo (INQ)' },
-                      { id: 'APC_PROYECTOS', label: 'APC Proyectos' },
-                      { id: 'APC_VOBO_DIRECCION', label: 'APC VoBo Dir.' },
-                      { id: 'APC_AUTH_VICERRECTORIA', label: 'APC Vicerrectoría' },
-                      { id: 'CERT_EN_FIRMA', label: 'Certificados' },
-                    ]
-                ).map((pill) => {
-                  const active = filterScope === pill.id;
-                  return (
-                    <button
-                      key={pill.id}
-                      type="button"
-                      onClick={() => setFilterScope(pill.id as any)}
-                      style={{
-                        padding: '6px 12px',
-                        borderRadius: '999px',
-                        border: active ? '1px solid #09843B' : '1px solid #E2E8F0',
-                        background: active ? '#ECFDF5' : '#F8FAFC',
-                        color: active ? '#065F46' : '#475569',
-                        fontSize: '12px',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {pill.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                <select
-                  value={selectedFaculty}
-                  onChange={(e) => setSelectedFaculty(e.target.value)}
-                  style={{
-                    padding: '7px 11px',
-                    borderRadius: '9px',
-                    border: '1px solid #CBD5E1',
-                    fontSize: '12.5px',
-                    background: 'white',
-                  }}
-                >
-                  <option value="ALL">Todas las Facultades</option>
-                  {faculties.map((f) => (
-                    <option key={f} value={f}>
-                      {f}
-                    </option>
-                  ))}
-                </select>
-
-                <div style={{ position: 'relative' }}>
-                  <Search
-                    size={14}
-                    style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: '#94A3B8' }}
-                  />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Buscar código, docente, obra..."
-                    style={{
-                      padding: '7px 12px 7px 30px',
-                      borderRadius: '9px',
-                      border: '1px solid #CBD5E1',
-                      fontSize: '12.5px',
-                      width: '230px',
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Barra de acción múltiple en 1 clic */}
-            {approvableVisibleUids.length > 0 && (
-              <div
-                style={{
-                  marginTop: '12px',
-                  paddingTop: '12px',
-                  borderTop: '1px solid #F1F5F9',
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  gap: '10px',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                }}
+              Actualizar
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              leftIcon={<Download aria-hidden="true" />}
+              onClick={() => void handleExportMentorExcel()}
+            >
+              Relación (.xlsx)
+            </Button>
+            {!isNatalyDirector ? (
+              <Button
+                asChild
+                variant="secondary"
+                size="sm"
+                leftIcon={<Award aria-hidden="true" />}
               >
-                <button
-                  type="button"
-                  onClick={toggleSelectAllVisible}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '7px',
-                    padding: '6px 11px',
-                    borderRadius: '8px',
-                    border: '1px solid #CBD5E1',
-                    background: 'white',
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    color: '#0F172A',
-                    cursor: 'pointer',
-                  }}
-                >
-                  {approvableVisibleUids.every((u) => selectedUids.has(u)) ? (
-                    <CheckSquare size={15} color="#09843B" />
-                  ) : (
-                    <Square size={15} color="#64748B" />
-                  )}
-                  Seleccionar todos mis aprobables ({selectedUids.size}/{approvableVisibleUids.length})
-                </button>
+                <Link href="/certificates">Certificados</Link>
+              </Button>
+            ) : null}
+          </>
+        }
+      />
 
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', flex: 1, justifyContent: 'flex-end' }}>
-                  <input
-                    type="text"
-                    value={batchComment}
-                    onChange={(e) => setBatchComment(e.target.value)}
-                    placeholder="Observación o aval opcional para el acta de auditoría..."
-                    style={{
-                      padding: '7px 12px',
-                      borderRadius: '8px',
-                      border: '1px solid #CBD5E1',
-                      fontSize: '12px',
-                      minWidth: '260px',
-                    }}
+      {/* ─── TIRA DE KPIs INTERACTIVOS (CROSS-FILTERING) ──────────────────── */}
+      <MetrikKpiStrip columns={4} items={kpiItems} />
+
+      {/* ─── ALERTA DE RETROALIMENTACIÓN OPERATIVA ────────────────────────── */}
+      {feedbackBanner ? (
+        <Alert tone={feedbackBanner.type === 'ok' ? 'success' : 'danger'}>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <AlertTitle>
+                {feedbackBanner.type === 'ok'
+                  ? 'Operación registrada'
+                  : 'Atención en la operación'}
+              </AlertTitle>
+              <AlertDescription>{feedbackBanner.text}</AlertDescription>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Cerrar notificación"
+              onClick={() => setFeedbackBanner(null)}
+              className="size-7 shrink-0 -mt-1 -mr-1"
+            >
+              <X aria-hidden="true" className="size-4" />
+            </Button>
+          </div>
+        </Alert>
+      ) : null}
+
+      {/* ─── PESTAÑAS PRINCIPALES (COLA 1-CLIC & CARGA MASIVA PDF) ────────── */}
+      <Tabs
+        value={effectiveTab}
+        onValueChange={(next) => setActiveTab(next as AprobacionesTab)}
+      >
+        <MetrikScrollableTabsList>
+          <TabsTrigger value="cola" className="gap-2">
+            <Sparkles aria-hidden="true" className="size-4 text-primary" />
+            <span>Cola de VoBo y Firmas 1-Clic</span>
+            <Badge tone="neutral" size="sm" className="tabular-nums">
+              {items.length}
+            </Badge>
+          </TabsTrigger>
+
+          {canUploadCerts ? (
+            <TabsTrigger value="carga-masiva" className="gap-2">
+              <UploadCloud aria-hidden="true" className="size-4 text-primary" />
+              <span>Carga Masiva Drag &amp; Drop de Certificados Firmados</span>
+              {stagedFiles.length > 0 ? (
+                <Badge tone="primary" size="sm" className="tabular-nums">
+                  {stagedFiles.length}
+                </Badge>
+              ) : null}
+            </TabsTrigger>
+          ) : null}
+        </MetrikScrollableTabsList>
+
+        {/* ─── PESTAÑA 1: COLA UNIFICADA DE VOBO Y FIRMAS ─────────────────── */}
+        <TabsContent value="cola" className="space-y-4">
+          <Card className="w-full max-w-full min-w-0 rounded-xl">
+            <CardContent className="p-3.5 sm:p-4 space-y-3.5">
+              <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3 min-w-0">
+                <MetrikChipFilterBar
+                  items={chipFilterItems}
+                  value={filterScope}
+                  onChange={setFilterScope}
+                  ariaLabel="Filtrar por tipo de trámite"
+                  className="xl:flex-1"
+                />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:flex xl:items-center gap-2.5 shrink-0 min-w-0">
+                  <div className="min-w-0 sm:w-full xl:w-56">
+                    <Label htmlFor="aprobaciones-faculty-filter" className="sr-only">
+                      Filtrar por facultad
+                    </Label>
+                    <Select
+                      value={selectedFaculty}
+                      onValueChange={setSelectedFaculty}
+                    >
+                      <SelectTrigger
+                        id="aprobaciones-faculty-filter"
+                        aria-label="Filtrar por facultad"
+                        className="w-full min-w-0"
+                      >
+                        <div className="flex items-center gap-2 truncate">
+                          <Building2
+                            aria-hidden="true"
+                            className="size-3.5 text-fg-subtle shrink-0"
+                          />
+                          <SelectValue placeholder="Todas las Facultades" />
+                        </div>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="ALL">Todas las Facultades</SelectItem>
+                        {faculties.map((f) => (
+                          <SelectItem key={f} value={f}>
+                            {f}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <MetrikSearchInput
+                    value={searchQuery}
+                    onChange={setSearchQuery}
+                    placeholder="Buscar código, docente, obra..."
+                    ariaLabel="Buscar trámites por código, investigador u obra"
+                    className="w-full xl:w-64 min-w-0"
                   />
-                  <button
-                    type="button"
-                    disabled={selectedUids.size === 0 || processingBatch}
-                    onClick={() =>
-                      executeDecision(
-                        items.filter((i) => selectedUids.has(i.uid) && i.canApprove),
-                        true
-                      )
-                    }
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '8px 14px',
-                      borderRadius: '9px',
-                      border: 'none',
-                      background: selectedUids.size > 0 ? '#09843B' : '#CBD5E1',
-                      color: 'white',
-                      fontSize: '12.5px',
-                      fontWeight: 800,
-                      cursor: selectedUids.size > 0 ? 'pointer' : 'not-allowed',
-                    }}
-                  >
-                    <CheckCircle2 size={15} /> Aprobar Seleccionados ({selectedUids.size})
-                  </button>
-                  <button
-                    type="button"
-                    disabled={selectedUids.size === 0 || processingBatch}
-                    onClick={() =>
-                      executeDecision(
-                        items.filter((i) => selectedUids.has(i.uid) && i.canApprove),
-                        false
-                      )
-                    }
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '8px 13px',
-                      borderRadius: '9px',
-                      border: '1px solid #FCA5A5',
-                      background: selectedUids.size > 0 ? '#FEF2F2' : '#F8FAFC',
-                      color: selectedUids.size > 0 ? '#B91C1C' : '#94A3B8',
-                      fontSize: '12.5px',
-                      fontWeight: 700,
-                      cursor: selectedUids.size > 0 ? 'pointer' : 'not-allowed',
-                    }}
-                  >
-                    <XCircle size={15} /> Observar / Devolver
-                  </button>
                 </div>
               </div>
-            )}
-          </div>
 
-          {/* ─── PANTALLA DIVIDIDA: LISTA DE TRÁMITES (IZQ) + VISOR PDF SIN DESCARGAS (DER) ─── */}
-          {loading ? (
-            <div className="card" style={{ padding: '48px', textAlign: 'center', color: '#64748B' }}>
-              Cargando cola unificada de firmas y VoBo...
+              <MetrikActiveFilterBar
+                visible={hasSubFilters}
+                summary={
+                  <span>
+                    Mostrando <strong className="tabular-nums">{filteredItems.length}</strong>{' '}
+                    de <strong className="tabular-nums">{items.length}</strong> trámites
+                    {selectedFaculty !== 'ALL' ? ` · Facultad: ${selectedFaculty}` : ''}
+                    {searchQuery.trim() ? ` · Búsqueda: "${searchQuery.trim()}"` : ''}
+                  </span>
+                }
+                onReset={handleResetFilters}
+              />
+
+              {/* Barra de aprobación u observación en lote */}
+              {approvableVisibleUids.length > 0 ? (
+                <div className="pt-3.5 border-t border-border flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 min-w-0">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Checkbox
+                      id="batch-select-all-approvable"
+                      checked={
+                        allVisibleSelected
+                          ? true
+                          : someVisibleSelected
+                            ? 'indeterminate'
+                            : false
+                      }
+                      onCheckedChange={toggleSelectAllVisible}
+                    />
+                    <Label
+                      htmlFor="batch-select-all-approvable"
+                      className="cursor-pointer select-none text-xs sm:text-sm font-medium text-fg"
+                    >
+                      Seleccionar todos mis aprobables (
+                      <span className="font-mono tabular-nums">
+                        {selectedApprovableItems.length}/{approvableVisibleUids.length}
+                      </span>
+                      )
+                    </Label>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-1 lg:max-w-2xl lg:justify-end min-w-0">
+                    <Label htmlFor="batch-audit-observation" className="sr-only">
+                      Observación o aval opcional para el acta de auditoría
+                    </Label>
+                    <Input
+                      id="batch-audit-observation"
+                      size="sm"
+                      value={batchComment}
+                      onChange={(e) => setBatchComment(e.target.value)}
+                      placeholder="Observación o aval opcional para el acta de auditoría..."
+                      className="w-full sm:flex-1 min-w-0"
+                    />
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        disabled={selectedApprovableItems.length === 0 || processingBatch}
+                        loading={processingBatch}
+                        leftIcon={<CheckCircle2 aria-hidden="true" />}
+                        onClick={() =>
+                          void executeDecision(selectedApprovableItems, true)
+                        }
+                        className="flex-1 sm:flex-initial tabular-nums"
+                      >
+                        Aprobar ({selectedApprovableItems.length})
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={selectedApprovableItems.length === 0 || processingBatch}
+                        leftIcon={<XCircle aria-hidden="true" />}
+                        onClick={() =>
+                          void executeDecision(selectedApprovableItems, false)
+                        }
+                        className="flex-1 sm:flex-initial border-danger/40 text-danger hover:bg-danger-soft"
+                      >
+                        Observar
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+            </CardContent>
+          </Card>
+
+          {/* Listado Operativo + Visor Split-Screen en Escritorio */}
+          {loading && items.length === 0 ? (
+            <div
+              role="status"
+              aria-busy="true"
+              className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start min-w-0"
+            >
+              <span className="sr-only">Cargando cola unificada de firmas y VoBo...</span>
+              <div className="lg:col-span-6 space-y-3 min-w-0">
+                {Array.from({ length: 4 }).map((_, idx) => (
+                  <Card key={idx} className="rounded-xl p-4 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <Skeleton className="h-5 w-36" />
+                      <Skeleton className="h-4 w-20" />
+                    </div>
+                    <Skeleton className="h-4 w-full" />
+                    <Skeleton className="h-3.5 w-2/3" />
+                    <div className="flex items-center justify-between pt-2">
+                      <Skeleton className="h-7 w-28" />
+                      <Skeleton className="h-7 w-28" />
+                    </div>
+                  </Card>
+                ))}
+              </div>
+              <Card className="hidden lg:block lg:col-span-6 rounded-xl p-5 space-y-3">
+                <Skeleton className="h-4 w-44" />
+                <Skeleton className="h-6 w-3/4" />
+                <Skeleton className="h-32 w-full rounded-lg" />
+                <Skeleton className="h-80 w-full rounded-xl" />
+              </Card>
             </div>
           ) : filteredItems.length === 0 ? (
-            <div className="card" style={{ padding: '48px', textAlign: 'center' }}>
-              <CheckCircle2 size={42} color="#09843B" style={{ margin: '0 auto 10px' }} />
-              <div style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>
-                ¡Bandeja al día! No hay trámites pendientes con los filtros actuales.
-              </div>
-              <p style={{ fontSize: '13px', color: '#64748B', marginTop: '6px' }}>
-                Si tienes certificados firmados por el Vicerrector listos en tu equipo, usa la pestaña de Carga Masiva Drag & Drop arriba.
-              </p>
-            </div>
+            <Card className="rounded-xl">
+              <CardContent className="py-10">
+                <EmptyState
+                  icon={<Inbox aria-hidden="true" />}
+                  title="Bandeja al día"
+                  description={
+                    hasSubFilters
+                      ? 'No se encontraron trámites pendientes con los criterios actuales.'
+                      : 'No hay trámites pendientes en tu cola actual. Si cuentas con certificados firmados por el Vicerrector listos en tu equipo, utiliza la pestaña de Carga Masiva.'
+                  }
+                  action={
+                    hasSubFilters ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleResetFilters}
+                      >
+                        Restablecer filtros
+                      </Button>
+                    ) : canUploadCerts ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        leftIcon={<UploadCloud aria-hidden="true" />}
+                        onClick={() => setActiveTab('carga-masiva')}
+                      >
+                        Ir a Carga Masiva PDF
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              </CardContent>
+            </Card>
           ) : (
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'minmax(380px, 1.05fr) minmax(380px, 1fr)',
-                gap: '16px',
-                alignItems: 'start',
-              }}
-            >
-              {/* Columna Izquierda: Tarjetas de Aprobación */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start min-w-0">
+              {/* Columna Izquierda: Cola de Tarjetas Operativas */}
+              <div className="lg:col-span-6 space-y-3 min-w-0">
                 {filteredItems.map((it) => {
-                  const isFocused = focusedItem?.uid === it.uid;
+                  const isFocused = isDesktopSplit && focusedItem?.uid === it.uid;
                   const isChecked = selectedUids.has(it.uid);
                   const KindIcon =
                     it.kind === 'ENAGO_VOBO_DIRECCION'
@@ -907,669 +1621,585 @@ function AprobacionesInner() {
                         : Receipt;
 
                   return (
-                    <div
+                    <Card
                       key={it.uid}
-                      onClick={() => setFocusedUid(it.uid)}
-                      className="card"
-                      style={{
-                        padding: '14px 16px',
-                        cursor: 'pointer',
-                        border: isFocused ? '2px solid #09843B' : '1px solid #E2E8F0',
-                        background: isFocused ? '#F0FDF4' : 'white',
-                        transition: 'all 0.15s ease',
+                      onClick={() => {
+                        setFocusedUid(it.uid);
+                        if (!isDesktopSplit) {
+                          setMobileDetailOpen(true);
+                        }
                       }}
+                      className={cn(
+                        'w-full max-w-full min-w-0 rounded-xl cursor-pointer transition-colors duration-fast',
+                        isFocused
+                          ? 'border-primary ring-1 ring-primary/30 bg-primary-soft/20'
+                          : 'border-border bg-surface hover:bg-surface-muted/40',
+                      )}
                     >
-                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
-                        {it.canApprove && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              toggleSelect(it.uid);
-                            }}
-                            style={{ border: 'none', background: 'transparent', padding: '2px', cursor: 'pointer', marginTop: '2px' }}
-                          >
-                            {isChecked ? <CheckSquare size={18} color="#09843B" /> : <Square size={18} color="#94A3B8" />}
-                          </button>
-                        )}
-
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center', marginBottom: '5px' }}>
-                            <span
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                fontSize: '11px',
-                                fontWeight: 800,
-                                padding: '2px 8px',
-                                borderRadius: '999px',
-                                background: '#DCFCE7',
-                                color: '#166534',
-                              }}
-                            >
-                              <KindIcon size={12} /> {it.kindLabel}
-                            </span>
-                            <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#0F172A' }}>{it.code}</span>
-                            {it.quartile && (
-                              <span
-                                style={{
-                                  fontSize: '10.5px',
-                                  fontWeight: 800,
-                                  padding: '1px 7px',
-                                  borderRadius: '6px',
-                                  background: '#EFF6FF',
-                                  color: '#1D4ED8',
-                                }}
-                              >
-                                {it.quartile}
-                              </span>
-                            )}
-                            <span style={{ marginLeft: 'auto', fontSize: '12px', fontWeight: 800, color: '#047857' }}>
-                              {it.amountLabel}
-                            </span>
-                          </div>
-
-                          <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F172A', lineHeight: 1.35, marginBottom: '4px' }}>
-                            {it.title}
-                          </div>
-
-                          <div style={{ fontSize: '12px', color: '#475569' }}>
-                            <strong>{it.authorName}</strong>
-                            {it.faculty ? ` · ${it.faculty}` : ''}
-                            {it.journalOrPublisher ? ` · ${it.journalOrPublisher}` : ''}
-                          </div>
-
-                          {it.policyAlerts?.length > 0 && (
+                      <CardContent className="p-3.5 sm:p-4">
+                        <div className="flex items-start gap-3 min-w-0">
+                          {it.canApprove ? (
                             <div
-                              style={{
-                                marginTop: '6px',
-                                fontSize: '11px',
-                                color: '#B45309',
-                                background: '#FFFBEB',
-                                border: '1px solid #FDE68A',
-                                borderRadius: '7px',
-                                padding: '4px 8px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '5px',
-                              }}
+                              onClick={(e) => e.stopPropagation()}
+                              className="pt-0.5 shrink-0"
                             >
-                              <AlertTriangle size={12} /> {it.policyAlerts[0]}
+                              <Checkbox
+                                checked={isChecked}
+                                onCheckedChange={() => toggleSelect(it.uid)}
+                                aria-label={`Seleccionar trámite ${it.code}`}
+                              />
                             </div>
-                          )}
+                          ) : null}
 
-                          <div
-                            style={{
-                              marginTop: '10px',
-                              display: 'flex',
-                              flexWrap: 'wrap',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              gap: '8px',
-                            }}
-                          >
-                            <span style={{ fontSize: '11px', color: '#64748B', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                              <Eye size={13} /> {it.supports.length} soporte(s) adjunto(s)
-                            </span>
+                          <div className="flex-1 min-w-0 space-y-2">
+                            {/* Metadatos superiores y monto */}
+                            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                              <Badge tone={getKindBadgeTone(it.kind)} size="sm">
+                                <KindIcon
+                                  aria-hidden="true"
+                                  className="size-3 mr-1 shrink-0"
+                                />
+                                <span>{it.kindLabel}</span>
+                              </Badge>
+                              <span className="font-mono text-xs font-semibold text-fg">
+                                {it.code}
+                              </span>
+                              {it.quartile ? (
+                                <Badge tone="info" size="sm">
+                                  {it.quartile}
+                                </Badge>
+                              ) : null}
+                              <span className="ml-auto font-mono text-xs font-semibold text-primary tabular-nums">
+                                {it.amountLabel}
+                              </span>
+                            </div>
 
-                            <div style={{ display: 'flex', gap: '6px' }} onClick={(e) => e.stopPropagation()}>
-                              {it.kind === 'CERT_EN_FIRMA' && it.certStatus === 'en_firma' && canUploadCerts ? (
-                                <button
-                                  type="button"
-                                  onClick={() => setActiveTab('carga-masiva')}
-                                  style={{
-                                    padding: '5px 11px',
-                                    borderRadius: '7px',
-                                    border: '1px solid #09843B',
-                                    background: '#09843B',
-                                    color: 'white',
-                                    fontSize: '11.5px',
-                                    fontWeight: 700,
-                                    cursor: 'pointer',
-                                  }}
-                                >
-                                  Subir PDF Firmado
-                                </button>
-                              ) : it.canApprove ? (
-                                <>
-                                  <button
+                            {/* Título del manuscrito o certificado */}
+                            <h3 className="font-display text-sm sm:text-[15px] font-semibold text-fg leading-snug break-words">
+                              {it.title}
+                            </h3>
+
+                            {/* Autor, facultad y revista */}
+                            <p className="text-xs text-fg-muted break-words">
+                              <strong className="font-semibold text-fg">
+                                {it.authorName}
+                              </strong>
+                              {it.faculty ? ` · ${it.faculty}` : ''}
+                              {it.journalOrPublisher ? ` · ${it.journalOrPublisher}` : ''}
+                            </p>
+
+                            {/* Alerta preventiva compacta */}
+                            {it.policyAlerts.length > 0 ? (
+                              <div className="rounded-lg border border-warning/40 bg-warning-soft px-2.5 py-1.5 text-xs text-fg flex items-start gap-2">
+                                <AlertTriangle
+                                  aria-hidden="true"
+                                  className="size-3.5 text-warning shrink-0 mt-0.5"
+                                />
+                                <span className="break-words">{it.policyAlerts[0]}</span>
+                              </div>
+                            ) : null}
+
+                            {/* Pie de tarjeta: Ver Soporte (Móvil) + Decisión 1-Clic */}
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="pt-2 border-t border-border/70 flex flex-wrap items-center justify-between gap-2"
+                            >
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                leftIcon={<Eye aria-hidden="true" />}
+                                onClick={() => {
+                                  setFocusedUid(it.uid);
+                                  setMobileDetailOpen(true);
+                                }}
+                                className="lg:hidden tabular-nums"
+                              >
+                                Ver Soporte / Gestionar ({it.supports.length})
+                              </Button>
+
+                              <span className="hidden lg:inline-flex items-center gap-1.5 text-xs text-fg-muted tabular-nums">
+                                <Eye
+                                  aria-hidden="true"
+                                  className="size-3.5 text-fg-subtle"
+                                />
+                                {it.supports.length} soporte(s) adjunto(s)
+                              </span>
+
+                              <div className="flex flex-wrap items-center gap-1.5 ml-auto">
+                                {it.kind === 'CERT_EN_FIRMA' &&
+                                it.certStatus === 'en_firma' &&
+                                canUploadCerts ? (
+                                  <Button
                                     type="button"
-                                    disabled={processingBatch}
-                                    onClick={() => executeDecision([it], true)}
-                                    style={{
-                                      padding: '5px 11px',
-                                      borderRadius: '7px',
-                                      border: 'none',
-                                      background: '#09843B',
-                                      color: 'white',
-                                      fontSize: '11.5px',
-                                      fontWeight: 700,
-                                      cursor: 'pointer',
-                                    }}
+                                    variant="primary"
+                                    size="sm"
+                                    leftIcon={<UploadCloud aria-hidden="true" />}
+                                    onClick={() => setActiveTab('carga-masiva')}
                                   >
-                                    {it.kind === 'CERT_EN_FIRMA' ? '✓ Pasar a Firma' : '✓ Aprobar 1-Clic'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={processingBatch}
-                                    onClick={() => executeDecision([it], false)}
-                                    style={{
-                                      padding: '5px 10px',
-                                      borderRadius: '7px',
-                                      border: '1px solid #FECACA',
-                                      background: '#FEF2F2',
-                                      color: '#B91C1C',
-                                      fontSize: '11.5px',
-                                      fontWeight: 700,
-                                      cursor: 'pointer',
-                                    }}
-                                  >
-                                    Observar
-                                  </button>
-                                </>
-                              ) : (
-                                <span style={{ fontSize: '11px', color: '#94A3B8', fontWeight: 600 }}>Solo lectura para tu rol</span>
-                              )}
+                                    Subir PDF Firmado
+                                  </Button>
+                                ) : it.canApprove ? (
+                                  <>
+                                    <Button
+                                      type="button"
+                                      variant="primary"
+                                      size="sm"
+                                      disabled={processingBatch}
+                                      leftIcon={<CheckCircle2 aria-hidden="true" />}
+                                      onClick={() => void executeDecision([it], true)}
+                                    >
+                                      {it.kind === 'CERT_EN_FIRMA'
+                                        ? 'Pasar a Firma'
+                                        : 'Aprobar 1-Clic'}
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      disabled={processingBatch}
+                                      leftIcon={<XCircle aria-hidden="true" />}
+                                      onClick={() => void executeDecision([it], false)}
+                                      className="border-danger/40 text-danger hover:bg-danger-soft"
+                                    >
+                                      Observar
+                                    </Button>
+                                  </>
+                                ) : (
+                                  <Badge tone="neutral" size="sm">
+                                    Solo lectura
+                                  </Badge>
+                                )}
+                              </div>
                             </div>
                           </div>
                         </div>
-                      </div>
-                    </div>
+                      </CardContent>
+                    </Card>
                   );
                 })}
               </div>
 
-              {/* Columna Derecha: Visor Embebido de Soportes PDF / Word */}
-              <div className="card" style={{ padding: '16px', position: 'sticky', top: '16px' }}>
-                {focusedItem ? (
-                  <>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', marginBottom: '10px' }}>
-                      <div>
-                        <div style={{ fontSize: '11px', fontWeight: 800, color: '#09843B', textTransform: 'uppercase' }}>
-                          Ficha del Mentor & Soportes · {focusedItem.code}
-                          {focusedItem.secondaryCode ? ` · ${focusedItem.secondaryCode}` : ''}
-                        </div>
-                        <div style={{ fontSize: '14px', fontWeight: 800, color: '#0F172A', marginTop: '2px' }}>
-                          {focusedItem.title}
-                        </div>
+              {/* Columna Derecha Sticky (Solo Escritorio >= 1024px) */}
+              {isDesktopSplit ? (
+                <div className="hidden lg:block lg:col-span-6 lg:sticky lg:top-4 min-w-0">
+                  <Card className="w-full max-w-full min-w-0 rounded-xl">
+                    {focusedItem ? (
+                      <>
+                        <CardHeader className="px-4 pt-4 pb-3 sm:px-5 sm:pt-5 border-b border-border space-y-1">
+                          <div className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+                            Ficha del Mentor &amp; Soportes · {focusedItem.code}
+                            {focusedItem.secondaryCode
+                              ? ` · ${focusedItem.secondaryCode}`
+                              : ''}
+                          </div>
+                          <CardTitle className="font-display text-base font-semibold text-fg leading-snug break-words">
+                            {focusedItem.title}
+                          </CardTitle>
+                        </CardHeader>
+                        <CardContent className="p-4 sm:p-5">
+                          <FocusedApprovalDetail
+                            item={focusedItem}
+                            activeSupportIdx={activeSupportIdx}
+                            onSelectSupport={(idx) =>
+                              setSupportSelection({ uid: focusedItem.uid, index: idx })
+                            }
+                            canUploadCerts={canUploadCerts}
+                            processingBatch={processingBatch}
+                            onDecide={(target, approved) =>
+                              void executeDecision([target], approved)
+                            }
+                            onGoToBulkUpload={() => setActiveTab('carga-masiva')}
+                          />
+                        </CardContent>
+                      </>
+                    ) : null}
+                  </Card>
+                </div>
+              ) : null}
+            </div>
+          )}
+        </TabsContent>
+
+        {/* ─── PESTAÑA 2: CARGA MASIVA DRAG & DROP DE PDFS FIRMADOS ───────── */}
+        {canUploadCerts ? (
+          <TabsContent value="carga-masiva">
+            <MetrikSectionCard
+              eyebrow="Expedición en Lote · Código QR Activo"
+              title="Emparejamiento Inteligente Drag & Drop de Certificados Firmados (PDF)"
+              description="Arrastra simultáneamente todos los PDFs firmados por el Vicerrector. El motor detecta automáticamente a qué certificado corresponde cada archivo por código QR (USB-...), radicado (CERT-...), número consecutivo, cédula o nombre del docente antes de publicar en 1 clic."
+            >
+              <div className="space-y-5 min-w-0">
+                <label
+                  htmlFor="bulk-signed-pdfs-dropzone"
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setIsDragging(true);
+                  }}
+                  onDragLeave={() => setIsDragging(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setIsDragging(false);
+                    if (e.dataTransfer.files?.length) {
+                      handleFilesAdded(e.dataTransfer.files);
+                    }
+                  }}
+                  className={cn(
+                    'flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-8 sm:px-8 sm:py-10 text-center cursor-pointer transition-colors duration-fast',
+                    isDragging
+                      ? 'border-primary bg-primary-soft/40'
+                      : 'border-border-strong bg-bg/70 hover:border-primary/60 hover:bg-surface-muted/50',
+                  )}
+                >
+                  <div className="mb-3 inline-flex size-12 items-center justify-center rounded-full bg-primary-soft text-primary">
+                    <UploadCloud aria-hidden="true" className="size-6" />
+                  </div>
+                  <div className="font-display text-sm sm:text-base font-semibold text-fg">
+                    Arrastra aquí tus PDFs firmados o haz clic para seleccionarlos en lote
+                  </div>
+                  <p className="mt-1 text-xs text-fg-muted max-w-xl">
+                    Soporta múltiples archivos <span className="font-mono">.pdf</span> al
+                    mismo tiempo · Actualiza el estado a{' '}
+                    <span className="font-mono">Expedido</span> y notifica por correo al
+                    autor.
+                  </p>
+                  <input
+                    id="bulk-signed-pdfs-dropzone"
+                    type="file"
+                    accept="application/pdf,.pdf"
+                    multiple
+                    className="sr-only"
+                    onChange={(e) => {
+                      if (e.target.files?.length) {
+                        handleFilesAdded(e.target.files);
+                        e.target.value = '';
+                      }
+                    }}
+                  />
+                </label>
+
+                {stagedFiles.length > 0 ? (
+                  <div className="space-y-3 min-w-0">
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                      <div className="font-display text-sm font-semibold text-fg tabular-nums">
+                        Archivos listos para publicar ({stagedFiles.length}) · Vinculados (
+                        {linkedStagedCount})
                       </div>
-                      {focusedItem.supports[activeSupportIdx]?.url && (
-                        <a
-                          href={focusedItem.supports[activeSupportIdx].url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                            padding: '6px 10px',
-                            borderRadius: '8px',
-                            border: '1px solid #CBD5E1',
-                            fontSize: '11.5px',
-                            fontWeight: 700,
-                            color: '#0F172A',
-                            textDecoration: 'none',
-                            flexShrink: 0,
-                          }}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setStagedFiles([])}
                         >
-                          <ExternalLink size={13} /> Abrir pestaña
-                        </a>
-                      )}
+                          Limpiar lista
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="primary"
+                          size="sm"
+                          disabled={uploadingBulk || linkedStagedCount === 0}
+                          loading={uploadingBulk}
+                          leftIcon={<CheckCircle2 aria-hidden="true" />}
+                          onClick={() => void handleBulkUploadSubmit()}
+                          className="tabular-nums"
+                        >
+                          {uploadingBulk
+                            ? 'Publicando y notificando...'
+                            : `Publicar Certificados Vinculados (${linkedStagedCount})`}
+                        </Button>
+                      </div>
                     </div>
 
-                    {focusedItem.mentorSheet && (
-                      <div
-                        style={{
-                          marginBottom: '14px',
-                          padding: '13px 14px',
-                          borderRadius: '12px',
-                          background: '#F8FAFC',
-                          border: '1px solid #CBD5E1',
-                        }}
-                      >
+                    <div className="space-y-2.5 min-w-0">
+                      {stagedFiles.map((sf) => (
                         <div
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            flexWrap: 'wrap',
-                            gap: '6px',
-                            marginBottom: '9px',
-                            paddingBottom: '7px',
-                            borderBottom: '1px solid #E2E8F0',
-                          }}
-                        >
-                          <div style={{ fontSize: '12px', fontWeight: 800, color: '#064E24' }}>
-                            📋 Ficha Técnica Verificada por el Mentor (Información para VoBo Dirección)
-                          </div>
-                          {focusedItem.mentorSheet.mentorRecommendation && (
-                            <span
-                              style={{
-                                fontSize: '10.5px',
-                                fontWeight: 800,
-                                padding: '2px 8px',
-                                borderRadius: '999px',
-                                background: '#DCFCE7',
-                                color: '#166534',
-                              }}
-                            >
-                              {focusedItem.mentorSheet.mentorRecommendation}
-                            </span>
+                          key={sf.localId}
+                          className={cn(
+                            'grid grid-cols-1 md:grid-cols-12 gap-3 items-center rounded-xl border p-3 sm:px-4 min-w-0 transition-colors duration-fast',
+                            sf.matchedCertId
+                              ? 'border-success/40 bg-success-soft/35'
+                              : 'border-warning/40 bg-warning-soft/40',
                           )}
-                        </div>
-
-                        {focusedItem.kind === 'ENAGO_VOBO_DIRECCION' && (
-                          <div
-                            style={{
-                              marginBottom: '9px',
-                              padding: '7px 10px',
-                              borderRadius: '8px',
-                              background: '#EEF2FF',
-                              border: '1px solid #C7D2FE',
-                              fontSize: '11.5px',
-                              color: '#312E81',
-                              fontWeight: 700,
-                            }}
-                          >
-                            🔄 Flujo ENAGO: Cotización actual bajo <strong>{focusedItem.secondaryCode || 'INQ'}</strong> ({focusedItem.amountLabel}). Una vez aprobada aquí por Dirección, ENAGO generará el código <strong>UNISIL</strong>.
-                          </div>
-                        )}
-
-                        <div
-                          style={{
-                            display: 'grid',
-                            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                            gap: '7px 12px',
-                            fontSize: '11.5px',
-                            color: '#334155',
-                          }}
                         >
-                          <div>
-                            <span style={{ color: '#64748B', fontWeight: 700 }}>Docente / Cédula:</span>{' '}
-                            <strong>{focusedItem.authorName}</strong> {focusedItem.recipientCedula ? `(${focusedItem.recipientCedula})` : ''}
+                          <div className="md:col-span-5 min-w-0 space-y-1">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <FileText
+                                aria-hidden="true"
+                                className={cn(
+                                  'size-4 shrink-0',
+                                  sf.matchedCertId ? 'text-success' : 'text-warning',
+                                )}
+                              />
+                              <span className="text-xs sm:text-sm font-semibold text-fg truncate">
+                                {sf.file.name}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge
+                                tone={sf.matchedCertId ? 'success' : 'warning'}
+                                size="sm"
+                              >
+                                {sf.matchedCertId ? 'Vinculado' : 'Asignar destino'}
+                              </Badge>
+                              <span className="text-xs text-fg-muted break-words">
+                                {sf.matchReason}
+                              </span>
+                            </div>
                           </div>
-                          <div>
-                            <span style={{ color: '#64748B', fontWeight: 700 }}>Sede / Facultad:</span>{' '}
-                            {focusedItem.campus ? `${focusedItem.campus} · ` : ''}
-                            {focusedItem.faculty || '—'}
-                          </div>
-                          <div>
-                            <span style={{ color: '#64748B', fontWeight: 700 }}>Cat. Minciencias:</span>{' '}
-                            <strong>{focusedItem.mentorSheet.mincienciasCategory || '—'}</strong>
-                          </div>
-                          <div>
-                            <span style={{ color: '#64748B', fontWeight: 700 }}>Grupo / Categoría:</span>{' '}
-                            {focusedItem.mentorSheet.groupNameVerified || '—'} ({focusedItem.mentorSheet.groupCategory || '—'})
-                          </div>
-                          <div>
-                            <span style={{ color: '#64748B', fontWeight: 700 }}>CvLAC / GrupLAC:</span>{' '}
-                            {focusedItem.mentorSheet.cvlacGruplacLinked || 'Sí'} · Afiliación USB: {focusedItem.mentorSheet.institutionalAffiliationOk || 'Sí'}
-                          </div>
-                          <div>
-                            <span style={{ color: '#64748B', fontWeight: 700 }}>Correspondencia USB:</span>{' '}
-                            <strong>{focusedItem.mentorSheet.correspondingAuthorUsb || 'Sí'}</strong>
-                          </div>
-                          <div style={{ gridColumn: '1 / -1' }}>
-                            <span style={{ color: '#64748B', fontWeight: 700 }}>Apoyos previos docente:</span>{' '}
-                            <strong>{focusedItem.mentorSheet.priorSupportsSummary || 'Sin apoyos previos registrados'}</strong>
-                          </div>
-                          <div>
-                            <span style={{ color: '#64748B', fontWeight: 700 }}>Revista / ISSN:</span>{' '}
-                            <strong>{focusedItem.mentorSheet.verifiedJournal || focusedItem.journalOrPublisher || '—'}</strong> · {focusedItem.mentorSheet.verifiedIssn || 'S/N'}
-                          </div>
-                          <div>
-                            <span style={{ color: '#64748B', fontWeight: 700 }}>Editorial:</span>{' '}
-                            {focusedItem.mentorSheet.verifiedPublisher || '—'}
-                          </div>
-                          <div>
-                            <span style={{ color: '#64748B', fontWeight: 700 }}>Vigencia / Cuartil:</span>{' '}
-                            <strong>{focusedItem.mentorSheet.scopusCoverageStatus || 'Vigente'}</strong> · Scopus {focusedItem.mentorSheet.quartileScopus || focusedItem.quartile || 'S/C'} ({focusedItem.mentorSheet.quartileWosOrPublindex || 'N/A'})
-                          </div>
-                          <div>
-                            <span style={{ color: '#64748B', fontWeight: 700 }}>Similitud Compilatio:</span>{' '}
-                            <strong
-                              style={{
-                                color:
-                                  focusedItem.mentorSheet.similarityPctVerified != null &&
-                                  focusedItem.mentorSheet.similarityPctVerified <= 20
-                                    ? '#059669'
-                                    : '#B45309',
+
+                          <div className="md:col-span-6 min-w-0">
+                            <Label
+                              htmlFor={`cert-select-${sf.localId}`}
+                              className="sr-only"
+                            >
+                              Certificado destino para {sf.file.name}
+                            </Label>
+                            <Select
+                              value={sf.matchedCertId || UNASSIGNED_CERT_VALUE}
+                              onValueChange={(val) => {
+                                const nextId = val === UNASSIGNED_CERT_VALUE ? '' : val;
+                                setStagedFiles((prev) =>
+                                  prev.map((item) =>
+                                    item.localId === sf.localId
+                                      ? {
+                                          ...item,
+                                          matchedCertId: nextId,
+                                          matchReason: nextId
+                                            ? 'Asignado manualmente'
+                                            : 'Sin asignar',
+                                        }
+                                      : item,
+                                  ),
+                                );
                               }}
                             >
-                              {focusedItem.mentorSheet.similarityPctVerified != null
-                                ? `${focusedItem.mentorSheet.similarityPctVerified}%`
-                                : 'Pendiente'}
-                            </strong>{' '}
-                            · Anti-Depred.: <strong>{focusedItem.mentorSheet.predatoryVerdict || 'Verificada'}</strong>
+                              <SelectTrigger
+                                id={`cert-select-${sf.localId}`}
+                                aria-label={`Seleccionar certificado destino para ${sf.file.name}`}
+                                className="w-full bg-surface min-w-0"
+                              >
+                                <SelectValue placeholder="Seleccionar certificado destino..." />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value={UNASSIGNED_CERT_VALUE}>
+                                  Sin asignar — seleccionar certificado destino
+                                </SelectItem>
+                                {signableCertificates.map((c) => (
+                                  <SelectItem key={c.id} value={c.id}>
+                                    #{c.consecutiveNumber} · [{c.status.toUpperCase()}]{' '}
+                                    {c.recipientName} — {(c.titleReference || '').slice(0, 55)}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
                           </div>
-                          <div>
-                            <span style={{ color: '#64748B', fontWeight: 700 }}>Modalidad / Fuente:</span>{' '}
-                            {focusedItem.mentorSheet.openAccessModality || '—'} · {focusedItem.mentorSheet.paymentSourceLabel || '—'}
-                          </div>
-                          <div>
-                            <span style={{ color: '#64748B', fontWeight: 700 }}>Servicio / Mentor:</span>{' '}
-                            {focusedItem.serviceDetail || '—'} · <strong>{focusedItem.mentorSheet.completedBy || focusedItem.assignedMentorName || 'Mentor'}</strong>
-                          </div>
-                        </div>
 
-                        {focusedItem.mentorSheet.mentorNotesForDirector && (
-                          <div
-                            style={{
-                              marginTop: '8px',
-                              padding: '7px 10px',
-                              borderRadius: '8px',
-                              background: '#FFFFFF',
-                              border: '1px solid #E2E8F0',
-                              fontSize: '11.5px',
-                              color: '#0F172A',
-                            }}
-                          >
-                            <strong>Observación del Mentor para Dirección:</strong> {focusedItem.mentorSheet.mentorNotesForDirector}
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {focusedItem.supports.length > 0 ? (
-                      <>
-                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '10px' }}>
-                          {focusedItem.supports.map((sup, idx) => (
-                            <button
-                              key={`${sup.url}-${idx}`}
+                          <div className="md:col-span-1 flex items-center justify-end">
+                            <Button
                               type="button"
-                              onClick={() => setActiveSupportIdx(idx)}
-                              style={{
-                                padding: '5px 10px',
-                                borderRadius: '8px',
-                                border: activeSupportIdx === idx ? '1px solid #09843B' : '1px solid #E2E8F0',
-                                background: activeSupportIdx === idx ? '#ECFDF5' : '#F8FAFC',
-                                color: activeSupportIdx === idx ? '#065F46' : '#475569',
-                                fontSize: '11.5px',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '5px',
-                              }}
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`Quitar archivo ${sf.file.name}`}
+                              onClick={() =>
+                                setStagedFiles((prev) =>
+                                  prev.filter((x) => x.localId !== sf.localId),
+                                )
+                              }
+                              className="size-8 text-danger hover:bg-danger-soft hover:text-danger"
                             >
-                              <FileText size={12} /> {sup.label}
-                            </button>
-                          ))}
+                              <Trash2 aria-hidden="true" className="size-4" />
+                            </Button>
+                          </div>
                         </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
 
-                        <iframe
-                          key={focusedItem.supports[activeSupportIdx]?.url}
-                          src={getPreviewIframeSrc(focusedItem.supports[activeSupportIdx]?.url || '')}
-                          title={focusedItem.supports[activeSupportIdx]?.label || 'Soporte PDF'}
-                          style={{
-                            width: '100%',
-                            height: '560px',
-                            border: '1px solid #E2E8F0',
-                            borderRadius: '10px',
-                            background: '#F8FAFC',
-                          }}
-                        />
-                      </>
-                    ) : (
-                      <div
-                        style={{
-                          height: '320px',
-                          borderRadius: '10px',
-                          border: '1px dashed #CBD5E1',
-                          background: '#F8FAFC',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          padding: '24px',
-                          textAlign: 'center',
-                          color: '#64748B',
-                        }}
-                      >
-                        <FileText size={34} color="#94A3B8" style={{ marginBottom: '8px' }} />
-                        <div style={{ fontSize: '13px', fontWeight: 700, color: '#334155' }}>
-                          Este registro aún no tiene PDF adjunto en nube
-                        </div>
-                        <div style={{ fontSize: '12px', marginTop: '4px' }}>
-                          Puedes revisar los metadatos completos del expediente o aprobar directamente si ya validaste la orden.
-                        </div>
-                      </div>
-                    )}
-                  </>
+                {bulkUploadResults.length > 0 ? (
+                  <div className="pt-4 border-t border-border space-y-2.5 min-w-0">
+                    <h3 className="font-display text-sm font-semibold text-fg">
+                      Resultado del Lote Procesado
+                    </h3>
+                    <div className="space-y-2">
+                      {bulkUploadResults.map((r, idx) => {
+                        const ok = r.matched && !r.error;
+                        return (
+                          <div
+                            key={`${r.fileName}-${idx}`}
+                            className={cn(
+                              'flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-xs min-w-0',
+                              ok
+                                ? 'border-success/40 bg-success-soft/40 text-fg'
+                                : 'border-danger/40 bg-danger-soft/40 text-fg',
+                            )}
+                          >
+                            <div className="flex items-start sm:items-center gap-2 min-w-0 flex-wrap">
+                              {ok ? (
+                                <CheckCircle2
+                                  aria-hidden="true"
+                                  className="size-4 text-success shrink-0 mt-0.5 sm:mt-0"
+                                />
+                              ) : (
+                                <AlertTriangle
+                                  aria-hidden="true"
+                                  className="size-4 text-danger shrink-0 mt-0.5 sm:mt-0"
+                                />
+                              )}
+                              <strong className="truncate">{r.fileName}</strong>
+                              <ArrowRight
+                                aria-hidden="true"
+                                className="size-3.5 text-fg-subtle shrink-0"
+                              />
+                              <span className="break-words">
+                                {ok
+                                  ? `Expedido Consecutivo #${r.consecutiveNumber} (${r.recipientName})`
+                                  : r.error || 'No vinculado'}
+                              </span>
+                            </div>
+
+                            {r.publicUrl ? (
+                              <Button
+                                asChild
+                                variant="outline"
+                                size="sm"
+                                rightIcon={<ExternalLink aria-hidden="true" />}
+                                className="bg-surface shrink-0"
+                              >
+                                <a
+                                  href={r.publicUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                >
+                                  Ver PDF Firmado
+                                </a>
+                              </Button>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
                 ) : null}
               </div>
-            </div>
-          )}
-        </>
-      ) : (
-        /* ─── PESTAÑA 2: CARGA MASIVA DRAG & DROP DE CERTIFICADOS FIRMADOS ─── */
-        <div className="card" style={{ padding: '24px' }}>
-          <div style={{ marginBottom: '16px' }}>
-            <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#0F172A', margin: '0 0 4px 0' }}>
-              Emparejamiento Inteligente Drag & Drop de Certificados Firmados (PDF)
-            </h2>
-            <p style={{ fontSize: '13px', color: '#475569', margin: 0 }}>
-              Arrastra simultáneamente todos los PDFs firmados por el Vicerrector. El motor detecta automáticamente a qué certificado corresponde cada archivo por <strong>código QR (`USB-2026-...`)</strong>, <strong>radicado (`CERT-...`)</strong>, <strong>número consecutivo</strong>, <strong>cédula</strong> o <strong>nombre del docente</strong>, permitiéndote verificar o ajustar antes de publicar en 1 clic.
-            </p>
-          </div>
+            </MetrikSectionCard>
+          </TabsContent>
+        ) : null}
+      </Tabs>
 
-          <label
-            onDragOver={(e) => {
-              e.preventDefault();
-              setIsDragging(true);
-            }}
-            onDragLeave={() => setIsDragging(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setIsDragging(false);
-              if (e.dataTransfer.files?.length) {
-                handleFilesAdded(e.dataTransfer.files);
-              }
-            }}
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: '36px 24px',
-              borderRadius: '16px',
-              border: `2px dashed ${isDragging ? '#09843B' : '#94A3B8'}`,
-              background: isDragging ? '#ECFDF5' : '#F8FAFC',
-              cursor: 'pointer',
-              textAlign: 'center',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            <UploadCloud size={42} color="#09843B" style={{ marginBottom: '10px' }} />
-            <div style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
-              Arrastra aquí tus PDFs firmados o haz clic para seleccionarlos en lote
-            </div>
-            <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>
-              Soporta múltiples archivos `.pdf` al mismo tiempo · Actualiza estado a `Expedido` y notifica por correo al autor
-            </div>
-            <input
-              type="file"
-              accept="application/pdf,.pdf"
-              multiple
-              style={{ display: 'none' }}
-              onChange={(e) => {
-                if (e.target.files?.length) {
-                  handleFilesAdded(e.target.files);
-                  e.target.value = '';
-                }
-              }}
-            />
-          </label>
-
-          {stagedFiles.length > 0 && (
-            <div style={{ marginTop: '20px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '10px' }}>
-                <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A' }}>
-                  Archivos listos para publicar ({stagedFiles.length})
-                </div>
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <button
-                    type="button"
-                    onClick={() => setStagedFiles([])}
-                    style={{
-                      padding: '8px 13px',
-                      borderRadius: '9px',
-                      border: '1px solid #CBD5E1',
-                      background: 'white',
-                      fontSize: '12.5px',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    Limpiar lista
-                  </button>
-                  <button
-                    type="button"
-                    disabled={uploadingBulk || stagedFiles.every((s) => !s.matchedCertId)}
-                    onClick={handleBulkUploadSubmit}
-                    style={{
-                      padding: '8px 16px',
-                      borderRadius: '9px',
-                      border: 'none',
-                      background: '#09843B',
-                      color: 'white',
-                      fontSize: '12.5px',
-                      fontWeight: 800,
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                    }}
-                  >
-                    <CheckCircle2 size={15} />
-                    {uploadingBulk
-                      ? 'Publicando y notificando...'
-                      : `Publicar Certificados Vinculados (${stagedFiles.filter((s) => s.matchedCertId).length})`}
-                  </button>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {stagedFiles.map((sf) => (
-                  <div
-                    key={sf.localId}
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'minmax(220px, 1fr) minmax(280px, 1.3fr) auto',
-                      gap: '12px',
-                      alignItems: 'center',
-                      padding: '10px 14px',
-                      borderRadius: '10px',
-                      border: `1px solid ${sf.matchedCertId ? '#A7F3D0' : '#FDE68A'}`,
-                      background: sf.matchedCertId ? '#F0FDF4' : '#FFFBEB',
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#0F172A' }}>{sf.file.name}</div>
-                      <div style={{ fontSize: '11px', color: sf.matchedCertId ? '#047857' : '#B45309', fontWeight: 600 }}>
-                        {sf.matchReason}
-                      </div>
-                    </div>
-
-                    <select
-                      value={sf.matchedCertId}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setStagedFiles((prev) =>
-                          prev.map((item) =>
-                            item.localId === sf.localId
-                              ? { ...item, matchedCertId: val, matchReason: val ? 'Asignado manualmente' : 'Sin asignar' }
-                              : item
-                          )
-                        );
-                      }}
-                      style={{
-                        padding: '7px 10px',
-                        borderRadius: '8px',
-                        border: '1px solid #CBD5E1',
-                        fontSize: '12px',
-                        background: 'white',
-                        width: '100%',
-                      }}
-                    >
-                      <option value="">— Seleccionar certificado destino —</option>
-                      {signableCertificates.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          #{c.consecutiveNumber} · [{c.status.toUpperCase()}] {c.recipientName} — {(c.titleReference || '').slice(0, 55)}
-                        </option>
-                      ))}
-                    </select>
-
-                    <button
+      {/* ─── SHEET RESPONSIVO MÓVIL / TABLET (< 1024px) PARA SOPORTE Y DECISIÓN ── */}
+      <MetrikResponsiveSheet
+        open={!isDesktopSplit && mobileDetailOpen && focusedItem !== null}
+        onOpenChange={setMobileDetailOpen}
+        eyebrow={
+          focusedItem
+            ? `Ficha & Soportes · ${focusedItem.code}${focusedItem.secondaryCode ? ` · ${focusedItem.secondaryCode}` : ''}`
+            : undefined
+        }
+        title={focusedItem ? focusedItem.title : 'Detalle de trámite'}
+        description={
+          focusedItem
+            ? `${focusedItem.authorName}${focusedItem.faculty ? ` · ${focusedItem.faculty}` : ''}`
+            : undefined
+        }
+        desktopClassName="sm:max-w-2xl"
+        footer={
+          focusedItem ? (
+            <div className="w-full space-y-2.5 pt-2 border-t border-border">
+              {focusedItem.canApprove ? (
+                <div className="space-y-2">
+                  <Label htmlFor="sheet-decision-comment" className="sr-only">
+                    Observación o aval opcional
+                  </Label>
+                  <Input
+                    id="sheet-decision-comment"
+                    size="sm"
+                    value={batchComment}
+                    onChange={(e) => setBatchComment(e.target.value)}
+                    placeholder="Observación o aval opcional..."
+                    className="w-full"
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
                       type="button"
-                      onClick={() => setStagedFiles((prev) => prev.filter((x) => x.localId !== sf.localId))}
-                      style={{
-                        border: 'none',
-                        background: 'transparent',
-                        color: '#EF4444',
-                        cursor: 'pointer',
-                        padding: '4px',
-                      }}
-                      title="Quitar archivo"
+                      variant="primary"
+                      size="sm"
+                      disabled={processingBatch}
+                      loading={processingBatch}
+                      leftIcon={<CheckCircle2 aria-hidden="true" />}
+                      onClick={() => void executeDecision([focusedItem], true)}
+                      className="flex-1"
                     >
-                      <Trash2 size={16} />
-                    </button>
+                      {focusedItem.kind === 'CERT_EN_FIRMA'
+                        ? 'Pasar a Firma'
+                        : 'Aprobar 1-Clic'}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={processingBatch}
+                      leftIcon={<XCircle aria-hidden="true" />}
+                      onClick={() => void executeDecision([focusedItem], false)}
+                      className="flex-1 border-danger/40 text-danger hover:bg-danger-soft"
+                    >
+                      Observar
+                    </Button>
                   </div>
-                ))}
-              </div>
+                </div>
+              ) : focusedItem.kind === 'CERT_EN_FIRMA' &&
+                focusedItem.certStatus === 'en_firma' &&
+                canUploadCerts ? (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  fullWidth
+                  leftIcon={<UploadCloud aria-hidden="true" />}
+                  onClick={() => {
+                    setMobileDetailOpen(false);
+                    setActiveTab('carga-masiva');
+                  }}
+                >
+                  Ir a Subir PDF Firmado
+                </Button>
+              ) : null}
             </div>
-          )}
-
-          {bulkUploadResults.length > 0 && (
-            <div style={{ marginTop: '20px', borderTop: '1px solid #E2E8F0', paddingTop: '16px' }}>
-              <div style={{ fontSize: '13px', fontWeight: 800, color: '#0F172A', marginBottom: '8px' }}>
-                Resultado del Lote Procesado
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                {bulkUploadResults.map((r, idx) => (
-                  <div
-                    key={`${r.fileName}-${idx}`}
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      padding: '8px 12px',
-                      borderRadius: '8px',
-                      background: r.matched && !r.error ? '#ECFDF5' : '#FEF2F2',
-                      fontSize: '12px',
-                    }}
-                  >
-                    <span>
-                      <strong>{r.fileName}</strong>{' '}
-                      {r.matched && !r.error
-                        ? `→ Expedido Consecutivo #${r.consecutiveNumber} (${r.recipientName})`
-                        : `→ ${r.error || 'No vinculado'}`}
-                    </span>
-                    {r.publicUrl && (
-                      <a
-                        href={r.publicUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{ color: '#09843B', fontWeight: 800, textDecoration: 'none' }}
-                      >
-                        Ver PDF Firmado ↗
-                      </a>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
+          ) : undefined
+        }
+      >
+        {focusedItem ? (
+          <FocusedApprovalDetail
+            item={focusedItem}
+            activeSupportIdx={activeSupportIdx}
+            onSelectSupport={(idx) =>
+              setSupportSelection({ uid: focusedItem.uid, index: idx })
+            }
+            canUploadCerts={canUploadCerts}
+            processingBatch={processingBatch}
+            onDecide={(target, approved) => void executeDecision([target], approved)}
+            onGoToBulkUpload={() => {
+              setMobileDetailOpen(false);
+              setActiveTab('carga-masiva');
+            }}
+            inSheet
+          />
+        ) : null}
+      </MetrikResponsiveSheet>
+    </MetrikPageShell>
   );
 }
 
 export default function AprobacionesPage() {
   return (
-    <Suspense fallback={<div className="page-container" style={{ padding: '40px', color: '#64748B' }}>Cargando bandeja ejecutiva...</div>}>
+    <Suspense
+      fallback={
+        <MetrikPageShell>
+          <MetrikLoadingState kpiCount={4} rows={5} />
+        </MetrikPageShell>
+      }
+    >
       <AprobacionesInner />
     </Suspense>
   );

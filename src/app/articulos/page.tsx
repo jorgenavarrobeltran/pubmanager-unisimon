@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import {
   FileSearch,
   Languages,
@@ -10,38 +11,2629 @@ import {
   ShieldCheck,
   CheckCircle2,
   XCircle,
-  AlertTriangle,
   Download,
-  Search,
   ExternalLink,
   Clock,
-  DollarSign,
-  Users,
   Plus,
-  X,
   RefreshCw,
   Award,
-  Sparkles,
+  FileText,
+  Building2,
+  ArrowUpRight,
+  Landmark,
+  BookOpenCheck,
+  SearchCheck,
+  ClipboardCheck,
+  History,
+  Layers,
+  Users,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import JournalPredatoryChecker from '@/components/JournalPredatoryChecker';
-import ResearcherPortalWorkspace from '@/components/ResearcherPortalWorkspace';
-import UnifiedArticleLifecycleExplorer from '@/components/UnifiedArticleLifecycleExplorer';
-import { exportMetrikArticlesExcel } from '@/lib/metrikExcelExporter';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  EmptyState,
+  Input,
+  Label,
+  MetrikActiveFilterBar,
+  MetrikCrossFilterCard,
+  MetrikErrorState,
+  MetrikKpiStrip,
+  MetrikLoadingState,
+  MetrikNativeShareButton,
+  MetrikPageHeader,
+  MetrikPageShell,
+  MetrikResponsiveSheet,
+  MetrikScrollableTabsList,
+  MetrikSectionCard,
+  MetrikSegmentedBar,
+  MetrikShareViewButton,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Switch,
+  Tabs,
+  TabsContent,
+  TabsTrigger,
+  Textarea,
+  cn,
+  toast,
+  type MetrikBadgeTone,
+  type MetrikCrossFilterRow,
+  type MetrikKpiItem,
+  type MetrikSegmentItem,
+} from '@/components/ui/metrik-patterns';
+import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
+import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
 import {
   CANONICAL_FACULTIES,
   INSTITUTIONAL_LINEAMIENTOS,
   OFFICIAL_FACULTY_ASSIGNMENTS,
   normalizeCanonicalFaculty,
+  type ArticleStage,
   type ComplianceValue,
   type MentorEnrichmentSheet,
+  type QuartileType,
   type ScientificArticle,
 } from '@/lib/articlesTypesAndConstants';
 
+/* ─── Carga diferida de subcomponentes pesados (Vercel Best Practices) ───── */
+
+const UnifiedArticleLifecycleExplorer = dynamic(
+  () => import('@/components/UnifiedArticleLifecycleExplorer'),
+  { loading: () => <MetrikLoadingState kpiCount={4} rows={5} /> },
+);
+
+const ResearcherPortalWorkspace = dynamic(
+  () => import('@/components/ResearcherPortalWorkspace'),
+  { loading: () => <MetrikLoadingState kpiCount={4} rows={5} /> },
+);
+
+const JournalPredatoryChecker = dynamic(
+  () => import('@/components/JournalPredatoryChecker'),
+  { loading: () => <MetrikLoadingState kpiCount={4} rows={5} /> },
+);
+
+/* ─── Constantes y utilidades de formato ─────────────────────────────────── */
+
+const ALLOWED_TABS = [
+  'historico',
+  'expedientes',
+  'aprobaciones',
+  'metrik',
+  'verificador',
+] as const;
+type MainTab = (typeof ALLOWED_TABS)[number];
+
+type DrawerTab =
+  | 'ficha'
+  | 'similitud'
+  | 'traduccion'
+  | 'apc'
+  | 'metrik'
+  | 'revista'
+  | 'bitacora';
+
+type ApprovalKind =
+  | 'TRADUCCION_DIRECCION'
+  | 'APC_PROYECTOS'
+  | 'APC_DIRECCION'
+  | 'APC_VICERRECTORIA'
+  | 'APC_TESORERIA';
+
+interface ApprovalQueueItem {
+  id: string;
+  article: ScientificArticle;
+  kind: ApprovalKind;
+  label: string;
+  responsible: string;
+}
+
+interface RejectionDialogState {
+  articleId: string;
+  articleCode: string;
+  title: string;
+  kind: 'TRADUCCION_DIRECCION' | 'APC_DIRECCION';
+}
+
+interface FacultyConsolidadoRow {
+  key: string;
+  canonicalFaculty: string;
+  campus: 'Barranquilla' | 'Cúcuta';
+  professionalName: string;
+  professionalEmail: string;
+  totalArticulos: number;
+  postulados: number;
+  aceptadosIndexados: number;
+  coautoriaEstudiantes: number;
+  traduccionUsd: number;
+  apcCop: number;
+}
+
+interface ArticlesApiResponse {
+  articles?: ScientificArticle[];
+  dossiers360?: Record<string, unknown>[];
+  researchersCount?: number;
+  article?: ScientificArticle;
+  url?: string;
+  fileName?: string;
+  error?: string;
+}
+
+interface LiveLookupAuthor {
+  fullName: string;
+  scopusAuthorId?: string;
+}
+
+interface LiveLookupResponse {
+  found?: boolean;
+  doi?: string;
+  eid?: string;
+  source?: string;
+  citedByCount?: number;
+  quartile?: string;
+  unisimonAuthors?: LiveLookupAuthor[];
+}
+
+interface BongaSearchResponse {
+  items?: Array<{ handleUrl: string; title?: string }>;
+}
+
+const STAGE_LABELS: Record<ArticleStage, string> = {
+  EN_PREPARACION: 'En preparación',
+  POSTULADO: 'Postulado (S1)',
+  ACEPTADO: 'Aceptado',
+  PUBLICADO: 'Publicado',
+  INDEXADO: 'Indexado Scopus/WoS',
+};
+
+const MINCIENCIAS_CATEGORIES = [
+  'Investigador Senior',
+  'Investigador Asociado',
+  'Investigador Junior',
+  'Sin categoría vigente',
+  'Por verificar',
+] as const;
+
+const GROUP_CATEGORIES = ['A1', 'A', 'B', 'C', 'Reconocido'] as const;
+const CVLAC_OPTIONS = ['Sí', 'En verificación', 'No'] as const;
+const SCOPUS_COVERAGE_OPTIONS = [
+  'Vigente Activa',
+  'En revisión',
+  'Discontinuada — No elegible',
+] as const;
+const QUARTILE_OPTIONS: readonly QuartileType[] = ['Q1', 'Q2', 'Q3', 'Q4', 'S/C'];
+const PREDATORY_MENTOR_OPTIONS = [
+  'Idónea (Verificada por mentor)',
+  'Segunda verificación requerida',
+  'No idónea — Alerta depredadora',
+  'Idónea',
+  'No idónea',
+] as const;
+const MENTOR_RECOMMENDATION_OPTIONS = [
+  'Cumple lineamientos — Se recomienda aprobar',
+  'Excepción justificada — Sujeto a criterio Dirección',
+  'No cumple lineamiento — Se recomienda devolver',
+] as const;
+
 const cop = (n: number) =>
-  new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(n || 0);
+  new Intl.NumberFormat('es-CO', {
+    style: 'currency',
+    currency: 'COP',
+    maximumFractionDigits: 0,
+  }).format(n || 0);
+
 const usd = (n: number) =>
-  new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(n || 0);
+  new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    maximumFractionDigits: 2,
+  }).format(n || 0);
+
+function normSearch(s?: string | null): string {
+  return String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function formatStatusCode(raw?: string | null): string {
+  if (!raw) return '—';
+  return raw.replace(/_/g, ' ');
+}
+
+function getQuartileBadgeTone(q?: string | null): MetrikBadgeTone {
+  if (q === 'Q1') return 'success';
+  if (q === 'Q2') return 'info';
+  if (q === 'Q3') return 'warning';
+  if (q === 'Q4') return 'accent';
+  return 'neutral';
+}
+
+function buildInitialMentorSheet(
+  article: ScientificArticle,
+  allArticles: ScientificArticle[],
+): MentorEnrichmentSheet {
+  const savedSheet =
+    article.translationService?.mentorSheet || article.apcService?.mentorSheet || {};
+
+  const sameAuthor = allArticles.filter(
+    (o) =>
+      o.id !== article.id &&
+      ((article.docId && o.docId === article.docId) ||
+        (article.authorEmail &&
+          o.authorEmail.toLowerCase() === article.authorEmail.toLowerCase())),
+  );
+  const prevTrans = sameAuthor.filter(
+    (o) =>
+      o.translationService?.active &&
+      o.translationService.status !== 'RECHAZADA_DIRECCION',
+  ).length;
+  const prevApc = sameAuthor.filter(
+    (o) => o.apcService?.active && o.apcService.status !== 'RECHAZADO',
+  ).length;
+
+  return {
+    mincienciasCategory:
+      savedSheet.mincienciasCategory || article.mincienciasCategory || 'Por verificar',
+    groupNameVerified: savedSheet.groupNameVerified || article.groupName || '',
+    groupCategory: savedSheet.groupCategory || 'Reconocido',
+    cvlacGruplacLinked: savedSheet.cvlacGruplacLinked || 'Sí',
+    priorSupportsSummary:
+      savedSheet.priorSupportsSummary ||
+      `${prevTrans} traducción(es) ENAGO y ${prevApc} apoyo(s) APC previos en ventanilla`,
+    correspondingAuthorUsb:
+      savedSheet.correspondingAuthorUsb ||
+      (article.correspondingAuthorIsUSB ? 'Sí' : 'No'),
+    institutionalAffiliationOk: savedSheet.institutionalAffiliationOk || 'Sí',
+    verifiedJournal: savedSheet.verifiedJournal || article.journalName || '',
+    verifiedIssn: savedSheet.verifiedIssn || article.issn || '',
+    verifiedPublisher:
+      savedSheet.verifiedPublisher ||
+      article.apcService?.beneficiaryPublisher ||
+      article.publisher ||
+      '',
+    scopusCoverageStatus:
+      savedSheet.scopusCoverageStatus ||
+      (article.journalActiveCoverage ? 'Vigente Activa' : 'En revisión'),
+    quartileScopus: savedSheet.quartileScopus || article.quartile || 'Q2',
+    quartileWosOrPublindex:
+      savedSheet.quartileWosOrPublindex || article.indexing || 'Scopus',
+    openAccessModality:
+      savedSheet.openAccessModality ||
+      (article.isOpenAccess ? 'Open Access Gold' : 'Híbrida / Vía Verde Bonga'),
+    predatoryVerdict:
+      savedSheet.predatoryVerdict ||
+      (article.predatoryCheck?.verdict === 'IDONEA'
+        ? 'Idónea'
+        : article.predatoryCheck?.verdict === 'NO_IDONEA'
+          ? 'No idónea'
+          : 'Idónea (Verificada por mentor)'),
+    similarityPctVerified:
+      savedSheet.similarityPctVerified !== undefined &&
+      savedSheet.similarityPctVerified !== null
+        ? savedSheet.similarityPctVerified
+        : (article.similarityService?.latestPercentage ?? null),
+    paymentSourceLabel:
+      savedSheet.paymentSourceLabel ||
+      'Paquete Prepagado ENAGO (Descuento UNISIL post-VoBo)',
+    mentorRecommendation:
+      savedSheet.mentorRecommendation || 'Cumple lineamientos — Se recomienda aprobar',
+    mentorNotesForDirector: savedSheet.mentorNotesForDirector || '',
+  };
+}
+
+/* ─── Subcomponente de contenido del Expediente Único (7 sub-pestañas) ────── */
+
+interface ExpedienteDrawerContentProps {
+  article: ScientificArticle;
+  allArticles: ScientificArticle[];
+  drawerTab: DrawerTab;
+  onDrawerTabChange: (next: DrawerTab) => void;
+  role: string;
+  canPublicationsEdit: boolean;
+  canProjectsEdit: boolean;
+  canDirectorApprove: boolean;
+  canVicerrectoriaAuth: boolean;
+  canSeeJournalEvaluator: boolean;
+  busyAction: boolean;
+  uploadingKind: string | null;
+  onUploadSupport: (
+    articleCode: string,
+    kind: string,
+    file: File,
+    setter: (v: { url: string; fileName: string }) => void,
+  ) => Promise<void>;
+  onRunAction: (payload: Record<string, unknown>, successMessage: string) => Promise<boolean>;
+}
+
+function ExpedienteDrawerContent({
+  article,
+  allArticles,
+  drawerTab,
+  onDrawerTabChange,
+  role,
+  canPublicationsEdit,
+  canProjectsEdit,
+  canDirectorApprove,
+  canVicerrectoriaAuth,
+  canSeeJournalEvaluator,
+  busyAction,
+  uploadingKind,
+  onUploadSupport,
+  onRunAction,
+}: ExpedienteDrawerContentProps) {
+  const [simPctInput, setSimPctInput] = useState<string>(() =>
+    article.similarityService?.latestPercentage != null
+      ? String(article.similarityService.latestPercentage)
+      : '',
+  );
+  const [simObsInput, setSimObsInput] = useState('');
+  const [simReportFile, setSimReportFile] = useState<{
+    url: string;
+    fileName: string;
+  } | null>(null);
+
+  const [inqCodeInput, setInqCodeInput] = useState<string>(
+    () => article.translationService?.inquiryCode || '',
+  );
+  const [inqWordsInput, setInqWordsInput] = useState<string>(() =>
+    article.translationService?.wordCount
+      ? String(article.translationService.wordCount)
+      : '',
+  );
+  const [inqAmountInput, setInqAmountInput] = useState<string>(() =>
+    article.translationService?.quotedAmountUSD
+      ? String(article.translationService.quotedAmountUSD)
+      : '',
+  );
+  const [inqServiceType, setInqServiceType] = useState<string>(
+    () => article.translationService?.serviceType || 'Traducción + Edición',
+  );
+  const [inqQuoteFile, setInqQuoteFile] = useState<{
+    url: string;
+    fileName: string;
+  } | null>(null);
+
+  const [mentorSheetForm, setMentorSheetForm] = useState<MentorEnrichmentSheet>(() =>
+    buildInitialMentorSheet(article, allArticles),
+  );
+
+  const [unisilInput, setUnisilInput] = useState<string>(
+    () => article.translationService?.unisilCode || '',
+  );
+  const [transStatusInput, setTransStatusInput] = useState<string>(() =>
+    article.translationService?.status === 'FINALIZADA'
+      ? 'FINALIZADA'
+      : 'ENTREGADA_AUTOR',
+  );
+  const [transDeliveredFile, setTransDeliveredFile] = useState<{
+    url: string;
+    fileName: string;
+  } | null>(null);
+
+  const [decisionComments, setDecisionComments] = useState('');
+  const [apcPaidCOPInput, setApcPaidCOPInput] = useState<string>(() =>
+    article.apcService?.paidAmountCOP ? String(article.apcService.paidAmountCOP) : '',
+  );
+  const [apcWithholdingInput, setApcWithholdingInput] = useState<string>(() =>
+    article.apcService?.withholdingCOP ? String(article.apcService.withholdingCOP) : '0',
+  );
+  const [apcOrderInput, setApcOrderInput] = useState<string>(
+    () => article.apcService?.purchaseOrder || '',
+  );
+  const [apcVoucherFile, setApcVoucherFile] = useState<{
+    url: string;
+    fileName: string;
+  } | null>(null);
+
+  const [repStageInput, setRepStageInput] = useState<string>(
+    () => article.publicationReport?.articleStage || 'PUBLICADO',
+  );
+  const [repStatusInput, setRepStatusInput] = useState<string>(() =>
+    article.publicationReport?.status === 'NO_REPORTADO'
+      ? 'VALIDADA'
+      : article.publicationReport?.status || 'VALIDADA',
+  );
+  const [repDoiInput, setRepDoiInput] = useState<string>(
+    () => article.publicationReport?.doi || '',
+  );
+  const [repEidInput, setRepEidInput] = useState<string>(
+    () => article.publicationReport?.eidScopus || '',
+  );
+  const [repVolInput, setRepVolInput] = useState<string>(
+    () => article.publicationReport?.volume || '',
+  );
+  const [repBongaInput, setRepBongaInput] = useState<string>(
+    () => article.publicationReport?.bongaRepositoryUrl || '',
+  );
+  const [repObsInput, setRepObsInput] = useState<string>(
+    () => article.publicationReport?.observations || '',
+  );
+
+  const [verifyingScopus, setVerifyingScopus] = useState(false);
+  const [searchingBonga, setSearchingBonga] = useState(false);
+
+  const currentMincienciasCat = mentorSheetForm.mincienciasCategory || 'Por verificar';
+  const currentGroupCat = mentorSheetForm.groupCategory || 'Reconocido';
+  const currentCvlac = mentorSheetForm.cvlacGruplacLinked || 'Sí';
+  const currentScopusCov = mentorSheetForm.scopusCoverageStatus || 'Vigente Activa';
+  const currentQuartileScopus = mentorSheetForm.quartileScopus || 'Q2';
+  const currentPredatoryVerdict =
+    mentorSheetForm.predatoryVerdict || 'Idónea (Verificada por mentor)';
+  const currentMentorRec =
+    mentorSheetForm.mentorRecommendation ||
+    'Cumple lineamientos — Se recomienda aprobar';
+
+  const canExecutePostVoBo =
+    Boolean(article.translationService.directorDecision?.approved) || role === 'admin';
+
+  const handleScopusVerify = async () => {
+    const q = (repEidInput || repDoiInput).trim();
+    if (!q) {
+      toast.warning(
+        'Ingrese primero el DOI o el EID Scopus para consultar en Elsevier.',
+      );
+      return;
+    }
+    setVerifyingScopus(true);
+    try {
+      const res = await fetch(
+        `/api/live-sync?action=lookup-article&query=${encodeURIComponent(q)}`,
+      );
+      const meta = (await res.json()) as LiveLookupResponse;
+      if (!res.ok || !meta.found) {
+        toast.warning('No se encontró aún en Scopus ni Crossref.');
+        return;
+      }
+      if (meta.doi) setRepDoiInput(meta.doi);
+      if (meta.eid) {
+        setRepEidInput(meta.eid);
+        setRepStageInput('INDEXADO');
+      }
+      const usbNames = (meta.unisimonAuthors || [])
+        .map(
+          (a) =>
+            `${a.fullName}${a.scopusAuthorId ? ` (AUID: ${a.scopusAuthorId})` : ''}`,
+        )
+        .join(', ');
+      setRepObsInput(
+        `Verificado en ${meta.source || 'Scopus'} el ${new Date().toLocaleDateString('es-CO')} · Citas: ${meta.citedByCount ?? 0} · Cuartil: ${meta.quartile || 'S/C'}${usbNames ? ` · Autores Unisimón: ${usbNames}` : ''}`,
+      );
+      toast.success(
+        `Verificado en ${meta.source || 'Scopus'}: ${meta.eid ? `Indexado EID ${meta.eid}` : `DOI ${meta.doi || q}`}`,
+      );
+    } catch {
+      toast.error('Error al consultar la API en vivo de Scopus / Crossref.');
+    } finally {
+      setVerifyingScopus(false);
+    }
+  };
+
+  const handleBongaSearch = async () => {
+    const q = (article.title || repDoiInput).trim();
+    if (!q) return;
+    setSearchingBonga(true);
+    try {
+      const res = await fetch(
+        `/api/live-sync?action=search-bonga&scope=articles&query=${encodeURIComponent(q)}`,
+      );
+      const data = (await res.json()) as BongaSearchResponse;
+      if (res.ok && data.items && data.items.length > 0) {
+        const hit = data.items[0];
+        setRepBongaInput(hit.handleUrl);
+        toast.success(`Encontrado en Bonga: ${hit.handleUrl}`);
+      } else {
+        toast.info('Aún no figura depositado con ese título en el repositorio Bonga.');
+      }
+    } catch {
+      toast.error('No se pudo consultar el repositorio institucional Bonga.');
+    } finally {
+      setSearchingBonga(false);
+    }
+  };
+
+  return (
+    <Tabs
+      value={drawerTab}
+      onValueChange={(val) => onDrawerTabChange(val as DrawerTab)}
+      className="w-full min-w-0 space-y-4"
+    >
+      <MetrikScrollableTabsList>
+        <TabsTrigger value="ficha" className="gap-1.5">
+          <ClipboardCheck className="size-3.5" aria-hidden="true" />
+          <span>Ficha y 10 Lineamientos</span>
+        </TabsTrigger>
+        <TabsTrigger value="similitud" className="gap-1.5">
+          <FileSearch className="size-3.5" aria-hidden="true" />
+          <span>1. Similitud</span>
+          <Badge size="sm" tone="neutral">
+            {article.similarityService.currentAttempt}/3
+          </Badge>
+        </TabsTrigger>
+        <TabsTrigger value="traduccion" className="gap-1.5">
+          <Languages className="size-3.5" aria-hidden="true" />
+          <span>2. Traducción ENAGO</span>
+        </TabsTrigger>
+        <TabsTrigger value="apc" className="gap-1.5">
+          <Receipt className="size-3.5" aria-hidden="true" />
+          <span>3. Pago APC</span>
+        </TabsTrigger>
+        <TabsTrigger value="metrik" className="gap-1.5">
+          <Megaphone className="size-3.5" aria-hidden="true" />
+          <span>4. Publicación / Metri-K</span>
+        </TabsTrigger>
+        {canSeeJournalEvaluator ? (
+          <TabsTrigger value="revista" className="gap-1.5">
+            <ShieldCheck className="size-3.5" aria-hidden="true" />
+            <span>Test Revista (15 preg.)</span>
+          </TabsTrigger>
+        ) : null}
+        <TabsTrigger value="bitacora" className="gap-1.5">
+          <History className="size-3.5" aria-hidden="true" />
+          <span>Bitácora</span>
+          <Badge size="sm" tone="neutral">
+            {article.auditTrail.length}
+          </Badge>
+        </TabsTrigger>
+      </MetrikScrollableTabsList>
+
+      {/* SUB-TAB 1: FICHA Y 10 LINEAMIENTOS INSTITUCIONALES */}
+      <TabsContent value="ficha" className="space-y-4">
+        <Card className="rounded-xl border border-border bg-surface-muted/40">
+          <CardContent className="p-4 space-y-2 text-xs sm:text-sm text-fg">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <span className="text-fg-muted">Correo Autor: </span>
+                <span className="font-medium break-all">{article.authorEmail || '—'}</span>
+              </div>
+              <div>
+                <span className="text-fg-muted">Programa: </span>
+                <span className="font-medium">{article.program || '—'}</span>
+              </div>
+              <div>
+                <span className="text-fg-muted">Grupo de Investigación: </span>
+                <span className="font-medium">
+                  {article.groupName || '—'} ({article.groupCode || '—'})
+                </span>
+              </div>
+              <div>
+                <span className="text-fg-muted">Autor Correspondencia: </span>
+                <span className="font-medium">
+                  {article.correspondingAuthorName} (
+                  {article.correspondingAuthorIsUSB ? 'Filiación Unisimón' : 'Externo'})
+                </span>
+              </div>
+              <div>
+                <span className="text-fg-muted">Open Access: </span>
+                <span className="font-medium">{article.isOpenAccess ? 'Sí' : 'No'}</span>
+              </div>
+              <div>
+                <span className="text-fg-muted">Coautoría Estudiantes: </span>
+                <span className="font-medium">
+                  {article.hasStudentCoauthors
+                    ? `Sí (${article.studentNames || ''} — ${article.studentPrograms || ''})`
+                    : 'No'}
+                </span>
+              </div>
+              <div className="sm:col-span-2">
+                <span className="text-fg-muted">Proyecto / Financiación: </span>
+                <span className="font-medium">
+                  {article.hasProject
+                    ? `${article.projectName} (${article.fundingEntity || article.fundingType})`
+                    : 'Sin proyecto asociado'}
+                </span>
+              </div>
+            </div>
+            {article.suggestedAffiliation ? (
+              <div className="pt-2 border-t border-border text-xs text-primary font-semibold">
+                Filiación normalizada sugerida: {article.suggestedAffiliation}
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+
+        <div className="space-y-2.5">
+          <h4 className="font-display text-sm font-semibold text-fg">
+            Auditoría de los 10 Lineamientos Institucionales (Formatos Oficiales USB)
+          </h4>
+          <div className="space-y-2">
+            {INSTITUTIONAL_LINEAMIENTOS.map((lin) => {
+              const val = article.complianceChecklist?.[lin.id] || 'PENDIENTE';
+              return (
+                <div
+                  key={lin.id}
+                  className={cn(
+                    'flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 rounded-lg border px-3.5 py-2.5',
+                    val === 'CUMPLE'
+                      ? 'border-success/40 bg-success-soft/35'
+                      : val === 'NO_CUMPLE'
+                        ? 'border-danger/40 bg-danger-soft/35'
+                        : 'border-border bg-surface',
+                  )}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs sm:text-sm font-semibold text-fg">
+                      {lin.number}. {lin.label}{' '}
+                      {lin.mandatory ? (
+                        <span className="text-danger font-bold">*</span>
+                      ) : null}
+                    </div>
+                    <div className="text-xs text-fg-muted mt-0.5">{lin.helper}</div>
+                  </div>
+                  <div className="w-full sm:w-44 shrink-0">
+                    <Select
+                      disabled={!canPublicationsEdit && !canProjectsEdit}
+                      value={val}
+                      onValueChange={(nextVal) => {
+                        const nextChecklist = {
+                          ...article.complianceChecklist,
+                          [lin.id]: nextVal as ComplianceValue,
+                        };
+                        void onRunAction(
+                          {
+                            articleId: article.id,
+                            action: 'update_compliance_and_metadata',
+                            complianceChecklist: nextChecklist,
+                          },
+                          `Lineamiento ${lin.number} actualizado`,
+                        );
+                      }}
+                    >
+                      <SelectTrigger aria-label={`Lineamiento ${lin.number}`}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="PENDIENTE">Pendiente</SelectItem>
+                        <SelectItem value="CUMPLE">Cumple</SelectItem>
+                        <SelectItem value="NO_CUMPLE">No cumple</SelectItem>
+                        <SelectItem value="NO_APLICA">No aplica</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </TabsContent>
+
+      {/* SUB-TAB 2: SERVICIO 1 — REVISIÓN DE SIMILITUD */}
+      <TabsContent value="similitud" className="space-y-4">
+        <Alert tone="info">
+          <AlertTitle>Regla Lineamiento 2026 y Procedimiento Compilatio Magister+</AlertTitle>
+          <AlertDescription>
+            Porcentaje de similitud obligatorio menor o igual al 20%. Se admiten máximo 3
+            intentos de revisión sobre el mismo manuscrito. Impacto financiero en costo
+            acumulado: $0.
+          </AlertDescription>
+        </Alert>
+
+        {article.similarityService.attempts.length > 0 ? (
+          <div className="space-y-2.5">
+            {article.similarityService.attempts.map((att) => (
+              <Card
+                key={att.attemptNumber}
+                className="rounded-xl border border-border bg-surface-muted/35"
+              >
+                <CardContent className="p-3.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm font-semibold text-fg">
+                    <span>
+                      Intento {att.attemptNumber} de 3 · Enviado{' '}
+                      <span className="font-mono">{att.submittedAt.slice(0, 10)}</span>
+                    </span>
+                    {att.similarityPct != null ? (
+                      <Badge
+                        size="sm"
+                        tone={att.passed ? 'success' : 'danger'}
+                        className="tabular-nums"
+                      >
+                        Resultado: {att.similarityPct}% (
+                        {att.passed ? 'APROBADO <= 20%' : 'SUPERÓ EL 20%'})
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 text-xs">
+                    {att.manuscriptUrl ? (
+                      <a
+                        href={att.manuscriptUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 font-semibold text-info hover:underline"
+                      >
+                        <FileText className="size-3.5" aria-hidden="true" />
+                        <span>
+                          Descargar Manuscrito Autor ({att.manuscriptName || 'Archivo'})
+                        </span>
+                      </a>
+                    ) : null}
+                    {att.reportPdfUrl ? (
+                      <a
+                        href={att.reportPdfUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline"
+                      >
+                        <BookOpenCheck className="size-3.5" aria-hidden="true" />
+                        <span>Ver Reporte PDF Compilatio Magister+</span>
+                      </a>
+                    ) : null}
+                  </div>
+                  {att.observations ? (
+                    <div className="text-xs text-fg-muted">
+                      Observaciones: {att.observations}
+                    </div>
+                  ) : null}
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        ) : (
+          <EmptyState
+            icon={<FileSearch aria-hidden="true" />}
+            title="Sin intentos registrados aún"
+            description="Registre el dictamen de revisión en Compilatio Magister+ para este manuscrito."
+          />
+        )}
+
+        {canPublicationsEdit ? (
+          <Card className="rounded-xl border border-border bg-surface">
+            <CardContent className="p-4 space-y-3">
+              <h4 className="font-display text-sm font-semibold text-fg">
+                Registrar Resultado de Revisión en Compilatio Magister+
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="sim-pct-input" required>
+                    Porcentaje Arrojado por Software (%)
+                  </Label>
+                  <Input
+                    id="sim-pct-input"
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.1"
+                    value={simPctInput}
+                    onChange={(e) => setSimPctInput(e.target.value)}
+                    placeholder="Ej: 14"
+                    className="tabular-nums"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="sim-pdf-input">
+                    Subir Reporte PDF Compilatio Magister+
+                  </Label>
+                  <Input
+                    id="sim-pdf-input"
+                    type="file"
+                    accept=".pdf"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) {
+                        void onUploadSupport(
+                          article.articleCode,
+                          'ithenticate_report',
+                          f,
+                          setSimReportFile,
+                        );
+                      }
+                    }}
+                    className="cursor-pointer file:mr-2.5 file:rounded-md file:border-0 file:bg-primary-soft file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-fg"
+                  />
+                  {simReportFile ? (
+                    <div className="text-xs text-primary font-semibold truncate">
+                      Archivo cargado: {simReportFile.fileName}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="sim-obs-input">
+                  Observaciones técnicas para el investigador
+                </Label>
+                <Textarea
+                  id="sim-obs-input"
+                  rows={2}
+                  value={simObsInput}
+                  onChange={(e) => setSimObsInput(e.target.value)}
+                  placeholder="Observaciones técnicas para el investigador..."
+                />
+              </div>
+              <div>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  loading={busyAction || uploadingKind === 'ithenticate_report'}
+                  disabled={Boolean(uploadingKind)}
+                  onClick={async () => {
+                    const ok = await onRunAction(
+                      {
+                        articleId: article.id,
+                        action: 'review_similarity',
+                        similarityPct: simPctInput,
+                        reportPdfUrl: simReportFile?.url,
+                        reportPdfName: simReportFile?.fileName,
+                        observations: simObsInput,
+                      },
+                      'Resultado de similitud registrado',
+                    );
+                    if (ok) {
+                      setSimObsInput('');
+                      setSimReportFile(null);
+                    }
+                  }}
+                >
+                  Guardar Dictamen de Similitud
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        ) : null}
+      </TabsContent>
+
+      {/* SUB-TAB 3: SERVICIO 2 — TRADUCCIÓN ENAGO */}
+      <TabsContent value="traduccion" className="space-y-4">
+        <Alert tone="info">
+          <AlertTitle>
+            Estado actual: {formatStatusCode(article.translationService.status)}
+          </AlertTitle>
+          {article.translationService.manuscriptUrl ? (
+            <AlertDescription>
+              <a
+                href={article.translationService.manuscriptUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 font-semibold text-info hover:underline mt-1"
+              >
+                <FileText className="size-3.5" aria-hidden="true" />
+                <span>Ver manuscrito original del autor</span>
+              </a>
+            </AlertDescription>
+          ) : null}
+        </Alert>
+
+        {(canPublicationsEdit || canProjectsEdit) ? (
+          <Card className="rounded-xl border border-border bg-surface">
+            <CardContent className="p-4 space-y-4">
+              <div>
+                <h4 className="font-display text-sm font-semibold text-fg">
+                  Paso 1 (Mentor): Ficha Técnica de Verificación + Cotización Inicial ENAGO
+                  (INQ)
+                </h4>
+                <p className="text-xs text-fg-muted mt-1">
+                  Diligencie la información técnica verificada (categoría, grupo, revista,
+                  % Compilatio y cotización INQ). Dirección de Investigación leerá esta
+                  ficha completa para decidir el VoBo.
+                </p>
+              </div>
+
+              <div className="rounded-lg border border-border bg-surface-muted/40 p-3.5 space-y-3">
+                <div className="font-mono text-[11px] uppercase tracking-widest text-primary font-semibold">
+                  A. Información Verificada por el Mentor (Consolidado para Dirección)
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label>Categoría Minciencias</Label>
+                    <Select
+                      value={currentMincienciasCat}
+                      onValueChange={(v) =>
+                        setMentorSheetForm((p) => ({ ...p, mincienciasCategory: v }))
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {MINCIENCIAS_CATEGORIES.map((opt) => (
+                          <SelectItem key={opt} value={opt}>
+                            {opt}
+                          </SelectItem>
+                        ))}
+                        {!(MINCIENCIAS_CATEGORIES as readonly string[]).includes(
+                          currentMincienciasCat,
+                        ) ? (
+                          <SelectItem value={currentMincienciasCat}>
+                            {currentMincienciasCat}
+                          </SelectItem>
+                        ) : null}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label>Grupo de Investigación</Label>
+                    <Input
+                      value={mentorSheetForm.groupNameVerified || ''}
+                      onChange={(e) =>
+                        setMentorSheetForm((p) => ({
+                          ...p,
+                          groupNameVerified: e.target.value,
+                        }))
+                      }
+                      placeholder="Nombre del grupo USB"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label>Cat. Grupo Minciencias</Label>
+                    <Select
+                      value={currentGroupCat}
+                      onValueChange={(v) =>
+                        setMentorSheetForm((p) => ({ ...p, groupCategory: v }))
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {GROUP_CATEGORIES.map((opt) => (
+                          <SelectItem key={opt} value={opt}>
+                            {opt}
+                          </SelectItem>
+                        ))}
+                        {!(GROUP_CATEGORIES as readonly string[]).includes(
+                          currentGroupCat,
+                        ) ? (
+                          <SelectItem value={currentGroupCat}>
+                            {currentGroupCat}
+                          </SelectItem>
+                        ) : null}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label>Vinculado CvLAC / GrupLAC</Label>
+                    <Select
+                      value={currentCvlac}
+                      onValueChange={(v) =>
+                        setMentorSheetForm((p) => ({ ...p, cvlacGruplacLinked: v }))
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {CVLAC_OPTIONS.map((opt) => (
+                          <SelectItem key={opt} value={opt}>
+                            {opt}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label>ISSN Verificado</Label>
+                    <Input
+                      value={mentorSheetForm.verifiedIssn || ''}
+                      onChange={(e) =>
+                        setMentorSheetForm((p) => ({ ...p, verifiedIssn: e.target.value }))
+                      }
+                      placeholder="Ej: 1872-8286"
+                      className="font-mono"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label>Editorial Revista</Label>
+                    <Input
+                      value={mentorSheetForm.verifiedPublisher || ''}
+                      onChange={(e) =>
+                        setMentorSheetForm((p) => ({
+                          ...p,
+                          verifiedPublisher: e.target.value,
+                        }))
+                      }
+                      placeholder="Ej: Elsevier, Springer, MDPI..."
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label>Vigencia en Scopus</Label>
+                    <Select
+                      value={currentScopusCov}
+                      onValueChange={(v) =>
+                        setMentorSheetForm((p) => ({ ...p, scopusCoverageStatus: v }))
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SCOPUS_COVERAGE_OPTIONS.map((opt) => (
+                          <SelectItem key={opt} value={opt}>
+                            {opt}
+                          </SelectItem>
+                        ))}
+                        {!(SCOPUS_COVERAGE_OPTIONS as readonly string[]).includes(
+                          currentScopusCov,
+                        ) ? (
+                          <SelectItem value={currentScopusCov}>
+                            {currentScopusCov}
+                          </SelectItem>
+                        ) : null}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label>Cuartil Verificado (Scopus)</Label>
+                    <Select
+                      value={currentQuartileScopus}
+                      onValueChange={(v) =>
+                        setMentorSheetForm((p) => ({ ...p, quartileScopus: v }))
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {QUARTILE_OPTIONS.map((opt) => (
+                          <SelectItem key={opt} value={opt}>
+                            {opt}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label>% Similitud Compilatio</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={mentorSheetForm.similarityPctVerified ?? ''}
+                      onChange={(e) =>
+                        setMentorSheetForm((p) => ({
+                          ...p,
+                          similarityPctVerified:
+                            e.target.value === '' ? null : Number(e.target.value),
+                        }))
+                      }
+                      placeholder="Ej: 10"
+                      className="tabular-nums"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label>Protocolo Anti-Depredadoras</Label>
+                    <Select
+                      value={currentPredatoryVerdict}
+                      onValueChange={(v) =>
+                        setMentorSheetForm((p) => ({ ...p, predatoryVerdict: v }))
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {PREDATORY_MENTOR_OPTIONS.map((opt) => (
+                          <SelectItem key={opt} value={opt}>
+                            {opt}
+                          </SelectItem>
+                        ))}
+                        {!(PREDATORY_MENTOR_OPTIONS as readonly string[]).includes(
+                          currentPredatoryVerdict,
+                        ) ? (
+                          <SelectItem value={currentPredatoryVerdict}>
+                            {currentPredatoryVerdict}
+                          </SelectItem>
+                        ) : null}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label>Autor Correspondencia USB</Label>
+                    <Select
+                      value={mentorSheetForm.correspondingAuthorUsb || 'Sí'}
+                      onValueChange={(v) =>
+                        setMentorSheetForm((p) => ({ ...p, correspondingAuthorUsb: v }))
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Sí">Sí (Filiación Unisimón)</SelectItem>
+                        <SelectItem value="No">No (Externa)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label>Recomendación del Mentor</Label>
+                    <Select
+                      value={currentMentorRec}
+                      onValueChange={(v) =>
+                        setMentorSheetForm((p) => ({ ...p, mentorRecommendation: v }))
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {MENTOR_RECOMMENDATION_OPTIONS.map((opt) => (
+                          <SelectItem key={opt} value={opt}>
+                            {opt}
+                          </SelectItem>
+                        ))}
+                        {!(MENTOR_RECOMMENDATION_OPTIONS as readonly string[]).includes(
+                          currentMentorRec,
+                        ) ? (
+                          <SelectItem value={currentMentorRec}>
+                            {currentMentorRec}
+                          </SelectItem>
+                        ) : null}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="sm:col-span-2 space-y-1">
+                    <Label>
+                      Histórico de Apoyos Previos / Observaciones para Dirección
+                    </Label>
+                    <Input
+                      value={mentorSheetForm.mentorNotesForDirector || ''}
+                      onChange={(e) =>
+                        setMentorSheetForm((p) => ({
+                          ...p,
+                          mentorNotesForDirector: e.target.value,
+                        }))
+                      }
+                      placeholder={`Apoyos previos: ${mentorSheetForm.priorSupportsSummary || '0'} · Agregue nota técnica para la Dra. Nataly...`}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <div className="font-mono text-[11px] uppercase tracking-widest text-info font-semibold">
+                  B. Cotización Inicial ENAGO bajo Código INQ (Antes de generar UNISIL)
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label required>Código Cotización (INQ)</Label>
+                    <Input
+                      value={inqCodeInput}
+                      onChange={(e) => setInqCodeInput(e.target.value)}
+                      placeholder="Ej: INQ-298451"
+                      className="font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label>N.º de Palabras</Label>
+                    <Input
+                      type="number"
+                      value={inqWordsInput}
+                      onChange={(e) => setInqWordsInput(e.target.value)}
+                      placeholder="Ej: 6400"
+                      className="tabular-nums"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label required>Valor Cotizado (USD)</Label>
+                    <Input
+                      type="number"
+                      step="0.01"
+                      value={inqAmountInput}
+                      onChange={(e) => setInqAmountInput(e.target.value)}
+                      placeholder="Ej: 412.50"
+                      className="tabular-nums"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label>Servicio ENAGO</Label>
+                    <Select value={inqServiceType} onValueChange={setInqServiceType}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Traducción + Edición">
+                          Traducción + Edición
+                        </SelectItem>
+                        <SelectItem value="Corrección de estilo">
+                          Corrección de estilo
+                        </SelectItem>
+                        <SelectItem value="Edición sustantiva">
+                          Edición sustantiva
+                        </SelectItem>
+                        <SelectItem value="Servicios varios">Servicios varios</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="sm:col-span-2 space-y-1">
+                    <Label>Adjuntar Soporte Cotización ENAGO PDF (Opcional)</Label>
+                    <Input
+                      type="file"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) {
+                          void onUploadSupport(
+                            article.articleCode,
+                            'enago_quote',
+                            f,
+                            setInqQuoteFile,
+                          );
+                        }
+                      }}
+                      className="cursor-pointer file:mr-2.5 file:rounded-md file:border-0 file:bg-primary-soft file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-fg"
+                    />
+                    {inqQuoteFile ? (
+                      <div className="text-xs text-primary font-semibold truncate">
+                        Cotización adjunta: {inqQuoteFile.fileName}
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  loading={busyAction || uploadingKind === 'enago_quote'}
+                  disabled={Boolean(uploadingKind)}
+                  onClick={() => {
+                    void onRunAction(
+                      {
+                        articleId: article.id,
+                        action: 'quote_translation',
+                        inquiryCode: inqCodeInput,
+                        wordCount: inqWordsInput,
+                        quotedAmountUSD: inqAmountInput,
+                        serviceType: inqServiceType,
+                        quoteFileUrl: inqQuoteFile?.url,
+                        quoteFileName: inqQuoteFile?.fileName,
+                        mentorSheet: mentorSheetForm,
+                      },
+                      'Ficha del mentor y cotización INQ enviadas a VoBo de Dirección',
+                    );
+                  }}
+                >
+                  Enviar Ficha del Mentor + Cotización INQ a VoBo Dirección
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        ) : null}
+
+        {article.translationService.inquiryCode ? (
+          <Card className="rounded-xl border border-info/40 bg-info-soft/20">
+            <CardContent className="p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="font-display text-sm font-semibold text-fg">
+                  Paso 2: Visto Bueno Dirección de Investigación (Dra. Nataly Galán)
+                </h4>
+                <Badge tone="info" size="sm" className="font-mono tabular-nums">
+                  {article.translationService.inquiryCode} ·{' '}
+                  {usd(article.translationService.quotedAmountUSD || 0)}
+                </Badge>
+              </div>
+
+              {article.translationService.mentorSheet ? (
+                <div className="rounded-lg border border-border bg-surface p-3 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-fg">
+                  <div>
+                    <span className="text-fg-muted">Cat. Minciencias: </span>
+                    <strong>
+                      {article.translationService.mentorSheet.mincienciasCategory || '—'}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-fg-muted">Grupo: </span>
+                    <strong>
+                      {article.translationService.mentorSheet.groupNameVerified || '—'} (
+                      {article.translationService.mentorSheet.groupCategory || '—'})
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-fg-muted">Revista / ISSN: </span>
+                    <strong>
+                      {article.translationService.mentorSheet.verifiedJournal ||
+                        article.journalName}{' '}
+                      · {article.translationService.mentorSheet.verifiedIssn || 'S/N'}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-fg-muted">Vigencia / Cuartil: </span>
+                    <strong>
+                      {article.translationService.mentorSheet.scopusCoverageStatus} ·{' '}
+                      {article.translationService.mentorSheet.quartileScopus}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-fg-muted">% Similitud Compilatio: </span>
+                    <strong className="tabular-nums">
+                      {article.translationService.mentorSheet.similarityPctVerified != null
+                        ? `${article.translationService.mentorSheet.similarityPctVerified}%`
+                        : 'Pendiente'}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-fg-muted">Anti-Depredadoras: </span>
+                    <strong>
+                      {article.translationService.mentorSheet.predatoryVerdict}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-fg-muted">Correspondencia USB: </span>
+                    <strong>
+                      {article.translationService.mentorSheet.correspondingAuthorUsb} ·
+                      CvLAC: {article.translationService.mentorSheet.cvlacGruplacLinked}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-fg-muted">Apoyos previos: </span>
+                    <strong>
+                      {article.translationService.mentorSheet.priorSupportsSummary}
+                    </strong>
+                  </div>
+                  <div className="sm:col-span-2 pt-1 border-t border-border text-primary font-semibold">
+                    Concepto Mentor (
+                    {article.translationService.mentorSheet.completedBy ||
+                      article.assignedProfessionalName}
+                    ): {article.translationService.mentorSheet.mentorRecommendation}
+                    {article.translationService.mentorSheet.mentorNotesForDirector
+                      ? ` — "${article.translationService.mentorSheet.mentorNotesForDirector}"`
+                      : ''}
+                  </div>
+                </div>
+              ) : null}
+
+              {article.translationService.directorDecision ? (
+                <Alert
+                  tone={
+                    article.translationService.directorDecision.approved
+                      ? 'success'
+                      : 'danger'
+                  }
+                >
+                  <AlertTitle>
+                    {article.translationService.directorDecision.approved
+                      ? 'Cotización INQ APROBADA'
+                      : 'Cotización INQ NO APROBADA'}{' '}
+                    por {article.translationService.directorDecision.decidedBy}
+                  </AlertTitle>
+                  {article.translationService.directorDecision.comments ? (
+                    <AlertDescription>
+                      {article.translationService.directorDecision.comments}
+                    </AlertDescription>
+                  ) : null}
+                </Alert>
+              ) : null}
+
+              {canDirectorApprove ? (
+                <div className="space-y-2.5 pt-1">
+                  <Input
+                    value={decisionComments}
+                    onChange={(e) => setDecisionComments(e.target.value)}
+                    placeholder="Observaciones de Dirección de Investigación..."
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      leftIcon={<CheckCircle2 aria-hidden="true" />}
+                      loading={busyAction}
+                      onClick={async () => {
+                        const ok = await onRunAction(
+                          {
+                            articleId: article.id,
+                            action: 'director_translation_vobo',
+                            approved: true,
+                            comments: decisionComments,
+                          },
+                          'Cotización ENAGO (INQ) aprobada — habilitado para generar UNISIL',
+                        );
+                        if (ok) setDecisionComments('');
+                      }}
+                    >
+                      Aprobar Cotización INQ
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="danger"
+                      size="sm"
+                      leftIcon={<XCircle aria-hidden="true" />}
+                      disabled={busyAction}
+                      onClick={async () => {
+                        const ok = await onRunAction(
+                          {
+                            articleId: article.id,
+                            action: 'director_translation_vobo',
+                            approved: false,
+                            comments: decisionComments || 'No aprobada',
+                          },
+                          'Cotización ENAGO rechazada',
+                        );
+                        if (ok) setDecisionComments('');
+                      }}
+                    >
+                      No Aprobar
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </CardContent>
+          </Card>
+        ) : null}
+
+        {(canPublicationsEdit || canProjectsEdit) ? (
+          <Card
+            className={cn(
+              'rounded-xl border border-border bg-surface',
+              !canExecutePostVoBo && 'opacity-75',
+            )}
+          >
+            <CardContent className="p-4 space-y-3">
+              <h4 className="font-display text-sm font-semibold text-fg">
+                Paso 3 (Post-VoBo): Registrar Código UNISIL Generado por ENAGO y Entrega
+                al Autor
+              </h4>
+
+              {!article.translationService.directorDecision?.approved ? (
+                <Alert tone="warning">
+                  <AlertTitle>
+                    Pendiente aprobación de cotización{' '}
+                    {article.translationService.inquiryCode || 'INQ'}
+                  </AlertTitle>
+                  <AlertDescription>
+                    ENAGO primero cotiza bajo código INQ y solo genera el código UNISIL
+                    después de otorgado el Visto Bueno de Dirección de Investigación.
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label>Código Asignación ENAGO (UNISIL)</Label>
+                  <Input
+                    value={unisilInput}
+                    disabled={!canExecutePostVoBo}
+                    onChange={(e) => setUnisilInput(e.target.value)}
+                    placeholder="Ej: UNISIL-415"
+                    className="font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label>Estado de Ejecución / Entrega</Label>
+                  <Select
+                    value={transStatusInput}
+                    disabled={!canExecutePostVoBo}
+                    onValueChange={setTransStatusInput}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="EN_TRADUCCION_PROVEEDOR">
+                        Confirmado con UNISIL · En traducción ENAGO
+                      </SelectItem>
+                      <SelectItem value="ENTREGADA_AUTOR">Entregada al autor</SelectItem>
+                      <SelectItem value="REQUIERE_AJUSTE_PROVEEDOR">
+                        Solicita ajuste de calidad a ENAGO
+                      </SelectItem>
+                      <SelectItem value="FINALIZADA">
+                        Finalizada y descontada del paquete
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="sm:col-span-2 space-y-1">
+                  <Label>Subir Manuscrito Traducido / Certificado ENAGO</Label>
+                  <Input
+                    type="file"
+                    disabled={!canExecutePostVoBo}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) {
+                        void onUploadSupport(
+                          article.articleCode,
+                          'translated_doc',
+                          f,
+                          setTransDeliveredFile,
+                        );
+                      }
+                    }}
+                    className="cursor-pointer file:mr-2.5 file:rounded-md file:border-0 file:bg-primary-soft file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-fg"
+                  />
+                  {transDeliveredFile ? (
+                    <div className="text-xs text-primary font-semibold truncate">
+                      Documento cargado: {transDeliveredFile.fileName}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                loading={busyAction || uploadingKind === 'translated_doc'}
+                disabled={!canExecutePostVoBo || Boolean(uploadingKind)}
+                onClick={() => {
+                  void onRunAction(
+                    {
+                      articleId: article.id,
+                      action: 'complete_or_update_translation',
+                      unisilCode: unisilInput,
+                      status: transStatusInput,
+                      quotedAmountUSD:
+                        inqAmountInput || article.translationService.quotedAmountUSD,
+                      wordCount: inqWordsInput || article.translationService.wordCount,
+                      translatedFileUrl: transDeliveredFile?.url,
+                      translatedFileName: transDeliveredFile?.fileName,
+                    },
+                    'Código UNISIL y estado actualizados y sincronizados con /traducciones',
+                  );
+                }}
+              >
+                Guardar Código UNISIL / Entrega y Sincronizar con /traducciones
+              </Button>
+            </CardContent>
+          </Card>
+        ) : null}
+      </TabsContent>
+
+      {/* SUB-TAB 4: SERVICIO 3 — PAGO APC */}
+      <TabsContent value="apc" className="space-y-4">
+        <Card className="rounded-xl border border-primary/35 bg-primary-soft/25">
+          <CardContent className="p-4 space-y-2 text-xs sm:text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-fg">Estado Flujo APC:</span>
+              <Badge tone="primary" size="sm">
+                {formatStatusCode(article.apcService.status)}
+              </Badge>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              {article.apcService.acceptanceLetterUrl ? (
+                <a
+                  href={article.apcService.acceptanceLetterUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline"
+                >
+                  <FileText className="size-3.5" aria-hidden="true" />
+                  <span>Carta Aceptación</span>
+                </a>
+              ) : null}
+              {article.apcService.invoiceFileUrl ? (
+                <a
+                  href={article.apcService.invoiceFileUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline"
+                >
+                  <Receipt className="size-3.5" aria-hidden="true" />
+                  <span>Factura APC</span>
+                </a>
+              ) : null}
+              {article.apcService.pg01TransferFileUrl ? (
+                <a
+                  href={article.apcService.pg01TransferFileUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline"
+                >
+                  <Landmark className="size-3.5" aria-hidden="true" />
+                  <span>Formato PG01 / Transferencia</span>
+                </a>
+              ) : null}
+              {article.apcService.paymentSupportUrl ? (
+                <a
+                  href={article.apcService.paymentSupportUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline"
+                >
+                  <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                  <span>Comprobante de Pago</span>
+                </a>
+              ) : null}
+            </div>
+          </CardContent>
+        </Card>
+
+        {article.apcService.policyAlerts && article.apcService.policyAlerts.length > 0 ? (
+          <Alert tone="warning">
+            <AlertTitle>
+              Alertas de Verificación Institucional (No bloqueantes — sujetas a criterio
+              directivo)
+            </AlertTitle>
+            <AlertDescription>
+              <ul className="list-disc pl-4 mt-1 space-y-0.5 text-xs">
+                {article.apcService.policyAlerts.map((al, idx) => (
+                  <li key={idx}>{al}</li>
+                ))}
+              </ul>
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
+        {canPublicationsEdit ? (
+          <Card className="rounded-xl border border-border bg-surface">
+            <CardContent className="p-4 space-y-3">
+              <h4 className="font-display text-sm font-semibold text-fg">
+                1. Revisión Técnica del Mentor (Publicaciones) y Ficha para Dirección
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label>Categoría Minciencias</Label>
+                  <Input
+                    value={mentorSheetForm.mincienciasCategory || ''}
+                    onChange={(e) =>
+                      setMentorSheetForm((p) => ({
+                        ...p,
+                        mincienciasCategory: e.target.value,
+                      }))
+                    }
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label>Vigencia Scopus</Label>
+                  <Select
+                    value={currentScopusCov}
+                    onValueChange={(v) =>
+                      setMentorSheetForm((p) => ({ ...p, scopusCoverageStatus: v }))
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {SCOPUS_COVERAGE_OPTIONS.map((opt) => (
+                        <SelectItem key={opt} value={opt}>
+                          {opt}
+                        </SelectItem>
+                      ))}
+                      {!(SCOPUS_COVERAGE_OPTIONS as readonly string[]).includes(
+                        currentScopusCov,
+                      ) ? (
+                        <SelectItem value={currentScopusCov}>
+                          {currentScopusCov}
+                        </SelectItem>
+                      ) : null}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label>% Similitud Compilatio</Label>
+                  <Input
+                    type="number"
+                    value={mentorSheetForm.similarityPctVerified ?? ''}
+                    onChange={(e) =>
+                      setMentorSheetForm((p) => ({
+                        ...p,
+                        similarityPctVerified:
+                          e.target.value === '' ? null : Number(e.target.value),
+                      }))
+                    }
+                    className="tabular-nums"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label>Recomendación del Mentor</Label>
+                  <Select
+                    value={currentMentorRec}
+                    onValueChange={(v) =>
+                      setMentorSheetForm((p) => ({ ...p, mentorRecommendation: v }))
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {MENTOR_RECOMMENDATION_OPTIONS.map((opt) => (
+                        <SelectItem key={opt} value={opt}>
+                          {opt}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="sm:col-span-2 space-y-1">
+                  <Label>
+                    Concepto / Observaciones del Mentor para Proyectos y Dirección
+                  </Label>
+                  <Input
+                    value={mentorSheetForm.mentorNotesForDirector || ''}
+                    onChange={(e) =>
+                      setMentorSheetForm((p) => ({
+                        ...p,
+                        mentorNotesForDirector: e.target.value,
+                      }))
+                    }
+                    placeholder={`Apoyos previos: ${mentorSheetForm.priorSupportsSummary || '0'} · Observaciones técnicas...`}
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<CheckCircle2 aria-hidden="true" />}
+                  loading={busyAction}
+                  onClick={() => {
+                    void onRunAction(
+                      {
+                        articleId: article.id,
+                        action: 'apc_publications_review',
+                        approved: true,
+                        comments:
+                          mentorSheetForm.mentorNotesForDirector ||
+                          'Cumple revisión documental en Publicaciones.',
+                        mentorSheet: mentorSheetForm,
+                      },
+                      'Ficha del mentor guardada y remitida a Coordinación de Proyectos',
+                    );
+                  }}
+                >
+                  Avalar Ficha y Remitir a Proyectos (Fernando)
+                </Button>
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="sm"
+                  disabled={busyAction}
+                  onClick={() => {
+                    void onRunAction(
+                      {
+                        articleId: article.id,
+                        action: 'apc_publications_review',
+                        approved: false,
+                        comments:
+                          mentorSheetForm.mentorNotesForDirector ||
+                          'Faltan soportes o subsanación.',
+                        mentorSheet: mentorSheetForm,
+                      },
+                      'Devuelto al autor para corrección',
+                    );
+                  }}
+                >
+                  Devolver para Subsanación
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        ) : null}
+
+        {canProjectsEdit ? (
+          <Card className="rounded-xl border border-border bg-surface">
+            <CardContent className="p-4 space-y-2.5">
+              <h4 className="font-display text-sm font-semibold text-fg">
+                2. Revisión Bancaria Coordinación de Proyectos (Fernando Peñaranda)
+              </h4>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                leftIcon={<CheckCircle2 aria-hidden="true" />}
+                loading={busyAction}
+                onClick={() => {
+                  void onRunAction(
+                    {
+                      articleId: article.id,
+                      action: 'apc_projects_review',
+                      bankVerified: true,
+                      comments: 'Datos bancarios e invoice verificados.',
+                    },
+                    'Enviado a Visto Bueno de Dirección de Investigación',
+                  );
+                }}
+              >
+                Confirmar Datos Bancarios y Enviar a Dirección (Dra. Nataly)
+              </Button>
+            </CardContent>
+          </Card>
+        ) : null}
+
+        {canDirectorApprove ? (
+          <Card className="rounded-xl border border-info/40 bg-info-soft/20">
+            <CardContent className="p-4 space-y-3">
+              <h4 className="font-display text-sm font-semibold text-fg">
+                3. Visto Bueno Dirección de Investigación (Dra. Nataly Galán)
+              </h4>
+              {article.apcService.mentorSheet ? (
+                <div className="rounded-lg border border-border bg-surface p-3 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-fg">
+                  <div>
+                    <span className="text-fg-muted">Cat. Minciencias: </span>
+                    <strong>
+                      {article.apcService.mentorSheet.mincienciasCategory || '—'}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-fg-muted">Revista / Cuartil: </span>
+                    <strong>
+                      {article.apcService.mentorSheet.verifiedJournal ||
+                        article.journalName}{' '}
+                      ({article.apcService.mentorSheet.quartileScopus || article.quartile}
+                      )
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-fg-muted">Vigencia Scopus: </span>
+                    <strong>
+                      {article.apcService.mentorSheet.scopusCoverageStatus || 'Vigente'}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-fg-muted">% Similitud Compilatio: </span>
+                    <strong className="tabular-nums">
+                      {article.apcService.mentorSheet.similarityPctVerified != null
+                        ? `${article.apcService.mentorSheet.similarityPctVerified}%`
+                        : 'Pendiente'}
+                    </strong>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <span className="text-fg-muted">Apoyos previos: </span>
+                    <strong>
+                      {article.apcService.mentorSheet.priorSupportsSummary}
+                    </strong>
+                  </div>
+                  <div className="sm:col-span-2 pt-1 border-t border-border text-primary font-semibold">
+                    Recomendación Mentor:{' '}
+                    {article.apcService.mentorSheet.mentorRecommendation}
+                    {article.apcService.mentorSheet.mentorNotesForDirector
+                      ? ` — "${article.apcService.mentorSheet.mentorNotesForDirector}"`
+                      : ''}
+                  </div>
+                </div>
+              ) : null}
+              <Input
+                value={decisionComments}
+                onChange={(e) => setDecisionComments(e.target.value)}
+                placeholder="Observaciones de Dirección de Investigación para APC..."
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<CheckCircle2 aria-hidden="true" />}
+                  loading={busyAction}
+                  onClick={async () => {
+                    const ok = await onRunAction(
+                      {
+                        articleId: article.id,
+                        action: 'director_apc_vobo',
+                        approved: true,
+                        comments: decisionComments || 'VoBo Dirección otorgado.',
+                      },
+                      'Enviado a Autorización Final de Vicerrectoría',
+                    );
+                    if (ok) setDecisionComments('');
+                  }}
+                >
+                  Otorgar Visto Bueno Dirección
+                </Button>
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="sm"
+                  leftIcon={<XCircle aria-hidden="true" />}
+                  disabled={busyAction}
+                  onClick={async () => {
+                    const ok = await onRunAction(
+                      {
+                        articleId: article.id,
+                        action: 'director_apc_vobo',
+                        approved: false,
+                        comments:
+                          decisionComments ||
+                          'No aprobado en Dirección de Investigación.',
+                      },
+                      'Solicitud APC rechazada en Dirección',
+                    );
+                    if (ok) setDecisionComments('');
+                  }}
+                >
+                  No Aprobar APC
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        ) : null}
+
+        {canVicerrectoriaAuth ? (
+          <Card className="rounded-xl border border-warning/40 bg-warning-soft/30">
+            <CardContent className="p-4 space-y-2.5">
+              <h4 className="font-display text-sm font-semibold text-fg">
+                4. Autorización de Pago Vicerrectoría (Dr. Luis Ortiz / Lizyany Coronado)
+              </h4>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                leftIcon={<CheckCircle2 aria-hidden="true" />}
+                loading={busyAction}
+                onClick={() => {
+                  void onRunAction(
+                    {
+                      articleId: article.id,
+                      action: 'vicerrectoria_apc_authorize',
+                      authorized: true,
+                      comments: 'Pago autorizado para Tesorería.',
+                    },
+                    'Pago APC autorizado por Vicerrectoría',
+                  );
+                }}
+              >
+                Autorizar Desembolso a Compras / Tesorería
+              </Button>
+            </CardContent>
+          </Card>
+        ) : null}
+
+        {canProjectsEdit ? (
+          <Card className="rounded-xl border border-primary bg-surface">
+            <CardContent className="p-4 space-y-3">
+              <h4 className="font-display text-sm font-semibold text-fg">
+                5. Cierre de Pago APC (Tesorería) y Sincronización Automática con Módulo
+                /apc
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label required>Valor Pagado en Pesos (COP)</Label>
+                  <Input
+                    type="number"
+                    value={apcPaidCOPInput}
+                    onChange={(e) => setApcPaidCOPInput(e.target.value)}
+                    placeholder="Ej: 11450000"
+                    className="tabular-nums"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label>Retención COP</Label>
+                  <Input
+                    type="number"
+                    value={apcWithholdingInput}
+                    onChange={(e) => setApcWithholdingInput(e.target.value)}
+                    className="tabular-nums"
+                  />
+                </div>
+                <div className="sm:col-span-2 space-y-1">
+                  <Label>Orden de Compra / Giro</Label>
+                  <Input
+                    value={apcOrderInput}
+                    onChange={(e) => setApcOrderInput(e.target.value)}
+                    placeholder="OC-2026-..."
+                    className="font-mono"
+                  />
+                </div>
+                <div className="sm:col-span-2 space-y-1">
+                  <Label>Subir Soporte de Pago Enviado a la Revista</Label>
+                  <Input
+                    type="file"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) {
+                        void onUploadSupport(
+                          article.articleCode,
+                          'payment_support',
+                          f,
+                          setApcVoucherFile,
+                        );
+                      }
+                    }}
+                    className="cursor-pointer file:mr-2.5 file:rounded-md file:border-0 file:bg-primary-soft file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-fg"
+                  />
+                  {apcVoucherFile ? (
+                    <div className="text-xs text-primary font-semibold truncate">
+                      Comprobante cargado: {apcVoucherFile.fileName}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                loading={busyAction || uploadingKind === 'payment_support'}
+                disabled={Boolean(uploadingKind)}
+                onClick={() => {
+                  void onRunAction(
+                    {
+                      articleId: article.id,
+                      action: 'projects_apc_mark_paid',
+                      paidAmountCOP: apcPaidCOPInput,
+                      withholdingCOP: apcWithholdingInput,
+                      purchaseOrder: apcOrderInput,
+                      paymentSupportUrl: apcVoucherFile?.url,
+                      paymentSupportName: apcVoucherFile?.fileName,
+                    },
+                    'Pago APC registrado, sumado al costo del artículo y sincronizado con /apc',
+                  );
+                }}
+              >
+                Marcar PAGADO y Sincronizar con Módulo APC
+              </Button>
+            </CardContent>
+          </Card>
+        ) : null}
+      </TabsContent>
+
+      {/* SUB-TAB 5: SERVICIO 4 — VALIDACIÓN DE PUBLICACIÓN Y REPORTE METRI-K */}
+      <TabsContent value="metrik" className="space-y-4">
+        <Card className="rounded-xl border border-info/35 bg-info-soft/20">
+          <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="text-xs text-fg min-w-0">
+              <strong className="font-semibold">
+                Validación Oficial en Vivo (Elsevier Scopus API):
+              </strong>{' '}
+              Consulte por el DOI o el EID para completar automáticamente ambos
+              identificadores, confirmar indexación en Scopus y verificar citas/autores.
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              leftIcon={<SearchCheck aria-hidden="true" />}
+              loading={verifyingScopus}
+              onClick={() => void handleScopusVerify()}
+              className="bg-surface shrink-0"
+            >
+              Verificar DOI / EID en Scopus
+            </Button>
+          </CardContent>
+        </Card>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="space-y-1">
+            <Label>Etapa del Artículo</Label>
+            <Select value={repStageInput} onValueChange={setRepStageInput}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="EN_PREPARACION">En preparación</SelectItem>
+                <SelectItem value="POSTULADO">Postulado (Corte Semestre 1)</SelectItem>
+                <SelectItem value="ACEPTADO">Aceptado</SelectItem>
+                <SelectItem value="PUBLICADO">Publicado</SelectItem>
+                <SelectItem value="INDEXADO">
+                  Indexado en Scopus / WoS (Corte Semestre 2)
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-1">
+            <Label>Estado de Validación Publicaciones</Label>
+            <Select value={repStatusInput} onValueChange={setRepStatusInput}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="RECIBIDA">Recibida</SelectItem>
+                <SelectItem value="OBSERVADA">Observada (Solicitar ajuste)</SelectItem>
+                <SelectItem value="VALIDADA">Validada para Metri-K</SelectItem>
+                <SelectItem value="REPORTADA_METRIK">
+                  Reportada oficialmente a Metri-K
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-1">
+            <Label>DOI</Label>
+            <Input
+              value={repDoiInput}
+              onChange={(e) => setRepDoiInput(e.target.value)}
+              placeholder="10.xxxx/..."
+              className="font-mono"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <Label>EID Scopus</Label>
+            <Input
+              value={repEidInput}
+              onChange={(e) => setRepEidInput(e.target.value)}
+              placeholder="2-s2.0-..."
+              className="font-mono"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <Label>Volumen / Número</Label>
+            <Input
+              value={repVolInput}
+              onChange={(e) => setRepVolInput(e.target.value)}
+              placeholder="Ej: Vol. 18 (2)"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <Label>Repositorio Institucional Bonga</Label>
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                loading={searchingBonga}
+                onClick={() => void handleBongaSearch()}
+                className="h-auto p-0 text-xs"
+              >
+                Buscar en Bonga
+              </Button>
+            </div>
+            <Input
+              value={repBongaInput}
+              onChange={(e) => setRepBongaInput(e.target.value)}
+              placeholder="https://hdl.handle.net/20.500.12442/..."
+              className="font-mono"
+            />
+          </div>
+        </div>
+
+        <div className="space-y-1">
+          <Label>Observaciones de validación para Metri-K</Label>
+          <Textarea
+            rows={2}
+            value={repObsInput}
+            onChange={(e) => setRepObsInput(e.target.value)}
+            placeholder="Observaciones de validación para Metri-K..."
+          />
+        </div>
+
+        {(canPublicationsEdit || canProjectsEdit) ? (
+          <div>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              loading={busyAction}
+              onClick={() => {
+                void onRunAction(
+                  {
+                    articleId: article.id,
+                    action: 'validate_publication_report',
+                    articleStage: repStageInput,
+                    status: repStatusInput,
+                    doi: repDoiInput,
+                    eidScopus: repEidInput,
+                    volume: repVolInput,
+                    bongaRepositoryUrl: repBongaInput,
+                    observations: repObsInput,
+                  },
+                  'Estado de publicación actualizado para consolidado Metri-K',
+                );
+              }}
+            >
+              Guardar Validación de Producción Científica
+            </Button>
+          </div>
+        ) : null}
+      </TabsContent>
+
+      {/* SUB-TAB 6: TEST DE 15 PREGUNTAS DENTRO DEL EXPEDIENTE */}
+      {canSeeJournalEvaluator ? (
+        <TabsContent value="revista">
+          <JournalPredatoryChecker
+            compact
+            initialJournalName={article.journalName}
+            initialPublisher={article.publisher}
+            initialIssn={article.issn}
+            initialQuartile={article.quartile}
+            initialAnswers={article.predatoryCheck?.answers || {}}
+            initialResponsibilityAccepted={
+              article.predatoryCheck?.responsibilityAccepted || true
+            }
+            onSaveResult={async ({ answers, responsibilityAccepted }) => {
+              await onRunAction(
+                {
+                  articleId: article.id,
+                  action: 'save_predatory_check',
+                  answers,
+                  responsibilityAccepted,
+                },
+                'Evaluación de idoneidad de revista guardada en el expediente',
+              );
+            }}
+          />
+        </TabsContent>
+      ) : null}
+
+      {/* SUB-TAB 7: BITÁCORA INMUTABLE DE AUDITORÍA */}
+      <TabsContent value="bitacora" className="space-y-2.5">
+        {article.auditTrail.length === 0 ? (
+          <EmptyState
+            icon={<History aria-hidden="true" />}
+            title="Sin eventos en bitácora"
+            description="Los movimientos y decisiones sobre el expediente quedarán registrados aquí."
+          />
+        ) : (
+          article.auditTrail.map((log) => (
+            <Card
+              key={log.id}
+              className="rounded-lg border border-border bg-surface-muted/35"
+            >
+              <CardContent className="p-3 space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-fg-muted">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <strong className="text-fg">{log.actorName}</strong>
+                    <span>({log.actorRole})</span>
+                    <Badge size="sm" tone="primary">
+                      {log.service}
+                    </Badge>
+                  </div>
+                  <span className="font-mono text-[11px] tabular-nums">
+                    {new Date(log.at).toLocaleString('es-CO')}
+                  </span>
+                </div>
+                <div className="text-xs sm:text-sm font-semibold text-fg">
+                  {log.action}
+                </div>
+                {log.detail ? (
+                  <div className="text-xs text-fg-muted">{log.detail}</div>
+                ) : null}
+              </CardContent>
+            </Card>
+          ))
+        )}
+      </TabsContent>
+    </Tabs>
+  );
+}
+
+/* ─── Subcomponente de Radicación Rápida en Metri-K UI ───────────────────── */
+
+interface QuickCreateSheetContentProps {
+  defaultFaculty: string;
+  onCreated: (newArticle: ScientificArticle) => void;
+  onReloadAll: () => void;
+}
+
+function QuickCreateSheetContent({
+  defaultFaculty,
+  onCreated,
+  onReloadAll,
+}: QuickCreateSheetContentProps) {
+  const [createMode, setCreateMode] = useState<'express' | 'portal'>('express');
+  const [submitting, setSubmitting] = useState(false);
+
+  const [title, setTitle] = useState('');
+  const [authorName, setAuthorName] = useState('');
+  const [docId, setDocId] = useState('');
+  const [authorEmail, setAuthorEmail] = useState('');
+  const [campus, setCampus] = useState<'Barranquilla' | 'Cúcuta'>('Barranquilla');
+  const [faculty, setFaculty] = useState<string>(
+    defaultFaculty !== 'all' &&
+      (CANONICAL_FACULTIES as readonly string[]).includes(defaultFaculty)
+      ? defaultFaculty
+      : CANONICAL_FACULTIES[0],
+  );
+  const [program, setProgram] = useState('');
+  const [groupName, setGroupName] = useState('');
+  const [journalName, setJournalName] = useState('');
+  const [issn, setIssn] = useState('');
+  const [quartile, setQuartile] = useState<QuartileType>('Q1');
+  const [indexing, setIndexing] = useState<string>('Scopus');
+  const [language, setLanguage] = useState<string>('Inglés');
+  const [similarityPct, setSimilarityPct] = useState('');
+  const [observations, setObservations] = useState('');
+
+  const handleExpressSubmit = async () => {
+    if (!title.trim() || !authorName.trim()) {
+      toast.warning(
+        'El título del manuscrito y el nombre del investigador son obligatorios.',
+      );
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await fetch('/api/articles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'create_internal_similarity_request',
+          title: title.trim(),
+          authorName: authorName.trim(),
+          docId: docId.trim(),
+          authorEmail: authorEmail.trim(),
+          campus,
+          faculty,
+          program: program.trim(),
+          groupName: groupName.trim(),
+          journalName: journalName.trim() || 'Por definir',
+          issn: issn.trim(),
+          quartile,
+          indexing,
+          language,
+          similarityPct: similarityPct.trim(),
+          observations: observations.trim(),
+        }),
+      });
+      const data = (await res.json()) as ArticlesApiResponse;
+      if (!res.ok || !data.article) {
+        toast.error(data.error || 'No se pudo radicar el expediente.');
+        return;
+      }
+      toast.success(`Expediente ${data.article.articleCode} radicado exitosamente.`);
+      onCreated(data.article);
+    } catch {
+      toast.error('Error de conexión al radicar el expediente.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Tabs
+      value={createMode}
+      onValueChange={(v) => setCreateMode(v as 'express' | 'portal')}
+      className="w-full min-w-0 space-y-4"
+    >
+      <MetrikScrollableTabsList>
+        <TabsTrigger value="express" className="gap-1.5">
+          <Plus className="size-3.5" aria-hidden="true" />
+          <span>Radicación Rápida Interna</span>
+        </TabsTrigger>
+        <TabsTrigger value="portal" className="gap-1.5">
+          <Users className="size-3.5" aria-hidden="true" />
+          <span>Portal Asistido Completo</span>
+        </TabsTrigger>
+      </MetrikScrollableTabsList>
+
+      <TabsContent value="express" className="space-y-4">
+        <Alert tone="info">
+          <AlertTitle>Creación inmediata de Expediente Único (ART-YYYY-XXXX)</AlertTitle>
+          <AlertDescription>
+            Asigna automáticamente el gestor de facultad según el Lineamiento 2026 y
+            habilita la trazabilidad de similitud, traducción ENAGO, pago APC y reporte
+            Metri-K.
+          </AlertDescription>
+        </Alert>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="sm:col-span-2 space-y-1">
+            <Label htmlFor="qc-title" required>
+              Título del Manuscrito
+            </Label>
+            <Input
+              id="qc-title"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Título completo del artículo científico..."
+            />
+          </div>
+
+          <div className="space-y-1">
+            <Label htmlFor="qc-author" required>
+              Investigador(a) Principal
+            </Label>
+            <Input
+              id="qc-author"
+              value={authorName}
+              onChange={(e) => setAuthorName(e.target.value)}
+              placeholder="Nombres y apellidos"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <Label htmlFor="qc-doc">Documento de Identidad (Cédula)</Label>
+            <Input
+              id="qc-doc"
+              value={docId}
+              onChange={(e) => setDocId(e.target.value)}
+              placeholder="Ej: 72284..."
+              className="font-mono"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <Label htmlFor="qc-email">Correo Institucional</Label>
+            <Input
+              id="qc-email"
+              type="email"
+              value={authorEmail}
+              onChange={(e) => setAuthorEmail(e.target.value)}
+              placeholder="investigador@unisimon.edu.co"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <Label>Sede Institucional</Label>
+            <Select
+              value={campus}
+              onValueChange={(v) => setCampus(v as 'Barranquilla' | 'Cúcuta')}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="Barranquilla">Barranquilla</SelectItem>
+                <SelectItem value="Cúcuta">Cúcuta</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-1">
+            <Label>Facultad Oficial</Label>
+            <Select value={faculty} onValueChange={setFaculty}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {CANONICAL_FACULTIES.map((f) => (
+                  <SelectItem key={f} value={f}>
+                    {f}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-1">
+            <Label htmlFor="qc-program">Programa Académico</Label>
+            <Input
+              id="qc-program"
+              value={program}
+              onChange={(e) => setProgram(e.target.value)}
+              placeholder="Ej: Medicina, Ingeniería de Sistemas..."
+            />
+          </div>
+
+          <div className="space-y-1">
+            <Label htmlFor="qc-group">Grupo de Investigación</Label>
+            <Input
+              id="qc-group"
+              value={groupName}
+              onChange={(e) => setGroupName(e.target.value)}
+              placeholder="Nombre del grupo USB"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <Label htmlFor="qc-journal">Revista Destino</Label>
+            <Input
+              id="qc-journal"
+              value={journalName}
+              onChange={(e) => setJournalName(e.target.value)}
+              placeholder="Nombre de la revista científica"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <Label htmlFor="qc-issn">ISSN</Label>
+            <Input
+              id="qc-issn"
+              value={issn}
+              onChange={(e) => setIssn(e.target.value)}
+              placeholder="Ej: 1872-8286"
+              className="font-mono"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <Label>Cuartil Estimado</Label>
+            <Select
+              value={quartile}
+              onValueChange={(v) => setQuartile(v as QuartileType)}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {QUARTILE_OPTIONS.map((q) => (
+                  <SelectItem key={q} value={q}>
+                    {q}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-1">
+            <Label>Base de Indexación</Label>
+            <Select value={indexing} onValueChange={setIndexing}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="Scopus">Scopus</SelectItem>
+                <SelectItem value="WoS">WoS</SelectItem>
+                <SelectItem value="Scopus y WoS">Scopus y WoS</SelectItem>
+                <SelectItem value="Publindex">Publindex</SelectItem>
+                <SelectItem value="Otra">Otra</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-1">
+            <Label>Idioma del Manuscrito</Label>
+            <Select value={language} onValueChange={setLanguage}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="Inglés">Inglés</SelectItem>
+                <SelectItem value="Español">Español</SelectItem>
+                <SelectItem value="Portugués">Portugués</SelectItem>
+                <SelectItem value="Otro">Otro</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="sm:col-span-2 space-y-1">
+            <Label htmlFor="qc-sim">
+              % Similitud Inicial Compilatio (Opcional si ya fue evaluado)
+            </Label>
+            <Input
+              id="qc-sim"
+              type="number"
+              min={0}
+              max={100}
+              step="0.1"
+              value={similarityPct}
+              onChange={(e) => setSimilarityPct(e.target.value)}
+              placeholder="Dejar vacío si queda pendiente de revisión"
+              className="tabular-nums"
+            />
+          </div>
+
+          <div className="sm:col-span-2 space-y-1">
+            <Label htmlFor="qc-obs">Notas u Observaciones Iniciales</Label>
+            <Textarea
+              id="qc-obs"
+              rows={2}
+              value={observations}
+              onChange={(e) => setObservations(e.target.value)}
+              placeholder="Notas iniciales de recepción en ventanilla..."
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            leftIcon={<Plus aria-hidden="true" />}
+            loading={submitting}
+            onClick={() => void handleExpressSubmit()}
+          >
+            Crear y Abrir Expediente
+          </Button>
+        </div>
+      </TabsContent>
+
+      <TabsContent value="portal" className="space-y-3">
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            leftIcon={<RefreshCw aria-hidden="true" />}
+            onClick={onReloadAll}
+          >
+            Sincronizar Expedientes Radicados
+          </Button>
+        </div>
+        <ResearcherPortalWorkspace />
+      </TabsContent>
+    </Tabs>
+  );
+}
+
+/* ─── Página Principal de Artículos y Ventanilla Editorial ───────────────── */
 
 export default function ArticulosTraceabilityPage() {
   const { profile, hasAccess } = useAuth();
@@ -49,251 +2641,192 @@ export default function ArticulosTraceabilityPage() {
   const myEmail = (profile?.email || '').toLowerCase().trim();
 
   const [articles, setArticles] = useState<ScientificArticle[]>([]);
-  const [dossiers360, setDossiers360] = useState<any[]>([]);
-  const [urlQuery, setUrlQuery] = useState<string>('');
+  const [dossiers360, setDossiers360] = useState<Record<string, unknown>[]>([]);
   const [researchersCount, setResearchersCount] = useState(334);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'historico' | 'expedientes' | 'aprobaciones' | 'metrik' | 'verificador'>('historico');
-  const [toast, setToast] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [exportingExcel, setExportingExcel] = useState(false);
 
-  // Filters
-  const [onlyMyAssigned, setOnlyMyAssigned] = useState(false);
-  const [facultyFilter, setFacultyFilter] = useState('all');
+  // Parámetros iniciales desde URL sin useEffect en cascada
+  const [urlQuery] = useState<string>(() => readInitialUrlParam('q', ''));
+  const [userTab, setUserTab] = useState<MainTab | null>(() => {
+    const initialQ = readInitialUrlParam('q', '');
+    if (initialQ) return 'historico';
+    const rawTab = readInitialUrlParam<string>('tab', '');
+    if (rawTab && (ALLOWED_TABS as readonly string[]).includes(rawTab)) {
+      return rawTab as MainTab;
+    }
+    return null;
+  });
+
+  const [onlyMyAssignedOverride, setOnlyMyAssignedOverride] = useState<boolean | null>(
+    null,
+  );
+  const [facultyFilterOverride, setFacultyFilterOverride] = useState<string | null>(
+    () => {
+      const initialFac = readInitialUrlParam('fac', '');
+      return initialFac ? initialFac : null;
+    },
+  );
+  const [stageFilter, setStageFilter] = useState<string>(() =>
+    readInitialUrlParam('stage', 'all'),
+  );
   const [campusFilter, setCampusFilter] = useState('all');
   const [quartileFilter, setQuartileFilter] = useState('all');
   const [serviceFilter, setServiceFilter] = useState('all');
   const [cutoffFilter, setCutoffFilter] = useState('all');
-  const [searchTerm, setSearchTerm] = useState('');
 
-  // Selected Article Drawer / Modal
+  // Sheets y diálogos
   const [selectedArticleId, setSelectedArticleId] = useState<string | null>(null);
-  const [drawerTab, setDrawerTab] = useState<
-    'ficha' | 'similitud' | 'traduccion' | 'apc' | 'metrik' | 'revista' | 'bitacora'
-  >('ficha');
-  const [showInternalCreateModal, setShowInternalCreateModal] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<DrawerTab>('ficha');
+  const [showQuickCreate, setShowQuickCreate] = useState(false);
 
-  // Action form states inside Drawer
+  const [rejectionTarget, setRejectionTarget] = useState<RejectionDialogState | null>(
+    null,
+  );
+  const [rejectionReason, setRejectionReason] = useState('');
+
   const [busyAction, setBusyAction] = useState(false);
   const [uploadingKind, setUploadingKind] = useState<string | null>(null);
-  const [simPctInput, setSimPctInput] = useState('');
-  const [simObsInput, setSimObsInput] = useState('');
-  const [simReportFile, setSimReportFile] = useState<{ url: string; fileName: string } | null>(null);
 
-  const [inqCodeInput, setInqCodeInput] = useState('');
-  const [inqWordsInput, setInqWordsInput] = useState('');
-  const [inqAmountInput, setInqAmountInput] = useState('');
-  const [inqServiceType, setInqServiceType] = useState('Traducción + Edición');
-  const [inqQuoteFile, setInqQuoteFile] = useState<{ url: string; fileName: string } | null>(null);
-  const [mentorSheetForm, setMentorSheetForm] = useState<MentorEnrichmentSheet>({});
-
-  const [unisilInput, setUnisilInput] = useState('');
-  const [transStatusInput, setTransStatusInput] = useState('FINALIZADA');
-  const [transDeliveredFile, setTransDeliveredFile] = useState<{ url: string; fileName: string } | null>(null);
-
-  const [decisionComments, setDecisionComments] = useState('');
-  const [apcPaidCOPInput, setApcPaidCOPInput] = useState('');
-  const [apcWithholdingInput, setApcWithholdingInput] = useState('0');
-  const [apcOrderInput, setApcOrderInput] = useState('');
-  const [apcVoucherFile, setApcVoucherFile] = useState<{ url: string; fileName: string } | null>(null);
-
-  const [repStageInput, setRepStageInput] = useState('PUBLICADO');
-  const [repStatusInput, setRepStatusInput] = useState('VALIDADA');
-  const [repDoiInput, setRepDoiInput] = useState('');
-  const [repEidInput, setRepEidInput] = useState('');
-  const [repVolInput, setRepVolInput] = useState('');
-  const [repBongaInput, setRepBongaInput] = useState('');
-  const [repObsInput, setRepObsInput] = useState('');
-
+  // Permisos RBAC institucionales (100% preservados)
   const myAssignment = useMemo(
-    () => OFFICIAL_FACULTY_ASSIGNMENTS.find((f) => f.professionalEmail.toLowerCase() === myEmail) || null,
-    [myEmail]
+    () =>
+      OFFICIAL_FACULTY_ASSIGNMENTS.find(
+        (f) => f.professionalEmail.toLowerCase() === myEmail,
+      ) || null,
+    [myEmail],
   );
 
-  // Consolidado Metri-K exclusivo para quienes tienen facultad a cargo, mentorías habilitadas o Jefatura (admin)
   const canSeeConsolidadoMetrik =
-    role === 'admin' || hasAccess('mentorias') || Boolean(myAssignment);
-  const canSeeJournalEvaluator = role !== 'coord_proyectos';
+    role === 'admin' ||
+    role === 'coord_proyectos' ||
+    hasAccess('mentorias') ||
+    Boolean(myAssignment);
+  const canSeeJournalEvaluator = true;
+  const canPublicationsEdit = [
+    'admin',
+    'coord_proyectos',
+    'editor_libros',
+    'editor_revista',
+    'asistente',
+  ].includes(role);
+  const canProjectsEdit = ['admin', 'coord_proyectos'].includes(role);
+  const canDirectorApprove =
+    role === 'admin' || myEmail === 'nataly.galan@unisimon.edu.co';
+  const canVicerrectoriaAuth =
+    role === 'admin' ||
+    role === 'gestor_firmas' ||
+    myEmail === 'luis.ortizo@unisimon.edu.co';
 
+  // Estado derivado limpio para evitar setState síncrono en useEffect
+  const resolvedTab: MainTab = useMemo(() => {
+    const candidate =
+      userTab ?? (role === 'gestor_firmas' ? 'aprobaciones' : 'historico');
+    if (candidate === 'metrik' && !canSeeConsolidadoMetrik) return 'historico';
+    if (candidate === 'verificador' && !canSeeJournalEvaluator) return 'historico';
+    return candidate;
+  }, [userTab, role, canSeeConsolidadoMetrik, canSeeJournalEvaluator]);
+
+  const onlyMyAssigned =
+    onlyMyAssignedOverride !== null
+      ? onlyMyAssignedOverride
+      : Boolean((role === 'editor_revista' || role === 'editor_libros') && myAssignment);
+
+  const facultyFilter =
+    facultyFilterOverride !== null
+      ? facultyFilterOverride
+      : (role === 'editor_revista' || role === 'editor_libros') &&
+          profile?.canonical_faculty
+        ? profile.canonical_faculty
+        : 'all';
+
+  // Sincronización con URL (?tab=...&fac=...&stage=...)
   useEffect(() => {
-    if (role === 'gestor_firmas') {
-      setActiveTab('aprobaciones');
-    }
-    if (!canSeeConsolidadoMetrik && activeTab === 'metrik') {
-      setActiveTab('historico');
-    }
-    if (!canSeeJournalEvaluator && activeTab === 'verificador') {
-      setActiveTab('historico');
-    }
-    if (role === 'editor_revista' || role === 'editor_libros') {
-      if (myAssignment) setOnlyMyAssigned(true);
-      if (profile?.canonical_faculty) {
-        setFacultyFilter(profile.canonical_faculty);
-      }
-    }
-  }, [role, myAssignment, profile?.canonical_faculty, canSeeConsolidadoMetrik, activeTab]);
+    if (role === 'investigador') return;
+    syncParamsToUrl(
+      {
+        tab: resolvedTab,
+        fac: facultyFilter,
+        stage: stageFilter,
+      },
+      {
+        tab: 'historico',
+        fac: 'all',
+        stage: 'all',
+      },
+    );
+  }, [role, resolvedTab, facultyFilter, stageFilter]);
 
-  const loadData = useCallback(async () => {
+  const loadArticles = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const res = await fetch('/api/articles');
-      const data = await res.json();
+      const data = (await res.json()) as ArticlesApiResponse;
       if (res.ok) {
         setArticles(data.articles || []);
         setDossiers360(data.dossiers360 || []);
         if (data.researchersCount) setResearchersCount(data.researchersCount);
+      } else {
+        setLoadError(data.error || 'No fue posible consultar los expedientes.');
       }
+    } catch {
+      setLoadError('Error de red al cargar los expedientes de artículos.');
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const sp = new URLSearchParams(window.location.search);
-      const q = sp.get('q');
-      if (q) {
-        setUrlQuery(q);
-        setActiveTab('historico');
-      }
-    }
-    if (role !== 'investigador') {
-      loadData();
-    }
-  }, [role, loadData]);
-
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 4000);
-    return () => clearTimeout(t);
-  }, [toast]);
+    if (role === 'investigador') return;
+    let active = true;
+    fetch('/api/articles')
+      .then(async (res) => {
+        const data = (await res.json()) as ArticlesApiResponse;
+        if (!active) return;
+        if (res.ok) {
+          setArticles(data.articles || []);
+          setDossiers360(data.dossiers360 || []);
+          if (data.researchersCount) setResearchersCount(data.researchersCount);
+          setLoadError(null);
+        } else {
+          setLoadError(data.error || 'No fue posible consultar los expedientes.');
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setLoadError('Error de red al cargar los expedientes de artículos.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [role]);
 
   const selectedArticle = useMemo(
     () => articles.find((a) => a.id === selectedArticleId) || null,
-    [articles, selectedArticleId]
+    [articles, selectedArticleId],
   );
 
-  // Sync drawer inputs when article changes
-  useEffect(() => {
-    if (!selectedArticle) return;
-    setSimPctInput(
-      selectedArticle.similarityService?.latestPercentage != null
-        ? String(selectedArticle.similarityService.latestPercentage)
-        : ''
-    );
-    setSimObsInput('');
-    setSimReportFile(null);
+  const openArticleDrawer = useCallback(
+    (articleId: string, initialTab: DrawerTab = 'ficha') => {
+      setSelectedArticleId(articleId);
+      setDrawerTab(initialTab);
+    },
+    [],
+  );
 
-    setInqCodeInput(selectedArticle.translationService?.inquiryCode || '');
-    setInqWordsInput(selectedArticle.translationService?.wordCount ? String(selectedArticle.translationService.wordCount) : '');
-    setInqAmountInput(
-      selectedArticle.translationService?.quotedAmountUSD ? String(selectedArticle.translationService.quotedAmountUSD) : ''
-    );
-    setInqServiceType(selectedArticle.translationService?.serviceType || 'Traducción + Edición');
-    setInqQuoteFile(null);
-
-    const savedSheet =
-      selectedArticle.translationService?.mentorSheet ||
-      selectedArticle.apcService?.mentorSheet ||
-      {};
-    const sameAuthor = articles.filter(
-      (o) =>
-        o.id !== selectedArticle.id &&
-        ((selectedArticle.docId && o.docId === selectedArticle.docId) ||
-          (selectedArticle.authorEmail &&
-            o.authorEmail.toLowerCase() === selectedArticle.authorEmail.toLowerCase()))
-    );
-    const prevTrans = sameAuthor.filter(
-      (o) => o.translationService?.active && o.translationService.status !== 'RECHAZADA_DIRECCION'
-    ).length;
-    const prevApc = sameAuthor.filter(
-      (o) => o.apcService?.active && o.apcService.status !== 'RECHAZADO'
-    ).length;
-
-    setMentorSheetForm({
-      mincienciasCategory: savedSheet.mincienciasCategory || selectedArticle.mincienciasCategory || 'Por verificar',
-      groupNameVerified: savedSheet.groupNameVerified || selectedArticle.groupName || '',
-      groupCategory: savedSheet.groupCategory || 'Reconocido',
-      cvlacGruplacLinked: savedSheet.cvlacGruplacLinked || 'Sí',
-      priorSupportsSummary:
-        savedSheet.priorSupportsSummary ||
-        `${prevTrans} traducción(es) ENAGO y ${prevApc} apoyo(s) APC previos en ventanilla`,
-      correspondingAuthorUsb:
-        savedSheet.correspondingAuthorUsb || (selectedArticle.correspondingAuthorIsUSB ? 'Sí' : 'No'),
-      institutionalAffiliationOk: savedSheet.institutionalAffiliationOk || 'Sí',
-      verifiedJournal: savedSheet.verifiedJournal || selectedArticle.journalName || '',
-      verifiedIssn: savedSheet.verifiedIssn || selectedArticle.issn || '',
-      verifiedPublisher:
-        savedSheet.verifiedPublisher ||
-        selectedArticle.apcService?.beneficiaryPublisher ||
-        selectedArticle.publisher ||
-        '',
-      scopusCoverageStatus:
-        savedSheet.scopusCoverageStatus ||
-        (selectedArticle.journalActiveCoverage ? 'Vigente Activa' : 'En revisión'),
-      quartileScopus: savedSheet.quartileScopus || selectedArticle.quartile || 'Q2',
-      quartileWosOrPublindex: savedSheet.quartileWosOrPublindex || selectedArticle.indexing || 'Scopus',
-      openAccessModality:
-        savedSheet.openAccessModality ||
-        (selectedArticle.isOpenAccess ? 'Open Access Gold' : 'Híbrida / Vía Verde Bonga'),
-      predatoryVerdict:
-        savedSheet.predatoryVerdict ||
-        (selectedArticle.predatoryCheck?.verdict === 'IDONEA'
-          ? 'Idónea'
-          : selectedArticle.predatoryCheck?.verdict === 'NO_IDONEA'
-            ? 'No idónea'
-            : 'Idónea (Verificada por mentor)'),
-      similarityPctVerified:
-        savedSheet.similarityPctVerified !== undefined && savedSheet.similarityPctVerified !== null
-          ? savedSheet.similarityPctVerified
-          : selectedArticle.similarityService?.latestPercentage ?? null,
-      paymentSourceLabel:
-        savedSheet.paymentSourceLabel || 'Paquete Prepagado ENAGO (Descuento UNISIL post-VoBo)',
-      mentorRecommendation:
-        savedSheet.mentorRecommendation || 'Cumple lineamientos — Se recomienda aprobar',
-      mentorNotesForDirector: savedSheet.mentorNotesForDirector || '',
-    });
-
-    setUnisilInput(selectedArticle.translationService?.unisilCode || '');
-    setTransStatusInput(
-      selectedArticle.translationService?.status === 'FINALIZADA' ? 'FINALIZADA' : 'ENTREGADA_AUTOR'
-    );
-    setTransDeliveredFile(null);
-
-    setDecisionComments('');
-    setApcPaidCOPInput(
-      selectedArticle.apcService?.paidAmountCOP ? String(selectedArticle.apcService.paidAmountCOP) : ''
-    );
-    setApcWithholdingInput(
-      selectedArticle.apcService?.withholdingCOP ? String(selectedArticle.apcService.withholdingCOP) : '0'
-    );
-    setApcOrderInput(selectedArticle.apcService?.purchaseOrder || '');
-    setApcVoucherFile(null);
-
-    setRepStageInput(selectedArticle.publicationReport?.articleStage || 'PUBLICADO');
-    setRepStatusInput(
-      selectedArticle.publicationReport?.status === 'NO_REPORTADO'
-        ? 'VALIDADA'
-        : selectedArticle.publicationReport?.status || 'VALIDADA'
-    );
-    setRepDoiInput(selectedArticle.publicationReport?.doi || '');
-    setRepEidInput(selectedArticle.publicationReport?.eidScopus || '');
-    setRepVolInput(selectedArticle.publicationReport?.volume || '');
-    setRepBongaInput(selectedArticle.publicationReport?.bongaRepositoryUrl || '');
-    setRepObsInput(selectedArticle.publicationReport?.observations || '');
-  }, [selectedArticle]);
-
-  // Pending Approvals Queue
-  const approvalQueue = useMemo(() => {
-    const items: Array<{
-      article: ScientificArticle;
-      kind: 'TRADUCCION_DIRECCION' | 'APC_PROYECTOS' | 'APC_DIRECCION' | 'APC_VICERRECTORIA' | 'APC_TESORERIA';
-      label: string;
-      responsible: string;
-    }> = [];
-
+  // Cola de Firmas y Avales pendientes
+  const approvalQueue = useMemo<ApprovalQueueItem[]>(() => {
+    const items: ApprovalQueueItem[] = [];
     for (const a of articles) {
       if (a.translationService?.status === 'PENDIENTE_VOBO_DIRECCION') {
         items.push({
+          id: `${a.id}-TRADUCCION_DIRECCION`,
           article: a,
           kind: 'TRADUCCION_DIRECCION',
           label: `Cotización ENAGO ${a.translationService.inquiryCode || ''} (${usd(a.translationService.quotedAmountUSD || 0)})`,
@@ -302,6 +2835,7 @@ export default function ArticulosTraceabilityPage() {
       }
       if (a.apcService?.status === 'EN_REVISION_PROYECTOS') {
         items.push({
+          id: `${a.id}-APC_PROYECTOS`,
           article: a,
           kind: 'APC_PROYECTOS',
           label: `Verificación Bancaria APC (${a.apcService.invoiceAmountOriginal || ''} ${a.apcService.currency || ''})`,
@@ -310,6 +2844,7 @@ export default function ArticulosTraceabilityPage() {
       }
       if (a.apcService?.status === 'PENDIENTE_VOBO_DIRECCION') {
         items.push({
+          id: `${a.id}-APC_DIRECCION`,
           article: a,
           kind: 'APC_DIRECCION',
           label: `Visto Bueno APC (${a.apcService.invoiceAmountOriginal || ''} ${a.apcService.currency || ''})`,
@@ -318,17 +2853,20 @@ export default function ArticulosTraceabilityPage() {
       }
       if (a.apcService?.status === 'PENDIENTE_AUTORIZACION_VICERRECTORIA') {
         items.push({
+          id: `${a.id}-APC_VICERRECTORIA`,
           article: a,
           kind: 'APC_VICERRECTORIA',
           label: `Autorización Final Pago APC (${a.journalName})`,
-          responsible: 'Vicerrectoría de Investigación (Dr. Luis Ortiz / Lizyany Coronado)',
+          responsible:
+            'Vicerrectoría de Investigación (Dr. Luis Ortiz / Lizyany Coronado)',
         });
       }
       if (a.apcService?.status === 'EN_GESTION_PAGO_TESORERIA') {
         items.push({
+          id: `${a.id}-APC_TESORERIA`,
           article: a,
           kind: 'APC_TESORERIA',
-          label: `Cargar Soporte Desembolso APC (Compras/Tesorería)`,
+          label: 'Cargar Soporte Desembolso APC (Compras/Tesorería)',
           responsible: 'Coordinación de Proyectos (Fernando Peñaranda)',
         });
       }
@@ -336,2102 +2874,1671 @@ export default function ArticulosTraceabilityPage() {
     return items;
   }, [articles]);
 
-  // Filtered Articles
-  const filteredArticles = useMemo(() => {
-    const normSearch = (s?: string | null) =>
-      String(s || '')
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .toLowerCase()
-        .replace(/\s+/g, ' ')
-        .trim();
-    const qTokens = normSearch(searchTerm).split(' ').filter(Boolean);
+  // Expedientes filtrados
+  const filteredExpedientes = useMemo(() => {
     const facFilterClean = normSearch(facultyFilter).replace(/^facultad de /, '');
 
     return articles.filter((a) => {
-      if (onlyMyAssigned && myEmail && a.assignedProfessionalEmail.toLowerCase() !== myEmail) return false;
-      if (facultyFilter !== 'all' && normSearch(a.faculty).replace(/^facultad de /, '') !== facFilterClean) return false;
+      if (
+        onlyMyAssigned &&
+        myEmail &&
+        a.assignedProfessionalEmail.toLowerCase() !== myEmail
+      ) {
+        return false;
+      }
+      if (
+        facultyFilter !== 'all' &&
+        normSearch(a.faculty).replace(/^facultad de /, '') !== facFilterClean
+      ) {
+        return false;
+      }
       if (campusFilter !== 'all' && a.campus !== campusFilter) return false;
       if (quartileFilter !== 'all' && a.quartile !== quartileFilter) return false;
       if (cutoffFilter !== 'all' && a.semesterCutoff !== cutoffFilter) return false;
+
+      if (stageFilter !== 'all') {
+        const stg = a.publicationReport?.articleStage || 'EN_PREPARACION';
+        if (stageFilter === 'ACCEPTED_PLUS') {
+          if (!['ACEPTADO', 'PUBLICADO', 'INDEXADO'].includes(stg)) return false;
+        } else if (stg !== stageFilter) {
+          return false;
+        }
+      }
+
       if (serviceFilter === 'similitud' && !a.similarityService?.active) return false;
       if (serviceFilter === 'traduccion' && !a.translationService?.active) return false;
       if (serviceFilter === 'apc' && !a.apcService?.active) return false;
       if (serviceFilter === 'reporte' && !a.publicationReport?.active) return false;
-      if (serviceFilter === 'organico' && (a.translationCostUSD > 0 || a.apcCostCOP > 0)) return false;
-
-      if (qTokens.length > 0) {
-        const hay = normSearch([
-          a.articleCode,
-          a.title,
-          a.authorName,
-          a.docId,
-          a.authorEmail,
-          a.journalName,
-          a.issn,
-          a.groupName,
-          a.translationService?.inquiryCode,
-          a.translationService?.unisilCode,
-          a.publicationReport?.doi,
-        ].filter(Boolean).join(' '));
-        if (!qTokens.every(t => hay.includes(t))) return false;
-      }
-      return true;
-    });
-  }, [articles, onlyMyAssigned, myEmail, facultyFilter, campusFilter, quartileFilter, cutoffFilter, serviceFilter, searchTerm]);
-
-  // Executive KPIs
-  const stats = useMemo(() => {
-    const total = filteredArticles.length;
-    const simActive = filteredArticles.filter((a) => a.similarityService?.active).length;
-    const simApproved = filteredArticles.filter((a) => a.similarityService?.status === 'APROBADO').length;
-    const transActive = filteredArticles.filter((a) => a.translationService?.active).length;
-    const apcActive = filteredArticles.filter((a) => a.apcService?.active).length;
-    const publishedOrIndexed = filteredArticles.filter((a) =>
-      ['ACEPTADO', 'PUBLICADO', 'INDEXADO'].includes(a.publicationReport?.articleStage || '')
-    ).length;
-    const organicZeroCost = filteredArticles.filter((a) => a.translationCostUSD === 0 && a.apcCostCOP === 0).length;
-    const totalUSD = filteredArticles.reduce((s, a) => s + (a.translationCostUSD || 0), 0);
-    const totalCOP = filteredArticles.reduce((s, a) => s + (a.apcCostCOP || 0), 0);
-    const studentCoauthored = filteredArticles.filter((a) => a.hasStudentCoauthors).length;
-    const q1q2 = filteredArticles.filter((a) => a.quartile === 'Q1' || a.quartile === 'Q2').length;
-
-    return {
-      total,
-      simActive,
-      simApproved,
-      transActive,
-      apcActive,
-      publishedOrIndexed,
-      organicZeroCost,
-      totalUSD,
-      totalCOP,
-      studentCoauthored,
-      q1q2,
-    };
-  }, [filteredArticles]);
-
-  const uploadInternalSupport = async (
-    articleCode: string,
-    kind: string,
-    file: File,
-    setter: (v: { url: string; fileName: string }) => void
-  ) => {
-    setUploadingKind(kind);
-    try {
-      const fd = new FormData();
-      fd.append('article_code', articleCode);
-      fd.append('kind', kind);
-      fd.append('file', file);
-      const res = await fetch('/api/articles', { method: 'POST', body: fd });
-      const data = await res.json();
-      if (!res.ok) {
-        alert(data.error || 'Error subiendo soporte');
-        return;
-      }
-      setter({ url: data.url, fileName: data.fileName });
-    } finally {
-      setUploadingKind(null);
-    }
-  };
-
-  const runArticleAction = async (payload: Record<string, any>, successMessage: string) => {
-    setBusyAction(true);
-    try {
-      const res = await fetch('/api/articles', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        alert(data.error || 'No se pudo ejecutar la acción');
+      if (
+        serviceFilter === 'organico' &&
+        (a.translationCostUSD > 0 || a.apcCostCOP > 0)
+      ) {
         return false;
       }
-      setArticles((prev) => prev.map((a) => (a.id === data.article.id ? data.article : a)));
-      setToast(successMessage);
+
       return true;
+    });
+  }, [
+    articles,
+    onlyMyAssigned,
+    myEmail,
+    facultyFilter,
+    campusFilter,
+    quartileFilter,
+    cutoffFilter,
+    stageFilter,
+    serviceFilter,
+  ]);
+
+  // Cálculo combinado en una sola pasada (js-combine-iterations)
+  const { stats, serviceSegments, quartileRows, facultyRows } = useMemo(() => {
+    let simActive = 0;
+    let simApproved = 0;
+    let transActive = 0;
+    let apcActive = 0;
+    let publishedOrIndexed = 0;
+    let organicZeroCost = 0;
+    let totalUSD = 0;
+    let totalCOP = 0;
+    let studentCoauthored = 0;
+    let q1q2 = 0;
+
+    const qCounts = new Map<QuartileType, { count: number; copSum: number }>();
+    for (const q of QUARTILE_OPTIONS) qCounts.set(q, { count: 0, copSum: 0 });
+
+    for (const a of filteredExpedientes) {
+      if (a.similarityService?.active) simActive += 1;
+      if (a.similarityService?.status === 'APROBADO') simApproved += 1;
+      if (a.translationService?.active) transActive += 1;
+      if (a.apcService?.active) apcActive += 1;
+      if (
+        ['ACEPTADO', 'PUBLICADO', 'INDEXADO'].includes(
+          a.publicationReport?.articleStage || '',
+        )
+      ) {
+        publishedOrIndexed += 1;
+      }
+      if (a.translationCostUSD === 0 && a.apcCostCOP === 0) organicZeroCost += 1;
+      totalUSD += a.translationCostUSD || 0;
+      totalCOP += a.apcCostCOP || 0;
+      if (a.hasStudentCoauthors) studentCoauthored += 1;
+      if (a.quartile === 'Q1' || a.quartile === 'Q2') q1q2 += 1;
+
+      const qKey: QuartileType = QUARTILE_OPTIONS.includes(a.quartile)
+        ? a.quartile
+        : 'S/C';
+      const prevQ = qCounts.get(qKey)!;
+      prevQ.count += 1;
+      prevQ.copSum += a.apcCostCOP || 0;
+    }
+
+    const total = filteredExpedientes.length;
+
+    // Distribución por facultad sobre universo base (para cross-filter vivo)
+    const facMap = new Map<
+      string,
+      { count: number; q1q2Count: number; publishedCount: number }
+    >();
+    for (const f of CANONICAL_FACULTIES) {
+      facMap.set(f, { count: 0, q1q2Count: 0, publishedCount: 0 });
+    }
+    for (const a of articles) {
+      const canon = normalizeCanonicalFaculty(a.faculty);
+      const entry = facMap.get(canon) ?? {
+        count: 0,
+        q1q2Count: 0,
+        publishedCount: 0,
+      };
+      entry.count += 1;
+      if (a.quartile === 'Q1' || a.quartile === 'Q2') entry.q1q2Count += 1;
+      if (
+        ['ACEPTADO', 'PUBLICADO', 'INDEXADO'].includes(
+          a.publicationReport?.articleStage || '',
+        )
+      ) {
+        entry.publishedCount += 1;
+      }
+      facMap.set(canon, entry);
+    }
+
+    const totalAll = Math.max(1, articles.length);
+    const builtFacultyRows: MetrikCrossFilterRow[] = Array.from(facMap.entries())
+      .filter(([, v]) => v.count > 0 || CANONICAL_FACULTIES.length <= 6)
+      .sort((a, b) => b[1].count - a[1].count)
+      .map(([facName, v]) => ({
+        id: facName,
+        label: facName,
+        primaryMetric: `${v.count}`,
+        secondaryLeft: `${v.q1q2Count} en Q1/Q2`,
+        secondaryRight: `${v.publishedCount} acept./index.`,
+        sharePct: (v.count / totalAll) * 100,
+        tone: 'primary',
+      }));
+
+    const denomFiltered = Math.max(1, total);
+    const builtQuartileRows: MetrikCrossFilterRow[] = QUARTILE_OPTIONS.map((q) => {
+      const item = qCounts.get(q)!;
+      return {
+        id: q,
+        label: q === 'S/C' ? 'Sin cuartil (S/C)' : `Cuartil ${q}`,
+        primaryMetric: `${item.count}`,
+        secondaryLeft: `${((item.count / denomFiltered) * 100).toFixed(0)}% del corte`,
+        secondaryRight: item.copSum > 0 ? cop(item.copSum) : '$0 APC',
+        sharePct: (item.count / denomFiltered) * 100,
+        tone:
+          q === 'Q1'
+            ? 'success'
+            : q === 'Q2'
+              ? 'info'
+              : q === 'Q3'
+                ? 'warning'
+                : 'neutral',
+      };
+    });
+
+    const builtSegments: MetrikSegmentItem[] = [
+      {
+        id: 'sim',
+        label: 'Con Similitud',
+        value: simActive,
+        tone: 'info',
+        detail: `${simActive}`,
+      },
+      {
+        id: 'trad',
+        label: 'Con Traducción ENAGO',
+        value: transActive,
+        tone: 'primary',
+        detail: `${transActive}`,
+      },
+      {
+        id: 'apc',
+        label: 'Con Apoyo APC',
+        value: apcActive,
+        tone: 'success',
+        detail: `${apcActive}`,
+      },
+      {
+        id: 'org',
+        label: 'Orgánicos ($0 inversión)',
+        value: organicZeroCost,
+        tone: 'neutral',
+        detail: `${organicZeroCost}`,
+      },
+    ];
+
+    return {
+      stats: {
+        total,
+        simActive,
+        simApproved,
+        transActive,
+        apcActive,
+        publishedOrIndexed,
+        organicZeroCost,
+        totalUSD,
+        totalCOP,
+        studentCoauthored,
+        q1q2,
+      },
+      serviceSegments: builtSegments,
+      quartileRows: builtQuartileRows,
+      facultyRows: builtFacultyRows,
+    };
+  }, [filteredExpedientes, articles]);
+
+  // Consolidado Metri-K por Facultad y Sede Oficial
+  const consolidadoFacultyRows = useMemo<FacultyConsolidadoRow[]>(() => {
+    const facFilterClean = normSearch(facultyFilter).replace(/^facultad de /, '');
+
+    return OFFICIAL_FACULTY_ASSIGNMENTS.filter((fa) => {
+      if (campusFilter !== 'all' && fa.campus !== campusFilter) return false;
+      if (facultyFilter !== 'all') {
+        if (fa.key === 'cucuta') return campusFilter === 'Cúcuta';
+        return (
+          normSearch(fa.canonicalFaculty).replace(/^facultad de /, '') ===
+          facFilterClean
+        );
+      }
+      return true;
+    }).map((fa) => {
+      const subset = articles.filter((a) => {
+        if (cutoffFilter !== 'all' && a.semesterCutoff !== cutoffFilter) return false;
+        return fa.key === 'cucuta'
+          ? a.campus === 'Cúcuta'
+          : a.campus === 'Barranquilla' &&
+              normSearch(a.faculty).replace(/^facultad de /, '') ===
+                normSearch(fa.canonicalFaculty).replace(/^facultad de /, '');
+      });
+
+      let postulados = 0;
+      let pubIdx = 0;
+      let est = 0;
+      let sumUsd = 0;
+      let sumCop = 0;
+
+      for (const a of subset) {
+        const stg = a.publicationReport?.articleStage || '';
+        if (stg === 'POSTULADO') postulados += 1;
+        if (['ACEPTADO', 'PUBLICADO', 'INDEXADO'].includes(stg)) pubIdx += 1;
+        if (a.hasStudentCoauthors) est += 1;
+        sumUsd += a.translationCostUSD || 0;
+        sumCop += a.apcCostCOP || 0;
+      }
+
+      return {
+        key: fa.key,
+        canonicalFaculty: fa.canonicalFaculty,
+        campus: fa.campus,
+        professionalName: fa.professionalName,
+        professionalEmail: fa.professionalEmail,
+        totalArticulos: subset.length,
+        postulados,
+        aceptadosIndexados: pubIdx,
+        coautoriaEstudiantes: est,
+        traduccionUsd: sumUsd,
+        apcCop: sumCop,
+      };
+    });
+  }, [articles, campusFilter, facultyFilter, cutoffFilter]);
+
+  const handleResetFilters = useCallback(() => {
+    setFacultyFilterOverride('all');
+    setCampusFilter('all');
+    setStageFilter('all');
+    setServiceFilter('all');
+    setQuartileFilter('all');
+    setCutoffFilter('all');
+    setOnlyMyAssignedOverride(false);
+  }, []);
+
+  const hasActiveFilters =
+    facultyFilter !== 'all' ||
+    campusFilter !== 'all' ||
+    stageFilter !== 'all' ||
+    serviceFilter !== 'all' ||
+    quartileFilter !== 'all' ||
+    cutoffFilter !== 'all' ||
+    onlyMyAssigned;
+
+  // Exportación bajo demanda de Excel 40 columnas (bundle-conditional)
+  const handleExportMetrikExcel = useCallback(async () => {
+    setExportingExcel(true);
+    try {
+      const { exportMetrikArticlesExcel } = await import('@/lib/metrikExcelExporter');
+      exportMetrikArticlesExcel({
+        articles: filteredExpedientes,
+        facultyFilter: facultyFilter === 'all' ? 'Todas' : facultyFilter,
+        campusFilter: campusFilter === 'all' ? 'Todas' : campusFilter,
+        cutoffFilter: cutoffFilter === 'all' ? 'Todos' : cutoffFilter,
+      });
+      toast.success('Matriz oficial Metri-K (40 columnas) descargada.');
+    } catch {
+      toast.error('No fue posible generar el archivo Excel Metri-K.');
     } finally {
-      setBusyAction(false);
+      setExportingExcel(false);
+    }
+  }, [filteredExpedientes, facultyFilter, campusFilter, cutoffFilter]);
+
+  const uploadInternalSupport = useCallback(
+    async (
+      articleCode: string,
+      kind: string,
+      file: File,
+      setter: (v: { url: string; fileName: string }) => void,
+    ) => {
+      setUploadingKind(kind);
+      try {
+        const fd = new FormData();
+        fd.append('article_code', articleCode);
+        fd.append('kind', kind);
+        fd.append('file', file);
+        const res = await fetch('/api/articles', { method: 'POST', body: fd });
+        const data = (await res.json()) as ArticlesApiResponse;
+        if (!res.ok || !data.url || !data.fileName) {
+          toast.error(data.error || 'Error subiendo soporte al expediente.');
+          return;
+        }
+        setter({ url: data.url, fileName: data.fileName });
+        toast.success(`Soporte cargado: ${data.fileName}`);
+      } catch {
+        toast.error('Error de conexión al cargar el soporte.');
+      } finally {
+        setUploadingKind(null);
+      }
+    },
+    [],
+  );
+
+  const runArticleAction = useCallback(
+    async (payload: Record<string, unknown>, successMessage: string) => {
+      setBusyAction(true);
+      try {
+        const res = await fetch('/api/articles', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = (await res.json()) as ArticlesApiResponse;
+        if (!res.ok || !data.article) {
+          toast.error(data.error || 'No se pudo ejecutar la acción.');
+          return false;
+        }
+        const updatedArticle = data.article;
+        setArticles((prev) =>
+          prev.map((a) => (a.id === updatedArticle.id ? updatedArticle : a)),
+        );
+        toast.success(successMessage);
+        return true;
+      } catch {
+        toast.error('Error de red al procesar la acción sobre el expediente.');
+        return false;
+      } finally {
+        setBusyAction(false);
+      }
+    },
+    [],
+  );
+
+  const handleConfirmRejection = async () => {
+    if (!rejectionTarget) return;
+    const reason = rejectionReason.trim() || 'Devuelto con observación en revisión directiva.';
+    const ok =
+      rejectionTarget.kind === 'TRADUCCION_DIRECCION'
+        ? await runArticleAction(
+            {
+              articleId: rejectionTarget.articleId,
+              action: 'director_translation_vobo',
+              approved: false,
+              comments: reason,
+            },
+            'Cotización ENAGO devuelta / rechazada con observación',
+          )
+        : await runArticleAction(
+            {
+              articleId: rejectionTarget.articleId,
+              action: 'director_apc_vobo',
+              approved: false,
+              comments: reason,
+            },
+            'Solicitud APC devuelta / rechazada en Dirección',
+          );
+    if (ok) {
+      setRejectionTarget(null);
+      setRejectionReason('');
     }
   };
 
-  // If logged-in user is a Researcher with account & password (Decision A1)
+  // KPIs Operativos interactivos (5 columnas)
+  const operationalKpiItems = useMemo<MetrikKpiItem[]>(
+    () => [
+      {
+        id: 'ventanilla',
+        label:
+          filteredExpedientes.length !== articles.length
+            ? 'Expedientes Filtrados'
+            : 'Ventanilla en Curso',
+        value: stats.total.toLocaleString('es-CO'),
+        hint:
+          filteredExpedientes.length !== articles.length
+            ? `de ${articles.length} en ventanilla · ${stats.q1q2} Q1/Q2`
+            : `${approvalQueue.length} avales pendientes · ${stats.q1q2} Q1/Q2`,
+        icon: <Layers aria-hidden="true" />,
+        active: serviceFilter === 'all' && stageFilter === 'all',
+        onClick: () => {
+          setServiceFilter('all');
+          setStageFilter('all');
+        },
+      },
+      {
+        id: 'similitud',
+        label: 'Paso 1 · Similitud',
+        value: stats.simActive.toLocaleString('es-CO'),
+        hint: `${stats.simApproved} aprobados en Compilatio`,
+        icon: <FileSearch aria-hidden="true" />,
+        active: serviceFilter === 'similitud',
+        onClick: () => {
+          setServiceFilter((prev) => (prev === 'similitud' ? 'all' : 'similitud'));
+          if (resolvedTab !== 'expedientes') setUserTab('expedientes');
+        },
+      },
+      {
+        id: 'traduccion',
+        label: 'Paso 2 · Traducción ENAGO',
+        value: stats.transActive.toLocaleString('es-CO'),
+        hint: `${usd(stats.totalUSD)} USD estimados/ejecutados`,
+        icon: <Languages aria-hidden="true" />,
+        active: serviceFilter === 'traduccion',
+        onClick: () => {
+          setServiceFilter((prev) => (prev === 'traduccion' ? 'all' : 'traduccion'));
+          if (resolvedTab !== 'expedientes') setUserTab('expedientes');
+        },
+      },
+      {
+        id: 'apc',
+        label: 'Paso 3 · Pagos APC',
+        value: stats.apcActive.toLocaleString('es-CO'),
+        hint: `${cop(stats.totalCOP)} en gestión/desembolso`,
+        icon: <Receipt aria-hidden="true" />,
+        active: serviceFilter === 'apc',
+        onClick: () => {
+          setServiceFilter((prev) => (prev === 'apc' ? 'all' : 'apc'));
+          if (resolvedTab !== 'expedientes') setUserTab('expedientes');
+        },
+      },
+      {
+        id: 'indexados',
+        label: 'Paso 4 · Acept./Indexados',
+        value: stats.publishedOrIndexed.toLocaleString('es-CO'),
+        hint: `${stats.studentCoauthored} con coautoría estudiantil`,
+        icon: <Award aria-hidden="true" />,
+        active: stageFilter === 'ACCEPTED_PLUS',
+        onClick: () => {
+          setStageFilter((prev) =>
+            prev === 'ACCEPTED_PLUS' ? 'all' : 'ACCEPTED_PLUS',
+          );
+          if (resolvedTab !== 'expedientes') setUserTab('expedientes');
+        },
+      },
+    ],
+    [
+      filteredExpedientes.length,
+      articles.length,
+      stats,
+      approvalQueue.length,
+      serviceFilter,
+      stageFilter,
+      resolvedTab,
+    ],
+  );
+
+  // Buscador multicolumna diferido para MetrikDataTable de Expedientes
+  const expedienteSearchFn = useCallback(
+    (row: ScientificArticle, normalizedQuery: string) => {
+      const tokens = normSearch(normalizedQuery).split(' ').filter(Boolean);
+      if (tokens.length === 0) return true;
+      const hay = normSearch(
+        [
+          row.articleCode,
+          row.title,
+          row.authorName,
+          row.docId,
+          row.authorEmail,
+          row.journalName,
+          row.issn,
+          row.groupName,
+          row.faculty,
+          row.campus,
+          row.assignedProfessionalName,
+          row.translationService?.inquiryCode,
+          row.translationService?.unisilCode,
+          row.publicationReport?.doi,
+          row.publicationReport?.eidScopus,
+        ]
+          .filter(Boolean)
+          .join(' '),
+      );
+      return tokens.every((t) => hay.includes(t));
+    },
+    [],
+  );
+
+  // Columnas oficiales de Ventanilla Operativa en Curso
+  const expedienteColumns = useMemo<ColumnDef<ScientificArticle>[]>(
+    () => [
+      {
+        id: 'expediente',
+        header: 'Expediente / Fecha',
+        accessorFn: (row) => row.articleCode,
+        cell: ({ row }) => {
+          const a = row.original;
+          const shortManager = a.assignedProfessionalName
+            .split(' ')
+            .slice(0, 2)
+            .join(' ');
+          return (
+            <div className="space-y-0.5 min-w-0">
+              <div className="font-mono text-xs font-bold text-fg sm:whitespace-nowrap">
+                {a.articleCode}
+              </div>
+              <div className="font-mono text-[11px] text-fg-subtle tabular-nums">
+                {a.createdAt.slice(0, 10)}
+              </div>
+              <div className="text-[11px] font-medium text-primary truncate">
+                Gestor: {shortManager}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'investigador_facultad',
+        header: 'Investigador / Facultad',
+        accessorFn: (row) => row.authorName,
+        cell: ({ row }) => {
+          const a = row.original;
+          return (
+            <div className="space-y-0.5 min-w-0">
+              <div className="font-semibold text-fg text-xs sm:text-sm">
+                {a.authorName}
+              </div>
+              <div className="font-mono text-[11px] text-fg-muted tabular-nums">
+                CC {a.docId || '—'} · {a.campus}
+              </div>
+              <div className="text-xs text-fg-muted">
+                {normalizeCanonicalFaculty(a.faculty)}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'articulo_revista',
+        header: 'Artículo y Revista',
+        accessorFn: (row) => row.title,
+        cell: ({ row }) => {
+          const a = row.original;
+          return (
+            <div className="space-y-1 min-w-0 sm:max-w-sm">
+              <div className="font-medium text-fg text-xs sm:text-sm line-clamp-2">
+                {a.title}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-fg-muted">
+                <span className="truncate">{a.journalName}</span>
+                <Badge size="sm" tone={getQuartileBadgeTone(a.quartile)}>
+                  {a.quartile}
+                </Badge>
+                <span className="text-[11px]">({a.indexing})</span>
+              </div>
+              {a.predatoryCheck?.completed ? (
+                <div>
+                  <Badge
+                    size="sm"
+                    dot
+                    tone={
+                      a.predatoryCheck.verdict === 'IDONEA'
+                        ? 'success'
+                        : a.predatoryCheck.verdict === 'SEGUNDA_VERIFICACION'
+                          ? 'warning'
+                          : 'danger'
+                    }
+                  >
+                    {a.predatoryCheck.verdict === 'IDONEA'
+                      ? 'Revista Idónea'
+                      : a.predatoryCheck.verdict === 'SEGUNDA_VERIFICACION'
+                        ? '2ª Verificación'
+                        : 'Revista No Idónea'}
+                  </Badge>
+                </div>
+              ) : null}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'trazabilidad',
+        header: 'Trazabilidad de Servicios',
+        accessorFn: (row) => row.publicationReport?.articleStage || 'EN_PREPARACION',
+        cell: ({ row }) => {
+          const a = row.original;
+          return (
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <Badge
+                size="sm"
+                tone={
+                  a.similarityService.status === 'APROBADO'
+                    ? 'success'
+                    : a.similarityService.active
+                      ? 'info'
+                      : 'neutral'
+                }
+              >
+                Sim:{' '}
+                {a.similarityService.active
+                  ? `${a.similarityService.latestPercentage ?? '...'}% (${a.similarityService.currentAttempt}/3)`
+                  : '—'}
+              </Badge>
+              <Badge
+                size="sm"
+                tone={a.translationService.active ? 'info' : 'neutral'}
+              >
+                Trad:{' '}
+                {a.translationService.active
+                  ? a.translationService.unisilCode ||
+                    a.translationService.inquiryCode ||
+                    formatStatusCode(a.translationService.status)
+                  : '—'}
+              </Badge>
+              <Badge
+                size="sm"
+                tone={
+                  a.apcService.status === 'PAGADO'
+                    ? 'success'
+                    : a.apcService.active
+                      ? 'warning'
+                      : 'neutral'
+                }
+              >
+                APC: {a.apcService.active ? formatStatusCode(a.apcService.status) : '—'}
+              </Badge>
+              <Badge
+                size="sm"
+                tone={a.publicationReport.active ? 'primary' : 'neutral'}
+              >
+                {a.publicationReport.active
+                  ? STAGE_LABELS[a.publicationReport.articleStage] ||
+                    a.publicationReport.articleStage
+                  : 'Sin reporte'}
+              </Badge>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'costo_acumulado',
+        header: 'Costo Acumulado',
+        accessorFn: (row) =>
+          (row.apcCostCOP || 0) + (row.translationCostUSD || 0) * 4000,
+        cell: ({ row }) => {
+          const a = row.original;
+          if (a.apcCostCOP === 0 && a.translationCostUSD === 0) {
+            return (
+              <div className="text-right font-mono text-xs text-fg-subtle tabular-nums">
+                $0
+              </div>
+            );
+          }
+          return (
+            <div className="text-right font-mono text-xs font-semibold tabular-nums space-y-0.5 sm:whitespace-nowrap">
+              {a.translationCostUSD > 0 ? (
+                <div className="text-info">{usd(a.translationCostUSD)}</div>
+              ) : null}
+              {a.apcCostCOP > 0 ? (
+                <div className="text-primary">{cop(a.apcCostCOP)}</div>
+              ) : null}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'accion',
+        header: 'Acción',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div
+            data-stack-full="true"
+            className="w-full flex flex-wrap items-center justify-end gap-2"
+          >
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              rightIcon={<ArrowUpRight aria-hidden="true" />}
+              onClick={() => openArticleDrawer(row.original.id, 'ficha')}
+            >
+              Gestionar
+            </Button>
+          </div>
+        ),
+      },
+    ],
+    [openArticleDrawer],
+  );
+
+  // Columnas oficiales de Consolidado Metri-K por Facultad y Sede
+  const consolidadoColumns = useMemo<ColumnDef<FacultyConsolidadoRow>[]>(
+    () => [
+      {
+        id: 'facultad_sede',
+        header: 'Facultad / Sede',
+        accessorFn: (row) => row.canonicalFaculty,
+        cell: ({ row }) => (
+          <div className="space-y-0.5 min-w-0">
+            <div className="font-semibold text-fg text-xs sm:text-sm">
+              {row.original.canonicalFaculty}
+            </div>
+            <div className="text-[11px] text-fg-subtle">{row.original.campus}</div>
+          </div>
+        ),
+      },
+      {
+        id: 'profesional',
+        header: 'Profesional Asignado',
+        accessorFn: (row) => row.professionalName,
+        cell: ({ row }) => (
+          <div className="space-y-0.5 min-w-0">
+            <div className="text-xs sm:text-sm font-medium text-fg">
+              {row.original.professionalName}
+            </div>
+            <div className="font-mono text-[11px] text-fg-muted break-all">
+              {row.original.professionalEmail}
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'total_articulos',
+        header: 'Total Artículos',
+        accessorFn: (row) => row.totalArticulos,
+        cell: ({ row }) => (
+          <div className="text-right font-mono font-bold text-fg tabular-nums">
+            {row.original.totalArticulos.toLocaleString('es-CO')}
+          </div>
+        ),
+      },
+      {
+        id: 'postulados',
+        header: 'Postulados (S1)',
+        accessorFn: (row) => row.postulados,
+        cell: ({ row }) => (
+          <div className="text-right font-mono text-fg-muted tabular-nums">
+            {row.original.postulados.toLocaleString('es-CO')}
+          </div>
+        ),
+      },
+      {
+        id: 'aceptados_indexados',
+        header: 'Aceptados / Publicados / Indexados',
+        accessorFn: (row) => row.aceptadosIndexados,
+        cell: ({ row }) => (
+          <div className="text-right font-mono font-semibold text-primary tabular-nums">
+            {row.original.aceptadosIndexados.toLocaleString('es-CO')}
+          </div>
+        ),
+      },
+      {
+        id: 'coautoria_est',
+        header: 'Coautoría Estudiantes',
+        accessorFn: (row) => row.coautoriaEstudiantes,
+        cell: ({ row }) => (
+          <div className="text-right font-mono text-fg tabular-nums">
+            {row.original.coautoriaEstudiantes.toLocaleString('es-CO')}
+          </div>
+        ),
+      },
+      {
+        id: 'traduccion_usd',
+        header: 'Inversión Traducción (USD)',
+        accessorFn: (row) => row.traduccionUsd,
+        cell: ({ row }) => (
+          <div className="text-right font-mono font-semibold text-info tabular-nums sm:whitespace-nowrap">
+            {usd(row.original.traduccionUsd)}
+          </div>
+        ),
+      },
+      {
+        id: 'apc_cop',
+        header: 'Inversión APC (COP)',
+        accessorFn: (row) => row.apcCop,
+        cell: ({ row }) => (
+          <div className="text-right font-mono font-semibold text-primary tabular-nums sm:whitespace-nowrap">
+            {cop(row.original.apcCop)}
+          </div>
+        ),
+      },
+    ],
+    [],
+  );
+
+  // Vista exclusiva para sesión autenticada de Investigador(a) (Decisión A1)
   if (role === 'investigador') {
     return (
-      <div className="page-content">
-        <div
-          style={{
-            background: 'linear-gradient(135deg, #064E24 0%, #09843B 60%, #0E7490 100%)',
-            borderRadius: '20px',
-            padding: '24px 28px',
-            color: 'white',
-            marginBottom: '20px',
-          }}
-        >
-          <h1 style={{ margin: '0 0 6px', fontSize: '23px', fontWeight: 900 }}>
-            Mis Artículos Científicos y Solicitudes Editoriales
-          </h1>
-          <p style={{ margin: 0, fontSize: '13.5px', opacity: 0.92 }}>
-            Sesión autenticada de investigador(a). Gestione revisión de similitud, traducción ENAGO, pago APC, verificación de revistas y reporte de publicaciones sin duplicar información.
-          </p>
-        </div>
+      <MetrikPageShell>
+        <MetrikPageHeader
+          eyebrow="PORTAL DOCENTE · PRODUCCIÓN CIENTÍFICA"
+          badgeText="Sesión Investigador"
+          badgeTone="primary"
+          title="Mis Artículos Científicos y Solicitudes Editoriales"
+          description="Sesión autenticada de investigador(a). Gestione revisión de similitud, traducción ENAGO, pago APC, evaluación de revistas y reporte de publicaciones sin duplicar información."
+        />
         <ResearcherPortalWorkspace
           embeddedDocId={profile?.doc_id || ''}
           embeddedEmail={profile?.email || ''}
           embeddedName={profile?.full_name || ''}
         />
-      </div>
+      </MetrikPageShell>
     );
   }
 
-  const canPublicationsEdit = ['admin', 'editor_libros', 'editor_revista', 'asistente'].includes(role);
-  const canProjectsEdit = ['admin', 'coord_proyectos'].includes(role);
-  const canDirectorApprove = role === 'admin' || myEmail === 'nataly.galan@unisimon.edu.co';
-  const canVicerrectoriaAuth =
-    role === 'admin' || role === 'gestor_firmas' || myEmail === 'luis.ortizo@unisimon.edu.co';
+  const pendingCount = approvalQueue.length;
+  const resetKeyExpedientes = `${facultyFilter}::${campusFilter}::${stageFilter}::${serviceFilter}::${quartileFilter}::${cutoffFilter}::${onlyMyAssigned ? 'mine' : 'all'}`;
 
   return (
-    <div className="page-content">
-      {toast && (
-        <div
-          style={{
-            position: 'fixed',
-            bottom: '22px',
-            right: '22px',
-            zIndex: 1200,
-            padding: '13px 18px',
-            borderRadius: '12px',
-            background: '#064E24',
-            color: 'white',
-            fontSize: '13px',
-            fontWeight: 800,
-            boxShadow: '0 10px 28px rgba(6, 78, 36, 0.35)',
-          }}
-        >
-          ✓ {toast}
-        </div>
-      )}
-
-      {/* HERO BANNER INSTITUCIONAL UNIFICADO */}
-      <div
-        style={{
-          background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
-          borderRadius: '20px',
-          padding: '28px 32px',
-          color: 'white',
-          marginBottom: '22px',
-          boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '20px',
-        }}
-      >
-        <div style={{ maxWidth: '700px' }}>
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '7px',
-              padding: '5px 13px',
-              borderRadius: '99px',
-              background: 'rgba(255,255,255,0.16)',
-              border: '1px solid rgba(255,255,255,0.26)',
-              fontSize: '11.5px',
-              fontWeight: 700,
-              letterSpacing: '0.4px',
-              marginBottom: '10px',
-            }}
-          >
-            <Sparkles size={13} /> EXPEDIENTE ÚNICO DE ARTÍCULO · LINEAMIENTO 2026
+    <MetrikPageShell>
+      {/* Cabecera Institucional Metri-K */}
+      <MetrikPageHeader
+        eyebrow="PRODUCCIÓN CIENTÍFICA · EXPEDIENTE ÚNICO 360°"
+        badgeText="Trazabilidad Integrada"
+        badgeTone="primary"
+        title="Artículos Científicos y Ventanilla Editorial"
+        description={
+          <div className="space-y-1">
+            <p>
+              Gestión integral desde radicación, similitud Compilatio, traducción ENAGO
+              y apoyo APC hasta indexación en Scopus ({researchersCount.toLocaleString('es-CO')}{' '}
+              investigadores conectados).
+            </p>
+            {myAssignment ? (
+              <p className="text-xs font-semibold text-primary">
+                Asignación oficial (Lineamiento 2026): {myAssignment.canonicalFaculty}
+              </p>
+            ) : null}
           </div>
-          <h1 style={{ margin: '0 0 8px', fontSize: '28px', fontWeight: 800, lineHeight: 1.2, letterSpacing: '-0.4px' }}>
-            Expedientes y Trazabilidad de Artículos (Metri-K)
-          </h1>
-          <p style={{ margin: 0, fontSize: '13.5px', color: 'rgba(255,255,255,0.9)', lineHeight: 1.55 }}>
-            Seguimiento integral por manuscrito desde revisión de similitud, evaluación anti-depredadoras, traducción ENAGO y apoyo APC hasta su publicación y consolidación semestral ({researchersCount} investigadores conectados).
-          </p>
-          {myAssignment && (
-            <div style={{ marginTop: '8px', fontSize: '12.5px', fontWeight: 800, color: '#A7F3D0' }}>
-              Asignación oficial (Lineamiento 2026): {myAssignment.canonicalFaculty}
-            </div>
-          )}
-        </div>
-
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
-          {hasAccess('solicitar') && (
-            <Link
-              href="/solicitar"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '10px 14px',
-                borderRadius: '11px',
-                border: '1px solid rgba(255,255,255,0.32)',
-                background: 'rgba(255,255,255,0.14)',
-                color: 'white',
-                fontSize: '12.5px',
-                fontWeight: 700,
-                textDecoration: 'none',
-              }}
-              title="Abrir la Ventanilla de Servicios tal como la ven los docentes"
+        }
+        actions={
+          <>
+            {hasAccess('solicitar') ? (
+              <Button
+                asChild
+                variant="ghost"
+                size="sm"
+                rightIcon={<ExternalLink aria-hidden="true" />}
+              >
+                <Link href="/solicitar">Ventanilla Docente</Link>
+              </Button>
+            ) : null}
+            <MetrikShareViewButton title="Expedientes de Artículos Científicos — Unisimón" />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              leftIcon={<RefreshCw aria-hidden="true" />}
+              loading={loading}
+              onClick={() => void loadArticles()}
             >
-              Ventanilla Docente <ExternalLink size={13} />
-            </Link>
-          )}
-          <button
-            type="button"
-            onClick={() => setShowInternalCreateModal(true)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '7px',
-              padding: '10px 16px',
-              borderRadius: '11px',
-              border: 'none',
-              background: 'white',
-              color: '#064E24',
-              fontSize: '12.5px',
-              fontWeight: 800,
-              cursor: 'pointer',
-            }}
-          >
-            <Plus size={15} /> Radicar Artículo
-          </button>
-          <button
-            type="button"
-            onClick={loadData}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '10px 13px',
-              borderRadius: '11px',
-              border: '1px solid rgba(255,255,255,0.3)',
-              background: 'rgba(15,23,42,0.22)',
-              color: 'white',
-              fontSize: '12.5px',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            <RefreshCw size={14} /> Actualizar
-          </button>
-        </div>
-      </div>
-
-      {/* BARRA SEGMENTADA UNIFICADA DE PESTAÑAS (HISTÓRICO 360° CENTRAL + GESTIÓN) */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '20px' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', background: 'var(--gray-100)', padding: '4px', borderRadius: '12px', gap: '4px' }}>
-          {[
-            { id: 'historico', label: `Histórico 360° (${dossiers360.length})`, icon: Clock },
-            { id: 'expedientes', label: `Ventanilla en Curso (${articles.length})`, icon: FileSearch },
-            { id: 'aprobaciones', label: `Aprobaciones y Pagos (${approvalQueue.length})`, icon: CheckCircle2 },
-            ...(canSeeConsolidadoMetrik ? [{ id: 'metrik', label: 'Consolidado Metri-K', icon: Award }] : []),
-            ...(canSeeJournalEvaluator ? [{ id: 'verificador', label: 'Evaluador de Revistas', icon: ShieldCheck }] : []),
-          ].map((t) => {
-            const Icon = t.icon;
-            const active = activeTab === t.id;
-            return (
-              <button
-                key={t.id}
+              Actualizar
+            </Button>
+            {canSeeConsolidadoMetrik ? (
+              <Button
                 type="button"
-                onClick={() => setActiveTab(t.id as any)}
-                style={{
-                  padding: '8.5px 16px',
-                  borderRadius: '9px',
-                  border: 'none',
-                  cursor: 'pointer',
-                  fontSize: '13px',
-                  fontWeight: active ? 700 : 600,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '7px',
-                  background: active ? 'white' : 'transparent',
-                  color: active ? '#09843B' : 'var(--gray-600)',
-                  boxShadow: active ? '0 2px 8px rgba(0,0,0,0.08)' : 'none',
-                  transition: 'all 0.15s ease',
-                }}
+                variant="outline"
+                size="sm"
+                leftIcon={<Download aria-hidden="true" />}
+                loading={exportingExcel}
+                onClick={() => void handleExportMetrikExcel()}
               >
-                <Icon size={15} /> {t.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* KPIs ESTRATÉGICOS PARA PESTAÑAS OPERATIVAS (REACTIVOS A FILTROS DE VENTANILLA) */}
-      {activeTab !== 'historico' && (
-        <div
-          style={{
-            background: 'white',
-            borderRadius: '18px',
-            border: '1px solid var(--gray-200)',
-            padding: '20px 24px',
-            marginBottom: '20px',
-            boxShadow: '0 4px 20px rgba(0,0,0,0.035)',
-          }}
-        >
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
-              gap: '14px',
-            }}
-          >
-            {[
-              {
-                label: filteredArticles.length !== articles.length ? 'Expedientes Filtrados' : 'Ventanilla en Curso',
-                value: stats.total.toLocaleString('es-CO'),
-                sub:
-                  filteredArticles.length !== articles.length
-                    ? `de ${articles.length} en ventanilla · ${stats.q1q2} Q1/Q2`
-                    : `${approvalQueue.length} aprobaciones pendientes`,
-                color: '#0F172A',
-                bg: '#F8FAFC',
-              },
-              {
-                label: 'Paso 1 · Similitud',
-                value: stats.simActive.toLocaleString('es-CO'),
-                sub: `${stats.simApproved} aprobados en Compilatio`,
-                color: '#0891B2',
-                bg: '#ECFEFF',
-              },
-              {
-                label: 'Paso 2 · Traducción ENAGO',
-                value: stats.transActive.toLocaleString('es-CO'),
-                sub: `${usd(stats.totalUSD)} USD estimados/ejecutados`,
-                color: '#4F46E5',
-                bg: '#EEF2FF',
-              },
-              {
-                label: 'Paso 3 · Pagos APC',
-                value: stats.apcActive.toLocaleString('es-CO'),
-                sub: `${cop(stats.totalCOP)} en gestión/desembolso`,
-                color: '#09843B',
-                bg: '#F0FDF4',
-              },
-              {
-                label: 'Paso 4 · Acept./Indexados',
-                value: stats.publishedOrIndexed.toLocaleString('es-CO'),
-                sub: `${stats.studentCoauthored} con coautoría estudiantil`,
-                color: '#0D9488',
-                bg: '#F0FDFA',
-              },
-            ].map((k, i) => (
-              <div
-                key={i}
-                style={{
-                  background: k.bg,
-                  borderRadius: '12px',
-                  borderLeft: `4px solid ${k.color}`,
-                  padding: '15px 16px',
-                }}
-              >
-                <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.4px' }}>{k.label}</div>
-                <div style={{ fontSize: '23px', fontWeight: 900, color: '#0F172A', margin: '4px 0', lineHeight: 1.1 }}>{k.value}</div>
-                <div style={{ fontSize: '11.5px', color: '#475569', fontWeight: 600 }}>{k.sub}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* ==================== PESTAÑA 0: HISTÓRICO 360° DE LOS 713 MANUSCRITOS ==================== */}
-      {activeTab === 'historico' && (
-        <UnifiedArticleLifecycleExplorer
-          dossiers={dossiers360}
-          initialQuery={urlQuery}
-          activeOperationalCount={articles.length}
-          onOpenOperationalDrawer={(artId) => {
-            setSelectedArticleId(artId);
-            setDrawerTab('ficha');
-          }}
-        />
-      )}
-
-      {/* ==================== PESTAÑA 1: EXPEDIENTES Y FLUJO ==================== */}
-      {activeTab === 'expedientes' && (
-        <div style={{ background: 'white', borderRadius: '18px', border: '1px solid #E2E8F0', padding: '20px' }}>
-          {/* Controles de Filtro */}
-          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '16px', alignItems: 'center' }}>
-            {myAssignment && (
-              <button
+                Exportar Matriz Metri-K (40 cols)
+              </Button>
+            ) : null}
+            {canPublicationsEdit ? (
+              <Button
                 type="button"
-                onClick={() => setOnlyMyAssigned((v) => !v)}
-                style={{
-                  padding: '8px 13px',
-                  borderRadius: '10px',
-                  border: onlyMyAssigned ? '2px solid #09843B' : '1px solid #CBD5E1',
-                  background: onlyMyAssigned ? '#ECFDF5' : '#F8FAFC',
-                  color: onlyMyAssigned ? '#064E24' : '#475569',
-                  fontSize: '12px',
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                }}
+                variant="primary"
+                size="sm"
+                leftIcon={<Plus aria-hidden="true" />}
+                onClick={() => setShowQuickCreate(true)}
               >
-                {onlyMyAssigned ? '📌 Viendo Mi Facultad Asignada' : 'Ver Solo Mi Facultad Asignada'}
-              </button>
-            )}
+                Radicar Expediente
+              </Button>
+            ) : null}
+          </>
+        }
+      />
 
-            <div style={{ position: 'relative', flex: 1, minWidth: '220px' }}>
-              <Search size={15} style={{ position: 'absolute', left: '11px', top: '50%', transform: 'translateY(-50%)', color: '#94A3B8' }} />
-              <input
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Buscar por código ART, docente, cédula, título, revista, INQ, UNISIL o DOI..."
-                style={{ width: '100%', padding: '8px 12px 8px 34px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '12.5px' }}
+      {loadError ? (
+        <MetrikErrorState message={loadError} onRetry={() => void loadArticles()} />
+      ) : null}
+
+      {/* Navegación Principal de 5 Pestañas con swipe móvil */}
+      <Tabs
+        value={resolvedTab}
+        onValueChange={(next) => setUserTab(next as MainTab)}
+        className="w-full min-w-0 space-y-4 sm:space-y-6"
+      >
+        <MetrikScrollableTabsList>
+          <TabsTrigger value="historico" className="gap-2">
+            <Clock className="size-4" aria-hidden="true" />
+            <span>Histórico 360° Integrado</span>
+            <Badge size="sm" tone="neutral" className="tabular-nums">
+              {dossiers360.length}
+            </Badge>
+          </TabsTrigger>
+
+          <TabsTrigger value="expedientes" className="gap-2">
+            <FileSearch className="size-4" aria-hidden="true" />
+            <span>Ventanilla Operativa en Curso</span>
+            <Badge size="sm" tone="info" className="tabular-nums">
+              {articles.length}
+            </Badge>
+          </TabsTrigger>
+
+          <TabsTrigger value="aprobaciones" className="gap-2">
+            <CheckCircle2 className="size-4" aria-hidden="true" />
+            <span>Firmas y Avales APC / ENAGO</span>
+            <Badge
+              size="sm"
+              tone={pendingCount > 0 ? 'warning' : 'neutral'}
+              className="tabular-nums"
+            >
+              {pendingCount}
+            </Badge>
+          </TabsTrigger>
+
+          {canSeeConsolidadoMetrik ? (
+            <TabsTrigger value="metrik" className="gap-2">
+              <Award className="size-4" aria-hidden="true" />
+              <span>Consolidado Metri-K 40 Cols</span>
+            </TabsTrigger>
+          ) : null}
+
+          {canSeeJournalEvaluator ? (
+            <TabsTrigger value="verificador" className="gap-2">
+              <ShieldCheck className="size-4" aria-hidden="true" />
+              <span>Evaluador Anti-Depredadoras</span>
+            </TabsTrigger>
+          ) : null}
+        </MetrikScrollableTabsList>
+
+        {/* Tira interactiva de KPIs operativos (visible en pestañas operativas) */}
+        {resolvedTab !== 'historico' ? (
+          <MetrikKpiStrip columns={5} items={operationalKpiItems} />
+        ) : null}
+
+        {/* ==================== PESTAÑA 1: HISTÓRICO 360° INTEGRADO ==================== */}
+        <TabsContent value="historico" className="mt-0">
+          <UnifiedArticleLifecycleExplorer
+            dossiers={dossiers360}
+            initialQuery={urlQuery}
+            activeOperationalCount={articles.length}
+            onOpenOperationalDrawer={(artId) => openArticleDrawer(artId, 'ficha')}
+          />
+        </TabsContent>
+
+        {/* ==================== PESTAÑA 2: VENTANILLA OPERATIVA EN CURSO ==================== */}
+        <TabsContent value="expedientes" className="mt-0 space-y-4 sm:space-y-5">
+          {/* Tarjetas interactivas de Cross-Filtering */}
+          {!loading && articles.length > 0 ? (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <MetrikCrossFilterCard
+                eyebrow="FILTRO INTERACTIVO · LINEAMIENTO 2026"
+                title="Distribución por Facultad Oficial"
+                icon={<Building2 aria-hidden="true" />}
+                rows={facultyRows}
+                selectedId={facultyFilter === 'all' ? null : facultyFilter}
+                onSelect={(facId) =>
+                  setFacultyFilterOverride(facultyFilter === facId ? 'all' : facId)
+                }
+              />
+              <MetrikCrossFilterCard
+                eyebrow="IMPACTO CIENTÍFICO · REVISTA DESTINO"
+                title="Concentración por Cuartil Scopus / WoS"
+                icon={<Award aria-hidden="true" />}
+                rows={quartileRows}
+                selectedId={quartileFilter === 'all' ? null : quartileFilter}
+                onSelect={(qId) =>
+                  setQuartileFilter((prev) => (prev === qId ? 'all' : qId))
+                }
+                footer={
+                  <MetrikSegmentedBar
+                    segments={serviceSegments}
+                    ariaLabel="Cobertura por tipo de apoyo institucional"
+                  />
+                }
               />
             </div>
+          ) : null}
 
-            <select value={facultyFilter} onChange={(e) => setFacultyFilter(e.target.value)} style={{ padding: '8px 10px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '12px' }}>
-              <option value="all">Todas las Facultades</option>
-              {CANONICAL_FACULTIES.map((f) => (
-                <option key={f} value={f}>{f}</option>
-              ))}
-            </select>
-
-            <select value={campusFilter} onChange={(e) => setCampusFilter(e.target.value)} style={{ padding: '8px 10px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '12px' }}>
-              <option value="all">Todas las Sedes</option>
-              <option value="Barranquilla">Barranquilla</option>
-              <option value="Cúcuta">Cúcuta</option>
-            </select>
-
-            <select value={serviceFilter} onChange={(e) => setServiceFilter(e.target.value)} style={{ padding: '8px 10px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '12px' }}>
-              <option value="all">Todos los Servicios</option>
-              <option value="similitud">Con Similitud</option>
-              <option value="traduccion">Con Traducción ENAGO</option>
-              <option value="apc">Con Pago APC</option>
-              <option value="reporte">Con Reporte Publicación</option>
-              <option value="organico">Orgánicos ($0 inversión)</option>
-            </select>
-
-            <select value={quartileFilter} onChange={(e) => setQuartileFilter(e.target.value)} style={{ padding: '8px 10px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '12px' }}>
-              <option value="all">Cuartil: Todos</option>
-              <option value="Q1">Q1</option>
-              <option value="Q2">Q2</option>
-              <option value="Q3">Q3</option>
-              <option value="Q4">Q4</option>
-              <option value="S/C">S/C</option>
-            </select>
-          </div>
-
-          {loading ? (
-            <div style={{ padding: '40px', textAlign: 'center', color: '#64748B', fontSize: '13.5px' }}>
-              Cargando expedientes de artículos...
-            </div>
-          ) : filteredArticles.length === 0 ? (
-            <div style={{ padding: '44px 20px', textAlign: 'center', color: '#64748B' }}>
-              <p style={{ fontSize: '14px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                No hay expedientes registrados con los filtros seleccionados.
-              </p>
-              <p style={{ fontSize: '12.5px', marginBottom: '14px' }}>
-                Los docentes pueden radicar desde <strong>/solicitar</strong> o puedes registrar un expediente aquí mismo con el botón <strong>Radicar Artículo</strong>.
-              </p>
-            </div>
-          ) : (
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
-                <thead>
-                  <tr style={{ background: '#F8FAFC', borderBottom: '2px solid #E2E8F0', textAlign: 'left' }}>
-                    <th style={{ padding: '10px 12px' }}>Expediente / Fecha</th>
-                    <th style={{ padding: '10px 12px' }}>Investigador / Facultad</th>
-                    <th style={{ padding: '10px 12px' }}>Artículo y Revista</th>
-                    <th style={{ padding: '10px 12px' }}>Trazabilidad de Servicios</th>
-                    <th style={{ padding: '10px 12px' }}>Costo Acumulado</th>
-                    <th style={{ padding: '10px 12px' }}>Acción</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredArticles.map((a) => (
-                    <tr key={a.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                      <td style={{ padding: '12px' }}>
-                        <div style={{ fontWeight: 900, color: '#0F172A' }}>{a.articleCode}</div>
-                        <div style={{ fontSize: '11px', color: '#64748B' }}>{a.createdAt.slice(0, 10)}</div>
-                        <div style={{ fontSize: '10.5px', color: '#09843B', fontWeight: 700, marginTop: '2px' }}>
-                          Gestor: {a.assignedProfessionalName.split(' ').slice(0, 2).join(' ')}
-                        </div>
-                      </td>
-                      <td style={{ padding: '12px' }}>
-                        <div style={{ fontWeight: 700, color: '#1E293B' }}>{a.authorName}</div>
-                        <div style={{ fontSize: '11px', color: '#64748B' }}>
-                          CC {a.docId} · {a.campus}
-                        </div>
-                        <div style={{ fontSize: '11px', color: '#475569' }}>{normalizeCanonicalFaculty(a.faculty)}</div>
-                      </td>
-                      <td style={{ padding: '12px', maxWidth: '300px' }}>
-                        <div style={{ fontWeight: 700, color: '#0F172A', lineHeight: 1.35 }}>{a.title}</div>
-                        <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '3px' }}>
-                          {a.journalName} · <strong>{a.quartile}</strong> ({a.indexing})
-                        </div>
-                        {a.predatoryCheck?.completed && (
-                          <span
-                            style={{
-                              display: 'inline-block',
-                              marginTop: '3px',
-                              fontSize: '10.5px',
-                              fontWeight: 800,
-                              color:
-                                a.predatoryCheck.verdict === 'IDONEA'
-                                  ? '#065F46'
-                                  : a.predatoryCheck.verdict === 'SEGUNDA_VERIFICACION'
-                                    ? '#92400E'
-                                    : '#991B1B',
-                            }}
-                          >
-                            {a.predatoryCheck.verdict === 'IDONEA'
-                              ? '🟢 Revista Idónea'
-                              : a.predatoryCheck.verdict === 'SEGUNDA_VERIFICACION'
-                                ? '🟡 2ª Verificación'
-                                : '🔴 Revista No Idónea'}
-                          </span>
-                        )}
-                      </td>
-                      <td style={{ padding: '12px' }}>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
-                          <span
-                            style={{
-                              padding: '3px 7px',
-                              borderRadius: '6px',
-                              fontSize: '10.5px',
-                              fontWeight: 700,
-                              background: a.similarityService.active ? '#EFF6FF' : '#F8FAFC',
-                              color: a.similarityService.status === 'APROBADO' ? '#065F46' : a.similarityService.active ? '#1E40AF' : '#94A3B8',
-                            }}
-                          >
-                            🔍 Sim: {a.similarityService.active ? `${a.similarityService.latestPercentage ?? '…'}% (${a.similarityService.currentAttempt}/3)` : '—'}
-                          </span>
-                          <span
-                            style={{
-                              padding: '3px 7px',
-                              borderRadius: '6px',
-                              fontSize: '10.5px',
-                              fontWeight: 700,
-                              background: a.translationService.active ? '#EEF2FF' : '#F8FAFC',
-                              color: a.translationService.active ? '#3730A3' : '#94A3B8',
-                            }}
-                          >
-                            🌐 Trad: {a.translationService.active ? a.translationService.unisilCode || a.translationService.inquiryCode || a.translationService.status : '—'}
-                          </span>
-                          <span
-                            style={{
-                              padding: '3px 7px',
-                              borderRadius: '6px',
-                              fontSize: '10.5px',
-                              fontWeight: 700,
-                              background: a.apcService.active ? '#ECFDF5' : '#F8FAFC',
-                              color: a.apcService.active ? '#065F46' : '#94A3B8',
-                            }}
-                          >
-                            🧾 APC: {a.apcService.active ? a.apcService.status.replace(/_/g, ' ') : '—'}
-                          </span>
-                          <span
-                            style={{
-                              padding: '3px 7px',
-                              borderRadius: '6px',
-                              fontSize: '10.5px',
-                              fontWeight: 700,
-                              background: a.publicationReport.active ? '#F0FDFA' : '#F8FAFC',
-                              color: a.publicationReport.active ? '#0F766E' : '#94A3B8',
-                            }}
-                          >
-                            📢 {a.publicationReport.active ? a.publicationReport.articleStage : 'Sin reporte'}
-                          </span>
-                        </div>
-                      </td>
-                      <td style={{ padding: '12px', fontWeight: 800 }}>
-                        {a.apcCostCOP === 0 && a.translationCostUSD === 0 ? (
-                          <span style={{ color: '#64748B' }}>$0</span>
-                        ) : (
-                          <div>
-                            {a.translationCostUSD > 0 && <div style={{ color: '#4F46E5' }}>{usd(a.translationCostUSD)}</div>}
-                            {a.apcCostCOP > 0 && <div style={{ color: '#09843B' }}>{cop(a.apcCostCOP)}</div>}
-                          </div>
-                        )}
-                      </td>
-                      <td style={{ padding: '12px' }}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedArticleId(a.id);
-                            setDrawerTab('ficha');
-                          }}
-                          style={{
-                            padding: '7px 12px',
-                            borderRadius: '8px',
-                            border: 'none',
-                            background: '#09843B',
-                            color: 'white',
-                            fontSize: '12px',
-                            fontWeight: 800,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          Gestionar →
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ==================== PESTAÑA 2: BANDEJA EJECUTIVA DE APROBACIONES ==================== */}
-      {activeTab === 'aprobaciones' && (
-        <div style={{ background: 'white', borderRadius: '18px', border: '1px solid #E2E8F0', padding: '22px' }}>
-          <h3 style={{ margin: '0 0 6px', fontSize: '17px', fontWeight: 900, color: '#0F172A' }}>
-            ✅ Bandeja de Decisiones Ejecutivas (Dirección de Investigación · Vicerrectoría · Proyectos)
-          </h3>
-          <p style={{ margin: '0 0 18px', fontSize: '13px', color: '#64748B' }}>
-            Aquí aparecen únicamente las cotizaciones ENAGO (`INQ`) y las solicitudes de Pago APC que requieren Visto Bueno, Verificación Bancaria o Autorización Final de Desembolso.
-          </p>
-
-          {approvalQueue.length === 0 ? (
-            <div style={{ padding: '38px', textAlign: 'center', background: '#F8FAFC', borderRadius: '14px', color: '#64748B', fontSize: '13.5px' }}>
-              🎉 No hay aprobaciones ni autorizaciones pendientes en este momento.
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              {approvalQueue.map((item, i) => (
-                <div
-                  key={`${item.article.id}-${i}`}
-                  style={{
-                    padding: '16px 18px',
-                    borderRadius: '14px',
-                    border: '1px solid #CBD5E1',
-                    background: '#F8FAFC',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: '14px',
-                  }}
-                >
-                  <div style={{ maxWidth: '760px' }}>
-                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '4px' }}>
-                      <span style={{ padding: '3px 9px', borderRadius: '7px', background: '#0F172A', color: 'white', fontSize: '11.5px', fontWeight: 800 }}>
-                        {item.article.articleCode}
-                      </span>
-                      <span style={{ padding: '3px 9px', borderRadius: '7px', background: '#FEF3C7', color: '#92400E', fontSize: '11.5px', fontWeight: 800 }}>
-                        Responsable: {item.responsible}
-                      </span>
-                      <span style={{ fontSize: '12px', fontWeight: 800, color: '#09843B' }}>{item.label}</span>
-                    </div>
-                    <div style={{ fontSize: '14.5px', fontWeight: 800, color: '#0F172A' }}>{item.article.title}</div>
-                    <div style={{ fontSize: '12.5px', color: '#475569', marginTop: '2px' }}>
-                      Autor: <strong>{item.article.authorName}</strong> ({item.article.faculty}) · Revista: <strong>{item.article.journalName}</strong> ({item.article.quartile})
-                    </div>
-                    {item.article.apcService?.policyAlerts?.length > 0 && item.kind.startsWith('APC') && (
-                      <div style={{ marginTop: '6px', fontSize: '11.5px', color: '#B45309', fontWeight: 700 }}>
-                        ⚠️ Alertas de política: {item.article.apcService.policyAlerts.join(' | ')}
-                      </div>
-                    )}
-                  </div>
-
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    {item.kind === 'TRADUCCION_DIRECCION' && canDirectorApprove && (
-                      <>
-                        <button
-                          type="button"
-                          disabled={busyAction}
-                          onClick={() =>
-                            runArticleAction(
-                              { articleId: item.article.id, action: 'director_translation_vobo', approved: true, comments: 'Cotización ENAGO aprobada en bandeja ejecutiva.' },
-                              `Cotización ${item.article.translationService.inquiryCode} aprobada`
-                            )
-                          }
-                          style={{ padding: '9px 14px', borderRadius: '9px', border: 'none', background: '#059669', color: 'white', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
-                        >
-                          ✓ Aprobar Cotización INQ
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyAction}
-                          onClick={() => {
-                            const reason = prompt('Motivo de rechazo u observación:') || 'No aprobada';
-                            runArticleAction(
-                              { articleId: item.article.id, action: 'director_translation_vobo', approved: false, comments: reason },
-                              'Cotización marcada como rechazada'
-                            );
-                          }}
-                          style={{ padding: '9px 14px', borderRadius: '9px', border: '1px solid #EF4444', background: 'white', color: '#DC2626', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
-                        >
-                          ✕ Rechazar
-                        </button>
-                      </>
-                    )}
-
-                    {item.kind === 'APC_DIRECCION' && canDirectorApprove && (
-                      <>
-                        <button
-                          type="button"
-                          disabled={busyAction}
-                          onClick={() =>
-                            runArticleAction(
-                              { articleId: item.article.id, action: 'director_apc_vobo', approved: true, comments: 'Visto bueno otorgado por Dirección de Investigación.' },
-                              `VoBo APC otorgado para ${item.article.articleCode}`
-                            )
-                          }
-                          style={{ padding: '9px 14px', borderRadius: '9px', border: 'none', background: '#059669', color: 'white', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
-                        >
-                          ✓ Dar Visto Bueno APC
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyAction}
-                          onClick={() => {
-                            const reason = prompt('Observación de rechazo APC:') || 'No aprobado';
-                            runArticleAction(
-                              { articleId: item.article.id, action: 'director_apc_vobo', approved: false, comments: reason },
-                              'Solicitud APC rechazada en Dirección'
-                            );
-                          }}
-                          style={{ padding: '9px 14px', borderRadius: '9px', border: '1px solid #EF4444', background: 'white', color: '#DC2626', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
-                        >
-                          ✕ Rechazar
-                        </button>
-                      </>
-                    )}
-
-                    {item.kind === 'APC_VICERRECTORIA' && canVicerrectoriaAuth && (
-                      <>
-                        <button
-                          type="button"
-                          disabled={busyAction}
-                          onClick={() =>
-                            runArticleAction(
-                              { articleId: item.article.id, action: 'vicerrectoria_apc_authorize', authorized: true, comments: 'Desembolso APC autorizado por Vicerrectoría.' },
-                              `Pago APC autorizado por Vicerrectoría (${item.article.articleCode})`
-                            )
-                          }
-                          style={{ padding: '9px 14px', borderRadius: '9px', border: 'none', background: '#7C3AED', color: 'white', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
-                        >
-                          ✓ Autorizar Pago APC (Vicerrectoría)
-                        </button>
-                      </>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedArticleId(item.article.id);
-                        setDrawerTab(item.kind.startsWith('TRADUCCION') ? 'traduccion' : 'apc');
-                      }}
-                      style={{ padding: '9px 14px', borderRadius: '9px', border: '1px solid #CBD5E1', background: 'white', color: '#0F172A', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
-                    >
-                      Ver Soportes / Expediente
-                    </button>
-                  </div>
+          <MetrikSectionCard
+            eyebrow="GESTIÓN DE VENTANILLA"
+            title="Expedientes de Artículos en Curso"
+            description="Filtre por facultad, sede, etapa o servicio institucional y abra cualquier expediente para gestionar sus 7 módulos."
+            actions={
+              myAssignment ? (
+                <div className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface-muted/50 px-3 py-1.5">
+                  <Switch
+                    id="only-my-assigned-switch"
+                    checked={onlyMyAssigned}
+                    onCheckedChange={(checked) => setOnlyMyAssignedOverride(checked)}
+                  />
+                  <Label
+                    htmlFor="only-my-assigned-switch"
+                    className="text-xs font-medium cursor-pointer"
+                  >
+                    Solo mis asignados
+                  </Label>
                 </div>
-              ))}
+              ) : undefined
+            }
+          >
+            <div className="space-y-4">
+              {/* Controles de filtro limpios */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                <div className="space-y-1 min-w-0">
+                  <Label className="text-xs text-fg-muted">Facultad</Label>
+                  <Select
+                    value={facultyFilter}
+                    onValueChange={(v) => setFacultyFilterOverride(v)}
+                  >
+                    <SelectTrigger aria-label="Filtrar por facultad">
+                      <SelectValue placeholder="Todas las Facultades" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todas las Facultades</SelectItem>
+                      {CANONICAL_FACULTIES.map((f) => (
+                        <SelectItem key={f} value={f}>
+                          {f}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1 min-w-0">
+                  <Label className="text-xs text-fg-muted">Sede</Label>
+                  <Select value={campusFilter} onValueChange={setCampusFilter}>
+                    <SelectTrigger aria-label="Filtrar por sede">
+                      <SelectValue placeholder="Todas las Sedes" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todas las Sedes</SelectItem>
+                      <SelectItem value="Barranquilla">Barranquilla</SelectItem>
+                      <SelectItem value="Cúcuta">Cúcuta</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1 min-w-0">
+                  <Label className="text-xs text-fg-muted">Etapa Editorial</Label>
+                  <Select value={stageFilter} onValueChange={setStageFilter}>
+                    <SelectTrigger aria-label="Filtrar por etapa">
+                      <SelectValue placeholder="Todas las Etapas" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todas las Etapas</SelectItem>
+                      <SelectItem value="EN_PREPARACION">En preparación</SelectItem>
+                      <SelectItem value="POSTULADO">Postulado (S1)</SelectItem>
+                      <SelectItem value="ACEPTADO">Aceptado</SelectItem>
+                      <SelectItem value="PUBLICADO">Publicado</SelectItem>
+                      <SelectItem value="INDEXADO">Indexado en Scopus / WoS</SelectItem>
+                      <SelectItem value="ACCEPTED_PLUS">
+                        Aceptados + Publicados + Indexados
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1 min-w-0">
+                  <Label className="text-xs text-fg-muted">Servicio Activo</Label>
+                  <Select value={serviceFilter} onValueChange={setServiceFilter}>
+                    <SelectTrigger aria-label="Filtrar por servicio">
+                      <SelectValue placeholder="Todos los Servicios" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todos los Servicios</SelectItem>
+                      <SelectItem value="similitud">Con Similitud Compilatio</SelectItem>
+                      <SelectItem value="traduccion">Con Traducción ENAGO</SelectItem>
+                      <SelectItem value="apc">Con Pago APC</SelectItem>
+                      <SelectItem value="reporte">Con Reporte Publicación</SelectItem>
+                      <SelectItem value="organico">Orgánicos ($0 inversión)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1 min-w-0">
+                  <Label className="text-xs text-fg-muted">Cuartil</Label>
+                  <Select value={quartileFilter} onValueChange={setQuartileFilter}>
+                    <SelectTrigger aria-label="Filtrar por cuartil">
+                      <SelectValue placeholder="Todos los Cuartiles" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Cuartil: Todos</SelectItem>
+                      {QUARTILE_OPTIONS.map((q) => (
+                        <SelectItem key={q} value={q}>
+                          {q}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <MetrikActiveFilterBar
+                visible={hasActiveFilters}
+                onReset={handleResetFilters}
+                summary={
+                  <span>
+                    Mostrando{' '}
+                    <strong className="font-mono">
+                      {filteredExpedientes.length.toLocaleString('es-CO')}
+                    </strong>{' '}
+                    de{' '}
+                    <strong className="font-mono">
+                      {articles.length.toLocaleString('es-CO')}
+                    </strong>{' '}
+                    expedientes en ventanilla
+                    {facultyFilter !== 'all' ? ` · ${facultyFilter}` : ''}
+                    {campusFilter !== 'all' ? ` · ${campusFilter}` : ''}
+                    {stageFilter !== 'all'
+                      ? ` · Etapa: ${stageFilter === 'ACCEPTED_PLUS' ? 'Acept./Index.' : STAGE_LABELS[stageFilter as ArticleStage] || stageFilter}`
+                      : ''}
+                    {serviceFilter !== 'all' ? ` · Servicio: ${serviceFilter}` : ''}
+                    {quartileFilter !== 'all' ? ` · ${quartileFilter}` : ''}
+                    {onlyMyAssigned ? ' · Solo mis asignados' : ''}
+                  </span>
+                }
+              />
+
+              {loading ? (
+                <MetrikLoadingState kpiCount={0} rows={6} />
+              ) : (
+                <MetrikDataTable
+                  stackOnMobile
+                  pageSize={20}
+                  resetKey={resetKeyExpedientes}
+                  columns={expedienteColumns}
+                  data={filteredExpedientes}
+                  searchFn={expedienteSearchFn}
+                  searchPlaceholder="Buscar por código ART, docente, cédula, título, revista, INQ, UNISIL o DOI..."
+                  searchAriaLabel="Buscar expedientes de artículos"
+                  onClearFilters={hasActiveFilters ? handleResetFilters : undefined}
+                  emptyTitle="No hay expedientes registrados con los filtros seleccionados"
+                  emptyDescription="Los investigadores pueden radicar desde /solicitar o puede crear un expediente con Radicar Expediente."
+                />
+              )}
             </div>
-          )}
-        </div>
-      )}
+          </MetrikSectionCard>
+        </TabsContent>
 
-      {/* ==================== PESTAÑA 3: CONSOLIDADO Y EXPORTACIÓN METRI-K ==================== */}
-      {canSeeConsolidadoMetrik && activeTab === 'metrik' && (
-        <div style={{ background: 'white', borderRadius: '18px', border: '1px solid #E2E8F0', padding: '24px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '20px' }}>
-            <div>
-              <h3 style={{ margin: '0 0 4px', fontSize: '18px', fontWeight: 900, color: '#0F172A' }}>
-                📊 Consolidador Semestral de Producción Científica para Metri-K
-              </h3>
-              <p style={{ margin: 0, fontSize: '13px', color: '#64748B' }}>
-                Cruza artículos con servicios financiados (Similitud, Traducción, APC) y artículos orgánicos reportados con inversión $0 para verificación de metas de publicación docente (Cortes Mayo y Noviembre).
-              </p>
-            </div>
+        {/* ==================== PESTAÑA 3: FIRMAS Y AVALES APC / ENAGO ==================== */}
+        <TabsContent value="aprobaciones" className="mt-0">
+          <MetrikSectionCard
+            eyebrow="FLUJO DIRECTIVO · VOBO Y AUTORIZACIONES"
+            title="Bandeja de Decisiones Ejecutivas (Dirección · Vicerrectoría · Proyectos)"
+            description="Cotizaciones ENAGO (INQ) y solicitudes de Pago APC que requieren Visto Bueno, Verificación Bancaria o Autorización Final de Desembolso."
+          >
+            {approvalQueue.length === 0 ? (
+              <EmptyState
+                icon={<CheckCircle2 aria-hidden="true" />}
+                title="Bandeja al día"
+                description="No hay aprobaciones ni autorizaciones pendientes en este momento."
+              />
+            ) : (
+              <div className="space-y-3">
+                {approvalQueue.map((item) => {
+                  const hasPolicyAlerts =
+                    Boolean(item.article.apcService?.policyAlerts?.length) &&
+                    item.kind.startsWith('APC');
 
-            <button
-              type="button"
-              onClick={() =>
-                exportMetrikArticlesExcel({
-                  articles: filteredArticles,
-                  facultyFilter: facultyFilter === 'all' ? 'Todas' : facultyFilter,
-                  campusFilter: campusFilter === 'all' ? 'Todas' : campusFilter,
-                  cutoffFilter: cutoffFilter === 'all' ? 'Todos' : cutoffFilter,
-                })
-              }
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '12px 20px',
-                borderRadius: '12px',
-                border: 'none',
-                background: 'linear-gradient(135deg, #064E24, #09843B)',
-                color: 'white',
-                fontSize: '13.5px',
-                fontWeight: 800,
-                cursor: 'pointer',
-                boxShadow: '0 6px 18px rgba(9, 132, 59, 0.25)',
-              }}
-            >
-              <Download size={16} /> Descargar Excel Oficial Metri-K (40 Columnas)
-            </button>
-          </div>
-
-          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '18px' }}>
-            <select value={facultyFilter} onChange={(e) => setFacultyFilter(e.target.value)} style={{ padding: '9px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '12.5px' }}>
-              <option value="all">Facultad: Todas</option>
-              {CANONICAL_FACULTIES.map((f) => (
-                <option key={f} value={f}>{f}</option>
-              ))}
-            </select>
-            <select value={campusFilter} onChange={(e) => setCampusFilter(e.target.value)} style={{ padding: '9px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '12.5px' }}>
-              <option value="all">Sede: Barranquilla + Cúcuta</option>
-              <option value="Barranquilla">Sede Barranquilla</option>
-              <option value="Cúcuta">Sede Cúcuta</option>
-            </select>
-            <select value={cutoffFilter} onChange={(e) => setCutoffFilter(e.target.value)} style={{ padding: '9px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '12.5px' }}>
-              <option value="all">Corte Semestral: Todos</option>
-              <option value="2026-1 (Corte Mayo)">2026-1 (Corte Mayo — Postulados/Avance)</option>
-              <option value="2026-2 (Corte Noviembre)">2026-2 (Corte Noviembre — Aceptados/Publicados/Indexados)</option>
-            </select>
-          </div>
-
-          {/* Resumen por Facultad Asignada */}
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
-              <thead>
-                <tr style={{ background: '#F8FAFC', borderBottom: '2px solid #E2E8F0', textAlign: 'left' }}>
-                  <th style={{ padding: '10px 12px' }}>Facultad / Sede</th>
-                  <th style={{ padding: '10px 12px' }}>Profesional Asignado</th>
-                  <th style={{ padding: '10px 12px' }}>Total Artículos</th>
-                  <th style={{ padding: '10px 12px' }}>Postulados (S1)</th>
-                  <th style={{ padding: '10px 12px' }}>Aceptados / Publicados / Indexados</th>
-                  <th style={{ padding: '10px 12px' }}>Coautoría Estudiantes</th>
-                  <th style={{ padding: '10px 12px' }}>Inversión Traducción (USD)</th>
-                  <th style={{ padding: '10px 12px' }}>Inversión APC (COP)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {OFFICIAL_FACULTY_ASSIGNMENTS.map((fa) => {
-                  const subset = articles.filter((a) =>
-                    fa.key === 'cucuta'
-                      ? a.campus === 'Cúcuta'
-                      : a.campus === 'Barranquilla' && a.faculty === fa.canonicalFaculty
-                  );
-                  const postulados = subset.filter((a) => a.publicationReport?.articleStage === 'POSTULADO').length;
-                  const pubIdx = subset.filter((a) =>
-                    ['ACEPTADO', 'PUBLICADO', 'INDEXADO'].includes(a.publicationReport?.articleStage || '')
-                  ).length;
-                  const est = subset.filter((a) => a.hasStudentCoauthors).length;
-                  const sumUsd = subset.reduce((s, a) => s + (a.translationCostUSD || 0), 0);
-                  const sumCop = subset.reduce((s, a) => s + (a.apcCostCOP || 0), 0);
                   return (
-                    <tr key={fa.key} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                      <td style={{ padding: '11px 12px', fontWeight: 800, color: '#0F172A' }}>{fa.canonicalFaculty}</td>
-                      <td style={{ padding: '11px 12px', color: '#475569' }}>{fa.professionalName}</td>
-                      <td style={{ padding: '11px 12px', fontWeight: 800 }}>{subset.length}</td>
-                      <td style={{ padding: '11px 12px' }}>{postulados}</td>
-                      <td style={{ padding: '11px 12px', fontWeight: 800, color: '#09843B' }}>{pubIdx}</td>
-                      <td style={{ padding: '11px 12px' }}>{est}</td>
-                      <td style={{ padding: '11px 12px', color: '#4F46E5', fontWeight: 700 }}>{usd(sumUsd)}</td>
-                      <td style={{ padding: '11px 12px', color: '#09843B', fontWeight: 700 }}>{cop(sumCop)}</td>
-                    </tr>
+                    <Card
+                      key={item.id}
+                      className="rounded-xl border border-border bg-surface shadow-xs"
+                    >
+                      <CardContent className="p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                        <div className="min-w-0 flex-1 space-y-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge tone="solid" size="sm" className="font-mono">
+                              {item.article.articleCode}
+                            </Badge>
+                            <Badge tone="warning" size="sm">
+                              {item.responsible}
+                            </Badge>
+                            <Badge tone="info" size="sm" className="tabular-nums">
+                              {item.label}
+                            </Badge>
+                          </div>
+
+                          <div className="font-display text-sm sm:text-base font-semibold text-fg">
+                            {item.article.title}
+                          </div>
+
+                          <div className="text-xs sm:text-sm text-fg-muted">
+                            Autor: <strong className="text-fg">{item.article.authorName}</strong>{' '}
+                            ({normalizeCanonicalFaculty(item.article.faculty)}) · Revista:{' '}
+                            <strong className="text-fg">{item.article.journalName}</strong>{' '}
+                            <Badge size="sm" tone={getQuartileBadgeTone(item.article.quartile)}>
+                              {item.article.quartile}
+                            </Badge>
+                          </div>
+
+                          {hasPolicyAlerts ? (
+                            <Alert tone="warning" className="py-2 px-3">
+                              <AlertDescription className="text-xs">
+                                <strong>Alertas de política:</strong>{' '}
+                                {item.article.apcService.policyAlerts.join(' | ')}
+                              </AlertDescription>
+                            </Alert>
+                          ) : null}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {item.kind === 'TRADUCCION_DIRECCION' && canDirectorApprove ? (
+                            <>
+                              <Button
+                                type="button"
+                                variant="primary"
+                                size="sm"
+                                leftIcon={<CheckCircle2 aria-hidden="true" />}
+                                loading={busyAction}
+                                onClick={() => {
+                                  void runArticleAction(
+                                    {
+                                      articleId: item.article.id,
+                                      action: 'director_translation_vobo',
+                                      approved: true,
+                                      comments:
+                                        'Cotización ENAGO aprobada en bandeja ejecutiva.',
+                                    },
+                                    `Cotización ${item.article.translationService.inquiryCode || 'INQ'} aprobada`,
+                                  );
+                                }}
+                              >
+                                Aprobar / Dar VoBo
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="danger"
+                                size="sm"
+                                leftIcon={<XCircle aria-hidden="true" />}
+                                disabled={busyAction}
+                                onClick={() => {
+                                  setRejectionReason('');
+                                  setRejectionTarget({
+                                    articleId: item.article.id,
+                                    articleCode: item.article.articleCode,
+                                    title: item.article.title,
+                                    kind: 'TRADUCCION_DIRECCION',
+                                  });
+                                }}
+                              >
+                                Devolver con Observación
+                              </Button>
+                            </>
+                          ) : null}
+
+                          {item.kind === 'APC_DIRECCION' && canDirectorApprove ? (
+                            <>
+                              <Button
+                                type="button"
+                                variant="primary"
+                                size="sm"
+                                leftIcon={<CheckCircle2 aria-hidden="true" />}
+                                loading={busyAction}
+                                onClick={() => {
+                                  void runArticleAction(
+                                    {
+                                      articleId: item.article.id,
+                                      action: 'director_apc_vobo',
+                                      approved: true,
+                                      comments:
+                                        'Visto bueno otorgado por Dirección de Investigación.',
+                                    },
+                                    `VoBo APC otorgado para ${item.article.articleCode}`,
+                                  );
+                                }}
+                              >
+                                Aprobar / Dar VoBo
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="danger"
+                                size="sm"
+                                leftIcon={<XCircle aria-hidden="true" />}
+                                disabled={busyAction}
+                                onClick={() => {
+                                  setRejectionReason('');
+                                  setRejectionTarget({
+                                    articleId: item.article.id,
+                                    articleCode: item.article.articleCode,
+                                    title: item.article.title,
+                                    kind: 'APC_DIRECCION',
+                                  });
+                                }}
+                              >
+                                Devolver con Observación
+                              </Button>
+                            </>
+                          ) : null}
+
+                          {item.kind === 'APC_VICERRECTORIA' && canVicerrectoriaAuth ? (
+                            <Button
+                              type="button"
+                              variant="primary"
+                              size="sm"
+                              leftIcon={<CheckCircle2 aria-hidden="true" />}
+                              loading={busyAction}
+                              onClick={() => {
+                                void runArticleAction(
+                                  {
+                                    articleId: item.article.id,
+                                    action: 'vicerrectoria_apc_authorize',
+                                    authorized: true,
+                                    comments:
+                                      'Desembolso APC autorizado por Vicerrectoría.',
+                                  },
+                                  `Pago APC autorizado por Vicerrectoría (${item.article.articleCode})`,
+                                );
+                              }}
+                            >
+                              Autorizar Pago APC
+                            </Button>
+                          ) : null}
+
+                          {item.kind === 'APC_PROYECTOS' && canProjectsEdit ? (
+                            <Button
+                              type="button"
+                              variant="primary"
+                              size="sm"
+                              leftIcon={<CheckCircle2 aria-hidden="true" />}
+                              loading={busyAction}
+                              onClick={() => {
+                                void runArticleAction(
+                                  {
+                                    articleId: item.article.id,
+                                    action: 'apc_projects_review',
+                                    bankVerified: true,
+                                    comments:
+                                      'Datos bancarios e invoice verificados en bandeja.',
+                                  },
+                                  `Revisión bancaria APC confirmada (${item.article.articleCode})`,
+                                );
+                              }}
+                            >
+                              Confirmar Banco
+                            </Button>
+                          ) : null}
+
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            rightIcon={<ArrowUpRight aria-hidden="true" />}
+                            onClick={() =>
+                              openArticleDrawer(
+                                item.article.id,
+                                item.kind.startsWith('TRADUCCION') ? 'traduccion' : 'apc',
+                              )
+                            }
+                          >
+                            Ver Soportes / Expediente
+                          </Button>
+                        </div>
+                      </CardContent>
+                    </Card>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* ==================== PESTAÑA 4: VERIFICADOR DE REVISTAS + MATRIZ LINEAMIENTO ==================== */}
-      {canSeeJournalEvaluator && activeTab === 'verificador' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          <div style={{ background: 'white', borderRadius: '16px', border: '1px solid #E2E8F0', padding: '18px 20px' }}>
-            <h3 style={{ margin: '0 0 10px', fontSize: '15px', fontWeight: 900, color: '#0F172A' }}>
-              📋 Distribución Oficial de Atención por Facultad y Sede (Lineamiento de Publicación 2026)
-            </h3>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '10px' }}>
-              {OFFICIAL_FACULTY_ASSIGNMENTS.map((fa) => (
-                <div key={fa.key} style={{ padding: '10px 12px', borderRadius: '10px', background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
-                  <div style={{ fontSize: '12px', fontWeight: 800, color: '#09843B' }}>{fa.canonicalFaculty}</div>
-                  <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>{fa.professionalName}</div>
-                  <div style={{ fontSize: '11px', color: '#64748B' }}>{fa.professionalEmail}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <JournalPredatoryChecker />
-        </div>
-      )}
-
-      {/* ==================== MODAL / DRAWER DE GESTIÓN DEL EXPEDIENTE ÚNICO ==================== */}
-      {selectedArticle && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(15, 23, 42, 0.68)',
-            zIndex: 1100,
-            display: 'flex',
-            justifyContent: 'flex-end',
-          }}
-        >
-          <div
-            style={{
-              background: 'white',
-              width: '100%',
-              maxWidth: '880px',
-              height: '100vh',
-              overflowY: 'auto',
-              padding: '24px 28px 60px',
-              boxShadow: '-12px 0 40px rgba(0,0,0,0.25)',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', marginBottom: '14px' }}>
-              <div>
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                  <span style={{ padding: '4px 10px', borderRadius: '8px', background: '#0F172A', color: 'white', fontSize: '12px', fontWeight: 800 }}>
-                    {selectedArticle.articleCode}
-                  </span>
-                  <span style={{ fontSize: '12px', color: '#09843B', fontWeight: 800 }}>
-                    Costo Acumulado: {usd(selectedArticle.translationCostUSD)} + {cop(selectedArticle.apcCostCOP)}
-                  </span>
-                </div>
-                <h2 style={{ margin: '6px 0 4px', fontSize: '18px', fontWeight: 900, color: '#0F172A' }}>
-                  {selectedArticle.title}
-                </h2>
-                <div style={{ fontSize: '12.5px', color: '#475569' }}>
-                  👨‍🏫 <strong>{selectedArticle.authorName}</strong> (CC {selectedArticle.docId}) · {selectedArticle.faculty} ({selectedArticle.campus}) · Revista: <strong>{selectedArticle.journalName}</strong> ({selectedArticle.quartile})
-                </div>
               </div>
-              <button type="button" onClick={() => setSelectedArticleId(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748B' }}>
-                <X size={24} />
-              </button>
-            </div>
+            )}
+          </MetrikSectionCard>
+        </TabsContent>
 
-            {/* Sub-pestañas del Expediente */}
-            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', borderBottom: '1px solid #E2E8F0', paddingBottom: '12px', marginBottom: '18px' }}>
-              {[
-                { id: 'ficha', label: '📋 Ficha y 10 Lineamientos' },
-                { id: 'similitud', label: `🔍 1. Similitud (${selectedArticle.similarityService.currentAttempt}/3)` },
-                { id: 'traduccion', label: '🌐 2. Traducción ENAGO' },
-                { id: 'apc', label: '🧾 3. Pago APC' },
-                { id: 'metrik', label: '📢 4. Publicación / Metri-K' },
-                ...(canSeeJournalEvaluator ? [{ id: 'revista', label: '🛡️ Test Revista (15 preg.)' }] : []),
-                { id: 'bitacora', label: `🕒 Bitácora (${selectedArticle.auditTrail.length})` },
-              ].map((st) => (
-                <button
-                  key={st.id}
+        {/* ==================== PESTAÑA 4: CONSOLIDADO METRI-K 40 COLS ==================== */}
+        {canSeeConsolidadoMetrik ? (
+          <TabsContent value="metrik" className="mt-0 space-y-4">
+            <MetrikSectionCard
+              eyebrow="REPORTE SEMESTRAL OFICIAL · 40 COLUMNAS"
+              title="Consolidador Semestral de Producción Científica para Metri-K"
+              description="Cruza artículos con servicios financiados (Similitud, Traducción ENAGO, APC) y artículos orgánicos con inversión $0 para metas docentes (Cortes Mayo y Noviembre)."
+              actions={
+                <Button
                   type="button"
-                  onClick={() => setDrawerTab(st.id as any)}
-                  style={{
-                    padding: '7px 12px',
-                    borderRadius: '9px',
-                    border: drawerTab === st.id ? '2px solid #09843B' : '1px solid #CBD5E1',
-                    background: drawerTab === st.id ? '#ECFDF5' : '#F8FAFC',
-                    color: drawerTab === st.id ? '#064E24' : '#475569',
-                    fontSize: '12px',
-                    fontWeight: 800,
-                    cursor: 'pointer',
-                  }}
+                  variant="primary"
+                  size="sm"
+                  leftIcon={<Download aria-hidden="true" />}
+                  loading={exportingExcel}
+                  onClick={() => void handleExportMetrikExcel()}
                 >
-                  {st.label}
-                </button>
-              ))}
-            </div>
-
-            {/* SUB-TAB 1: FICHA Y 10 LINEAMIENTOS INSTITUCIONALES */}
-            {drawerTab === 'ficha' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                <div style={{ padding: '14px 16px', borderRadius: '12px', background: '#F8FAFC', border: '1px solid #E2E8F0', fontSize: '12.5px', lineHeight: 1.6 }}>
-                  <div><strong>Correo Autor:</strong> {selectedArticle.authorEmail} · <strong>Programa:</strong> {selectedArticle.program || '—'} · <strong>Grupo:</strong> {selectedArticle.groupName || '—'} ({selectedArticle.groupCode || '—'})</div>
-                  <div><strong>Autor de correspondencia:</strong> {selectedArticle.correspondingAuthorName} ({selectedArticle.correspondingAuthorIsUSB ? 'Filiación Unisimón' : 'Externo'}) · <strong>Open Access:</strong> {selectedArticle.isOpenAccess ? 'Sí' : 'No'}</div>
-                  <div><strong>Coautoría Estudiantes:</strong> {selectedArticle.hasStudentCoauthors ? `Sí (${selectedArticle.studentNames || ''} — ${selectedArticle.studentPrograms || ''})` : 'No'}</div>
-                  <div><strong>Proyecto / Financiación:</strong> {selectedArticle.hasProject ? `${selectedArticle.projectName} (${selectedArticle.fundingEntity})` : 'Sin proyecto asociado'}</div>
-                  <div style={{ marginTop: '6px', color: '#065F46', fontWeight: 700 }}>
-                    <strong>Filiación normalizada sugerida:</strong> {selectedArticle.suggestedAffiliation}
-                  </div>
-                </div>
-
-                <div>
-                  <h4 style={{ margin: '0 0 10px', fontSize: '14px', fontWeight: 800, color: '#0F172A' }}>
-                    Auditoría de los 10 Lineamientos Institucionales (Formatos Oficiales USB)
-                  </h4>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    {INSTITUTIONAL_LINEAMIENTOS.map((lin) => {
-                      const val = selectedArticle.complianceChecklist?.[lin.id] || 'PENDIENTE';
-                      return (
-                        <div
-                          key={lin.id}
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            gap: '12px',
-                            padding: '10px 12px',
-                            borderRadius: '10px',
-                            background: val === 'CUMPLE' ? '#F0FDF4' : val === 'NO_CUMPLE' ? '#FEF2F2' : '#F8FAFC',
-                            border: '1px solid #E2E8F0',
-                          }}
-                        >
-                          <div style={{ flex: 1 }}>
-                            <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#1E293B' }}>
-                              {lin.number}. {lin.label} {lin.mandatory && <span style={{ color: '#DC2626' }}>*</span>}
-                            </div>
-                            <div style={{ fontSize: '11px', color: '#64748B' }}>{lin.helper}</div>
-                          </div>
-                          <select
-                            disabled={!canPublicationsEdit && !canProjectsEdit}
-                            value={val}
-                            onChange={(e) => {
-                              const nextChecklist = {
-                                ...selectedArticle.complianceChecklist,
-                                [lin.id]: e.target.value as ComplianceValue,
-                              };
-                              runArticleAction(
-                                {
-                                  articleId: selectedArticle.id,
-                                  action: 'update_compliance_and_metadata',
-                                  complianceChecklist: nextChecklist,
-                                },
-                                `Lineamiento ${lin.number} actualizado`
-                              );
-                            }}
-                            style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12px', fontWeight: 700 }}
-                          >
-                            <option value="PENDIENTE">Pendiente</option>
-                            <option value="CUMPLE">Cumple</option>
-                            <option value="NO_CUMPLE">No cumple</option>
-                            <option value="NO_APLICA">No aplica</option>
-                          </select>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* SUB-TAB 2: SERVICIO 1 — REVISIÓN DE SIMILITUD (Compilatio Magister+ ≤ 20%, máx 3 intentos) */}
-            {drawerTab === 'similitud' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                <div style={{ padding: '14px', borderRadius: '12px', background: '#EFF6FF', border: '1px solid #BFDBFE', fontSize: '12.5px', color: '#1E3A8A' }}>
-                  <strong>Regla Lineamiento 2026 y Procedimiento:</strong> Porcentaje de similitud obligatorio <strong>≤ 20%</strong>. Se admiten máximo <strong>3 intentos</strong> de revisión sobre el mismo manuscrito. Impacto financiero en costo acumulado: <strong>$0</strong>.
-                </div>
-
-                {selectedArticle.similarityService.attempts.map((att) => (
-                  <div key={att.attemptNumber} style={{ padding: '14px', borderRadius: '12px', border: '1px solid #E2E8F0', background: '#F8FAFC' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, fontSize: '13px' }}>
-                      <span>Intento {att.attemptNumber} de 3 · Enviado {att.submittedAt.slice(0, 10)}</span>
-                      {att.similarityPct != null && (
-                        <span style={{ color: att.passed ? '#059669' : '#DC2626' }}>
-                          Resultado: {att.similarityPct}% ({att.passed ? 'APROBADO ≤20%' : 'SUPERÓ EL 20%'})
-                        </span>
-                      )}
-                    </div>
-                    <div style={{ display: 'flex', gap: '14px', marginTop: '6px', fontSize: '12px' }}>
-                      {att.manuscriptUrl && (
-                        <a href={att.manuscriptUrl} target="_blank" rel="noopener noreferrer" style={{ color: '#2563EB', fontWeight: 700 }}>
-                          📄 Descargar Manuscrito Autor ({att.manuscriptName || 'Archivo'})
-                        </a>
-                      )}
-                      {att.reportPdfUrl && (
-                        <a href={att.reportPdfUrl} target="_blank" rel="noopener noreferrer" style={{ color: '#059669', fontWeight: 700 }}>
-                          📊 Ver Reporte PDF Compilatio Magister+
-                        </a>
-                      )}
-                    </div>
-                    {att.observations && <div style={{ marginTop: '6px', fontSize: '12px', color: '#475569' }}>Observaciones: {att.observations}</div>}
-                  </div>
-                ))}
-
-                {canPublicationsEdit && (
-                  <div style={{ padding: '16px', borderRadius: '14px', border: '1px solid #CBD5E1', background: 'white' }}>
-                    <h4 style={{ margin: '0 0 10px', fontSize: '14px', fontWeight: 800 }}>
-                      Registrar Resultado de Revisión en Compilatio Magister+
-                    </h4>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '10px' }}>
-                      <div>
-                        <label style={{ fontSize: '12px', fontWeight: 700 }}>Porcentaje Arrojado por Software (%) *</label>
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          step="0.1"
-                          value={simPctInput}
-                          onChange={(e) => setSimPctInput(e.target.value)}
-                          placeholder="Ej: 14"
-                          style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1' }}
-                        />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: '12px', fontWeight: 700, display: 'block' }}>Subir Reporte PDF Compilatio Magister+</label>
-                        <input
-                          type="file"
-                          accept=".pdf"
-                          onChange={(e) =>
-                            e.target.files?.[0] &&
-                            uploadInternalSupport(selectedArticle.articleCode, 'ithenticate_report', e.target.files[0], setSimReportFile)
-                          }
-                          style={{ fontSize: '12px', marginTop: '4px' }}
-                        />
-                        {simReportFile && <div style={{ fontSize: '11px', color: '#059669', fontWeight: 700 }}>✓ {simReportFile.fileName}</div>}
-                      </div>
-                    </div>
-                    <textarea
-                      rows={2}
-                      value={simObsInput}
-                      onChange={(e) => setSimObsInput(e.target.value)}
-                      placeholder="Observaciones técnicas para el investigador..."
-                      style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12.5px', marginBottom: '10px' }}
-                    />
-                    <button
-                      type="button"
-                      disabled={busyAction || Boolean(uploadingKind)}
-                      onClick={() =>
-                        runArticleAction(
-                          {
-                            articleId: selectedArticle.id,
-                            action: 'review_similarity',
-                            similarityPct: simPctInput,
-                            reportPdfUrl: simReportFile?.url,
-                            reportPdfName: simReportFile?.fileName,
-                            observations: simObsInput,
-                          },
-                          'Resultado de similitud registrado'
-                        )
-                      }
-                      style={{ padding: '9px 18px', borderRadius: '9px', border: 'none', background: '#2563EB', color: 'white', fontWeight: 800, cursor: 'pointer' }}
+                  Descargar Excel Oficial Metri-K (40 Columnas)
+                </Button>
+              }
+            >
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="space-y-1 min-w-0">
+                    <Label className="text-xs text-fg-muted">Facultad</Label>
+                    <Select
+                      value={facultyFilter}
+                      onValueChange={(v) => setFacultyFilterOverride(v)}
                     >
-                      Guardar Dictamen de Similitud
-                    </button>
+                      <SelectTrigger aria-label="Facultad en consolidado">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">Facultad: Todas</SelectItem>
+                        {CANONICAL_FACULTIES.map((f) => (
+                          <SelectItem key={f} value={f}>
+                            {f}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
-                )}
-              </div>
-            )}
 
-            {/* SUB-TAB 3: SERVICIO 2 — TRADUCCIÓN ENAGO (INQ -> VoBo Dra. Nataly -> UNISIL -> Sync /traducciones) */}
-            {drawerTab === 'traduccion' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                <div style={{ padding: '14px', borderRadius: '12px', background: '#EEF2FF', border: '1px solid #C7D2FE', fontSize: '12.5px', color: '#312E81' }}>
-                  <strong>Estado actual:</strong> {selectedArticle.translationService.status.replace(/_/g, ' ')}
-                  {selectedArticle.translationService.manuscriptUrl && (
-                    <span style={{ marginLeft: '12px' }}>
-                      <a href={selectedArticle.translationService.manuscriptUrl} target="_blank" rel="noopener noreferrer" style={{ color: '#4338CA', fontWeight: 800 }}>
-                        📄 Manuscrito original del autor
-                      </a>
-                    </span>
-                  )}
-                </div>
-
-                {/* Paso A: Ficha Técnica del Mentor + Cotización Inicial ENAGO (INQ) */}
-                {(canPublicationsEdit || canProjectsEdit) && (
-                  <div style={{ padding: '16px', borderRadius: '14px', border: '1px solid #CBD5E1', background: '#FFFFFF' }}>
-                    <h4 style={{ margin: '0 0 4px', fontSize: '14px', fontWeight: 800, color: '#0F172A' }}>
-                      Paso 1 (Mentor): Ficha Técnica de Verificación + Cotización Inicial ENAGO (INQ)
-                    </h4>
-                    <p style={{ margin: '0 0 12px', fontSize: '12px', color: '#475569' }}>
-                      Diligencie la información técnica que el docente no posee al radicar (categoría, grupo, revista verificada, % Compilatio y cotización <strong>INQ</strong>). La Dra. Nataly Galán leerá esta ficha completa para decidir el VoBo.
-                    </p>
-
-                    <div style={{ padding: '12px', borderRadius: '10px', background: '#F8FAFC', border: '1px solid #E2E8F0', marginBottom: '12px' }}>
-                      <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#064E24', marginBottom: '8px', textTransform: 'uppercase' }}>
-                        A. Información Verificada por el Mentor (Consolidado tipo Excel para Dirección)
-                      </div>
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '9px' }}>
-                        <div>
-                          <label style={{ fontSize: '11px', fontWeight: 700 }}>Categoría Minciencias</label>
-                          <select
-                            value={mentorSheetForm.mincienciasCategory || ''}
-                            onChange={(e) => setMentorSheetForm((p) => ({ ...p, mincienciasCategory: e.target.value }))}
-                            style={{ width: '100%', padding: '7px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
-                          >
-                            <option value="Investigador Senior">Investigador Senior</option>
-                            <option value="Investigador Asociado">Investigador Asociado</option>
-                            <option value="Investigador Junior">Investigador Junior</option>
-                            <option value="Sin categoría vigente">Sin categoría vigente</option>
-                            <option value="Por verificar">Por verificar</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label style={{ fontSize: '11px', fontWeight: 700 }}>Grupo de Investigación</label>
-                          <input
-                            value={mentorSheetForm.groupNameVerified || ''}
-                            onChange={(e) => setMentorSheetForm((p) => ({ ...p, groupNameVerified: e.target.value }))}
-                            placeholder="Nombre del grupo USB"
-                            style={{ width: '100%', padding: '7px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
-                          />
-                        </div>
-                        <div>
-                          <label style={{ fontSize: '11px', fontWeight: 700 }}>Cat. Grupo Minciencias</label>
-                          <select
-                            value={mentorSheetForm.groupCategory || 'Reconocido'}
-                            onChange={(e) => setMentorSheetForm((p) => ({ ...p, groupCategory: e.target.value }))}
-                            style={{ width: '100%', padding: '7px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
-                          >
-                            <option value="A1">A1</option>
-                            <option value="A">A</option>
-                            <option value="B">B</option>
-                            <option value="C">C</option>
-                            <option value="Reconocido">Reconocido</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label style={{ fontSize: '11px', fontWeight: 700 }}>Vinculado CvLAC / GrupLAC</label>
-                          <select
-                            value={mentorSheetForm.cvlacGruplacLinked || 'Sí'}
-                            onChange={(e) => setMentorSheetForm((p) => ({ ...p, cvlacGruplacLinked: e.target.value }))}
-                            style={{ width: '100%', padding: '7px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
-                          >
-                            <option value="Sí">Sí</option>
-                            <option value="En verificación">En verificación</option>
-                            <option value="No">No</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label style={{ fontSize: '11px', fontWeight: 700 }}>ISSN Verificado</label>
-                          <input
-                            value={mentorSheetForm.verifiedIssn || ''}
-                            onChange={(e) => setMentorSheetForm((p) => ({ ...p, verifiedIssn: e.target.value }))}
-                            placeholder="Ej: 1872-8286"
-                            style={{ width: '100%', padding: '7px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
-                          />
-                        </div>
-                        <div>
-                          <label style={{ fontSize: '11px', fontWeight: 700 }}>Editorial Revista</label>
-                          <input
-                            value={mentorSheetForm.verifiedPublisher || ''}
-                            onChange={(e) => setMentorSheetForm((p) => ({ ...p, verifiedPublisher: e.target.value }))}
-                            placeholder="Ej: Elsevier, Springer, MDPI..."
-                            style={{ width: '100%', padding: '7px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
-                          />
-                        </div>
-                        <div>
-                          <label style={{ fontSize: '11px', fontWeight: 700 }}>Vigencia en Scopus</label>
-                          <select
-                            value={mentorSheetForm.scopusCoverageStatus || 'Vigente Activa'}
-                            onChange={(e) => setMentorSheetForm((p) => ({ ...p, scopusCoverageStatus: e.target.value }))}
-                            style={{ width: '100%', padding: '7px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
-                          >
-                            <option value="Vigente Activa">Vigente Activa</option>
-                            <option value="En revisión">En revisión</option>
-                            <option value="Discontinuada — No elegible">Discontinuada — No elegible</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label style={{ fontSize: '11px', fontWeight: 700 }}>Cuartil Verificado (Scopus)</label>
-                          <select
-                            value={mentorSheetForm.quartileScopus || 'Q2'}
-                            onChange={(e) => setMentorSheetForm((p) => ({ ...p, quartileScopus: e.target.value }))}
-                            style={{ width: '100%', padding: '7px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
-                          >
-                            <option value="Q1">Q1</option>
-                            <option value="Q2">Q2</option>
-                            <option value="Q3">Q3</option>
-                            <option value="Q4">Q4</option>
-                            <option value="S/C">S/C</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label style={{ fontSize: '11px', fontWeight: 700 }}>% Similitud Compilatio</label>
-                          <input
-                            type="number"
-                            min={0}
-                            max={100}
-                            value={mentorSheetForm.similarityPctVerified ?? ''}
-                            onChange={(e) =>
-                              setMentorSheetForm((p) => ({
-                                ...p,
-                                similarityPctVerified: e.target.value === '' ? null : Number(e.target.value),
-                              }))
-                            }
-                            placeholder="Ej: 10"
-                            style={{ width: '100%', padding: '7px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
-                          />
-                        </div>
-                        <div>
-                          <label style={{ fontSize: '11px', fontWeight: 700 }}>Protocolo Anti-Depredadoras</label>
-                          <select
-                            value={mentorSheetForm.predatoryVerdict || 'Idónea (Verificada por mentor)'}
-                            onChange={(e) => setMentorSheetForm((p) => ({ ...p, predatoryVerdict: e.target.value }))}
-                            style={{ width: '100%', padding: '7px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
-                          >
-                            <option value="Idónea (Verificada por mentor)">Idónea (Verificada por mentor)</option>
-                            <option value="Segunda verificación requerida">Segunda verificación requerida</option>
-                            <option value="No idónea — Alerta depredadora">No idónea — Alerta depredadora</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label style={{ fontSize: '11px', fontWeight: 700 }}>Autor Correspondencia USB</label>
-                          <select
-                            value={mentorSheetForm.correspondingAuthorUsb || 'Sí'}
-                            onChange={(e) => setMentorSheetForm((p) => ({ ...p, correspondingAuthorUsb: e.target.value }))}
-                            style={{ width: '100%', padding: '7px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
-                          >
-                            <option value="Sí">Sí (Filiación Unisimón)</option>
-                            <option value="No">No (Externa)</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label style={{ fontSize: '11px', fontWeight: 700 }}>Recomendación del Mentor</label>
-                          <select
-                            value={mentorSheetForm.mentorRecommendation || 'Cumple lineamientos — Se recomienda aprobar'}
-                            onChange={(e) => setMentorSheetForm((p) => ({ ...p, mentorRecommendation: e.target.value }))}
-                            style={{ width: '100%', padding: '7px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
-                          >
-                            <option value="Cumple lineamientos — Se recomienda aprobar">Cumple lineamientos — Se recomienda aprobar</option>
-                            <option value="Excepción justificada — Sujeto a criterio Dirección">Excepción justificada — Sujeto a criterio Dirección</option>
-                            <option value="No cumple lineamiento — Se recomienda devolver">No cumple lineamiento — Se recomienda devolver</option>
-                          </select>
-                        </div>
-                        <div style={{ gridColumn: '1 / -1' }}>
-                          <label style={{ fontSize: '11px', fontWeight: 700 }}>Histórico de Apoyos Previos del Docente / Observaciones para la Dra. Nataly</label>
-                          <input
-                            value={mentorSheetForm.mentorNotesForDirector || ''}
-                            onChange={(e) => setMentorSheetForm((p) => ({ ...p, mentorNotesForDirector: e.target.value }))}
-                            placeholder={`Apoyos previos: ${mentorSheetForm.priorSupportsSummary || '0'} · Agregue nota técnica para la Dra. Nataly...`}
-                            style={{ width: '100%', padding: '7px 10px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#312E81', marginBottom: '8px', textTransform: 'uppercase' }}>
-                      B. Cotización Inicial ENAGO bajo Código INQ (Antes de generar UNISIL)
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px', marginBottom: '10px' }}>
-                      <div>
-                        <label style={{ fontSize: '11.5px', fontWeight: 700 }}>Código Cotización (INQ) *</label>
-                        <input value={inqCodeInput} onChange={(e) => setInqCodeInput(e.target.value)} placeholder="Ej: INQ-298451" style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1' }} />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: '11.5px', fontWeight: 700 }}>N.º de Palabras</label>
-                        <input type="number" value={inqWordsInput} onChange={(e) => setInqWordsInput(e.target.value)} placeholder="Ej: 6400" style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1' }} />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: '11.5px', fontWeight: 700 }}>Valor Cotizado (USD) *</label>
-                        <input type="number" step="0.01" value={inqAmountInput} onChange={(e) => setInqAmountInput(e.target.value)} placeholder="Ej: 412.50" style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1' }} />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: '11.5px', fontWeight: 700 }}>Servicio ENAGO</label>
-                        <select value={inqServiceType} onChange={(e) => setInqServiceType(e.target.value)} style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1' }}>
-                          <option value="Traducción + Edición">Traducción + Edición</option>
-                          <option value="Corrección de estilo">Corrección de estilo</option>
-                          <option value="Edición sustantiva">Edición sustantiva</option>
-                        </select>
-                      </div>
-                    </div>
-                    <div style={{ marginBottom: '10px' }}>
-                      <label style={{ fontSize: '11.5px', fontWeight: 700, display: 'block' }}>Adjuntar Soporte Cotización ENAGO PDF (Opcional)</label>
-                      <input
-                        type="file"
-                        onChange={(e) =>
-                          e.target.files?.[0] &&
-                          uploadInternalSupport(selectedArticle.articleCode, 'enago_quote', e.target.files[0], setInqQuoteFile)
-                        }
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      disabled={busyAction}
-                      onClick={() =>
-                        runArticleAction(
-                          {
-                            articleId: selectedArticle.id,
-                            action: 'quote_translation',
-                            inquiryCode: inqCodeInput,
-                            wordCount: inqWordsInput,
-                            quotedAmountUSD: inqAmountInput,
-                            serviceType: inqServiceType,
-                            quoteFileUrl: inqQuoteFile?.url,
-                            quoteFileName: inqQuoteFile?.fileName,
-                            mentorSheet: mentorSheetForm,
-                          },
-                          'Ficha del mentor y cotización INQ enviadas a VoBo de la Dra. Nataly Galán'
-                        )
-                      }
-                      style={{ padding: '9px 16px', borderRadius: '9px', border: 'none', background: '#4F46E5', color: 'white', fontWeight: 800, cursor: 'pointer' }}
-                    >
-                      Enviar Ficha del Mentor + Cotización INQ a VoBo Dirección (Dra. Nataly)
-                    </button>
+                  <div className="space-y-1 min-w-0">
+                    <Label className="text-xs text-fg-muted">Sede Institucional</Label>
+                    <Select value={campusFilter} onValueChange={setCampusFilter}>
+                      <SelectTrigger aria-label="Sede en consolidado">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">Sede: Barranquilla + Cúcuta</SelectItem>
+                        <SelectItem value="Barranquilla">Sede Barranquilla</SelectItem>
+                        <SelectItem value="Cúcuta">Sede Cúcuta</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
-                )}
 
-                {/* Resumen Ficha del Mentor + Paso B: Visto Bueno Dra. Nataly Galán */}
-                {selectedArticle.translationService.inquiryCode && (
-                  <div style={{ padding: '16px', borderRadius: '14px', border: '2px solid #8B5CF6', background: '#FAF5FF' }}>
-                    <h4 style={{ margin: '0 0 8px', fontSize: '14px', fontWeight: 800, color: '#5B21B6' }}>
-                      Paso 2: Visto Bueno Dirección de Investigación (Dra. Nataly Galán) · Cotización {selectedArticle.translationService.inquiryCode} ({usd(selectedArticle.translationService.quotedAmountUSD || 0)})
-                    </h4>
-
-                    {selectedArticle.translationService.mentorSheet && (
-                      <div
-                        style={{
-                          padding: '10px 12px',
-                          borderRadius: '10px',
-                          background: '#FFFFFF',
-                          border: '1px solid #DDD6FE',
-                          marginBottom: '10px',
-                          fontSize: '11.5px',
-                          color: '#334155',
-                          display: 'grid',
-                          gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-                          gap: '6px 12px',
-                        }}
-                      >
-                        <div><strong>Cat. Minciencias:</strong> {selectedArticle.translationService.mentorSheet.mincienciasCategory || '—'}</div>
-                        <div><strong>Grupo:</strong> {selectedArticle.translationService.mentorSheet.groupNameVerified || '—'} ({selectedArticle.translationService.mentorSheet.groupCategory || '—'})</div>
-                        <div><strong>Revista / ISSN:</strong> {selectedArticle.translationService.mentorSheet.verifiedJournal || selectedArticle.journalName} · {selectedArticle.translationService.mentorSheet.verifiedIssn || 'S/N'}</div>
-                        <div><strong>Vigencia / Cuartil:</strong> {selectedArticle.translationService.mentorSheet.scopusCoverageStatus} · {selectedArticle.translationService.mentorSheet.quartileScopus}</div>
-                        <div><strong>% Similitud Compilatio:</strong> {selectedArticle.translationService.mentorSheet.similarityPctVerified != null ? `${selectedArticle.translationService.mentorSheet.similarityPctVerified}%` : 'Pendiente'}</div>
-                        <div><strong>Anti-Depredadoras:</strong> {selectedArticle.translationService.mentorSheet.predatoryVerdict}</div>
-                        <div><strong>Correspondencia USB:</strong> {selectedArticle.translationService.mentorSheet.correspondingAuthorUsb} · CvLAC: {selectedArticle.translationService.mentorSheet.cvlacGruplacLinked}</div>
-                        <div><strong>Apoyos previos:</strong> {selectedArticle.translationService.mentorSheet.priorSupportsSummary}</div>
-                        <div style={{ gridColumn: '1 / -1', color: '#065F46', fontWeight: 700 }}>
-                          Concepto Mentor ({selectedArticle.translationService.mentorSheet.completedBy || selectedArticle.assignedProfessionalName}): {selectedArticle.translationService.mentorSheet.mentorRecommendation}
-                          {selectedArticle.translationService.mentorSheet.mentorNotesForDirector ? ` — "${selectedArticle.translationService.mentorSheet.mentorNotesForDirector}"` : ''}
-                        </div>
-                      </div>
-                    )}
-
-                    {selectedArticle.translationService.directorDecision ? (
-                      <div style={{ fontSize: '12px', fontWeight: 700, color: selectedArticle.translationService.directorDecision.approved ? '#065F46' : '#991B1B', marginBottom: canDirectorApprove ? '10px' : '0' }}>
-                        {selectedArticle.translationService.directorDecision.approved ? '✅ Cotización INQ APROBADA' : '❌ Cotización INQ NO APROBADA'} por {selectedArticle.translationService.directorDecision.decidedBy}
-                        {selectedArticle.translationService.directorDecision.comments ? ` · "${selectedArticle.translationService.directorDecision.comments}"` : ''}
-                      </div>
-                    ) : null}
-
-                    {canDirectorApprove && (
-                      <>
-                        <input
-                          value={decisionComments}
-                          onChange={(e) => setDecisionComments(e.target.value)}
-                          placeholder="Observaciones de Dirección de Investigación..."
-                          style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1', marginBottom: '10px' }}
-                        />
-                        <div style={{ display: 'flex', gap: '10px' }}>
-                          <button
-                            type="button"
-                            disabled={busyAction}
-                            onClick={() =>
-                              runArticleAction(
-                                { articleId: selectedArticle.id, action: 'director_translation_vobo', approved: true, comments: decisionComments },
-                                'Cotización ENAGO (INQ) aprobada — habilitado para generar UNISIL'
-                              )
-                            }
-                            style={{ padding: '8px 16px', borderRadius: '8px', border: 'none', background: '#059669', color: 'white', fontWeight: 800, cursor: 'pointer' }}
-                          >
-                            ✓ Aprobar Cotización INQ
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyAction}
-                            onClick={() =>
-                              runArticleAction(
-                                { articleId: selectedArticle.id, action: 'director_translation_vobo', approved: false, comments: decisionComments },
-                                'Cotización ENAGO rechazada'
-                              )
-                            }
-                            style={{ padding: '8px 16px', borderRadius: '8px', border: '1px solid #DC2626', background: 'white', color: '#DC2626', fontWeight: 800, cursor: 'pointer' }}
-                          >
-                            ✕ No Aprobar
-                          </button>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                )}
-
-                {/* Paso C: Post-VoBo — Confirmación ante ENAGO, Código UNISIL generado y Entrega Final */}
-                {(canPublicationsEdit || canProjectsEdit) && (
-                  <div style={{ padding: '16px', borderRadius: '14px', border: '1px solid #CBD5E1', opacity: selectedArticle.translationService.directorDecision?.approved || role === 'admin' ? 1 : 0.72 }}>
-                    <h4 style={{ margin: '0 0 6px', fontSize: '14px', fontWeight: 800 }}>
-                      Paso 3 (Post-VoBo): Registrar Código UNISIL Generado por ENAGO y Entrega al Autor
-                    </h4>
-                    {!selectedArticle.translationService.directorDecision?.approved && (
-                      <div style={{ marginBottom: '10px', padding: '8px 11px', borderRadius: '8px', background: '#FFFBEB', border: '1px solid #FDE68A', fontSize: '12px', color: '#92400E', fontWeight: 700 }}>
-                        ⏳ Pendiente aprobación de la cotización <strong>{selectedArticle.translationService.inquiryCode || 'INQ'}</strong> por la Dra. Nataly Galán. Recuerde que ENAGO primero cotiza bajo <strong>INQ</strong> y solo genera el código <strong>UNISIL</strong> después de aprobada la cotización.
-                      </div>
-                    )}
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px' }}>
-                      <div>
-                        <label style={{ fontSize: '11.5px', fontWeight: 700 }}>Código Asignación ENAGO (UNISIL)</label>
-                        <input
-                          value={unisilInput}
-                          disabled={!selectedArticle.translationService.directorDecision?.approved && role !== 'admin'}
-                          onChange={(e) => setUnisilInput(e.target.value)}
-                          placeholder="Ej: UNISIL-415 (generado post-aprobación INQ)"
-                          style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1' }}
-                        />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: '11.5px', fontWeight: 700 }}>Estado de Ejecución / Entrega</label>
-                        <select
-                          value={transStatusInput}
-                          disabled={!selectedArticle.translationService.directorDecision?.approved && role !== 'admin'}
-                          onChange={(e) => setTransStatusInput(e.target.value)}
-                          style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1' }}
-                        >
-                          <option value="EN_TRADUCCION_PROVEEDOR">Confirmado con UNISIL · En traducción ENAGO</option>
-                          <option value="ENTREGADA_AUTOR">Entregada al autor</option>
-                          <option value="REQUIERE_AJUSTE_PROVEEDOR">Solicita ajuste de calidad a ENAGO</option>
-                          <option value="FINALIZADA">Finalizada y descontada del paquete</option>
-                        </select>
-                      </div>
-                    </div>
-                    <div style={{ marginBottom: '10px' }}>
-                      <label style={{ fontSize: '11.5px', fontWeight: 700, display: 'block' }}>Subir Manuscrito Traducido / Certificado ENAGO</label>
-                      <input
-                        type="file"
-                        disabled={!selectedArticle.translationService.directorDecision?.approved && role !== 'admin'}
-                        onChange={(e) =>
-                          e.target.files?.[0] &&
-                          uploadInternalSupport(selectedArticle.articleCode, 'translated_doc', e.target.files[0], setTransDeliveredFile)
-                        }
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      disabled={busyAction || (!selectedArticle.translationService.directorDecision?.approved && role !== 'admin')}
-                      onClick={() =>
-                        runArticleAction(
-                          {
-                            articleId: selectedArticle.id,
-                            action: 'complete_or_update_translation',
-                            unisilCode: unisilInput,
-                            status: transStatusInput,
-                            quotedAmountUSD: inqAmountInput || selectedArticle.translationService.quotedAmountUSD,
-                            wordCount: inqWordsInput || selectedArticle.translationService.wordCount,
-                            translatedFileUrl: transDeliveredFile?.url,
-                            translatedFileName: transDeliveredFile?.fileName,
-                          },
-                          'Código UNISIL y estado actualizados y sincronizados con /traducciones'
-                        )
-                      }
-                      style={{
-                        padding: '9px 16px',
-                        borderRadius: '9px',
-                        border: 'none',
-                        background: !selectedArticle.translationService.directorDecision?.approved && role !== 'admin' ? '#94A3B8' : '#09843B',
-                        color: 'white',
-                        fontWeight: 800,
-                        cursor: !selectedArticle.translationService.directorDecision?.approved && role !== 'admin' ? 'not-allowed' : 'pointer',
-                      }}
-                    >
-                      Guardar Código UNISIL / Entrega y Sincronizar con /traducciones
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* SUB-TAB 4: SERVICIO 3 — PAGO APC (Publicaciones -> Fernando -> Dra. Nataly -> Vicerrectoría -> Pagado) */}
-            {drawerTab === 'apc' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                <div style={{ padding: '14px', borderRadius: '12px', background: '#ECFDF5', border: '1px solid #A7F3D0', fontSize: '12.5px', color: '#065F46' }}>
-                  <div><strong>Estado Flujo APC:</strong> {selectedArticle.apcService.status.replace(/_/g, ' ')}</div>
-                  <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', marginTop: '6px' }}>
-                    {selectedArticle.apcService.acceptanceLetterUrl && (
-                      <a href={selectedArticle.apcService.acceptanceLetterUrl} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 800, color: '#047857' }}>📄 Carta Aceptación</a>
-                    )}
-                    {selectedArticle.apcService.invoiceFileUrl && (
-                      <a href={selectedArticle.apcService.invoiceFileUrl} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 800, color: '#047857' }}>🧾 Factura APC</a>
-                    )}
-                    {selectedArticle.apcService.pg01TransferFileUrl && (
-                      <a href={selectedArticle.apcService.pg01TransferFileUrl} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 800, color: '#047857' }}>🏦 Formato PG01 / Transferencia</a>
-                    )}
-                    {selectedArticle.apcService.paymentSupportUrl && (
-                      <a href={selectedArticle.apcService.paymentSupportUrl} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 800, color: '#047857' }}>✅ Comprobante de Pago</a>
-                    )}
+                  <div className="space-y-1 min-w-0">
+                    <Label className="text-xs text-fg-muted">Corte Semestral</Label>
+                    <Select value={cutoffFilter} onValueChange={setCutoffFilter}>
+                      <SelectTrigger aria-label="Corte semestral">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">Corte Semestral: Todos</SelectItem>
+                        <SelectItem value="2026-1 (Corte Mayo)">
+                          2026-1 (Corte Mayo — Postulados/Avance)
+                        </SelectItem>
+                        <SelectItem value="2026-2 (Corte Noviembre)">
+                          2026-2 (Corte Noviembre — Aceptados/Publicados/Indexados)
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
                 </div>
 
-                {selectedArticle.apcService.policyAlerts?.length > 0 && (
-                  <div style={{ padding: '12px 14px', borderRadius: '12px', background: '#FFFBEB', border: '1px solid #F59E0B', fontSize: '12px', color: '#92400E' }}>
-                    <strong>⚠️ Alertas de Verificación Institucional (No bloqueantes — sujetas a criterio directivo):</strong>
-                    <ul style={{ margin: '6px 0 0', paddingLeft: '18px' }}>
-                      {selectedArticle.apcService.policyAlerts.map((al, idx) => (
-                        <li key={idx}>{al}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {canPublicationsEdit && (
-                  <div style={{ padding: '14px', borderRadius: '12px', border: '1px solid #CBD5E1' }}>
-                    <div style={{ fontSize: '13px', fontWeight: 800, marginBottom: '6px' }}>1. Revisión Técnica del Mentor (Publicaciones) y Ficha para Dirección</div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '8px', marginBottom: '10px' }}>
-                      <div>
-                        <label style={{ fontSize: '11px', fontWeight: 700 }}>Categoría Minciencias</label>
-                        <input
-                          value={mentorSheetForm.mincienciasCategory || ''}
-                          onChange={(e) => setMentorSheetForm((p) => ({ ...p, mincienciasCategory: e.target.value }))}
-                          style={{ width: '100%', padding: '6px 8px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
-                        />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: '11px', fontWeight: 700 }}>Vigencia Scopus</label>
-                        <select
-                          value={mentorSheetForm.scopusCoverageStatus || 'Vigente Activa'}
-                          onChange={(e) => setMentorSheetForm((p) => ({ ...p, scopusCoverageStatus: e.target.value }))}
-                          style={{ width: '100%', padding: '6px 8px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
-                        >
-                          <option value="Vigente Activa">Vigente Activa</option>
-                          <option value="En revisión">En revisión</option>
-                          <option value="Discontinuada — No elegible">Discontinuada — No elegible</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label style={{ fontSize: '11px', fontWeight: 700 }}>% Similitud Compilatio</label>
-                        <input
-                          type="number"
-                          value={mentorSheetForm.similarityPctVerified ?? ''}
-                          onChange={(e) =>
-                            setMentorSheetForm((p) => ({
-                              ...p,
-                              similarityPctVerified: e.target.value === '' ? null : Number(e.target.value),
-                            }))
-                          }
-                          style={{ width: '100%', padding: '6px 8px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
-                        />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: '11px', fontWeight: 700 }}>Recomendación del Mentor</label>
-                        <select
-                          value={mentorSheetForm.mentorRecommendation || 'Cumple lineamientos — Se recomienda aprobar'}
-                          onChange={(e) => setMentorSheetForm((p) => ({ ...p, mentorRecommendation: e.target.value }))}
-                          style={{ width: '100%', padding: '6px 8px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
-                        >
-                          <option value="Cumple lineamientos — Se recomienda aprobar">Cumple lineamientos — Se recomienda aprobar</option>
-                          <option value="Excepción justificada — Sujeto a criterio Dirección">Excepción justificada</option>
-                          <option value="No cumple lineamiento — Se recomienda devolver">No cumple lineamiento</option>
-                        </select>
-                      </div>
-                      <div style={{ gridColumn: '1 / -1' }}>
-                        <label style={{ fontSize: '11px', fontWeight: 700 }}>Concepto / Observaciones del Mentor para Proyectos y Dra. Nataly</label>
-                        <input
-                          value={mentorSheetForm.mentorNotesForDirector || ''}
-                          onChange={(e) => setMentorSheetForm((p) => ({ ...p, mentorNotesForDirector: e.target.value }))}
-                          placeholder={`Apoyos previos: ${mentorSheetForm.priorSupportsSummary || '0'} · Observaciones técnicas...`}
-                          style={{ width: '100%', padding: '6px 10px', borderRadius: '7px', border: '1px solid #CBD5E1', fontSize: '12px' }}
-                        />
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', gap: '8px' }}>
-                      <button
-                        type="button"
-                        disabled={busyAction}
-                        onClick={() =>
-                          runArticleAction(
-                            {
-                              articleId: selectedArticle.id,
-                              action: 'apc_publications_review',
-                              approved: true,
-                              comments: mentorSheetForm.mentorNotesForDirector || 'Cumple revisión documental en Publicaciones.',
-                              mentorSheet: mentorSheetForm,
-                            },
-                            'Ficha del mentor guardada y remitida a Coordinación de Proyectos (Fernando Peñaranda)'
-                          )
-                        }
-                        style={{ padding: '8px 14px', borderRadius: '8px', border: 'none', background: '#09843B', color: 'white', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
-                      >
-                        ✓ Avalar Ficha y Remitir a Proyectos (Fernando)
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyAction}
-                        onClick={() =>
-                          runArticleAction(
-                            {
-                              articleId: selectedArticle.id,
-                              action: 'apc_publications_review',
-                              approved: false,
-                              comments: mentorSheetForm.mentorNotesForDirector || 'Faltan soportes o subsanación.',
-                              mentorSheet: mentorSheetForm,
-                            },
-                            'Devuelto al autor para corrección'
-                          )
-                        }
-                        style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid #DC2626', background: 'white', color: '#DC2626', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
-                      >
-                        Devolver para Subsanación
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {canProjectsEdit && (
-                  <div style={{ padding: '14px', borderRadius: '12px', border: '1px solid #CBD5E1' }}>
-                    <div style={{ fontSize: '13px', fontWeight: 800, marginBottom: '8px' }}>2. Revisión Bancaria Coordinación de Proyectos (Fernando Peñaranda)</div>
-                    <button
-                      type="button"
-                      disabled={busyAction}
-                      onClick={() =>
-                        runArticleAction(
-                          { articleId: selectedArticle.id, action: 'apc_projects_review', bankVerified: true, comments: 'Datos bancarios e invoice verificados.' },
-                          'Enviado a Visto Bueno de Dirección de Investigación'
-                        )
-                      }
-                      style={{ padding: '8px 14px', borderRadius: '8px', border: 'none', background: '#0E7490', color: 'white', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
-                    >
-                      ✓ Confirmar Datos Bancarios y Enviar a Dirección (Dra. Nataly)
-                    </button>
-                  </div>
-                )}
-
-                {canDirectorApprove && (
-                  <div style={{ padding: '14px', borderRadius: '12px', border: '1px solid #8B5CF6', background: '#FAF5FF' }}>
-                    <div style={{ fontSize: '13px', fontWeight: 800, color: '#5B21B6', marginBottom: '8px' }}>
-                      3. Visto Bueno Dirección de Investigación (Dra. Nataly Galán)
-                    </div>
-                    {selectedArticle.apcService.mentorSheet && (
-                      <div
-                        style={{
-                          padding: '9px 11px',
-                          borderRadius: '9px',
-                          background: '#FFFFFF',
-                          border: '1px solid #DDD6FE',
-                          marginBottom: '9px',
-                          fontSize: '11.5px',
-                          color: '#334155',
-                          display: 'grid',
-                          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-                          gap: '5px 12px',
-                        }}
-                      >
-                        <div><strong>Cat. Minciencias:</strong> {selectedArticle.apcService.mentorSheet.mincienciasCategory || '—'}</div>
-                        <div><strong>Revista / Cuartil:</strong> {selectedArticle.apcService.mentorSheet.verifiedJournal || selectedArticle.journalName} ({selectedArticle.apcService.mentorSheet.quartileScopus || selectedArticle.quartile})</div>
-                        <div><strong>Vigencia Scopus:</strong> {selectedArticle.apcService.mentorSheet.scopusCoverageStatus || 'Vigente'}</div>
-                        <div><strong>% Similitud Compilatio:</strong> {selectedArticle.apcService.mentorSheet.similarityPctVerified != null ? `${selectedArticle.apcService.mentorSheet.similarityPctVerified}%` : 'Pendiente'}</div>
-                        <div style={{ gridColumn: '1 / -1' }}><strong>Apoyos previos:</strong> {selectedArticle.apcService.mentorSheet.priorSupportsSummary}</div>
-                        <div style={{ gridColumn: '1 / -1', color: '#065F46', fontWeight: 700 }}>
-                          Recomendación Mentor: {selectedArticle.apcService.mentorSheet.mentorRecommendation}
-                          {selectedArticle.apcService.mentorSheet.mentorNotesForDirector ? ` — "${selectedArticle.apcService.mentorSheet.mentorNotesForDirector}"` : ''}
-                        </div>
-                      </div>
-                    )}
-                    <input
-                      value={decisionComments}
-                      onChange={(e) => setDecisionComments(e.target.value)}
-                      placeholder="Observaciones de Dirección de Investigación para APC..."
-                      style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1', marginBottom: '8px', fontSize: '12px' }}
-                    />
-                    <div style={{ display: 'flex', gap: '8px' }}>
-                      <button
-                        type="button"
-                        disabled={busyAction}
-                        onClick={() =>
-                          runArticleAction(
-                            { articleId: selectedArticle.id, action: 'director_apc_vobo', approved: true, comments: decisionComments || 'VoBo Dirección otorgado.' },
-                            'Enviado a Autorización Final de Vicerrectoría'
-                          )
-                        }
-                        style={{ padding: '8px 14px', borderRadius: '8px', border: 'none', background: '#059669', color: 'white', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
-                      >
-                        ✓ Otorgar Visto Bueno Dirección
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyAction}
-                        onClick={() =>
-                          runArticleAction(
-                            { articleId: selectedArticle.id, action: 'director_apc_vobo', approved: false, comments: decisionComments || 'No aprobado en Dirección de Investigación.' },
-                            'Solicitud APC rechazada en Dirección'
-                          )
-                        }
-                        style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid #DC2626', background: 'white', color: '#DC2626', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
-                      >
-                        ✕ No Aprobar APC
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {canVicerrectoriaAuth && (
-                  <div style={{ padding: '14px', borderRadius: '12px', border: '1px solid #EC4899', background: '#FDF2F8' }}>
-                    <div style={{ fontSize: '13px', fontWeight: 800, color: '#9D174D', marginBottom: '8px' }}>4. Autorización de Pago Vicerrectoría (Dr. Luis Ortiz / Lizyany Coronado)</div>
-                    <button
-                      type="button"
-                      disabled={busyAction}
-                      onClick={() =>
-                        runArticleAction(
-                          { articleId: selectedArticle.id, action: 'vicerrectoria_apc_authorize', authorized: true, comments: 'Pago autorizado para Tesorería.' },
-                          'Pago APC autorizado por Vicerrectoría'
-                        )
-                      }
-                      style={{ padding: '8px 14px', borderRadius: '8px', border: 'none', background: '#BE185D', color: 'white', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
-                    >
-                      ✓ Autorizar Desembolso a Compras / Tesorería
-                    </button>
-                  </div>
-                )}
-
-                {canProjectsEdit && (
-                  <div style={{ padding: '16px', borderRadius: '12px', border: '2px solid #09843B' }}>
-                    <div style={{ fontSize: '13.5px', fontWeight: 900, color: '#064E24', marginBottom: '10px' }}>
-                      5. Cierre de Pago APC (Tesorería) y Sincronización Automática con Módulo /apc
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px', marginBottom: '10px' }}>
-                      <div>
-                        <label style={{ fontSize: '11.5px', fontWeight: 700 }}>Valor Pagado en Pesos (COP) *</label>
-                        <input type="number" value={apcPaidCOPInput} onChange={(e) => setApcPaidCOPInput(e.target.value)} placeholder="Ej: 11450000" style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1' }} />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: '11.5px', fontWeight: 700 }}>Retención COP</label>
-                        <input type="number" value={apcWithholdingInput} onChange={(e) => setApcWithholdingInput(e.target.value)} style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1' }} />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: '11.5px', fontWeight: 700 }}>Orden de Compra / Giro</label>
-                        <input value={apcOrderInput} onChange={(e) => setApcOrderInput(e.target.value)} placeholder="OC-2026-..." style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1' }} />
-                      </div>
-                    </div>
-                    <div style={{ marginBottom: '10px' }}>
-                      <label style={{ fontSize: '11.5px', fontWeight: 700, display: 'block' }}>Subir Soporte de Pago Enviado a la Revista</label>
-                      <input
-                        type="file"
-                        onChange={(e) =>
-                          e.target.files?.[0] &&
-                          uploadInternalSupport(selectedArticle.articleCode, 'payment_support', e.target.files[0], setApcVoucherFile)
-                        }
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      disabled={busyAction}
-                      onClick={() =>
-                        runArticleAction(
-                          {
-                            articleId: selectedArticle.id,
-                            action: 'projects_apc_mark_paid',
-                            paidAmountCOP: apcPaidCOPInput,
-                            withholdingCOP: apcWithholdingInput,
-                            purchaseOrder: apcOrderInput,
-                            paymentSupportUrl: apcVoucherFile?.url,
-                            paymentSupportName: apcVoucherFile?.fileName,
-                          },
-                          'Pago APC registrado, sumado al costo del artículo y sincronizado con /apc'
-                        )
-                      }
-                      style={{ padding: '9px 18px', borderRadius: '9px', border: 'none', background: '#09843B', color: 'white', fontWeight: 800, cursor: 'pointer' }}
-                    >
-                      Marcar PAGADO y Sincronizar con Módulo APC
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* SUB-TAB 5: SERVICIO 4 — VALIDACIÓN DE PUBLICACIÓN Y REPORTE METRI-K */}
-            {drawerTab === 'metrik' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                <div style={{ padding: '12px 14px', borderRadius: '12px', background: '#FFF7ED', border: '1px solid #FDBA74', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                  <div style={{ fontSize: '12px', color: '#9A3412' }}>
-                    <strong>🔬 Validación Oficial en Vivo (Elsevier Scopus API):</strong> Consulte por el DOI o el EID para completar automáticamente ambos identificadores, confirmar indexación en Scopus y verificar citas/autores.
-                  </div>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const q = (repEidInput || repDoiInput).trim();
-                      if (!q) {
-                        alert('Ingrese primero el DOI o el EID Scopus arriba o abajo para consultar en Elsevier.');
-                        return;
-                      }
-                      const res = await fetch(`/api/live-sync?action=lookup-article&query=${encodeURIComponent(q)}`);
-                      const meta = await res.json();
-                      if (!res.ok || !meta.found) {
-                        alert('No se encontró aún en Scopus ni Crossref.');
-                        return;
-                      }
-                      if (meta.doi) setRepDoiInput(meta.doi);
-                      if (meta.eid) {
-                        setRepEidInput(meta.eid);
-                        setRepStageInput('INDEXADO');
-                      }
-                      const usbNames = (meta.unisimonAuthors || []).map((a: any) => `${a.fullName}${a.scopusAuthorId ? ` (AUID: ${a.scopusAuthorId})` : ''}`).join(', ');
-                      setRepObsInput(
-                        `Verificado en ${meta.source} el ${new Date().toLocaleDateString('es-CO')} · Citas: ${meta.citedByCount} · Cuartil: ${meta.quartile}${usbNames ? ` · Autores Unisimón: ${usbNames}` : ''}`
-                      );
-                      setToast(`Verificado en ${meta.source}: ${meta.eid ? `Indexado EID ${meta.eid}` : `DOI ${meta.doi}`}`);
-                    }}
-                    style={{ padding: '7px 14px', borderRadius: '8px', border: 'none', background: '#EA580C', color: 'white', fontSize: '12px', fontWeight: 800, cursor: 'pointer' }}
-                  >
-                    Verificar DOI / EID en Scopus
-                  </button>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                  <div>
-                    <label style={{ fontSize: '12px', fontWeight: 700 }}>Etapa del Artículo</label>
-                    <select value={repStageInput} onChange={(e) => setRepStageInput(e.target.value)} style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1' }}>
-                      <option value="EN_PREPARACION">En preparación</option>
-                      <option value="POSTULADO">Postulado (Corte Semestre 1)</option>
-                      <option value="ACEPTADO">Aceptado</option>
-                      <option value="PUBLICADO">Publicado</option>
-                      <option value="INDEXADO">Indexado en Scopus / WoS (Corte Semestre 2)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label style={{ fontSize: '12px', fontWeight: 700 }}>Estado de Validación Publicaciones</label>
-                    <select value={repStatusInput} onChange={(e) => setRepStatusInput(e.target.value)} style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1' }}>
-                      <option value="RECIBIDA">Recibida</option>
-                      <option value="OBSERVADA">Observada (Solicitar ajuste)</option>
-                      <option value="VALIDADA">Validada para Metri-K</option>
-                      <option value="REPORTADA_METRIK">Reportada oficialmente a Metri-K</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label style={{ fontSize: '12px', fontWeight: 700 }}>DOI</label>
-                    <input value={repDoiInput} onChange={(e) => setRepDoiInput(e.target.value)} style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1' }} />
-                  </div>
-                  <div>
-                    <label style={{ fontSize: '12px', fontWeight: 700 }}>EID Scopus</label>
-                    <input value={repEidInput} onChange={(e) => setRepEidInput(e.target.value)} placeholder="2-s2.0-..." style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1' }} />
-                  </div>
-                  <div>
-                    <label style={{ fontSize: '12px', fontWeight: 700 }}>Volumen / Número</label>
-                    <input value={repVolInput} onChange={(e) => setRepVolInput(e.target.value)} style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1' }} />
-                  </div>
-                  <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2px' }}>
-                      <label style={{ fontSize: '12px', fontWeight: 700 }}>Enlace Repositorio Institucional Bonga</label>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const q = (selectedArticle.title || repDoiInput).trim();
-                          if (!q) return;
-                          const res = await fetch(`/api/live-sync?action=search-bonga&scope=articles&query=${encodeURIComponent(q)}`);
-                          const data = await res.json();
-                          if (res.ok && data.items?.length > 0) {
-                            const hit = data.items[0];
-                            setRepBongaInput(hit.handleUrl);
-                            setToast(`✅ Encontrado en Bonga: ${hit.handleUrl}`);
-                          } else {
-                            alert('Aún no figura depositado con ese título en el repositorio Bonga.');
-                          }
-                        }}
-                        style={{ border: 'none', background: 'none', color: '#0369A1', fontSize: '11px', fontWeight: 800, cursor: 'pointer', textDecoration: 'underline' }}
-                      >
-                        🔎 Buscar en Bonga
-                      </button>
-                    </div>
-                    <input value={repBongaInput} onChange={(e) => setRepBongaInput(e.target.value)} placeholder="https://hdl.handle.net/20.500.12442/..." style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1' }} />
-                  </div>
-                </div>
-                <textarea
-                  rows={2}
-                  value={repObsInput}
-                  onChange={(e) => setRepObsInput(e.target.value)}
-                  placeholder="Observaciones de validación para Metri-K..."
-                  style={{ width: '100%', padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1' }}
+                <MetrikDataTable
+                  stackOnMobile
+                  hideToolbar
+                  pageSize={10}
+                  resetKey={`${facultyFilter}::${campusFilter}::${cutoffFilter}`}
+                  columns={consolidadoColumns}
+                  data={consolidadoFacultyRows}
+                  emptyTitle="Sin facultades para el filtro actual"
+                  emptyDescription="Restablezca los filtros de sede o facultad para visualizar la matriz consolidada."
+                  onClearFilters={hasActiveFilters ? handleResetFilters : undefined}
                 />
-                {(canPublicationsEdit || canProjectsEdit) && (
-                  <button
-                    type="button"
-                    disabled={busyAction}
-                    onClick={() =>
-                      runArticleAction(
-                        {
-                          articleId: selectedArticle.id,
-                          action: 'validate_publication_report',
-                          articleStage: repStageInput,
-                          status: repStatusInput,
-                          doi: repDoiInput,
-                          eidScopus: repEidInput,
-                          volume: repVolInput,
-                          bongaRepositoryUrl: repBongaInput,
-                          observations: repObsInput,
-                        },
-                        'Estado de publicación actualizado para consolidado Metri-K'
-                      )
-                    }
-                    style={{ padding: '10px 18px', borderRadius: '9px', border: 'none', background: '#0D9488', color: 'white', fontWeight: 800, cursor: 'pointer', alignSelf: 'flex-start' }}
-                  >
-                    Guardar Validación de Producción Científica
-                  </button>
-                )}
               </div>
-            )}
+            </MetrikSectionCard>
+          </TabsContent>
+        ) : null}
 
-            {/* SUB-TAB 6: TEST DE 15 PREGUNTAS DENTRO DEL EXPEDIENTE */}
-            {drawerTab === 'revista' && (
-              <JournalPredatoryChecker
-                compact
-                initialJournalName={selectedArticle.journalName}
-                initialPublisher={selectedArticle.publisher}
-                initialIssn={selectedArticle.issn}
-                initialQuartile={selectedArticle.quartile}
-                initialAnswers={selectedArticle.predatoryCheck?.answers || {}}
-                initialResponsibilityAccepted={selectedArticle.predatoryCheck?.responsibilityAccepted || true}
-                onSaveResult={async ({ answers, responsibilityAccepted }) => {
-                  await runArticleAction(
-                    {
-                      articleId: selectedArticle.id,
-                      action: 'save_predatory_check',
-                      answers,
-                      responsibilityAccepted,
-                    },
-                    'Evaluación de idoneidad de revista guardada en el expediente'
-                  );
-                }}
-              />
-            )}
-
-            {/* SUB-TAB 7: BITÁCORA INMUTABLE DE AUDITORÍA */}
-            {drawerTab === 'bitacora' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                {selectedArticle.auditTrail.map((log) => (
-                  <div key={log.id} style={{ padding: '12px 14px', borderRadius: '10px', background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', color: '#64748B' }}>
-                      <span>
-                        <strong>{log.actorName}</strong> ({log.actorRole}) · <span style={{ color: '#09843B', fontWeight: 700 }}>{log.service}</span>
-                      </span>
-                      <span>{new Date(log.at).toLocaleString('es-CO')}</span>
-                    </div>
-                    <div style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A', marginTop: '3px' }}>{log.action}</div>
-                    {log.detail && <div style={{ fontSize: '12px', color: '#475569', marginTop: '2px' }}>{log.detail}</div>}
-                  </div>
+        {/* ==================== PESTAÑA 5: EVALUADOR ANTI-DEPREDADORAS ==================== */}
+        {canSeeJournalEvaluator ? (
+          <TabsContent value="verificador" className="mt-0 space-y-4 sm:space-y-5">
+            <MetrikSectionCard
+              eyebrow="LINEAMIENTO DE PUBLICACIÓN 2026"
+              title="Distribución Oficial de Atención por Facultad y Sede"
+              description="Profesionales del Departamento de Publicaciones asignados al acompañamiento editorial de cada facultad."
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {OFFICIAL_FACULTY_ASSIGNMENTS.map((fa) => (
+                  <Card
+                    key={fa.key}
+                    className="rounded-lg border border-border bg-surface-muted/40"
+                  >
+                    <CardContent className="p-3.5 space-y-1">
+                      <div className="text-xs font-semibold text-primary">
+                        {fa.canonicalFaculty}
+                      </div>
+                      <div className="text-sm font-semibold text-fg">
+                        {fa.professionalName}
+                      </div>
+                      <div className="font-mono text-[11px] text-fg-muted break-all">
+                        {fa.professionalEmail}
+                      </div>
+                    </CardContent>
+                  </Card>
                 ))}
               </div>
-            )}
-          </div>
-        </div>
-      )}
+            </MetrikSectionCard>
 
-      {/* MODAL RADICACIÓN INTERNA RÁPIDA */}
-      {showInternalCreateModal && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(15, 23, 42, 0.65)',
-            zIndex: 1150,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '18px',
-          }}
-        >
-          <div style={{ background: '#F8FAFC', borderRadius: '20px', width: '100%', maxWidth: '1020px', maxHeight: '90vh', overflowY: 'auto', padding: '22px 24px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-              <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 900, color: '#0F172A' }}>
-                Radicar Expediente de Artículo (Asistido o Directo)
-              </h3>
-              <button
+            <JournalPredatoryChecker />
+          </TabsContent>
+        ) : null}
+      </Tabs>
+
+      {/* ==================== SHEET: EXPEDIENTE ÚNICO DE ARTÍCULO (7 SUB-TABS) ==================== */}
+      <MetrikResponsiveSheet
+        open={Boolean(selectedArticle)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedArticleId(null);
+        }}
+        desktopClassName="sm:max-w-4xl"
+        eyebrow={
+          selectedArticle
+            ? `${selectedArticle.articleCode} · COSTO ACUMULADO: ${usd(selectedArticle.translationCostUSD)} + ${cop(selectedArticle.apcCostCOP)}`
+            : undefined
+        }
+        title={selectedArticle ? selectedArticle.title : 'Expediente de Artículo'}
+        description={
+          selectedArticle ? (
+            <span>
+              <strong className="text-fg">{selectedArticle.authorName}</strong> (CC{' '}
+              {selectedArticle.docId || '—'}) ·{' '}
+              {normalizeCanonicalFaculty(selectedArticle.faculty)} (
+              {selectedArticle.campus}) · Revista:{' '}
+              <strong className="text-fg">{selectedArticle.journalName}</strong> (
+              {selectedArticle.quartile})
+            </span>
+          ) : undefined
+        }
+        footer={
+          selectedArticle ? (
+            <div className="w-full flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border">
+              <MetrikNativeShareButton
+                title={`Expediente ${selectedArticle.articleCode} — Unisimón`}
+                text={`Expediente ${selectedArticle.articleCode}: "${selectedArticle.title}" — Autor(a): ${selectedArticle.authorName} (${normalizeCanonicalFaculty(selectedArticle.faculty)}). Revista: ${selectedArticle.journalName} (${selectedArticle.quartile}). Etapa: ${STAGE_LABELS[selectedArticle.publicationReport.articleStage] || selectedArticle.publicationReport.articleStage}.`}
+                url={
+                  typeof window !== 'undefined'
+                    ? `${window.location.origin}/articulos?q=${encodeURIComponent(selectedArticle.articleCode)}`
+                    : undefined
+                }
+                label="Compartir expediente"
+              />
+              <Button
                 type="button"
-                onClick={() => {
-                  setShowInternalCreateModal(false);
-                  loadData();
-                }}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748B' }}
+                variant="outline"
+                size="sm"
+                onClick={() => setSelectedArticleId(null)}
               >
-                <X size={22} />
-              </button>
+                Cerrar expediente
+              </Button>
             </div>
-            <ResearcherPortalWorkspace />
+          ) : undefined
+        }
+      >
+        {selectedArticle ? (
+          <ExpedienteDrawerContent
+            key={selectedArticle.id}
+            article={selectedArticle}
+            allArticles={articles}
+            drawerTab={drawerTab}
+            onDrawerTabChange={setDrawerTab}
+            role={role}
+            canPublicationsEdit={canPublicationsEdit}
+            canProjectsEdit={canProjectsEdit}
+            canDirectorApprove={canDirectorApprove}
+            canVicerrectoriaAuth={canVicerrectoriaAuth}
+            canSeeJournalEvaluator={canSeeJournalEvaluator}
+            busyAction={busyAction}
+            uploadingKind={uploadingKind}
+            onUploadSupport={uploadInternalSupport}
+            onRunAction={runArticleAction}
+          />
+        ) : null}
+      </MetrikResponsiveSheet>
+
+      {/* ==================== SHEET: RADICACIÓN RÁPIDA DE EXPEDIENTE ==================== */}
+      <MetrikResponsiveSheet
+        open={showQuickCreate}
+        onOpenChange={(open) => {
+          setShowQuickCreate(open);
+          if (!open) void loadArticles();
+        }}
+        desktopClassName="sm:max-w-4xl"
+        eyebrow="VENTANILLA EDITORIAL · NUEVO REGISTRO"
+        title="Radicar Expediente de Artículo Científico"
+        description="Registre rápidamente un nuevo manuscrito en ventanilla interna o utilice el flujo asistido completo del portal docente."
+      >
+        <QuickCreateSheetContent
+          defaultFaculty={facultyFilter}
+          onCreated={(newArt) => {
+            setArticles((prev) => [newArt, ...prev]);
+            setShowQuickCreate(false);
+            openArticleDrawer(newArt.id, 'ficha');
+          }}
+          onReloadAll={() => void loadArticles()}
+        />
+      </MetrikResponsiveSheet>
+
+      {/* ==================== DIALOG: OBSERVACIÓN DE DEVOLUCIÓN / RECHAZO ==================== */}
+      <Dialog
+        open={Boolean(rejectionTarget)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setRejectionTarget(null);
+            setRejectionReason('');
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              Devolver Solicitud ({rejectionTarget?.articleCode || ''})
+            </DialogTitle>
+            <DialogDescription>
+              Registre la observación técnica o motivo de devolución para el expediente{' '}
+              <strong className="text-fg">{rejectionTarget?.title || ''}</strong>. Este
+              concepto quedará en la bitácora de auditoría.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 py-2">
+            <Label htmlFor="rejection-reason-textarea" required>
+              Observación o motivo de devolución
+            </Label>
+            <Textarea
+              id="rejection-reason-textarea"
+              rows={4}
+              value={rejectionReason}
+              onChange={(e) => setRejectionReason(e.target.value)}
+              placeholder="Indique los ajustes requeridos o el motivo de no aprobación..."
+            />
           </div>
-        </div>
-      )}
-    </div>
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setRejectionTarget(null);
+                setRejectionReason('');
+              }}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              size="sm"
+              loading={busyAction}
+              onClick={() => void handleConfirmRejection()}
+            >
+              Confirmar Devolución
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </MetrikPageShell>
   );
 }

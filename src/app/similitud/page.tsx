@@ -1,29 +1,28 @@
 'use client';
 
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import Link from 'next/link';
-import * as XLSX from 'xlsx';
 import {
-  FileSearch,
-  Plus,
-  Search,
-  Download,
-  CheckCircle2,
-  Upload,
-  ExternalLink,
-  RefreshCw,
-  BarChart3,
-  List,
-  X,
-  FileText,
-  UserCheck,
-  ShieldCheck,
-  Cpu,
-  FolderOpen,
-  Award,
-  TrendingDown,
-  Users,
   AlertTriangle,
+  ArrowRight,
+  BarChart3,
+  Building2,
+  CheckCircle2,
+  Cpu,
+  Download,
+  ExternalLink,
+  FileSearch,
+  FileText,
+  FolderOpen,
+  Inbox,
+  List,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  TrendingDown,
+  Upload,
+  UserCheck,
+  Users,
 } from 'lucide-react';
 import {
   BarChart,
@@ -47,6 +46,49 @@ import {
   type SimilarityStatus,
 } from '@/lib/articlesTypesAndConstants';
 import { normalizeUnisimonFaculty } from '@/lib/unisimonFaculties';
+import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
+import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Checkbox,
+  Input,
+  Label,
+  METRIK_CHART_AXIS_TICK,
+  METRIK_CHART_COLORS,
+  METRIK_CHART_TOOLTIP_STYLE,
+  MetrikActiveFilterBar,
+  MetrikChipFilterBar,
+  MetrikCrossFilterCard,
+  MetrikKpiStrip,
+  MetrikLoadingState,
+  MetrikNativeShareButton,
+  MetrikPageHeader,
+  MetrikPageShell,
+  MetrikResponsiveSheet,
+  MetrikScrollableTabsList,
+  MetrikSectionCard,
+  MetrikSegmentedBar,
+  MetrikShareViewButton,
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+  Tabs,
+  TabsContent,
+  TabsTrigger,
+  Textarea,
+  toast,
+  type MetrikBadgeTone,
+  type MetrikKpiItem,
+  type MetrikSegmentTone,
+} from '@/components/ui/metrik-patterns';
 
 interface CompilatioRecord {
   id: string;
@@ -56,7 +98,12 @@ interface CompilatioRecord {
   collectionId: string;
   collectionLabel: string;
   faculty: string;
-  docType: 'Artículo Científico' | 'Capítulo de Libro' | 'Tesis Posgrado / Doctoral' | 'Trabajo de Grado / Proyecto' | string;
+  docType:
+    | 'Artículo Científico'
+    | 'Capítulo de Libro'
+    | 'Tesis Posgrado / Doctoral'
+    | 'Trabajo de Grado / Proyecto'
+    | string;
   fileName: string;
   inferredAuthor?: string | null;
   depositorRaw: string;
@@ -80,22 +127,130 @@ interface CompilatioImprovementCase {
   reviewer: string;
 }
 
-const STATUS_META: Record<
-  SimilarityStatus,
-  { label: string; bg: string; color: string; border: string }
-> = {
-  NO_SOLICITADO: { label: 'Sin activar', bg: '#F8FAFC', color: '#475569', border: '#E2E8F0' },
-  SOLICITADO: { label: 'Solicitado (Pendiente)', bg: '#EFF6FF', color: '#1D4ED8', border: '#BFDBFE' },
-  EN_REVISION: { label: 'En revisión Compilatio', bg: '#E0F2FE', color: '#0369A1', border: '#7DD3FC' },
-  REQUIERE_AJUSTES: { label: 'Requiere ajustes (> 20%)', bg: '#FFFBEB', color: '#B45309', border: '#FDE68A' },
-  APROBADO: { label: 'Aprobado (≤ 20%)', bg: '#ECFDF5', color: '#065F46', border: '#A7F3D0' },
-  RECHAZADO_MAX_INTENTOS: { label: 'Cerrado (Tope 3 intentos)', bg: '#FEF2F2', color: '#991B1B', border: '#FECACA' },
+interface CollectionSummaryRow {
+  collectionId: string;
+  collectionLabel: string;
+  shortLabel: string;
+  faculty: string;
+  reviewerName: string;
+  total: number;
+  evaluated: number;
+  aprobados: number;
+  ajustes: number;
+  avgSim: number | null;
+  avgAi: number | null;
+  avgSusp: number | null;
+}
+
+interface FacultyAssignmentSummaryRow {
+  key: string;
+  professionalName: string;
+  professionalEmail: string;
+  canonicalFaculty: string;
+  facultyLabel: string;
+  campus: string;
+  compCount: number;
+  atendidos: number;
+  enCola: number;
+  isTransversal?: boolean;
+}
+
+const TAB_VALUES = [
+  'compilatio_dashboard',
+  'bandeja',
+  'compilatio_list',
+  'indicadores',
+] as const;
+type SimilitudTab = (typeof TAB_VALUES)[number];
+
+const SCOPE_VALUES = ['ALL', 'ARTICLES', 'THESES'] as const;
+type CompScope = (typeof SCOPE_VALUES)[number];
+
+const COMP_STATUS_VALUES = [
+  'all',
+  'aprobado',
+  'ajustes',
+  'alerta_ia',
+  'en_proceso',
+  'sim_0_5',
+  'sim_5_10',
+  'sim_10_20',
+  'ia_0_10',
+  'ia_10_25',
+  'ia_25_50',
+  'ia_gt_50',
+  'ia_none',
+] as const;
+type CompStatusFilter = (typeof COMP_STATUS_VALUES)[number];
+
+const COMP_STATUS_LABELS: Record<CompStatusFilter, string> = {
+  all: 'Todos los dictámenes',
+  aprobado: 'Cumplen similitud (≤ 20%)',
+  ajustes: 'Superaron 20% similitud',
+  alerta_ia: 'Escritura IA > 30%',
+  en_proceso: 'En proceso de calificación',
+  sim_0_5: 'Similitud 0% – 5% (Óptimo)',
+  sim_5_10: 'Similitud 5.1% – 10% (Bajo)',
+  sim_10_20: 'Similitud 10.1% – 20% (Apto)',
+  ia_0_10: 'IA potencial 0% – 10% (Bajo)',
+  ia_10_25: 'IA potencial 10.1% – 25% (Moderado)',
+  ia_25_50: 'IA potencial 25.1% – 50% (Seguimiento)',
+  ia_gt_50: 'IA potencial > 50% (Alerta ética)',
+  ia_none: 'Sin detector IA activo',
 };
 
-const COMP_PAGE_SIZE = 18;
+const STATUS_BADGE_META: Record<
+  SimilarityStatus,
+  { label: string; tone: MetrikBadgeTone }
+> = {
+  NO_SOLICITADO: { label: 'Sin activar', tone: 'neutral' },
+  SOLICITADO: { label: 'Solicitado (Pendiente)', tone: 'info' },
+  EN_REVISION: { label: 'En revisión Compilatio', tone: 'info' },
+  REQUIERE_AJUSTES: { label: 'Requiere ajustes (> 20%)', tone: 'warning' },
+  APROBADO: { label: 'Aprobado (≤ 20%)', tone: 'success' },
+  RECHAZADO_MAX_INTENTOS: { label: 'Cerrado (Tope 3 intentos)', tone: 'danger' },
+};
+
+type CreateRequestMode = 'new_article' | 'existing_article' | 'direct_compilatio';
 
 const shortFaculty = (f: string) =>
-  normalizeUnisimonFaculty(f, '', { allowTransversal: true, fallback: (f || '').replace(/\s*\(Todas las Facultades\)/, '') });
+  normalizeUnisimonFaculty(f, '', {
+    allowTransversal: true,
+    fallback: (f || '').replace(/\s*\(Todas las Facultades\)/, ''),
+  });
+
+function matchesCompStatusFilter(r: CompilatioRecord, status: CompStatusFilter): boolean {
+  switch (status) {
+    case 'all':
+      return true;
+    case 'aprobado':
+      return r.similarityPct != null && r.similarityPct <= 20;
+    case 'ajustes':
+      return r.similarityPct != null && r.similarityPct > 20;
+    case 'alerta_ia':
+      return r.aiPct != null && r.aiPct > 30;
+    case 'en_proceso':
+      return r.similarityPct == null;
+    case 'sim_0_5':
+      return r.similarityPct != null && r.similarityPct <= 5;
+    case 'sim_5_10':
+      return r.similarityPct != null && r.similarityPct > 5 && r.similarityPct <= 10;
+    case 'sim_10_20':
+      return r.similarityPct != null && r.similarityPct > 10 && r.similarityPct <= 20;
+    case 'ia_0_10':
+      return r.aiPct != null && r.aiPct <= 10;
+    case 'ia_10_25':
+      return r.aiPct != null && r.aiPct > 10 && r.aiPct <= 25;
+    case 'ia_25_50':
+      return r.aiPct != null && r.aiPct > 25 && r.aiPct <= 50;
+    case 'ia_gt_50':
+      return r.aiPct != null && r.aiPct > 50;
+    case 'ia_none':
+      return r.aiPct == null;
+    default:
+      return true;
+  }
+}
 
 function parseCompilatioCsvText(raw: string): string[][] {
   const rows: string[][] = [];
@@ -148,18 +303,76 @@ function parseCompilatioNum(v: string | undefined): number | null {
 
 function inferCollectionFromFile(fileName: string) {
   const f = fileName.toLowerCase();
-  if (f.includes('apc_ingenierias')) return { id: 'apc_ingenierias_2026', label: 'APC Ingenierías 2026', faculty: 'Facultad de Ingenierías' };
-  if (f.includes('similitud_ingenierias')) return { id: 'similitud_ingenierias_2026', label: 'Similitud Ingenierías 2026', faculty: 'Facultad de Ingenierías' };
-  if (f.includes('papers')) return { id: 'papers_ingenierias_2026', label: 'Papers Investigación (Ingenierías)', faculty: 'Facultad de Ingenierías' };
-  if (f.includes('fan')) return { id: 'solicitudes_fan_2026', label: 'Solicitudes FAN (Administración y Negocios)', faculty: 'Administración y Negocios' };
-  if (f.includes('ciencias_sociales')) return { id: 'ciencias_sociales_2026', label: 'Ciencias Sociales', faculty: 'Ciencias Jurídicas y Sociales' };
-  if (f.includes('basica') || f.includes('biomedica')) return { id: 'ciencias_basicas_biomedicas_2026_2', label: 'Ciencias Básicas y Biomédicas (2026-2)', faculty: 'Ciencias Básicas y Biomédicas' };
-  if (f.includes('doctorado_en_ciencias_de_la_educacion')) return { id: 'doctorado_educacion_2026', label: 'Doctorado en Ciencias de la Educación', faculty: 'Departamento de Ciencias Sociales y Humanas' };
-  if (f.includes('doctorado_de_psicologia')) return { id: 'doctorado_psicologia_2026', label: 'Doctorado en Psicología', faculty: 'Ciencias Jurídicas y Sociales' };
-  if (f.includes('doctorados')) return { id: 'doctorados_general_2026', label: 'Doctorados — General', faculty: 'Posgrados — Doctorados Institucionales' };
-  if (f.includes('maestria')) return { id: 'maestria_talento_humano_2026', label: 'Maestría en Gerencia del Talento Humano', faculty: 'Administración y Negocios' };
-  if (f.includes('sin_ia')) return { id: 'otros_trabajos_sin_ia_2026', label: 'Otros Trabajos (Revisión Similitud Clásica)', faculty: 'Multifacultad (Salud, Jurídicas y Educación)' };
-  const cleanLabel = fileName.replace(/_results\.csv$/i, '').replace(/\.csv$/i, '').replace(/_/g, ' ');
+  if (f.includes('apc_ingenierias'))
+    return {
+      id: 'apc_ingenierias_2026',
+      label: 'APC Ingenierías 2026',
+      faculty: 'Facultad de Ingenierías',
+    };
+  if (f.includes('similitud_ingenierias'))
+    return {
+      id: 'similitud_ingenierias_2026',
+      label: 'Similitud Ingenierías 2026',
+      faculty: 'Facultad de Ingenierías',
+    };
+  if (f.includes('papers'))
+    return {
+      id: 'papers_ingenierias_2026',
+      label: 'Papers Investigación (Ingenierías)',
+      faculty: 'Facultad de Ingenierías',
+    };
+  if (f.includes('fan'))
+    return {
+      id: 'solicitudes_fan_2026',
+      label: 'Solicitudes FAN (Administración y Negocios)',
+      faculty: 'Administración y Negocios',
+    };
+  if (f.includes('ciencias_sociales'))
+    return {
+      id: 'ciencias_sociales_2026',
+      label: 'Ciencias Sociales',
+      faculty: 'Ciencias Jurídicas y Sociales',
+    };
+  if (f.includes('basica') || f.includes('biomedica'))
+    return {
+      id: 'ciencias_basicas_biomedicas_2026_2',
+      label: 'Ciencias Básicas y Biomédicas (2026-2)',
+      faculty: 'Ciencias Básicas y Biomédicas',
+    };
+  if (f.includes('doctorado_en_ciencias_de_la_educacion'))
+    return {
+      id: 'doctorado_educacion_2026',
+      label: 'Doctorado en Ciencias de la Educación',
+      faculty: 'Departamento de Ciencias Sociales y Humanas',
+    };
+  if (f.includes('doctorado_de_psicologia'))
+    return {
+      id: 'doctorado_psicologia_2026',
+      label: 'Doctorado en Psicología',
+      faculty: 'Ciencias Jurídicas y Sociales',
+    };
+  if (f.includes('doctorados'))
+    return {
+      id: 'doctorados_general_2026',
+      label: 'Doctorados — General',
+      faculty: 'Posgrados — Doctorados Institucionales',
+    };
+  if (f.includes('maestria'))
+    return {
+      id: 'maestria_talento_humano_2026',
+      label: 'Maestría en Gerencia del Talento Humano',
+      faculty: 'Administración y Negocios',
+    };
+  if (f.includes('sin_ia'))
+    return {
+      id: 'otros_trabajos_sin_ia_2026',
+      label: 'Otros Trabajos (Revisión Similitud Clásica)',
+      faculty: 'Multifacultad (Salud, Jurídicas y Educación)',
+    };
+  const cleanLabel = fileName
+    .replace(/_results\.csv$/i, '')
+    .replace(/\.csv$/i, '')
+    .replace(/_/g, ' ');
   return {
     id: cleanLabel.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
     label: cleanLabel.charAt(0).toUpperCase() + cleanLabel.slice(1),
@@ -176,8 +389,10 @@ function normalizeReviewerName(raw: string): string {
   if (u.includes('ALEJANDRO') && u.includes('CORRALES')) return 'Alejandro Corrales Barrera';
   if (u.includes('JUAN FERNANDO') || u.includes('PINERES')) return 'Juan Fernando Piñerez Pérez';
   if (u.includes('YESSICA') && u.includes('MUNOZ')) return 'Yessica del Carmen Muñoz Reyes';
-  if (u.includes('PSICOGENTE') || (u.includes('HEIDY') && u.includes('BORJA'))) return 'Heidy Milena Borja Vargas';
-  if (u.includes('EDUCACION Y HUMANISMO') || (u.includes('JAIR') && u.includes('PADILLA'))) return 'Jair Antonio Padilla García';
+  if (u.includes('PSICOGENTE') || (u.includes('HEIDY') && u.includes('BORJA')))
+    return 'Heidy Milena Borja Vargas';
+  if (u.includes('EDUCACION Y HUMANISMO') || (u.includes('JAIR') && u.includes('PADILLA')))
+    return 'Jair Antonio Padilla García';
   if (u.includes('WENDY') && u.includes('ALMENDRALES')) return 'Wendy Johana Almendrales Escobar';
   if (u.includes('DANILO') && u.includes('VALENZUELA')) return 'Danilo Valenzuela Luna';
   if (u.includes('SHARON') && u.includes('BENITEZ')) return 'Sharon Andrea Benítez Ayala';
@@ -194,10 +409,22 @@ function normalizeReviewerName(raw: string): string {
 function classifyDocType(docTitle: string, sourceFile: string): string {
   const fn = docTitle.toLowerCase();
   const sf = sourceFile.toLowerCase();
-  if (sf.includes('doctorado') || fn.includes('tesis doctoral') || fn.startsWith('tesis ') || fn.startsWith('documento tesis')) {
+  if (
+    sf.includes('doctorado') ||
+    fn.includes('tesis doctoral') ||
+    fn.startsWith('tesis ') ||
+    fn.startsWith('documento tesis')
+  ) {
     return 'Tesis Posgrado / Doctoral';
   }
-  if (sf.includes('maestria') || fn.includes('trabajo de grado') || fn.startsWith('trabajo -') || fn.startsWith('proyecto -') || fn.includes('formacion para la investigacion') || fn.includes('formación para la investigación')) {
+  if (
+    sf.includes('maestria') ||
+    fn.includes('trabajo de grado') ||
+    fn.startsWith('trabajo -') ||
+    fn.startsWith('proyecto -') ||
+    fn.includes('formacion para la investigacion') ||
+    fn.includes('formación para la investigación')
+  ) {
     return 'Trabajo de Grado / Proyecto';
   }
   if (fn.includes('capitulo') || fn.includes('capítulo')) {
@@ -206,61 +433,123 @@ function classifyDocType(docTitle: string, sourceFile: string): string {
   return 'Artículo Científico';
 }
 
+function readInitialSimilitudTab(): SimilitudTab {
+  const raw = readInitialUrlParam<string>('tab', 'compilatio_dashboard').toLowerCase();
+  if (raw === 'encargos' || raw === 'solicitudes') return 'bandeja';
+  if (raw === 'registro' || raw === 'list') return 'compilatio_list';
+  return readInitialUrlParam<SimilitudTab>('tab', 'compilatio_dashboard', TAB_VALUES);
+}
+
 export default function SimilitudModulePage() {
   const { profile, accessLevel } = useAuth();
   const canEdit = accessLevel('similitud') === 'full';
   const canCreateEncargo = canEdit || profile?.role === 'coord_proyectos';
   const myEmail = (profile?.email || '').toLowerCase().trim();
 
-  // Tabs: Compilatio Analytics (default), Compilatio Directory, Trazabilidad ART Inbox, Indicadores ART
-  const [activeTab, setActiveTab] = useState<'compilatio_dashboard' | 'compilatio_list' | 'bandeja' | 'indicadores'>('compilatio_dashboard');
-  const [toast, setToast] = useState<string | null>(null);
+  // Accessible hidden file input refs
+  const csvInputRef = useRef<HTMLInputElement>(null);
+  const reviewPdfInputRef = useRef<HTMLInputElement>(null);
+  const newAttemptInputRef = useRef<HTMLInputElement>(null);
+  const createReportInputRef = useRef<HTMLInputElement>(null);
+  const createManuscriptInputRef = useRef<HTMLInputElement>(null);
 
+  // URL-synced navigation & filters
+  const [activeTab, setActiveTab] = useState<SimilitudTab>(readInitialSimilitudTab);
+  const [compScope, setCompScope] = useState<CompScope>(() =>
+    readInitialUrlParam<CompScope>('scope', 'ALL', SCOPE_VALUES),
+  );
+  const [compCollectionFilter, setCompCollectionFilter] = useState<string>(() =>
+    readInitialUrlParam<string>('col', 'all'),
+  );
+  const [compReviewerFilter, setCompReviewerFilter] = useState<string>(() =>
+    readInitialUrlParam<string>('rev', 'all'),
+  );
+  const [compStatusFilter, setCompStatusFilter] = useState<CompStatusFilter>(() =>
+    readInitialUrlParam<CompStatusFilter>('dictamen', 'all', COMP_STATUS_VALUES),
+  );
+  const [statusFilter, setStatusFilter] = useState<string>(() =>
+    readInitialUrlParam<string>('status', 'all'),
+  );
+  const [facultyFilter, setFacultyFilter] = useState<string>(() =>
+    readInitialUrlParam<string>('fac', 'all'),
+  );
+  const [campusFilter, setCampusFilter] = useState<string>(() =>
+    readInitialUrlParam<string>('sede', 'all'),
+  );
+
+  // Sync filters to browser address bar without cascading setState
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const sp = new URLSearchParams(window.location.search);
-    const t = (sp.get('tab') || '').toLowerCase();
-    if (t === 'bandeja' || t === 'encargos' || t === 'solicitudes') setActiveTab('bandeja');
-    else if (t === 'registro' || t === 'list') setActiveTab('compilatio_list');
-  }, []);
+    syncParamsToUrl(
+      {
+        tab: activeTab,
+        scope: compScope,
+        fac: facultyFilter,
+        status: statusFilter,
+        sede: campusFilter,
+        col: compCollectionFilter,
+        rev: compReviewerFilter,
+        dictamen: compStatusFilter,
+      },
+      {
+        tab: 'compilatio_dashboard',
+        scope: 'ALL',
+        fac: 'all',
+        status: 'all',
+        sede: 'all',
+        col: 'all',
+        rev: 'all',
+        dictamen: 'all',
+      },
+    );
+  }, [
+    activeTab,
+    compScope,
+    facultyFilter,
+    statusFilter,
+    campusFilter,
+    compCollectionFilter,
+    compReviewerFilter,
+    compStatusFilter,
+  ]);
 
-  // Compilatio Store State (loaded directly from PostgreSQL via /api/cloud-store?module=compilatio)
+  // Compilatio Store State (loaded from /api/cloud-store?module=compilatio)
   const [compRecords, setCompRecords] = useState<CompilatioRecord[]>([]);
   const [improvementCases, setImprovementCases] = useState<CompilatioImprovementCase[]>([]);
   const [importingCsv, setImportingCsv] = useState(false);
 
-  // Compilatio Filters
-  const [compScope, setCompScope] = useState<'ALL' | 'ARTICLES' | 'THESES'>('ALL');
-  const [compCollectionFilter, setCompCollectionFilter] = useState<string>('all');
-  const [compReviewerFilter, setCompReviewerFilter] = useState<string>('all');
-  const [compStatusFilter, setCompStatusFilter] = useState<'all' | 'aprobado' | 'ajustes' | 'alerta_ia'>('all');
-  const [compSearch, setCompSearch] = useState('');
-  const [compPage, setCompPage] = useState(1);
-
-  // Articles Trazabilidad State (existing bidirectional workflow)
+  // Articles Trazabilidad State (bidirectional workflow via /api/articles)
   const [articles, setArticles] = useState<ScientificArticle[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Filters for Bandeja ART
-  const [onlyMyAssigned, setOnlyMyAssigned] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [facultyFilter, setFacultyFilter] = useState<string>('all');
-  const [campusFilter, setCampusFilter] = useState<string>('all');
-  const [searchTerm, setSearchTerm] = useState('');
+  // RBAC default assignment filter derived in render (zero useEffect cascading render)
+  const myAssignment = useMemo(
+    () =>
+      OFFICIAL_FACULTY_ASSIGNMENTS.find((f) => f.professionalEmail.toLowerCase() === myEmail) ||
+      null,
+    [myEmail],
+  );
+  const defaultOnlyMyAssigned = Boolean(
+    myAssignment && (profile?.role === 'editor_revista' || profile?.role === 'editor_libros'),
+  );
+  const [onlyMyAssignedOverride, setOnlyMyAssignedOverride] = useState<boolean | null>(null);
+  const onlyMyAssigned = onlyMyAssignedOverride ?? defaultOnlyMyAssigned;
 
-  // Selected request modal (review / attempts)
+  // Selected request Sheet state (review / attempts)
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pctInput, setPctInput] = useState('');
+  const [reviewAiPctInput, setReviewAiPctInput] = useState('');
   const [obsInput, setObsInput] = useState('');
   const [reportFile, setReportFile] = useState<{ url: string; fileName: string } | null>(null);
   const [newAttemptNotes, setNewAttemptNotes] = useState('');
-  const [newAttemptFile, setNewAttemptFile] = useState<{ url: string; fileName: string } | null>(null);
+  const [newAttemptFile, setNewAttemptFile] = useState<{ url: string; fileName: string } | null>(
+    null,
+  );
   const [uploadingKind, setUploadingKind] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Create modal state
+  // Create request Sheet state
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [createMode, setCreateMode] = useState<'new_article' | 'existing_article' | 'direct_compilatio'>('new_article');
+  const [createMode, setCreateMode] = useState<CreateRequestMode>('new_article');
   const [existingTargetId, setExistingTargetId] = useState('');
   const [lookupInput, setLookupInput] = useState('');
   const [lookingUp, setLookingUp] = useState(false);
@@ -285,22 +574,16 @@ export default function SimilitudModulePage() {
     similarityPct: '',
     observations: '',
   });
-  const [createManuscriptFile, setCreateManuscriptFile] = useState<{ url: string; fileName: string } | null>(null);
-  const [createReportFile, setCreateReportFile] = useState<{ url: string; fileName: string } | null>(null);
+  const [createManuscriptFile, setCreateManuscriptFile] = useState<{
+    url: string;
+    fileName: string;
+  } | null>(null);
+  const [createReportFile, setCreateReportFile] = useState<{
+    url: string;
+    fileName: string;
+  } | null>(null);
 
-  const myAssignment = useMemo(
-    () => OFFICIAL_FACULTY_ASSIGNMENTS.find((f) => f.professionalEmail.toLowerCase() === myEmail) || null,
-    [myEmail]
-  );
-
-  useEffect(() => {
-    if (myAssignment && (profile?.role === 'editor_revista' || profile?.role === 'editor_libros')) {
-      setOnlyMyAssigned(true);
-    }
-  }, [myAssignment, profile?.role]);
-
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const fetchSimilitudData = useCallback(async () => {
     try {
       const [artRes, compRes] = await Promise.all([
         fetch('/api/articles', { cache: 'no-store' }).catch(() => null),
@@ -325,87 +608,84 @@ export default function SimilitudModulePage() {
   }, []);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    void fetchSimilitudData();
+  }, [fetchSimilitudData]);
 
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 5000);
-    return () => clearTimeout(t);
-  }, [toast]);
+  const reloadData = useCallback(async () => {
+    setLoading(true);
+    await fetchSimilitudData();
+  }, [fetchSimilitudData]);
 
-  useEffect(() => {
-    setCompPage(1);
-  }, [compScope, compCollectionFilter, compReviewerFilter, compStatusFilter, compSearch]);
+  const openArticleSheet = useCallback((article: ScientificArticle) => {
+    setSelectedId(article.id);
+    setPctInput(
+      article.similarityService?.latestPercentage != null
+        ? String(article.similarityService.latestPercentage)
+        : '',
+    );
+    setReviewAiPctInput('');
+    setObsInput('');
+    setReportFile(null);
+    setNewAttemptNotes('');
+    setNewAttemptFile(null);
+  }, []);
 
   /* ============================================================================
-   * COMPILATIO ANALYTICS & FILTERING (126 Official Reviews across 12 Collections)
+   * COMPILATIO ANALYTICS & SINGLE-PASS AGGREGATION
    * ============================================================================ */
   const compScopeCounts = useMemo(() => {
-    const articlesAndChapters = compRecords.filter(
-      (r) => r.docType === 'Artículo Científico' || r.docType === 'Capítulo de Libro'
-    ).length;
-    const thesesAndProjects = compRecords.length - articlesAndChapters;
-    return { total: compRecords.length, articlesAndChapters, thesesAndProjects };
+    let articlesAndChapters = 0;
+    for (const r of compRecords) {
+      if (r.docType === 'Artículo Científico' || r.docType === 'Capítulo de Libro') {
+        articlesAndChapters++;
+      }
+    }
+    return {
+      total: compRecords.length,
+      articlesAndChapters,
+      thesesAndProjects: compRecords.length - articlesAndChapters,
+    };
   }, [compRecords]);
 
   const scopedCompRecords = useMemo(() => {
+    if (compScope === 'ALL') return compRecords;
     return compRecords.filter((r) => {
-      if (compScope === 'ARTICLES') {
-        if (r.docType !== 'Artículo Científico' && r.docType !== 'Capítulo de Libro') return false;
-      } else if (compScope === 'THESES') {
-        if (r.docType === 'Artículo Científico' || r.docType === 'Capítulo de Libro') return false;
-      }
-      return true;
+      const isArticleOrChapter =
+        r.docType === 'Artículo Científico' || r.docType === 'Capítulo de Libro';
+      return compScope === 'ARTICLES' ? isArticleOrChapter : !isArticleOrChapter;
     });
   }, [compRecords, compScope]);
 
   const compFilteredRecords = useMemo(() => {
-    const q = compSearch.trim().toLowerCase();
     return scopedCompRecords.filter((r) => {
       if (compCollectionFilter !== 'all' && r.collectionId !== compCollectionFilter) return false;
       if (compReviewerFilter !== 'all' && r.reviewerName !== compReviewerFilter) return false;
-      if (compStatusFilter === 'aprobado' && !(r.similarityPct != null && r.similarityPct <= 20)) return false;
-      if (compStatusFilter === 'ajustes' && !(r.similarityPct != null && r.similarityPct > 20)) return false;
-      if (compStatusFilter === 'alerta_ia' && !(r.aiPct != null && r.aiPct > 30)) return false;
-      if (q) {
-        const hit =
-          r.fileName.toLowerCase().includes(q) ||
-          (r.inferredAuthor || '').toLowerCase().includes(q) ||
-          r.collectionLabel.toLowerCase().includes(q) ||
-          r.reviewerName.toLowerCase().includes(q) ||
-          (r.docHash || '').toLowerCase().includes(q);
-        if (!hit) return false;
-      }
+      if (!matchesCompStatusFilter(r, compStatusFilter)) return false;
       return true;
     });
-  }, [scopedCompRecords, compCollectionFilter, compReviewerFilter, compStatusFilter, compSearch]);
+  }, [scopedCompRecords, compCollectionFilter, compReviewerFilter, compStatusFilter]);
 
   const compAnalytics = useMemo(() => {
     const base = compFilteredRecords;
-    const withSim = base.filter((r) => r.similarityPct != null);
-    const withSusp = base.filter((r) => r.suspiciousPct != null);
-    const withAi = base.filter((r) => r.aiPct != null);
+    let evaluatedCount = 0;
+    let approvedLe20 = 0;
+    let exceededGt20 = 0;
+    let sumSim = 0;
+    let withSuspCount = 0;
+    let sumSusp = 0;
+    let withAiCount = 0;
+    let sumAi = 0;
 
-    const approvedLe20 = withSim.filter((r) => (r.similarityPct ?? 0) <= 20).length;
-    const exceededGt20 = withSim.filter((r) => (r.similarityPct ?? 0) > 20).length;
-    const inProcess = base.length - withSim.length;
-    const approvalRate = withSim.length > 0 ? Number(((approvedLe20 / withSim.length) * 100).toFixed(1)) : 0;
+    let sim0to5 = 0;
+    let sim5to10 = 0;
+    let sim10to20 = 0;
+    let simGt20 = 0;
 
-    const avgSim =
-      withSim.length > 0
-        ? Number((withSim.reduce((s, r) => s + Number(r.similarityPct || 0), 0) / withSim.length).toFixed(2))
-        : 0;
-    const avgSusp =
-      withSusp.length > 0
-        ? Number((withSusp.reduce((s, r) => s + Number(r.suspiciousPct || 0), 0) / withSusp.length).toFixed(2))
-        : 0;
-    const avgAi =
-      withAi.length > 0
-        ? Number((withAi.reduce((s, r) => s + Number(r.aiPct || 0), 0) / withAi.length).toFixed(2))
-        : 0;
+    let ai0to10 = 0;
+    let ai10to25 = 0;
+    let ai25to50 = 0;
+    let aiGt50 = 0;
 
-    // Collections breakdown
     const colMap = new Map<
       string,
       {
@@ -424,8 +704,46 @@ export default function SimilitudModulePage() {
         sumSusp: number;
       }
     >();
+
+    const revMap = new Map<
+      string,
+      {
+        reviewer: string;
+        shortName: string;
+        articulos: number;
+        tesisYProyectos: number;
+        total: number;
+      }
+    >();
+
     for (const r of base) {
-      const row = colMap.get(r.collectionId) || {
+      if (r.similarityPct != null) {
+        evaluatedCount++;
+        sumSim += r.similarityPct;
+        if (r.similarityPct <= 20) approvedLe20++;
+        else exceededGt20++;
+
+        if (r.similarityPct <= 5) sim0to5++;
+        else if (r.similarityPct <= 10) sim5to10++;
+        else if (r.similarityPct <= 20) sim10to20++;
+        else simGt20++;
+      }
+
+      if (r.suspiciousPct != null) {
+        withSuspCount++;
+        sumSusp += r.suspiciousPct;
+      }
+
+      if (r.aiPct != null) {
+        withAiCount++;
+        sumAi += r.aiPct;
+        if (r.aiPct <= 10) ai0to10++;
+        else if (r.aiPct <= 25) ai10to25++;
+        else if (r.aiPct <= 50) ai25to50++;
+        else aiGt50++;
+      }
+
+      const colRow = colMap.get(r.collectionId) || {
         collectionId: r.collectionId,
         collectionLabel: r.collectionLabel,
         faculty: r.faculty,
@@ -440,92 +758,146 @@ export default function SimilitudModulePage() {
         cntSusp: 0,
         sumSusp: 0,
       };
-      row.total++;
+      colRow.total++;
       if (r.similarityPct != null) {
-        row.evaluated++;
-        row.sumSim += r.similarityPct;
-        if (r.similarityPct <= 20) row.aprobados++;
-        else row.ajustes++;
+        colRow.evaluated++;
+        colRow.sumSim += r.similarityPct;
+        if (r.similarityPct <= 20) colRow.aprobados++;
+        else colRow.ajustes++;
       }
       if (r.aiPct != null) {
-        row.cntAi++;
-        row.sumAi += r.aiPct;
+        colRow.cntAi++;
+        colRow.sumAi += r.aiPct;
       }
       if (r.suspiciousPct != null) {
-        row.cntSusp++;
-        row.sumSusp += r.suspiciousPct;
+        colRow.cntSusp++;
+        colRow.sumSusp += r.suspiciousPct;
       }
-      colMap.set(r.collectionId, row);
+      colMap.set(r.collectionId, colRow);
+
+      const revKey = r.reviewerName || 'Equipo Editorial';
+      const existingRev = revMap.get(revKey);
+      if (existingRev) {
+        existingRev.total++;
+        if (r.docType === 'Artículo Científico' || r.docType === 'Capítulo de Libro') {
+          existingRev.articulos++;
+        } else {
+          existingRev.tesisYProyectos++;
+        }
+      } else {
+        const shortName = revKey
+          .replace('Juan Fernando Piñerez Pérez', 'Juan F. Piñerez')
+          .replace('Alejandro Corrales Barrera', 'A. Corrales')
+          .replace('Yessica del Carmen Muñoz Reyes', 'Y. Muñoz')
+          .replace('Heidy Milena Borja Vargas', 'H. Borja')
+          .replace('Jair Antonio Padilla García', 'J. Padilla')
+          .replace('Wendy Johana Almendrales Escobar', 'W. Almendrales')
+          .replace('Danilo Valenzuela Luna', 'D. Valenzuela');
+        const isArt = r.docType === 'Artículo Científico' || r.docType === 'Capítulo de Libro';
+        revMap.set(revKey, {
+          reviewer: revKey,
+          shortName,
+          articulos: isArt ? 1 : 0,
+          tesisYProyectos: isArt ? 0 : 1,
+          total: 1,
+        });
+      }
     }
-    const byCollection = Array.from(colMap.values())
+
+    const inProcess = base.length - evaluatedCount;
+    const approvalRate =
+      evaluatedCount > 0 ? Number(((approvedLe20 / evaluatedCount) * 100).toFixed(1)) : 0;
+    const avgSim = evaluatedCount > 0 ? Number((sumSim / evaluatedCount).toFixed(2)) : 0;
+    const avgSusp = withSuspCount > 0 ? Number((sumSusp / withSuspCount).toFixed(2)) : 0;
+    const avgAi = withAiCount > 0 ? Number((sumAi / withAiCount).toFixed(2)) : 0;
+
+    const byCollection: CollectionSummaryRow[] = Array.from(colMap.values())
       .map((c) => ({
-        ...c,
-        shortLabel: c.collectionLabel.length > 30 ? c.collectionLabel.slice(0, 28) + '…' : c.collectionLabel,
-        avgSim: c.evaluated ? Number((c.sumSim / c.evaluated).toFixed(2)) : null,
-        avgAi: c.cntAi ? Number((c.sumAi / c.cntAi).toFixed(2)) : null,
-        avgSusp: c.cntSusp ? Number((c.sumSusp / c.cntSusp).toFixed(2)) : null,
+        collectionId: c.collectionId,
+        collectionLabel: c.collectionLabel,
+        shortLabel:
+          c.collectionLabel.length > 16
+            ? `${c.collectionLabel.slice(0, 15)}…`
+            : c.collectionLabel,
+        faculty: c.faculty,
+        reviewerName: c.reviewerName,
+        total: c.total,
+        evaluated: c.evaluated,
+        aprobados: c.aprobados,
+        ajustes: c.ajustes,
+        avgSim: c.evaluated > 0 ? Number((c.sumSim / c.evaluated).toFixed(2)) : null,
+        avgAi: c.cntAi > 0 ? Number((c.sumAi / c.cntAi).toFixed(2)) : null,
+        avgSusp: c.cntSusp > 0 ? Number((c.sumSusp / c.cntSusp).toFixed(2)) : null,
       }))
       .sort((a, b) => b.total - a.total);
 
-    // By Reviewer / Depositor account
-    const revMap = new Map<string, { reviewer: string; shortName: string; articulos: number; tesisYProyectos: number; total: number }>();
-    for (const r of base) {
-      const k = r.reviewerName || 'Equipo Editorial';
-      const shortName = k
-        .replace('Juan Fernando Piñerez Pérez', 'Juan F. Piñerez')
-        .replace('Alejandro Corrales Barrera', 'Alejandro Corrales')
-        .replace('Yessica del Carmen Muñoz Reyes', 'Yessica Muñoz')
-        .replace('Heidy Milena Borja Vargas', 'Heidy Borja')
-        .replace('Jair Antonio Padilla García', 'Jair Padilla');
-      const row = revMap.get(k) || { reviewer: k, shortName, articulos: 0, tesisYProyectos: 0, total: 0 };
-      row.total++;
-      if (r.docType === 'Artículo Científico' || r.docType === 'Capítulo de Libro') row.articulos++;
-      else row.tesisYProyectos++;
-      revMap.set(k, row);
-    }
     const byReviewer = Array.from(revMap.values()).sort((a, b) => b.total - a.total);
 
-    // Similarity % buckets
-    const simBuckets = [
-      { range: '0% – 5% (Óptimo)', count: 0, color: '#059669' },
-      { range: '5.1% – 10% (Bajo)', count: 0, color: '#10B981' },
-      { range: '10.1% – 20% (Apto ≤20%)', count: 0, color: '#0DB5CD' },
-      { range: '> 20% (Requiere ajuste)', count: 0, color: '#DC2626' },
+    const simBuckets: Array<{
+      id: CompStatusFilter;
+      range: string;
+      count: number;
+      fill: string;
+      tone: MetrikSegmentTone;
+    }> = [
+      {
+        id: 'sim_0_5',
+        range: '0% – 5% (Óptimo)',
+        count: sim0to5,
+        fill: METRIK_CHART_COLORS.teal,
+        tone: 'success',
+      },
+      {
+        id: 'sim_5_10',
+        range: '5.1% – 10% (Bajo)',
+        count: sim5to10,
+        fill: METRIK_CHART_COLORS.blue,
+        tone: 'primary',
+      },
+      {
+        id: 'sim_10_20',
+        range: '10.1% – 20% (Apto ≤20%)',
+        count: sim10to20,
+        fill: METRIK_CHART_COLORS.amber,
+        tone: 'info',
+      },
+      {
+        id: 'ajustes',
+        range: '> 20% (Requiere ajuste)',
+        count: simGt20,
+        fill: METRIK_CHART_COLORS.coral,
+        tone: 'danger',
+      },
     ];
-    for (const r of withSim) {
-      const p = r.similarityPct || 0;
-      if (p <= 5) simBuckets[0].count++;
-      else if (p <= 10) simBuckets[1].count++;
-      else if (p <= 20) simBuckets[2].count++;
-      else simBuckets[3].count++;
-    }
 
-    // AI writing detection buckets
-    const aiBuckets = [
-      { range: '0% – 10% (Bajo)', count: 0, color: '#09843B' },
-      { range: '10.1% – 25% (Moderado)', count: 0, color: '#0DB5CD' },
-      { range: '25.1% – 50% (Seguimiento)', count: 0, color: '#F59E0B' },
-      { range: '> 50% (Alerta ética IA)', count: 0, color: '#DC2626' },
-      { range: 'Sin detector IA activo', count: base.length - withAi.length, color: '#94A3B8' },
+    const aiBuckets: Array<{
+      id: CompStatusFilter;
+      range: string;
+      count: number;
+      tone: MetrikSegmentTone;
+    }> = [
+      { id: 'ia_0_10', range: '0% – 10% (Bajo)', count: ai0to10, tone: 'success' },
+      { id: 'ia_10_25', range: '10.1% – 25% (Moderado)', count: ai10to25, tone: 'info' },
+      { id: 'ia_25_50', range: '25.1% – 50% (Seguimiento)', count: ai25to50, tone: 'warning' },
+      { id: 'ia_gt_50', range: '> 50% (Alerta ética IA)', count: aiGt50, tone: 'danger' },
+      {
+        id: 'ia_none',
+        range: 'Sin detector IA activo',
+        count: base.length - withAiCount,
+        tone: 'neutral',
+      },
     ];
-    for (const r of withAi) {
-      const a = r.aiPct || 0;
-      if (a <= 10) aiBuckets[0].count++;
-      else if (a <= 25) aiBuckets[1].count++;
-      else if (a <= 50) aiBuckets[2].count++;
-      else aiBuckets[3].count++;
-    }
 
     return {
       total: base.length,
-      evaluatedCount: withSim.length,
+      evaluatedCount,
       inProcess,
       approvedLe20,
       exceededGt20,
       approvalRate,
       avgSim,
       avgSusp,
-      withAiCount: withAi.length,
+      withAiCount,
       avgAi,
       byCollection,
       byReviewer,
@@ -536,17 +908,19 @@ export default function SimilitudModulePage() {
 
   const uniqueCollections = useMemo(() => {
     const m = new Map<string, string>();
-    for (const r of compRecords) m.set(r.collectionId, r.collectionLabel);
+    for (const r of compRecords) {
+      if (r.collectionId) m.set(r.collectionId, r.collectionLabel);
+    }
     return Array.from(m.entries()).sort((a, b) => a[1].localeCompare(b[1]));
   }, [compRecords]);
 
   const uniqueReviewers = useMemo(
-    () => Array.from(new Set(compRecords.map((r) => r.reviewerName))).sort(),
-    [compRecords]
+    () =>
+      Array.from(new Set(compRecords.map((r) => r.reviewerName)))
+        .filter(Boolean)
+        .sort(),
+    [compRecords],
   );
-
-  const compTotalPages = Math.max(1, Math.ceil(compFilteredRecords.length / COMP_PAGE_SIZE));
-  const pagedCompRecords = compFilteredRecords.slice((compPage - 1) * COMP_PAGE_SIZE, compPage * COMP_PAGE_SIZE);
 
   // Import new Compilatio *_results.csv files directly from UI
   const handleImportCompilatioCsv = async (files: FileList | null) => {
@@ -600,7 +974,7 @@ export default function SimilitudModulePage() {
       }
 
       if (imported.length === 0) {
-        setToast('⚠️ No se encontraron filas válidas de Compilatio en el archivo seleccionado.');
+        toast.warning('No se encontraron filas válidas de Compilatio en el archivo seleccionado.');
         return;
       }
 
@@ -615,55 +989,71 @@ export default function SimilitudModulePage() {
       if (res.ok) {
         const saved = await res.json();
         if (Array.isArray(saved.records)) setCompRecords(saved.records);
-        setToast(`✅ ${imported.length} registros de Compilatio procesados y sincronizados (deduplicados por ID SHA-1).`);
+        toast.success(
+          `${imported.length} registros de Compilatio procesados y sincronizados (deduplicados por ID SHA-1).`,
+        );
       } else {
-        setToast('⚠️ Error guardando los registros de Compilatio en la nube.');
+        toast.error('Error guardando los registros de Compilatio en la nube.');
       }
     } finally {
       setImportingCsv(false);
     }
   };
 
-  const handleExportCompilatioExcel = () => {
-    const wb = XLSX.utils.book_new();
+  const handleExportCompilatioExcel = async () => {
+    try {
+      const XLSX = await import('xlsx');
+      const wb = XLSX.utils.book_new();
 
-    const summaryRows = compAnalytics.byCollection.map((c, idx) => ({
-      'N°': idx + 1,
-      'Carpeta / Colección Compilatio': c.collectionLabel,
-      'Facultad / Unidad': c.faculty,
-      'Profesional Responsable': c.reviewerName,
-      'Total Documentos': c.total,
-      'Evaluados': c.evaluated,
-      'Aprobados (≤ 20%)': c.aprobados,
-      'Superaron 20%': c.ajustes,
-      '% Similitud Promedio': c.avgSim != null ? `${c.avgSim}%` : '—',
-      '% IA Promedio': c.avgAi != null ? `${c.avgAi}%` : '—',
-      '% Textos Sospechosos Promedio': c.avgSusp != null ? `${c.avgSusp}%` : '—',
-    }));
-    const wsSummary = XLSX.utils.json_to_sheet(summaryRows);
-    XLSX.utils.book_append_sheet(wb, wsSummary, 'Resumen_Colecciones');
+      const summaryRows = compAnalytics.byCollection.map((c, idx) => ({
+        'N°': idx + 1,
+        'Carpeta / Colección Compilatio': c.collectionLabel,
+        'Facultad / Unidad': c.faculty,
+        'Profesional Responsable': c.reviewerName,
+        'Total Documentos': c.total,
+        Evaluados: c.evaluated,
+        'Aprobados (≤ 20%)': c.aprobados,
+        'Superaron 20%': c.ajustes,
+        '% Similitud Promedio': c.avgSim != null ? `${c.avgSim}%` : '—',
+        '% IA Promedio': c.avgAi != null ? `${c.avgAi}%` : '—',
+        '% Textos Sospechosos Promedio': c.avgSusp != null ? `${c.avgSusp}%` : '—',
+      }));
+      const wsSummary = XLSX.utils.json_to_sheet(summaryRows);
+      XLSX.utils.book_append_sheet(wb, wsSummary, 'Resumen_Colecciones');
 
-    const detailRows = compFilteredRecords.map((r, idx) => ({
-      'N°': idx + 1,
-      'ID Documento (SHA-1)': r.docHash,
-      'Carpeta / Colección': r.collectionLabel,
-      'Facultad / Programa': r.faculty,
-      'Tipo de Documento': r.docType,
-      'Nombre del Fichero / Obra': r.fileName,
-      'Autor Identificado': r.inferredAuthor || '—',
-      'Profesional Responsable (Publicaciones)': r.reviewerName,
-      '% Similitudes': r.similarityPct != null ? r.similarityPct : 'En proceso',
-      '% Textos Potencialmente IA': r.aiPct != null ? r.aiPct : 'No evaluado',
-      '% Textos Sospechosos': r.suspiciousPct != null ? r.suspiciousPct : '—',
-      '% Idiomas No Reconocidos': r.unrecognizedLangPct != null ? r.unrecognizedLangPct : '—',
-      'Dictamen Institucional (≤ 20%)':
-        r.similarityPct == null ? 'En proceso' : r.similarityPct <= 20 ? 'Cumple (≤ 20%)' : 'Requiere ajustes (> 20%)',
-      'Archivo Fuente': r.sourceFile,
-    }));
-    const wsDetail = XLSX.utils.json_to_sheet(detailRows);
-    XLSX.utils.book_append_sheet(wb, wsDetail, 'Consolidado_Compilatio');
+      const detailRows = compFilteredRecords.map((r, idx) => ({
+        'N°': idx + 1,
+        'ID Documento (SHA-1)': r.docHash,
+        'Carpeta / Colección': r.collectionLabel,
+        'Facultad / Programa': r.faculty,
+        'Tipo de Documento': r.docType,
+        'Nombre del Fichero / Obra': r.fileName,
+        'Autor Identificado': r.inferredAuthor || '—',
+        'Profesional Responsable (Publicaciones)': r.reviewerName,
+        '% Similitudes': r.similarityPct != null ? r.similarityPct : 'En proceso',
+        '% Textos Potencialmente IA': r.aiPct != null ? r.aiPct : 'No evaluado',
+        '% Textos Sospechosos': r.suspiciousPct != null ? r.suspiciousPct : '—',
+        '% Idiomas No Reconocidos':
+          r.unrecognizedLangPct != null ? r.unrecognizedLangPct : '—',
+        'Dictamen Institucional (≤ 20%)':
+          r.similarityPct == null
+            ? 'En proceso'
+            : r.similarityPct <= 20
+              ? 'Cumple (≤ 20%)'
+              : 'Requiere ajustes (> 20%)',
+        'Archivo Fuente': r.sourceFile,
+      }));
+      const wsDetail = XLSX.utils.json_to_sheet(detailRows);
+      XLSX.utils.book_append_sheet(wb, wsDetail, 'Consolidado_Compilatio');
 
-    XLSX.writeFile(wb, `Consolidado_Similitud_Compilatio_Unisimon_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      XLSX.writeFile(
+        wb,
+        `Consolidado_Similitud_Compilatio_Unisimon_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      );
+      toast.success('Consolidado Compilatio exportado a Excel.');
+    } catch {
+      toast.error('No fue posible generar el archivo Excel.');
+    }
   };
 
   /* ============================================================================
@@ -675,9 +1065,9 @@ export default function SimilitudModulePage() {
         (a) =>
           a.similarityService?.active ||
           a.similarityService?.latestPercentage != null ||
-          (a.similarityService?.attempts?.length || 0) > 0
+          (a.similarityService?.attempts?.length || 0) > 0,
       ),
-    [articles]
+    [articles],
   );
 
   const articlesWithoutSimilarity = useMemo(
@@ -686,119 +1076,143 @@ export default function SimilitudModulePage() {
         (a) =>
           !a.similarityService?.active &&
           a.similarityService?.latestPercentage == null &&
-          (a.similarityService?.attempts?.length || 0) === 0
+          (a.similarityService?.attempts?.length || 0) === 0,
       ),
-    [articles]
+    [articles],
   );
 
   const selectedArticle = useMemo(
     () => similarityRequests.find((a) => a.id === selectedId) || null,
-    [similarityRequests, selectedId]
+    [similarityRequests, selectedId],
   );
 
-  useEffect(() => {
-    if (!selectedArticle) return;
-    setPctInput(
-      selectedArticle.similarityService?.latestPercentage != null
-        ? String(selectedArticle.similarityService.latestPercentage)
-        : ''
-    );
-    setObsInput('');
-    setReportFile(null);
-    setNewAttemptNotes('');
-    setNewAttemptFile(null);
-  }, [selectedArticle]);
-
-  const filteredRequests = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
+  // Requests filtered by assignment/faculty/campus (used for true status counts in KPIs & chips)
+  const contextRequests = useMemo(() => {
     return similarityRequests.filter((a) => {
       if (onlyMyAssigned && a.assignedProfessionalEmail?.toLowerCase() !== myEmail) return false;
-      const st = a.similarityService?.status || 'SOLICITADO';
-      if (statusFilter === 'pending' && st !== 'SOLICITADO' && st !== 'EN_REVISION') return false;
-      if (statusFilter !== 'all' && statusFilter !== 'pending' && st !== statusFilter) return false;
-      if (facultyFilter !== 'all' && normalizeCanonicalFaculty(a.faculty) !== facultyFilter) return false;
-      if (campusFilter !== 'all' && a.campus !== campusFilter) return false;
-      if (q) {
-        const hit =
-          a.articleCode.toLowerCase().includes(q) ||
-          a.title.toLowerCase().includes(q) ||
-          a.authorName.toLowerCase().includes(q) ||
-          (a.docId || '').toLowerCase().includes(q) ||
-          (a.journalName || '').toLowerCase().includes(q);
-        if (!hit) return false;
+      if (facultyFilter !== 'all' && normalizeCanonicalFaculty(a.faculty) !== facultyFilter) {
+        return false;
       }
+      if (campusFilter !== 'all' && a.campus !== campusFilter) return false;
       return true;
     });
-  }, [similarityRequests, onlyMyAssigned, myEmail, statusFilter, facultyFilter, campusFilter, searchTerm]);
+  }, [similarityRequests, onlyMyAssigned, myEmail, facultyFilter, campusFilter]);
+
+  const filteredRequests = useMemo(() => {
+    if (statusFilter === 'all') return contextRequests;
+    return contextRequests.filter((a) => {
+      const st = a.similarityService?.status || 'SOLICITADO';
+      if (statusFilter === 'pending') return st === 'SOLICITADO' || st === 'EN_REVISION';
+      return st === statusFilter;
+    });
+  }, [contextRequests, statusFilter]);
 
   const stats = useMemo(() => {
-    const src = filteredRequests;
-    const total = src.length;
-    const pending = src.filter(
-      (a) => a.similarityService.status === 'SOLICITADO' || a.similarityService.status === 'EN_REVISION'
-    ).length;
-    const approved = src.filter((a) => a.similarityService.status === 'APROBADO').length;
-    const needsFixes = src.filter((a) => a.similarityService.status === 'REQUIERE_AJUSTES').length;
-    const rejectedMax = src.filter((a) => a.similarityService.status === 'RECHAZADO_MAX_INTENTOS').length;
-
-    const withPct = src.filter((a) => a.similarityService.latestPercentage != null);
-    const avgPct =
-      withPct.length > 0
-        ? (
-          withPct.reduce((sum, a) => sum + Number(a.similarityService.latestPercentage || 0), 0) / withPct.length
-        ).toFixed(1)
-        : '—';
-
-    const firstAttemptApproved = src.filter(
-      (a) => a.similarityService.status === 'APROBADO' && (a.similarityService.attempts?.length || 1) === 1
-    ).length;
-
-    const byFacultyMap = new Map<string, { name: string; total: number; aprobados: number; pendientes: number }>();
-    for (const a of src) {
-      const f = shortFaculty(a.faculty);
-      if (!byFacultyMap.has(f)) byFacultyMap.set(f, { name: f, total: 0, aprobados: 0, pendientes: 0 });
-      const row = byFacultyMap.get(f)!;
-      row.total++;
-      if (a.similarityService.status === 'APROBADO') row.aprobados++;
-      if (a.similarityService.status === 'SOLICITADO' || a.similarityService.status === 'EN_REVISION') row.pendientes++;
-    }
-
-    const pctBuckets = [
-      { range: '0% – 10%', count: 0, color: '#059669' },
-      { range: '11% – 20% (Apto)', count: 0, color: '#10B981' },
-      { range: '21% – 30% (Ajustar)', count: 0, color: '#F59E0B' },
-      { range: '> 30% (Crítico)', count: 0, color: '#DC2626' },
-    ];
-    for (const a of withPct) {
-      const p = Number(a.similarityService.latestPercentage || 0);
-      if (p <= 10) pctBuckets[0].count++;
-      else if (p <= 20) pctBuckets[1].count++;
-      else if (p <= 30) pctBuckets[2].count++;
-      else pctBuckets[3].count++;
-    }
+    let pending = 0;
+    let approved = 0;
+    let needsFixes = 0;
+    let rejectedMax = 0;
+    let withPctCount = 0;
+    let sumPct = 0;
+    let firstAttemptApproved = 0;
 
     const byProfessionalMap = new Map<string, { name: string; atendidos: number; enCola: number }>();
-    for (const a of src) {
+
+    for (const a of contextRequests) {
+      const st = a.similarityService?.status || 'SOLICITADO';
+      if (st === 'SOLICITADO' || st === 'EN_REVISION') pending++;
+      else if (st === 'APROBADO') approved++;
+      else if (st === 'REQUIERE_AJUSTES') needsFixes++;
+      else if (st === 'RECHAZADO_MAX_INTENTOS') rejectedMax++;
+
+      if (a.similarityService?.latestPercentage != null) {
+        withPctCount++;
+        sumPct += Number(a.similarityService.latestPercentage || 0);
+      }
+
+      if (st === 'APROBADO' && (a.similarityService?.attempts?.length || 1) === 1) {
+        firstAttemptApproved++;
+      }
+
       const pName = a.assignedProfessionalName || 'Sin asignar';
-      if (!byProfessionalMap.has(pName)) byProfessionalMap.set(pName, { name: pName, atendidos: 0, enCola: 0 });
-      const rec = byProfessionalMap.get(pName)!;
-      if (a.similarityService.status === 'SOLICITADO' || a.similarityService.status === 'EN_REVISION') rec.enCola++;
+      const rec = byProfessionalMap.get(pName) || { name: pName, atendidos: 0, enCola: 0 };
+      if (st === 'SOLICITADO' || st === 'EN_REVISION') rec.enCola++;
       else rec.atendidos++;
+      byProfessionalMap.set(pName, rec);
     }
 
+    const avgPct = withPctCount > 0 ? (sumPct / withPctCount).toFixed(1) : '—';
+
     return {
-      total,
+      total: contextRequests.length,
       pending,
       approved,
       needsFixes,
       rejectedMax,
       avgPct,
       firstAttemptApproved,
-      byFaculty: Array.from(byFacultyMap.values()).sort((a, b) => b.total - a.total),
-      pctBuckets,
-      byProfessional: Array.from(byProfessionalMap.values()).sort((a, b) => b.atendidos + b.enCola - (a.atendidos + a.enCola)),
+      byProfessional: Array.from(byProfessionalMap.values()).sort(
+        (a, b) => b.atendidos + b.enCola - (a.atendidos + a.enCola),
+      ),
     };
-  }, [filteredRequests]);
+  }, [contextRequests]);
+
+  const facultyAssignmentRows = useMemo<FacultyAssignmentSummaryRow[]>(() => {
+    const compByReviewer = new Map<string, number>();
+    for (const r of compRecords) {
+      const key = r.reviewerName.toLowerCase();
+      compByReviewer.set(key, (compByReviewer.get(key) || 0) + 1);
+    }
+
+    const artByProfessional = new Map<string, { atendidos: number; enCola: number }>();
+    for (const a of similarityRequests) {
+      const pName = a.assignedProfessionalName || 'Sin asignar';
+      const cur = artByProfessional.get(pName) || { atendidos: 0, enCola: 0 };
+      const st = a.similarityService?.status || 'SOLICITADO';
+      if (st === 'SOLICITADO' || st === 'EN_REVISION') cur.enCola++;
+      else cur.atendidos++;
+      artByProfessional.set(pName, cur);
+    }
+
+    const rows: FacultyAssignmentSummaryRow[] = OFFICIAL_FACULTY_ASSIGNMENTS.map((fa) => {
+      const artRow = artByProfessional.get(fa.professionalName) || { atendidos: 0, enCola: 0 };
+      const compCount = compByReviewer.get(fa.professionalName.toLowerCase()) || 0;
+      return {
+        key: fa.key,
+        professionalName: fa.professionalName,
+        professionalEmail: fa.professionalEmail,
+        canonicalFaculty: fa.canonicalFaculty,
+        facultyLabel: fa.canonicalFaculty,
+        campus: fa.campus,
+        compCount,
+        atendidos: artRow.atendidos,
+        enCola: artRow.enCola,
+      };
+    });
+
+    const jfCnt = compByReviewer.get('juan fernando piñerez pérez') || 0;
+    if (jfCnt > 0) {
+      const jfArt = artByProfessional.get('Juan Fernando Piñerez Pérez') || {
+        atendidos: 0,
+        enCola: 0,
+      };
+      rows.push({
+        key: 'apoyo_transversal_jf',
+        professionalName: 'Juan Fernando Piñerez Pérez',
+        professionalEmail: 'juan.pinerez@unisimon.edu.co',
+        canonicalFaculty: 'all',
+        facultyLabel:
+          'Apoyo Editorial Transversal (Doctorados, Maestrías y Multifacultad / Salud)',
+        campus: 'Barranquilla',
+        compCount: jfCnt,
+        atendidos: jfArt.atendidos,
+        enCola: jfArt.enCola,
+        isTransversal: true,
+      });
+    }
+
+    return rows;
+  }, [compRecords, similarityRequests]);
 
   const uploadAttachment = async (articleCode: string, kind: string, file: File) => {
     setUploadingKind(kind);
@@ -810,7 +1224,12 @@ export default function SimilitudModulePage() {
       const res = await fetch('/api/articles', { method: 'POST', body: fd });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Error subiendo archivo');
+      toast.success(`Archivo "${data.fileName}" cargado correctamente.`);
       return { url: data.url as string, fileName: data.fileName as string };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Error subiendo archivo';
+      toast.error(msg);
+      return null;
     } finally {
       setUploadingKind(null);
     }
@@ -820,9 +1239,16 @@ export default function SimilitudModulePage() {
     if (!selectedArticle) return;
     const pct = Number(pctInput);
     if (pctInput === '' || isNaN(pct) || pct < 0 || pct > 100) {
-      setToast('⚠️ Ingrese un porcentaje de similitud válido entre 0 y 100.');
+      toast.warning('Ingresa un porcentaje de similitud válido entre 0 y 100.');
       return;
     }
+    const parsedAi =
+      reviewAiPctInput.trim() !== '' ? Number(reviewAiPctInput.trim()) : null;
+    if (parsedAi != null && (isNaN(parsedAi) || parsedAi < 0 || parsedAi > 100)) {
+      toast.warning('Ingresa un porcentaje de IA válido entre 0 y 100.');
+      return;
+    }
+
     setBusy(true);
     try {
       const res = await fetch('/api/articles', {
@@ -850,11 +1276,14 @@ export default function SimilitudModulePage() {
           docType: 'Artículo Científico',
           fileName: `${selectedArticle.articleCode} — ${selectedArticle.title}`,
           inferredAuthor: selectedArticle.authorName,
-          depositorRaw: profile?.full_name || selectedArticle.assignedProfessionalName || 'Equipo Editorial',
-          reviewerName: normalizeReviewerName(profile?.full_name || selectedArticle.assignedProfessionalName || ''),
+          depositorRaw:
+            profile?.full_name || selectedArticle.assignedProfessionalName || 'Equipo Editorial',
+          reviewerName: normalizeReviewerName(
+            profile?.full_name || selectedArticle.assignedProfessionalName || '',
+          ),
           suspiciousPct: null,
           similarityPct: pct,
-          aiPct: null,
+          aiPct: parsedAi,
           unrecognizedLangPct: null,
           status: pct <= 20 ? 'APROBADO_SIMILITUD' : 'REQUIERE_AJUSTES',
           software: 'Compilatio Magister+',
@@ -865,14 +1294,17 @@ export default function SimilitudModulePage() {
           body: JSON.stringify({ module: 'compilatio', newRecords: [mirrorRec] }),
         }).catch(() => {});
 
-        setToast(
+        toast.success(
           pct <= 20
-            ? `✅ Similitud aprobada (${pct}% ≤ 20%) para ${selectedArticle.articleCode}.`
-            : `✅ Revisión registrada (${pct}% > 20%) — marcado para ajustes del autor.`
+            ? `Similitud aprobada (${pct}% ≤ 20%) para ${selectedArticle.articleCode}.`
+            : `Revisión registrada (${pct}% > 20%) — marcado para ajustes del autor.`,
         );
-        await loadData();
+        setObsInput('');
+        setReportFile(null);
+        setReviewAiPctInput('');
+        await reloadData();
       } else {
-        setToast(`⚠️ ${data.error || 'No se pudo guardar la revisión'}`);
+        toast.error(data.error || 'No se pudo guardar la revisión.');
       }
     } finally {
       setBusy(false);
@@ -896,12 +1328,12 @@ export default function SimilitudModulePage() {
       });
       const data = await res.json();
       if (res.ok) {
-        setToast(`✅ Nueva ronda de revisión radicada para ${selectedArticle.articleCode}.`);
+        toast.success(`Nueva ronda de revisión radicada para ${selectedArticle.articleCode}.`);
         setNewAttemptNotes('');
         setNewAttemptFile(null);
-        await loadData();
+        await reloadData();
       } else {
-        setToast(`⚠️ ${data.error || 'Error al abrir nuevo intento'}`);
+        toast.error(data.error || 'Error al abrir nuevo intento.');
       }
     } finally {
       setBusy(false);
@@ -914,7 +1346,9 @@ export default function SimilitudModulePage() {
     setLookingUp(true);
     try {
       const isEmail = q.includes('@');
-      const param = isEmail ? `email=${encodeURIComponent(q)}` : `doc_id=${encodeURIComponent(q)}`;
+      const param = isEmail
+        ? `email=${encodeURIComponent(q)}`
+        : `doc_id=${encodeURIComponent(q)}`;
       const res = await fetch(`/api/public/researcher-portal?${param}`);
       const data = await res.json();
       if (res.ok && data.researcher?.foundInDb) {
@@ -930,9 +1364,11 @@ export default function SimilitudModulePage() {
           groupCode: r.groupCode || '',
           groupName: r.groupName || '',
         }));
-        setToast(`✅ Investigador autocompletado: ${r.name} (${shortFaculty(r.faculty)})`);
+        toast.success(`Investigador autocompletado: ${r.name} (${shortFaculty(r.faculty)}).`);
       } else {
-        setToast('ℹ️ No se encontró en la base de 334 investigadores; puedes completar los datos manualmente.');
+        toast.info(
+          'No se encontró en la base de investigadores; puedes completar los datos manualmente.',
+        );
       }
     } finally {
       setLookingUp(false);
@@ -944,15 +1380,15 @@ export default function SimilitudModulePage() {
     try {
       if (createMode === 'direct_compilatio') {
         if (!form.title.trim()) {
-          setToast('⚠️ Ingresa el título o nombre del documento / tesis.');
-          setBusy(false);
+          toast.warning('Ingresa el título o nombre del documento / tesis.');
           return;
         }
         const simVal = form.similarityPct !== '' ? Number(form.similarityPct) : null;
         const aiVal = directAiPct !== '' ? Number(directAiPct) : null;
         const suspVal = directSuspiciousPct !== '' ? Number(directSuspiciousPct) : null;
         const assignedProf =
-          OFFICIAL_FACULTY_ASSIGNMENTS.find((f) => f.canonicalFaculty === form.faculty)?.professionalName ||
+          OFFICIAL_FACULTY_ASSIGNMENTS.find((f) => f.canonicalFaculty === form.faculty)
+            ?.professionalName ||
           profile?.full_name ||
           'Juan Fernando Piñerez Pérez';
         const newRec: CompilatioRecord = {
@@ -987,13 +1423,15 @@ export default function SimilitudModulePage() {
         });
         const saved = await res.json();
         if (!res.ok) {
-          setToast(`⚠️ ${saved.error || 'No se pudo guardar el encargo directo en Compilatio'}`);
+          toast.error(saved.error || 'No se pudo guardar el encargo directo en Compilatio.');
           return;
         }
         if (Array.isArray(saved.records)) setCompRecords(saved.records);
         setShowCreateModal(false);
         setActiveTab('compilatio_list');
-        setToast(`✅ Encargo directo "${newRec.fileName}" registrado en el Registro Maestro de Compilatio.`);
+        toast.success(
+          `Encargo directo "${newRec.fileName}" registrado en el Registro Maestro Compilatio.`,
+        );
         setForm((prev) => ({ ...prev, title: '', similarityPct: '', observations: '' }));
         setDirectAiPct('');
         setDirectSuspiciousPct('');
@@ -1002,8 +1440,7 @@ export default function SimilitudModulePage() {
 
       if (createMode === 'existing_article') {
         if (!existingTargetId) {
-          setToast('⚠️ Selecciona el expediente ART existente.');
-          setBusy(false);
+          toast.warning('Selecciona el expediente ART existente.');
           return;
         }
         const res = await fetch('/api/articles', {
@@ -1019,20 +1456,19 @@ export default function SimilitudModulePage() {
         });
         const data = await res.json();
         if (!res.ok) {
-          setToast(`⚠️ ${data.error || 'Error activando similitud'}`);
+          toast.error(data.error || 'Error activando similitud.');
           return;
         }
         setShowCreateModal(false);
         setActiveTab('bandeja');
-        setToast(`✅ Solicitud de Similitud activada en ${data.article.articleCode}.`);
-        await loadData();
-        setSelectedId(data.article.id);
+        toast.success(`Solicitud de Similitud activada en ${data.article.articleCode}.`);
+        await reloadData();
+        openArticleSheet(data.article as ScientificArticle);
         return;
       }
 
       if (!form.authorName.trim() || !form.title.trim()) {
-        setToast('⚠️ Ingresa el nombre del investigador y el título del manuscrito.');
-        setBusy(false);
+        toast.warning('Ingresa el nombre del investigador y el título del manuscrito.');
         return;
       }
 
@@ -1050,7 +1486,6 @@ export default function SimilitudModulePage() {
       });
       const data = await res.json();
       if (res.ok) {
-        // Also mirror into Compilatio Master Store so Analytics & Master Directory stay in sync
         const simVal = form.similarityPct !== '' ? Number(form.similarityPct) : null;
         const mirrorRec: CompilatioRecord = {
           id: data.article.articleCode,
@@ -1069,7 +1504,12 @@ export default function SimilitudModulePage() {
           similarityPct: simVal != null && !isNaN(simVal) ? simVal : null,
           aiPct: null,
           unrecognizedLangPct: null,
-          status: simVal == null ? 'EN_PROCESO' : simVal <= 20 ? 'APROBADO_SIMILITUD' : 'REQUIERE_AJUSTES',
+          status:
+            simVal == null
+              ? 'EN_PROCESO'
+              : simVal <= 20
+                ? 'APROBADO_SIMILITUD'
+                : 'REQUIERE_AJUSTES',
           software: 'Compilatio Magister+',
         };
         await fetch('/api/cloud-store', {
@@ -1080,7 +1520,9 @@ export default function SimilitudModulePage() {
 
         setShowCreateModal(false);
         setActiveTab('bandeja');
-        setToast(`✅ Encargo ${data.article.articleCode} creado y asignado a ${data.article.assignedProfessionalName}.`);
+        toast.success(
+          `Encargo ${data.article.articleCode} creado y asignado a ${data.article.assignedProfessionalName}.`,
+        );
         setForm({
           docId: '',
           authorName: '',
@@ -1101,1712 +1543,2342 @@ export default function SimilitudModulePage() {
         });
         setCreateManuscriptFile(null);
         setCreateReportFile(null);
-        await loadData();
+        await reloadData();
       } else {
-        setToast(`⚠️ ${data.error || 'Error al crear solicitud'}`);
+        toast.error(data.error || 'Error al crear solicitud.');
       }
     } finally {
       setBusy(false);
     }
   };
 
-  const handleExportArticlesExcel = () => {
-    const rows = filteredRequests.map((a, idx) => {
-      const sim = a.similarityService;
-      const lastAtt = sim?.attempts?.[sim.attempts.length - 1];
-      return {
-        'N°': idx + 1,
-        'Código Expediente': a.articleCode,
-        'Fecha Solicitud': (sim?.requestedAt || a.createdAt || '').slice(0, 10),
-        'Investigador Principal': a.authorName,
-        'Cédula': a.docId || '',
-        'Correo': a.authorEmail || '',
-        'Sede': a.campus,
-        'Facultad': a.faculty,
-        'Programa': a.program || '',
-        'Grupo Investigación': a.groupName || '',
-        'Profesional Asignado': a.assignedProfessionalName,
-        'Título del Manuscrito': a.title,
-        'Idioma': a.language,
-        'Revista Destino': a.journalName,
-        'Cuartil': a.quartile,
-        'Intento Actual (máx. 3)': sim?.currentAttempt || sim?.attempts?.length || 1,
-        '% Similitud Vigente': sim?.latestPercentage != null ? `${sim.latestPercentage}%` : 'Pendiente',
-        'Estado Similitud': STATUS_META[sim?.status || 'SOLICITADO']?.label || sim?.status,
-        'Evaluado Por': lastAtt?.reviewedBy || '',
-        'Fecha Evaluación': lastAtt?.reviewedAt ? lastAtt.reviewedAt.slice(0, 10) : '',
-        'Observaciones': lastAtt?.observations || '',
-        'URL Reporte PDF': lastAtt?.reportPdfUrl || '',
-      };
-    });
+  const handleExportArticlesExcel = async () => {
+    try {
+      const XLSX = await import('xlsx');
+      const rows = filteredRequests.map((a, idx) => {
+        const sim = a.similarityService;
+        const lastAtt = sim?.attempts?.[sim.attempts.length - 1];
+        return {
+          'N°': idx + 1,
+          'Código Expediente': a.articleCode,
+          'Fecha Solicitud': (sim?.requestedAt || a.createdAt || '').slice(0, 10),
+          'Investigador Principal': a.authorName,
+          Cédula: a.docId || '',
+          Correo: a.authorEmail || '',
+          Sede: a.campus,
+          Facultad: a.faculty,
+          Programa: a.program || '',
+          'Grupo Investigación': a.groupName || '',
+          'Profesional Asignado': a.assignedProfessionalName,
+          'Título del Manuscrito': a.title,
+          Idioma: a.language,
+          'Revista Destino': a.journalName,
+          Cuartil: a.quartile,
+          'Intento Actual (máx. 3)': sim?.currentAttempt || sim?.attempts?.length || 1,
+          '% Similitud Vigente':
+            sim?.latestPercentage != null ? `${sim.latestPercentage}%` : 'Pendiente',
+          'Estado Similitud':
+            STATUS_BADGE_META[sim?.status || 'SOLICITADO']?.label || sim?.status,
+          'Evaluado Por': lastAtt?.reviewedBy || '',
+          'Fecha Evaluación': lastAtt?.reviewedAt ? lastAtt.reviewedAt.slice(0, 10) : '',
+          Observaciones: lastAtt?.observations || '',
+          'URL Reporte PDF': lastAtt?.reportPdfUrl || '',
+        };
+      });
 
-    const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.json_to_sheet(rows);
-    XLSX.utils.book_append_sheet(wb, ws, 'Solicitudes Similitud');
-    XLSX.writeFile(wb, `Solicitudes_Similitud_Trazabilidad_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.json_to_sheet(rows);
+      XLSX.utils.book_append_sheet(wb, ws, 'Solicitudes Similitud');
+      XLSX.writeFile(
+        wb,
+        `Solicitudes_Similitud_Trazabilidad_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      );
+      toast.success('Solicitudes de similitud ART exportadas a Excel.');
+    } catch {
+      toast.error('No fue posible generar el archivo Excel.');
+    }
   };
 
-  const isCompilatioTab = activeTab === 'compilatio_dashboard' || activeTab === 'compilatio_list';
+  /* ============================================================================
+   * RESET HELPERS & SEARCH FUNCTIONS
+   * ============================================================================ */
+  const hasActiveCompFilters =
+    compScope !== 'ALL' ||
+    compCollectionFilter !== 'all' ||
+    compReviewerFilter !== 'all' ||
+    compStatusFilter !== 'all';
+
+  const resetCompFilters = useCallback(() => {
+    setCompScope('ALL');
+    setCompCollectionFilter('all');
+    setCompReviewerFilter('all');
+    setCompStatusFilter('all');
+  }, []);
+
+  const hasActiveBandejaFilters =
+    statusFilter !== 'all' ||
+    facultyFilter !== 'all' ||
+    campusFilter !== 'all' ||
+    onlyMyAssigned !== defaultOnlyMyAssigned;
+
+  const resetBandejaFilters = useCallback(() => {
+    setStatusFilter('all');
+    setFacultyFilter('all');
+    setCampusFilter('all');
+    setOnlyMyAssignedOverride(null);
+  }, []);
+
+  const compSearchFn = useCallback((row: CompilatioRecord, q: string) => {
+    return (
+      row.fileName.toLowerCase().includes(q) ||
+      (row.inferredAuthor || '').toLowerCase().includes(q) ||
+      row.collectionLabel.toLowerCase().includes(q) ||
+      row.faculty.toLowerCase().includes(q) ||
+      row.reviewerName.toLowerCase().includes(q) ||
+      row.docType.toLowerCase().includes(q) ||
+      (row.docHash || '').toLowerCase().includes(q)
+    );
+  }, []);
+
+  const bandejaSearchFn = useCallback((row: ScientificArticle, q: string) => {
+    return (
+      row.articleCode.toLowerCase().includes(q) ||
+      row.title.toLowerCase().includes(q) ||
+      row.authorName.toLowerCase().includes(q) ||
+      (row.docId || '').toLowerCase().includes(q) ||
+      (row.journalName || '').toLowerCase().includes(q) ||
+      row.assignedProfessionalName.toLowerCase().includes(q) ||
+      row.faculty.toLowerCase().includes(q)
+    );
+  }, []);
+
+  const collectionSearchFn = useCallback((row: CollectionSummaryRow, q: string) => {
+    return (
+      row.collectionLabel.toLowerCase().includes(q) ||
+      row.faculty.toLowerCase().includes(q) ||
+      row.reviewerName.toLowerCase().includes(q)
+    );
+  }, []);
+
+  const assignmentSearchFn = useCallback((row: FacultyAssignmentSummaryRow, q: string) => {
+    return (
+      row.professionalName.toLowerCase().includes(q) ||
+      row.facultyLabel.toLowerCase().includes(q) ||
+      row.campus.toLowerCase().includes(q)
+    );
+  }, []);
+
+  /* ============================================================================
+   * METRIK DATA TABLE COLUMN DEFINITIONS (Strict Spanish plain headers + numeric sort)
+   * ============================================================================ */
+  const collectionColumns = useMemo<ColumnDef<CollectionSummaryRow>[]>(
+    () => [
+      {
+        id: 'coleccion',
+        header: 'Colección Compilatio',
+        accessorFn: (row) => row.collectionLabel,
+        cell: ({ row }) => (
+          <button
+            type="button"
+            onClick={() => {
+              setCompCollectionFilter(row.original.collectionId);
+              setActiveTab('compilatio_list');
+            }}
+            className="text-left font-semibold text-fg hover:text-primary transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+          >
+            {row.original.collectionLabel}
+          </button>
+        ),
+      },
+      {
+        id: 'facultad',
+        header: 'Facultad / Programa',
+        accessorFn: (row) => row.faculty,
+        cell: ({ row }) => (
+          <span className="text-xs text-fg-muted">{row.original.faculty}</span>
+        ),
+      },
+      {
+        id: 'responsable',
+        header: 'Profesional Responsable',
+        accessorFn: (row) => row.reviewerName,
+        cell: ({ row }) => (
+          <span className="text-xs font-medium text-fg">{row.original.reviewerName}</span>
+        ),
+      },
+      {
+        id: 'documentos',
+        header: 'Docs',
+        accessorFn: (row) => row.total,
+        cell: ({ row }) => (
+          <span className="font-mono text-xs font-semibold tabular-nums text-fg">
+            {row.original.total}
+          </span>
+        ),
+      },
+      {
+        id: 'cumplimiento',
+        header: 'Cumplen ≤ 20%',
+        accessorFn: (row) =>
+          row.evaluated > 0 ? (row.aprobados / row.evaluated) * 100 : 0,
+        cell: ({ row }) => {
+          const { aprobados, evaluated } = row.original;
+          const allOk = evaluated > 0 && aprobados === evaluated;
+          return (
+            <div className="inline-flex items-center gap-1.5 tabular-nums">
+              <Badge tone={allOk ? 'success' : 'primary'} size="sm">
+                {aprobados} / {evaluated}
+              </Badge>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'similitud_media',
+        header: '% Similitud Medio',
+        accessorFn: (row) => row.avgSim ?? -1,
+        cell: ({ row }) =>
+          row.original.avgSim != null ? (
+            <span className="font-mono text-xs font-semibold tabular-nums text-info">
+              {row.original.avgSim}%
+            </span>
+          ) : (
+            <span className="text-xs text-fg-subtle">—</span>
+          ),
+      },
+      {
+        id: 'ia_media',
+        header: '% IA Medio',
+        accessorFn: (row) => row.avgAi ?? -1,
+        cell: ({ row }) =>
+          row.original.avgAi != null ? (
+            <span className="font-mono text-xs font-semibold tabular-nums text-fg">
+              {row.original.avgAi}%
+            </span>
+          ) : (
+            <span className="text-xs text-fg-subtle">—</span>
+          ),
+      },
+      {
+        id: 'sospechoso_medio',
+        header: '% Sospechoso Medio',
+        accessorFn: (row) => row.avgSusp ?? -1,
+        cell: ({ row }) =>
+          row.original.avgSusp != null ? (
+            <span className="font-mono text-xs tabular-nums text-fg-muted">
+              {row.original.avgSusp}%
+            </span>
+          ) : (
+            <span className="text-xs text-fg-subtle">—</span>
+          ),
+      },
+      {
+        id: 'accion',
+        header: 'Acción',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div data-stack-full="true" className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              rightIcon={<ArrowRight aria-hidden="true" />}
+              onClick={() => {
+                setCompCollectionFilter(row.original.collectionId);
+                setActiveTab('compilatio_list');
+              }}
+            >
+              Inspeccionar
+            </Button>
+          </div>
+        ),
+      },
+    ],
+    [],
+  );
+
+  const compRecordColumns = useMemo<ColumnDef<CompilatioRecord>[]>(
+    () => [
+      {
+        id: 'carpeta_tipo',
+        header: 'Carpeta / Tipo',
+        accessorFn: (row) => row.collectionLabel,
+        cell: ({ row }) => (
+          <div className="min-w-0 space-y-0.5">
+            <div className="text-xs font-semibold text-fg">{row.original.collectionLabel}</div>
+            <div className="text-[11px] text-fg-muted">{row.original.docType}</div>
+          </div>
+        ),
+      },
+      {
+        id: 'documento',
+        header: 'Documento / Obra',
+        accessorFn: (row) => row.fileName,
+        cell: ({ row }) => (
+          <div className="min-w-0 max-w-md space-y-0.5">
+            <div className="text-xs sm:text-sm font-semibold text-fg break-words leading-snug">
+              {row.original.fileName}
+            </div>
+            <div className="font-mono text-[11px] text-fg-subtle break-words">
+              ID: {(row.original.docHash || '').slice(0, 12)}
+              {row.original.docHash && row.original.docHash.length > 12 ? '…' : ''}
+              {row.original.inferredAuthor ? ` · Autor: ${row.original.inferredAuthor}` : ''}
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'revisor',
+        header: 'Profesional Revisor',
+        accessorFn: (row) => row.reviewerName,
+        cell: ({ row }) => (
+          <span className="text-xs font-medium text-fg">{row.original.reviewerName}</span>
+        ),
+      },
+      {
+        id: 'similitud_pct',
+        header: '% Similitudes',
+        accessorFn: (row) => row.similarityPct ?? -1,
+        cell: ({ row }) => {
+          const val = row.original.similarityPct;
+          if (val == null) {
+            return <span className="text-xs text-fg-subtle">En proceso</span>;
+          }
+          const ok = val <= 20;
+          return (
+            <span
+              className={
+                ok
+                  ? 'font-mono text-sm font-bold tabular-nums text-success'
+                  : 'font-mono text-sm font-bold tabular-nums text-danger'
+              }
+            >
+              {val}%
+            </span>
+          );
+        },
+      },
+      {
+        id: 'ia_pct',
+        header: '% IA Potencial',
+        accessorFn: (row) => row.aiPct ?? -1,
+        cell: ({ row }) => {
+          const val = row.original.aiPct;
+          if (val == null) return <span className="text-xs text-fg-subtle">—</span>;
+          return (
+            <Badge tone={val > 30 ? 'warning' : 'info'} size="sm" className="tabular-nums">
+              {val}%
+            </Badge>
+          );
+        },
+      },
+      {
+        id: 'sospechoso_pct',
+        header: '% Sospechosos',
+        accessorFn: (row) => row.suspiciousPct ?? -1,
+        cell: ({ row }) =>
+          row.original.suspiciousPct != null ? (
+            <span className="font-mono text-xs tabular-nums text-fg-muted">
+              {row.original.suspiciousPct}%
+            </span>
+          ) : (
+            <span className="text-xs text-fg-subtle">—</span>
+          ),
+      },
+      {
+        id: 'dictamen',
+        header: 'Dictamen Similitud',
+        accessorFn: (row) =>
+          row.similarityPct == null
+            ? 'En proceso'
+            : row.similarityPct <= 20
+              ? 'Aprobado (≤ 20%)'
+              : 'Ajustar (> 20%)',
+        cell: ({ row }) => {
+          const val = row.original.similarityPct;
+          if (val == null) {
+            return (
+              <Badge tone="neutral" size="sm" dot>
+                En proceso
+              </Badge>
+            );
+          }
+          const ok = val <= 20;
+          return (
+            <Badge tone={ok ? 'success' : 'danger'} size="sm" dot>
+              {ok ? 'Aprobado (≤ 20%)' : 'Ajustar (> 20%)'}
+            </Badge>
+          );
+        },
+      },
+    ],
+    [],
+  );
+
+  const bandejaColumns = useMemo<ColumnDef<ScientificArticle>[]>(
+    () => [
+      {
+        id: 'expediente',
+        header: 'Expediente',
+        accessorFn: (row) => row.articleCode,
+        cell: ({ row }) => {
+          const sim = row.original.similarityService;
+          return (
+            <div className="space-y-0.5 sm:whitespace-nowrap">
+              <div className="font-mono text-xs font-bold text-primary">
+                {row.original.articleCode}
+              </div>
+              <div className="font-mono text-[11px] text-fg-subtle tabular-nums">
+                {(sim?.requestedAt || row.original.createdAt || '').slice(0, 10)}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'manuscrito_revista',
+        header: 'Manuscrito y Revista Destino',
+        accessorFn: (row) => row.title,
+        cell: ({ row }) => (
+          <div className="min-w-0 max-w-sm space-y-1">
+            <div className="text-xs sm:text-sm font-semibold text-fg break-words leading-snug">
+              {row.original.title}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-fg-muted">
+              <span>{row.original.journalName || 'Revista por definir'}</span>
+              <Badge tone="info" size="sm">
+                {row.original.quartile}
+              </Badge>
+              <span>{row.original.language}</span>
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'investigador_facultad',
+        header: 'Investigador / Facultad',
+        accessorFn: (row) => row.authorName,
+        cell: ({ row }) => (
+          <div className="min-w-0 space-y-0.5">
+            <div className="text-xs font-semibold text-fg">{row.original.authorName}</div>
+            <div className="text-[11px] text-fg-muted">
+              {shortFaculty(row.original.faculty)} · {row.original.campus}
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'profesional',
+        header: 'Profesional Asignado',
+        accessorFn: (row) => row.assignedProfessionalName,
+        cell: ({ row }) => (
+          <span className="text-xs text-fg">{row.original.assignedProfessionalName}</span>
+        ),
+      },
+      {
+        id: 'intento',
+        header: 'Intento',
+        accessorFn: (row) =>
+          row.similarityService?.currentAttempt ||
+          row.similarityService?.attempts?.length ||
+          1,
+        cell: ({ row }) => {
+          const sim = row.original.similarityService;
+          const att = sim?.currentAttempt || sim?.attempts?.length || 1;
+          return (
+            <span className="font-mono text-xs font-semibold tabular-nums text-fg">
+              {att} / 3
+            </span>
+          );
+        },
+      },
+      {
+        id: 'similitud_pct',
+        header: '% Similitud',
+        accessorFn: (row) => row.similarityService?.latestPercentage ?? -1,
+        cell: ({ row }) => {
+          const pct = row.original.similarityService?.latestPercentage;
+          if (pct == null) {
+            return <span className="text-xs text-fg-subtle">Pendiente</span>;
+          }
+          return (
+            <span
+              className={
+                pct <= 20
+                  ? 'font-mono text-sm font-bold tabular-nums text-success'
+                  : 'font-mono text-sm font-bold tabular-nums text-danger'
+              }
+            >
+              {pct}%
+            </span>
+          );
+        },
+      },
+      {
+        id: 'estado',
+        header: 'Estado',
+        accessorFn: (row) => {
+          const st = row.similarityService?.status || 'SOLICITADO';
+          return STATUS_BADGE_META[st]?.label || st;
+        },
+        cell: ({ row }) => {
+          const st = row.original.similarityService?.status || 'SOLICITADO';
+          const meta = STATUS_BADGE_META[st] || STATUS_BADGE_META.SOLICITADO;
+          return (
+            <Badge tone={meta.tone} size="sm" dot className="sm:whitespace-nowrap">
+              {meta.label}
+            </Badge>
+          );
+        },
+      },
+      {
+        id: 'accion',
+        header: 'Acción',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div data-stack-full="true" className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => openArticleSheet(row.original)}
+            >
+              {canEdit ? 'Gestionar' : 'Ver detalle'}
+            </Button>
+          </div>
+        ),
+      },
+    ],
+    [canEdit, openArticleSheet],
+  );
+
+  const assignmentColumns = useMemo<ColumnDef<FacultyAssignmentSummaryRow>[]>(
+    () => [
+      {
+        id: 'profesional',
+        header: 'Profesional Responsable',
+        accessorFn: (row) => row.professionalName,
+        cell: ({ row }) => (
+          <div className="space-y-0.5">
+            <div className="text-xs sm:text-sm font-semibold text-fg">
+              {row.original.professionalName}
+            </div>
+            <div className="font-mono text-[11px] text-fg-subtle">
+              {row.original.professionalEmail}
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'facultad_sede',
+        header: 'Facultad / Sede Asignada',
+        accessorFn: (row) => row.facultyLabel,
+        cell: ({ row }) => (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs text-fg">{row.original.facultyLabel}</span>
+            <Badge tone={row.original.isTransversal ? 'primary' : 'neutral'} size="sm">
+              {row.original.campus}
+            </Badge>
+          </div>
+        ),
+      },
+      {
+        id: 'revisiones_compilatio',
+        header: 'Revisiones Compilatio 2026',
+        accessorFn: (row) => row.compCount,
+        cell: ({ row }) =>
+          row.original.compCount > 0 ? (
+            <span className="font-mono text-xs font-bold tabular-nums text-info">
+              {row.original.compCount}
+            </span>
+          ) : (
+            <span className="text-xs text-fg-subtle">—</span>
+          ),
+      },
+      {
+        id: 'expedientes_atendidos',
+        header: 'Expedientes ART Atendidos',
+        accessorFn: (row) => row.atendidos,
+        cell: ({ row }) => (
+          <span className="font-mono text-xs font-bold tabular-nums text-primary">
+            {row.original.atendidos}
+          </span>
+        ),
+      },
+      {
+        id: 'en_cola_art',
+        header: 'En Cola ART',
+        accessorFn: (row) => row.enCola,
+        cell: ({ row }) => (
+          <Badge
+            tone={row.original.enCola > 0 ? 'warning' : 'neutral'}
+            size="sm"
+            className="tabular-nums"
+          >
+            {row.original.enCola}
+          </Badge>
+        ),
+      },
+      {
+        id: 'accion',
+        header: 'Acción',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div data-stack-full="true" className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setCompReviewerFilter(row.original.professionalName);
+                setActiveTab('compilatio_list');
+              }}
+            >
+              Ver Compilatio
+            </Button>
+            {!row.original.isTransversal ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setFacultyFilter(row.original.canonicalFaculty);
+                  setActiveTab('bandeja');
+                }}
+              >
+                Bandeja ART
+              </Button>
+            ) : null}
+          </div>
+        ),
+      },
+    ],
+    [],
+  );
+
+  /* ============================================================================
+   * KPI STRIPS & SHARE PAYLOADS
+   * ============================================================================ */
+  const compilatioKpis = useMemo<MetrikKpiItem[]>(
+    () => [
+      {
+        id: 'auditados',
+        label: 'Documentos Auditados',
+        value: compAnalytics.total,
+        hint: `${compAnalytics.evaluatedCount} calificados en ${compAnalytics.byCollection.length} carpetas`,
+        icon: <FileSearch />,
+        active: compStatusFilter === 'all',
+        onClick: () => setCompStatusFilter('all'),
+      },
+      {
+        id: 'cumplimiento',
+        label: 'Cumplimiento ≤ 20%',
+        value: `${compAnalytics.approvalRate}%`,
+        hint: `${compAnalytics.approvedLe20} cumplen · ${compAnalytics.exceededGt20} ajustes`,
+        badge: { text: 'Meta L5', tone: 'success' },
+        active: compStatusFilter === 'aprobado',
+        onClick: () =>
+          setCompStatusFilter(compStatusFilter === 'aprobado' ? 'all' : 'aprobado'),
+      },
+      {
+        id: 'promedio_similitud',
+        label: 'Promedio Similitud',
+        value: `${compAnalytics.avgSim}%`,
+        hint: 'Umbral institucional máximo: 20%',
+        badge: {
+          text: compAnalytics.avgSim <= 20 ? 'En meta' : 'Alerta',
+          tone: compAnalytics.avgSim <= 20 ? 'primary' : 'danger',
+        },
+        active: compStatusFilter === 'ajustes',
+        onClick: () =>
+          setCompStatusFilter(compStatusFilter === 'ajustes' ? 'all' : 'ajustes'),
+      },
+      {
+        id: 'auditoria_ia',
+        label: 'Auditoría IA',
+        value: `${compAnalytics.withAiCount} docs`,
+        hint: `Media potencial IA: ${compAnalytics.avgAi}%`,
+        icon: <Cpu />,
+        active: compStatusFilter === 'alerta_ia',
+        onClick: () =>
+          setCompStatusFilter(compStatusFilter === 'alerta_ia' ? 'all' : 'alerta_ia'),
+      },
+      {
+        id: 'sospechosos',
+        label: 'Textos Sospechosos',
+        value: `${compAnalytics.avgSusp}%`,
+        hint: `${compAnalytics.byReviewer.length} revisores activos`,
+        icon: <ShieldCheck />,
+      },
+    ],
+    [compAnalytics, compStatusFilter],
+  );
+
+  const bandejaKpis = useMemo<MetrikKpiItem[]>(
+    () => [
+      {
+        id: 'total_art',
+        label: 'Solicitudes Portal ART',
+        value: stats.total,
+        hint: 'Sincronizadas con Trazabilidad',
+        icon: <List />,
+        active: statusFilter === 'all',
+        onClick: () => setStatusFilter('all'),
+      },
+      {
+        id: 'pendientes_art',
+        label: 'Pendientes en Cola',
+        value: stats.pending,
+        hint: `${stats.needsFixes} esperando ajustes del autor`,
+        badge:
+          stats.pending > 0
+            ? { text: 'En cola', tone: 'warning' }
+            : { text: 'Al día', tone: 'neutral' },
+        active: statusFilter === 'pending',
+        onClick: () => setStatusFilter(statusFilter === 'pending' ? 'all' : 'pending'),
+      },
+      {
+        id: 'aprobados_art',
+        label: 'Aprobados (≤ 20%)',
+        value: stats.approved,
+        hint: `${stats.firstAttemptApproved} aprobados en 1er intento`,
+        badge: { text: 'Cumple L5', tone: 'success' },
+        active: statusFilter === 'APROBADO',
+        onClick: () => setStatusFilter(statusFilter === 'APROBADO' ? 'all' : 'APROBADO'),
+      },
+      {
+        id: 'promedio_art',
+        label: 'Promedio Bandeja ART',
+        value: stats.avgPct === '—' ? `${compAnalytics.avgSim}%` : `${stats.avgPct}%`,
+        hint: `Ajustes: ${stats.needsFixes} · Tope 3 int.: ${stats.rejectedMax}`,
+        icon: <ShieldCheck />,
+        active: statusFilter === 'REQUIERE_AJUSTES',
+        onClick: () =>
+          setStatusFilter(
+            statusFilter === 'REQUIERE_AJUSTES' ? 'all' : 'REQUIERE_AJUSTES',
+          ),
+      },
+    ],
+    [stats, statusFilter, compAnalytics.avgSim],
+  );
+
+  const selectedArticleShareText = useMemo(() => {
+    if (!selectedArticle) return '';
+    const sim = selectedArticle.similarityService;
+    const stLabel = STATUS_BADGE_META[sim?.status || 'SOLICITADO']?.label || sim?.status;
+    const lastAtt = sim?.attempts?.[sim.attempts.length - 1];
+    const lines = [
+      `Dictamen de Similitud Compilatio — Universidad Simón Bolívar`,
+      `Expediente: ${selectedArticle.articleCode}`,
+      `Manuscrito: ${selectedArticle.title}`,
+      `Investigador: ${selectedArticle.authorName} (${shortFaculty(selectedArticle.faculty)})`,
+      `Estado: ${stLabel}`,
+      `Intento actual: ${sim?.currentAttempt || sim?.attempts?.length || 1}/3`,
+      `Porcentaje de similitud: ${sim?.latestPercentage != null ? `${sim.latestPercentage}%` : 'Pendiente'}`,
+    ];
+    if (lastAtt?.observations) {
+      lines.push(`Observaciones: ${lastAtt.observations}`);
+    }
+    if (lastAtt?.reportPdfUrl) {
+      lines.push(`Reporte PDF: ${lastAtt.reportPdfUrl}`);
+    }
+    return lines.join('\n');
+  }, [selectedArticle]);
+
+  const isCompilatioTab =
+    activeTab === 'compilatio_dashboard' || activeTab === 'compilatio_list';
+
+  const createModeOptions = useMemo(() => {
+    const base: Array<{ value: CreateRequestMode; label: string; count?: number }> = [
+      { value: 'new_article', label: 'Nuevo manuscrito ART' },
+    ];
+    if (articlesWithoutSimilarity.length > 0) {
+      base.push({
+        value: 'existing_article',
+        label: 'Expediente ART existente',
+        count: articlesWithoutSimilarity.length,
+      });
+    }
+    base.push({ value: 'direct_compilatio', label: 'Tesis / Capítulo directo' });
+    return base;
+  }, [articlesWithoutSimilarity.length]);
 
   return (
-    <div className="page-container">
-      {/* ─── BANNER INSTITUCIONAL UNIFICADO ESMERALDA UNISIMÓN ─── */}
-      <div
-        style={{
-          background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
-          borderRadius: '20px',
-          padding: '28px 32px',
-          color: 'white',
-          marginBottom: '22px',
-          boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '24px',
-          position: 'relative',
-          overflow: 'hidden',
-        }}
-      >
-        <div style={{ position: 'absolute', right: '-35px', top: '-40px', opacity: 0.09, pointerEvents: 'none' }}>
-          <FileSearch size={260} />
-        </div>
-
-        <div style={{ zIndex: 1, maxWidth: '650px' }}>
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              background: 'rgba(255,255,255,0.16)',
-              border: '1px solid rgba(255,255,255,0.26)',
-              padding: '5px 14px',
-              borderRadius: '30px',
-              fontSize: '11.5px',
-              fontWeight: 700,
-              letterSpacing: '0.5px',
-              marginBottom: '12px',
-            }}
-          >
-            <FileSearch size={14} /> INTEGRIDAD CIENTÍFICA · COMPILATIO MAGISTER+
-          </div>
-          <h1 style={{ fontSize: '29px', fontWeight: 800, margin: '0 0 8px 0', lineHeight: 1.2, letterSpacing: '-0.4px' }}>
-            Revisión de Similitud e Integridad Científica
-          </h1>
-          <p style={{ fontSize: '13.5px', color: 'rgba(255,255,255,0.9)', margin: 0, lineHeight: 1.55 }}>
-            Auditoría preventiva de originalidad textual (meta institucional ≤ 20%), acompañamiento ético en escritura asistida por IA y control de calidad para manuscritos científicos y tesis de posgrado.
-          </p>
-        </div>
-
-        {/* Glass Card Equipo Revisor */}
-        <div
-          style={{
-            zIndex: 1,
-            background: 'rgba(255, 255, 255, 0.14)',
-            backdropFilter: 'blur(12px)',
-            border: '1px solid rgba(255, 255, 255, 0.28)',
-            borderRadius: '16px',
-            padding: '16px 20px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '15px',
-            minWidth: '310px',
+    <MetrikPageShell>
+      {/* Accessible hidden CSV input for Compilatio sync */}
+      {canEdit ? (
+        <input
+          ref={csvInputRef}
+          type="file"
+          accept=".csv"
+          multiple
+          className="sr-only"
+          disabled={importingCsv}
+          onChange={(e) => {
+            void handleImportCompilatioCsv(e.target.files);
+            e.target.value = '';
           }}
-        >
-          <div
-            style={{
-              width: '46px',
-              height: '46px',
-              borderRadius: '12px',
-              background: '#FFFFFF',
-              color: '#09843B',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontWeight: 800,
-              fontSize: '17px',
-              flexShrink: 0,
-            }}
-          >
-            JP
-          </div>
-          <div>
-            <span style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.8px', background: '#0E7490', color: 'white', padding: '2px 8px', borderRadius: '12px', fontWeight: 700 }}>
-              OPERACIÓN COMPILATIO
-            </span>
-            <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#FFFFFF', marginTop: '3px' }}>
-              Juan Fernando Piñerez & Gestores
-            </div>
-            <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.85)' }}>
-              {compAnalytics.byReviewer.length} profesionales revisores activos
-            </div>
-          </div>
-        </div>
-      </div>
+        />
+      ) : null}
 
-      {/* ─── BARRA DE PESTAÑAS SEGMENTADAS + ACCIONES OPERATIVAS (+ NUEVO ENCARGO) ─── */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '14px', marginBottom: '16px' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', background: 'var(--gray-100)', padding: '4px', borderRadius: '12px', gap: '4px' }}>
-          {[
-            { id: 'compilatio_dashboard', label: 'Analítica & Métricas', icon: BarChart3 },
-            { id: 'bandeja', label: `Solicitudes / Encargos (${similarityRequests.length})`, icon: List },
-            { id: 'compilatio_list', label: `Registro Maestro (${compFilteredRecords.length})`, icon: FolderOpen },
-          ].map((t) => {
-            const Icon = t.icon;
-            const active = activeTab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setActiveTab(t.id as any)}
-                style={{
-                  padding: '8.5px 16px',
-                  borderRadius: '9px',
-                  border: 'none',
-                  cursor: 'pointer',
-                  fontSize: '13px',
-                  fontWeight: active ? 700 : 600,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '7px',
-                  background: active ? 'white' : 'transparent',
-                  color: active ? '#09843B' : 'var(--gray-600)',
-                  boxShadow: active ? '0 2px 8px rgba(0,0,0,0.08)' : 'none',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                <Icon size={15} /> {t.label}
-                {t.id === 'bandeja' && stats.pending > 0 && (
-                  <span
-                    style={{
-                      padding: '1px 7px',
-                      borderRadius: '999px',
-                      fontSize: '10.5px',
-                      fontWeight: 800,
-                      background: '#DBEAFE',
-                      color: '#1D4ED8',
-                    }}
-                  >
-                    {stats.pending} en cola
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            onClick={loadData}
-            disabled={loading}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '9px 14px',
-              borderRadius: '10px',
-              border: '1px solid #CBD5E1',
-              background: 'white',
-              color: '#0F172A',
-              fontSize: '13px',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            <RefreshCw size={15} /> Actualizar
-          </button>
-
-          <button
-            type="button"
-            onClick={activeTab === 'bandeja' ? handleExportArticlesExcel : handleExportCompilatioExcel}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '9px 14px',
-              borderRadius: '10px',
-              border: '1px solid #CBD5E1',
-              background: 'white',
-              color: '#0F172A',
-              fontSize: '13px',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            <Download size={15} color="#059669" /> Excel ({activeTab === 'bandeja' ? filteredRequests.length : compFilteredRecords.length})
-          </button>
-
-          {canEdit && (
-            <label
-              style={{
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '7px',
-                padding: '9px 14px',
-                borderRadius: '10px',
-                border: '1px solid #CBD5E1',
-                background: 'white',
-                color: '#0F172A',
-                fontSize: '13px',
-                fontWeight: 700,
-              }}
-            >
-              <Upload size={15} color="#0E7490" /> {importingCsv ? 'Importando...' : 'Importar CSV'}
-              <input
-                type="file"
-                accept=".csv"
-                multiple
-                style={{ display: 'none' }}
-                disabled={importingCsv}
-                onChange={(e) => {
-                  handleImportCompilatioCsv(e.target.files);
-                  e.target.value = '';
-                }}
-              />
-            </label>
-          )}
-
-          {canCreateEncargo && (
-            <button
+      {/* ─── CABECERA INSTITUCIONAL METRI-K ─── */}
+      <MetrikPageHeader
+        eyebrow="INTEGRIDAD CIENTÍFICA · COMPILATIO MAGISTER"
+        badgeText="Umbral institucional ≤ 20%"
+        badgeTone="primary"
+        title="Revisión de Similitud e Integridad Textual"
+        description="Auditoría institucional de originalidad e IA generativa en artículos científicos, capítulos y trabajos de grado."
+        metadata={
+          <span className="font-mono text-[11px] tabular-nums text-fg-subtle">
+            {compAnalytics.byReviewer.length} revisores · {compRecords.length} registros Compilatio
+          </span>
+        }
+        actions={
+          <>
+            <MetrikShareViewButton title="Auditoría de Similitud Compilatio — Unisimón" />
+            <Button
               type="button"
-              onClick={() => setShowCreateModal(true)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '9px 16px',
-                borderRadius: '10px',
-                border: 'none',
-                background: '#09843B',
-                color: 'white',
-                fontSize: '13px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                boxShadow: '0 4px 12px rgba(9,132,59,0.24)',
-              }}
+              variant="outline"
+              size="sm"
+              loading={loading}
+              leftIcon={<RefreshCw aria-hidden="true" />}
+              onClick={() => void reloadData()}
             >
-              <Plus size={16} /> Nuevo encargo
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div>
-        {toast && (
-          <div
-            style={{
-              marginBottom: '16px',
-              padding: '12px 16px',
-              borderRadius: '12px',
-              background: toast.startsWith('✅') ? '#ECFDF5' : '#FFFBEB',
-              border: `1px solid ${toast.startsWith('✅') ? '#A7F3D0' : '#FDE68A'}`,
-              color: toast.startsWith('✅') ? '#065F46' : '#92400E',
-              fontSize: '13px',
-              fontWeight: 700,
-            }}
-          >
-            {toast}
-          </div>
-        )}
-
-        {/* ==================================================================== */}
-        {/* SHARED COMPILATIO SCOPE PILLS (Tabs 1 & 2)                           */}
-        {/* ==================================================================== */}
-        {isCompilatioTab && (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', marginBottom: '18px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <span style={{ fontSize: '12px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase' }}>
-                Alcance del reporte:
-              </span>
-              {[
-                { id: 'ALL', label: '🌎 Consolidado Anual (Todo)', count: compScopeCounts.total },
-                { id: 'ARTICLES', label: '📄 Artículos y Capítulos Científicos', count: compScopeCounts.articlesAndChapters },
-                { id: 'THESES', label: '🎓 Tesis Doctorales, Maestría y Proyectos', count: compScopeCounts.thesesAndProjects },
-              ].map((pill) => {
-                const active = compScope === pill.id;
-                return (
-                  <button
-                    key={pill.id}
-                    type="button"
-                    onClick={() => setCompScope(pill.id as any)}
-                    style={{
-                      padding: '8px 15px',
-                      borderRadius: '999px',
-                      cursor: 'pointer',
-                      border: active ? '2px solid #09843B' : '1.5px solid #CBD5E1',
-                      background: active ? '#09843B' : 'white',
-                      color: active ? 'white' : '#1E293B',
-                      fontWeight: 800,
-                      fontSize: '12.5px',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '7px',
-                    }}
-                  >
-                    <span>{pill.label}</span>
-                    <span
-                      style={{
-                        padding: '1px 8px',
-                        borderRadius: '999px',
-                        fontSize: '10.5px',
-                        background: active ? 'rgba(255,255,255,0.22)' : '#F1F5F9',
-                        color: active ? 'white' : '#475569',
-                      }}
-                    >
-                      {pill.count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {(compCollectionFilter !== 'all' || compReviewerFilter !== 'all') && (
-              <button
+              Actualizar
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              leftIcon={<Download aria-hidden="true" />}
+              onClick={() =>
+                void (activeTab === 'bandeja'
+                  ? handleExportArticlesExcel()
+                  : handleExportCompilatioExcel())
+              }
+            >
+              Exportar Excel
+            </Button>
+            {canEdit ? (
+              <Button
                 type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => {
-                  setCompCollectionFilter('all');
-                  setCompReviewerFilter('all');
-                }}
+                variant="outline"
+                size="sm"
+                loading={importingCsv}
+                leftIcon={<Upload aria-hidden="true" />}
+                onClick={() => csvInputRef.current?.click()}
               >
-                <X size={14} /> Limpiar filtro activo
-              </button>
-            )}
-          </div>
-        )}
+                Importar CSV
+              </Button>
+            ) : null}
+            {canCreateEncargo ? (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                leftIcon={<Plus aria-hidden="true" />}
+                onClick={() => setShowCreateModal(true)}
+              >
+                Nuevo Encargo
+              </Button>
+            ) : null}
+          </>
+        }
+      />
 
-        {/* ==================================================================== */}
-        {/* TAB 1: CONSOLIDADO Y ANALÍTICA COMPILATIO 2026                       */}
-        {/* ==================================================================== */}
-        {activeTab === 'compilatio_dashboard' && (
-          <div style={{ display: 'grid', gap: '20px' }}>
-            {/* 5 Executive KPIs Unificados (Estilo Pagos APC / Scopus) */}
-            <div
-              style={{
-                background: 'white',
-                borderRadius: '18px',
-                border: '1px solid var(--gray-200)',
-                padding: '22px 24px',
-                boxShadow: '0 4px 20px rgba(0,0,0,0.035)',
-              }}
+      {/* ─── NAVEGACIÓN PRINCIPAL EN UNA SOLA FILA DESLIZABLE ─── */}
+      <Tabs
+        value={activeTab}
+        onValueChange={(val) => setActiveTab(val as SimilitudTab)}
+        className="w-full min-w-0 space-y-4 sm:space-y-5"
+      >
+        <MetrikScrollableTabsList>
+          <TabsTrigger value="compilatio_dashboard" className="gap-1.5">
+            <BarChart3 className="size-4" aria-hidden="true" />
+            <span>Analítica y Métricas</span>
+          </TabsTrigger>
+          <TabsTrigger value="bandeja" className="gap-1.5">
+            <List className="size-4" aria-hidden="true" />
+            <span>Solicitudes / Encargos ART</span>
+            <Badge
+              tone={stats.pending > 0 ? 'warning' : 'neutral'}
+              size="sm"
+              className="tabular-nums"
             >
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: '14px' }}>
-                <div style={{ padding: '15px 16px', background: '#F8FAFC', borderRadius: '12px', borderLeft: '4px solid #0F172A' }}>
-                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>Documentos Auditados</div>
-                  <div style={{ fontSize: '26px', fontWeight: 900, color: '#0F172A', marginTop: '4px', lineHeight: 1.1 }}>{compAnalytics.total}</div>
-                  <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '5px', fontWeight: 600 }}>
-                    {compAnalytics.evaluatedCount} calificados en {compAnalytics.byCollection.length} carpetas
-                  </div>
-                </div>
+              {similarityRequests.length}
+            </Badge>
+          </TabsTrigger>
+          <TabsTrigger value="compilatio_list" className="gap-1.5">
+            <FolderOpen className="size-4" aria-hidden="true" />
+            <span>Registro Maestro Compilatio</span>
+            <Badge tone="neutral" size="sm" className="tabular-nums">
+              {compFilteredRecords.length}
+            </Badge>
+          </TabsTrigger>
+          <TabsTrigger value="indicadores" className="gap-1.5">
+            <Users className="size-4" aria-hidden="true" />
+            <span>Asignación por Facultad</span>
+            <Badge tone="neutral" size="sm" className="tabular-nums">
+              {facultyAssignmentRows.length}
+            </Badge>
+          </TabsTrigger>
+        </MetrikScrollableTabsList>
 
-                <div style={{ padding: '15px 16px', background: '#F0FDF4', borderRadius: '12px', borderLeft: '4px solid #09843B' }}>
-                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#166534', textTransform: 'uppercase' }}>Cumplimiento Meta (≤ 20%)</div>
-                  <div style={{ fontSize: '26px', fontWeight: 900, color: '#09843B', marginTop: '4px', lineHeight: 1.1 }}>{compAnalytics.approvalRate}%</div>
-                  <div style={{ fontSize: '11.5px', color: '#166534', marginTop: '5px', fontWeight: 600 }}>
-                    {compAnalytics.approvedLe20} de {compAnalytics.evaluatedCount} cumplen · {compAnalytics.exceededGt20} ajustes
-                  </div>
-                </div>
-
-                <div style={{ padding: '15px 16px', background: '#ECFEFF', borderRadius: '12px', borderLeft: '4px solid #0891B2' }}>
-                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#0E7490', textTransform: 'uppercase' }}>Promedio Similitud</div>
-                  <div style={{ fontSize: '26px', fontWeight: 900, color: '#0E7490', marginTop: '4px', lineHeight: 1.1 }}>{compAnalytics.avgSim}%</div>
-                  <div style={{ fontSize: '11.5px', color: '#155E75', marginTop: '5px', fontWeight: 600 }}>
-                    Por debajo del tope institucional (20%)
-                  </div>
-                </div>
-
-                <div style={{ padding: '15px 16px', background: '#EEF2FF', borderRadius: '12px', borderLeft: '4px solid #4F46E5' }}>
-                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#3730A3', textTransform: 'uppercase' }}>Auditoría Escritura IA</div>
-                  <div style={{ fontSize: '26px', fontWeight: 900, color: '#4338CA', marginTop: '4px', lineHeight: 1.1 }}>{compAnalytics.withAiCount} docs</div>
-                  <div style={{ fontSize: '11.5px', color: '#4338CA', marginTop: '5px', fontWeight: 600 }}>
-                    Media potencial IA: {compAnalytics.avgAi}%
-                  </div>
-                </div>
-
-                <div style={{ padding: '15px 16px', background: '#FFF7ED', borderRadius: '12px', borderLeft: '4px solid #EA580C' }}>
-                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#9A3412', textTransform: 'uppercase' }}>Textos Sospechosos</div>
-                  <div style={{ fontSize: '26px', fontWeight: 900, color: '#C2410C', marginTop: '4px', lineHeight: 1.1 }}>{compAnalytics.avgSusp}%</div>
-                  <div style={{ fontSize: '11.5px', color: '#9A3412', marginTop: '5px', fontWeight: 600 }}>
-                    {compAnalytics.byReviewer.length} revisores del equipo activos
-                  </div>
-                </div>
-              </div>
+        {/* ─── SELECTOR COMPARTIDO DE UNIVERSO COMPILATIO (Tabs 1 y 3) ─── */}
+        {isCompilatioTab ? (
+          <div className="space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+              <span className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle shrink-0">
+                Universo
+              </span>
+              <MetrikChipFilterBar
+                ariaLabel="Filtrar universo Compilatio"
+                value={compScope}
+                onChange={setCompScope}
+                items={[
+                  {
+                    value: 'ALL',
+                    label: 'Todo Compilatio',
+                    count: compScopeCounts.total,
+                  },
+                  {
+                    value: 'ARTICLES',
+                    label: 'Artículos y Libros',
+                    count: compScopeCounts.articlesAndChapters,
+                  },
+                  {
+                    value: 'THESES',
+                    label: 'Tesis y Pregrado/Posgrado',
+                    count: compScopeCounts.thesesAndProjects,
+                  },
+                ]}
+              />
             </div>
 
-            {/* Row 1 Charts: By Collection + By Reviewer */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: '18px' }}>
-              <div className="card" style={{ padding: '20px 22px' }}>
-                <h4 style={{ margin: '0 0 4px', fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
-                  📂 Revisiones por Carpeta / Colección Compilatio (2026)
-                </h4>
-                <p style={{ margin: '0 0 14px', fontSize: '12px', color: '#64748B' }}>
-                  Distribución entre las carpetas reportadas por el equipo editorial (similitud ≤ 20% vs ajustes)
-                </p>
-                <div style={{ width: '100%', height: Math.max(290, compAnalytics.byCollection.length * 26) }}>
-                  <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
-                    <BarChart data={compAnalytics.byCollection} layout="vertical" margin={{ left: 14, right: 20 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
-                      <XAxis type="number" allowDecimals={false} fontSize={11} />
-                      <YAxis type="category" dataKey="shortLabel" width={195} fontSize={11} />
-                      <Tooltip />
-                      <Legend wrapperStyle={{ fontSize: '12px' }} />
-                      <Bar dataKey="aprobados" name="Cumple similitud (≤ 20%)" stackId="a" fill="#09843B" radius={[0, 4, 4, 0]} />
-                      <Bar dataKey="ajustes" name="Superó 20% (ajustar)" stackId="a" fill="#EF4444" />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
+            <MetrikActiveFilterBar
+              visible={hasActiveCompFilters}
+              onReset={resetCompFilters}
+              summary={
+                <span className="inline-flex flex-wrap items-center gap-1.5">
+                  <span>
+                    Mostrando <strong>{compFilteredRecords.length}</strong> de{' '}
+                    {compRecords.length} documentos Compilatio
+                  </span>
+                  {compCollectionFilter !== 'all' ? (
+                    <Badge tone="primary" size="sm">
+                      Colección:{' '}
+                      {uniqueCollections.find(([id]) => id === compCollectionFilter)?.[1] ||
+                        compCollectionFilter}
+                    </Badge>
+                  ) : null}
+                  {compReviewerFilter !== 'all' ? (
+                    <Badge tone="info" size="sm">
+                      Revisor: {compReviewerFilter}
+                    </Badge>
+                  ) : null}
+                  {compStatusFilter !== 'all' ? (
+                    <Badge tone="warning" size="sm">
+                      {COMP_STATUS_LABELS[compStatusFilter]}
+                    </Badge>
+                  ) : null}
+                </span>
+              }
+            />
+          </div>
+        ) : null}
 
-              <div className="card" style={{ padding: '20px 22px' }}>
-                <h4 style={{ margin: '0 0 4px', fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
-                  👩‍💼 Gestión Anual por Profesional del Equipo de Publicaciones
-                </h4>
-                <p style={{ margin: '0 0 14px', fontSize: '12px', color: '#64748B' }}>
-                  Volumen de manuscritos científicos y tesis de posgrado auditados por cada integrante del equipo
-                </p>
-                <div style={{ width: '100%', height: 290 }}>
-                  <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
-                    <BarChart data={compAnalytics.byReviewer} margin={{ top: 10, right: 16, left: 0, bottom: 10 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
-                      <XAxis dataKey="shortName" fontSize={11} />
-                      <YAxis allowDecimals={false} fontSize={11} />
-                      <Tooltip />
-                      <Legend wrapperStyle={{ fontSize: '12px' }} />
-                      <Bar dataKey="articulos" name="Artículos y Capítulos" stackId="a" fill="#0DB5CD" radius={[0, 0, 0, 0]} />
-                      <Bar dataKey="tesisYProyectos" name="Tesis Doctorales / Grado" stackId="a" fill="#F6B221" radius={[6, 6, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-            </div>
+        {/* ==================================================================== */}
+        {/* PESTAÑA 1: ANALÍTICA Y MÉTRICAS COMPILATIO                           */}
+        {/* ==================================================================== */}
+        <TabsContent value="compilatio_dashboard" className="space-y-4 sm:space-y-6 mt-0">
+          {loading && compRecords.length === 0 ? (
+            <MetrikLoadingState kpiCount={5} rows={6} />
+          ) : (
+            <>
+              <MetrikKpiStrip items={compilatioKpis} columns={5} />
 
-            {/* Row 2 Charts: Similarity Donut + AI Detection + Editorial Accompaniment Cases */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: '18px' }}>
-              <div className="card" style={{ padding: '20px 22px' }}>
-                <h4 style={{ margin: '0 0 4px', fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
-                  🎯 Rangos de Similitud Textual
-                </h4>
-                <p style={{ margin: '0 0 10px', fontSize: '12px', color: '#64748B' }}>
-                  Columna oficial <em>Similitudes</em> de Compilatio (meta ≤ 20%)
-                </p>
-                <div style={{ width: '100%', height: 215 }}>
-                  <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
-                    <PieChart>
-                      <Pie
-                        data={compAnalytics.simBuckets.filter((b) => b.count > 0)}
-                        dataKey="count"
-                        nameKey="range"
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={48}
-                        outerRadius={78}
-                        label={(e: any) => `${e.count}`}
-                      >
-                        {compAnalytics.simBuckets
-                          .filter((b) => b.count > 0)
-                          .map((entry, idx) => (
-                            <Cell key={idx} fill={entry.color} />
-                          ))}
-                      </Pie>
-                      <Tooltip />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-                <div style={{ display: 'grid', gap: '6px', marginTop: '6px', borderTop: '1px solid #F1F5F9', paddingTop: '10px' }}>
-                  {compAnalytics.simBuckets.map((b) => (
-                    <div key={b.range} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}>
-                        <span style={{ width: '9px', height: '9px', borderRadius: '50%', background: b.color }} />
-                        {b.range}
+              {/* Barra proporcional de rangos de similitud y niveles de IA (clic filtra en compilatio_list) */}
+              <MetrikSectionCard
+                eyebrow="CONCILIACIÓN PROPORCIONAL · CROSS-FILTERING"
+                title="Distribución de Rangos de Similitud y Detección de IA"
+                description="Selecciona cualquier rango para auditar sus documentos nominales en el Registro Maestro Compilatio."
+              >
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                  <div className="min-w-0 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+                        Rangos de Similitud Textual ({compAnalytics.evaluatedCount} evaluados)
                       </span>
-                      <strong>{b.count} docs</strong>
+                      <Badge tone="success" size="sm" className="tabular-nums">
+                        {compAnalytics.approvalRate}% ≤ 20%
+                      </Badge>
                     </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="card" style={{ padding: '20px 22px' }}>
-                <h4 style={{ margin: '0 0 4px', fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
-                  🤖 Detección de Escritura Potencial con IA
-                </h4>
-                <p style={{ margin: '0 0 12px', fontSize: '12px', color: '#64748B' }}>
-                  Diagnóstico orientativo de integridad científica ({compAnalytics.withAiCount} documentos evaluados con IA)
-                </p>
-                <div style={{ display: 'grid', gap: '11px', marginTop: '12px' }}>
-                  {compAnalytics.aiBuckets.map((b) => {
-                    const pct = Math.round((b.count / Math.max(1, compAnalytics.total)) * 100);
-                    return (
-                      <div key={b.range} style={{ fontSize: '12.5px' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                          <span style={{ fontWeight: 700, color: '#1E293B' }}>{b.range}</span>
-                          <span style={{ fontWeight: 800, color: b.color }}>{b.count} ({pct}%)</span>
-                        </div>
-                        <div style={{ height: '8px', background: '#F1F5F9', borderRadius: '999px', overflow: 'hidden' }}>
-                          <div style={{ width: `${pct}%`, height: '100%', background: b.color, borderRadius: '999px' }} />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="card" style={{ padding: '20px 22px', borderLeft: '4px solid #09843B' }}>
-                <h4 style={{ margin: '0 0 4px', fontSize: '15px', fontWeight: 800, color: '#064E24', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <TrendingDown size={17} /> Impacto del Acompañamiento (Antes → Después)
-                </h4>
-                <p style={{ margin: '0 0 12px', fontSize: '12px', color: '#64748B' }}>
-                  Evidencia real en Compilatio de reducción de similitud y textos sospechosos tras retroalimentación editorial
-                </p>
-                <div style={{ display: 'grid', gap: '10px' }}>
-                  {improvementCases.map((c, idx) => (
-                    <div
-                      key={idx}
-                      style={{
-                        padding: '10px 12px',
-                        borderRadius: '10px',
-                        background: '#F8FAFC',
-                        border: '1px solid #E2E8F0',
-                        fontSize: '12px',
-                      }}
-                    >
-                      <div style={{ fontWeight: 800, color: '#0F172A', marginBottom: '4px', lineHeight: 1.3 }}>
-                        {c.work}
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <span style={{ color: '#DC2626', fontWeight: 700 }}>Antes: {c.beforeVal}%</span>
-                        <span style={{ color: '#64748B' }}>→</span>
-                        <span style={{ color: '#059669', fontWeight: 800, background: '#DCFCE7', padding: '2px 8px', borderRadius: '999px' }}>
-                          Ajustado: {c.afterVal}% ({c.metric})
-                        </span>
-                      </div>
+                    <MetrikSegmentedBar
+                      ariaLabel="Distribución de rangos de similitud textual"
+                      segments={compAnalytics.simBuckets.map((b) => ({
+                        id: b.id,
+                        label: b.range,
+                        value: b.count,
+                        tone: b.tone,
+                        detail: `${b.count} docs`,
+                      }))}
+                    />
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {compAnalytics.simBuckets.map((b) => (
+                        <Button
+                          key={b.id}
+                          type="button"
+                          variant={compStatusFilter === b.id ? 'secondary' : 'outline'}
+                          size="sm"
+                          onClick={() => {
+                            setCompStatusFilter(b.id);
+                            setActiveTab('compilatio_list');
+                          }}
+                          className="tabular-nums"
+                        >
+                          {b.range} ({b.count})
+                        </Button>
+                      ))}
                     </div>
-                  ))}
-                </div>
-              </div>
-            </div>
+                  </div>
 
-            {/* Table of 12 Collections */}
-            <div className="card" style={{ padding: '20px 24px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
-                <div>
-                  <h3 style={{ margin: 0, fontSize: '15.5px', fontWeight: 800, color: '#0F172A' }}>
-                    📑 Desglose Oficial por Carpeta / Colección Compilatio ({compAnalytics.byCollection.length})
-                  </h3>
-                  <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#64748B' }}>
-                    Haz clic en cualquier carpeta para inspeccionar sus manuscritos o tesis en el Registro Maestro
-                  </p>
+                  <div className="min-w-0 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+                        Niveles de Escritura Potencial IA ({compAnalytics.withAiCount} auditados)
+                      </span>
+                      <Badge tone="info" size="sm" className="tabular-nums">
+                        Media {compAnalytics.avgAi}%
+                      </Badge>
+                    </div>
+                    <MetrikSegmentedBar
+                      ariaLabel="Distribución de niveles de escritura potencial con IA"
+                      segments={compAnalytics.aiBuckets.map((b) => ({
+                        id: b.id,
+                        label: b.range,
+                        value: b.count,
+                        tone: b.tone,
+                        detail: `${b.count} docs`,
+                      }))}
+                    />
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {compAnalytics.aiBuckets.map((b) => (
+                        <Button
+                          key={b.id}
+                          type="button"
+                          variant={compStatusFilter === b.id ? 'secondary' : 'outline'}
+                          size="sm"
+                          onClick={() => {
+                            setCompStatusFilter(b.id);
+                            setActiveTab('compilatio_list');
+                          }}
+                          className="tabular-nums"
+                        >
+                          {b.range} ({b.count})
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
-              </div>
-              <div style={{ overflowX: 'auto' }}>
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Carpeta / Colección</th>
-                      <th>Facultad / Programa</th>
-                      <th>Profesional Responsable</th>
-                      <th style={{ textAlign: 'center' }}>Docs</th>
-                      <th style={{ textAlign: 'center' }}>Cumplen ≤ 20%</th>
-                      <th style={{ textAlign: 'center' }}>% Similitud Medio</th>
-                      <th style={{ textAlign: 'center' }}>% IA Medio</th>
-                      <th style={{ textAlign: 'center' }}>% Sospechoso Medio</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {compAnalytics.byCollection.map((col) => (
-                      <tr
-                        key={col.collectionId}
-                        style={{ cursor: 'pointer' }}
-                        onClick={() => {
-                          setCompCollectionFilter(col.collectionId);
-                          setActiveTab('compilatio_list');
-                        }}
+              </MetrikSectionCard>
+
+              {/* Gráficos Recharts Fila 1: Por Colección y Por Revisor */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <MetrikSectionCard
+                  eyebrow="COBERTURA POR CARPETA"
+                  title="Revisiones por Colección Compilatio"
+                  description="Comparativo entre obras aprobadas (≤ 20%) y obras con requerimiento de ajuste."
+                >
+                  <div className="h-64 sm:h-72 w-full min-w-0">
+                    <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                      <BarChart
+                        data={compAnalytics.byCollection}
+                        layout="vertical"
+                        margin={{ top: 4, right: 16, left: 4, bottom: 4 }}
                       >
-                        <td style={{ fontWeight: 800, color: '#0F172A' }}>{col.collectionLabel}</td>
-                        <td style={{ fontSize: '12.5px', color: '#475569' }}>{col.faculty}</td>
-                        <td style={{ fontSize: '12.5px', fontWeight: 600 }}>{col.reviewerName}</td>
-                        <td style={{ textAlign: 'center', fontWeight: 800 }}>{col.total}</td>
-                        <td style={{ textAlign: 'center', fontWeight: 800, color: '#09843B' }}>
-                          {col.aprobados} / {col.evaluated}
-                        </td>
-                        <td style={{ textAlign: 'center', fontFamily: 'monospace', fontWeight: 800, color: '#0369A1' }}>
-                          {col.avgSim != null ? `${col.avgSim}%` : '—'}
-                        </td>
-                        <td style={{ textAlign: 'center', fontFamily: 'monospace', fontWeight: 700, color: '#6D28D9' }}>
-                          {col.avgAi != null ? `${col.avgAi}%` : '—'}
-                        </td>
-                        <td style={{ textAlign: 'center', fontFamily: 'monospace', color: '#B45309', fontWeight: 700 }}>
-                          {col.avgSusp != null ? `${col.avgSusp}%` : '—'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        )}
+                        <CartesianGrid
+                          strokeDasharray="3 3"
+                          stroke={METRIK_CHART_COLORS.border}
+                        />
+                        <XAxis
+                          type="number"
+                          allowDecimals={false}
+                          tick={METRIK_CHART_AXIS_TICK}
+                        />
+                        <YAxis
+                          type="category"
+                          dataKey="shortLabel"
+                          width={112}
+                          tick={METRIK_CHART_AXIS_TICK}
+                        />
+                        <Tooltip
+                          contentStyle={METRIK_CHART_TOOLTIP_STYLE}
+                          labelFormatter={(label, payload) =>
+                            (payload?.[0]?.payload as CollectionSummaryRow | undefined)
+                              ?.collectionLabel ?? String(label)
+                          }
+                        />
+                        <Legend iconType="circle" iconSize={8} />
+                        <Bar
+                          dataKey="aprobados"
+                          name="Cumple ≤ 20%"
+                          stackId="a"
+                          fill={METRIK_CHART_COLORS.teal}
+                        />
+                        <Bar
+                          dataKey="ajustes"
+                          name="Superó 20% (ajustar)"
+                          stackId="a"
+                          fill={METRIK_CHART_COLORS.coral}
+                          radius={[0, 4, 4, 0]}
+                        />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </MetrikSectionCard>
 
-        {/* ==================================================================== */}
-        {/* TAB 2: REGISTRO MAESTRO COMPILATIO (126 DOCUMENTOS)                  */}
-        {/* ==================================================================== */}
-        {activeTab === 'compilatio_list' && (
-          <div className="card" style={{ padding: '20px 24px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '14px' }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 800 }}>
-                  🗂️ Directorio Auditado en Compilatio Magister+ ({compFilteredRecords.length} de {compRecords.length} registros)
-                </h3>
-                <p style={{ margin: '2px 0 0', fontSize: '12.5px', color: '#64748B' }}>
-                  Trazabilidad nominal por hash SHA-1 de Compilatio, carpeta, revisor, similitud textual, escritura IA y textos sospechosos
-                </p>
+                <MetrikSectionCard
+                  eyebrow="CAPACIDAD OPERATIVA"
+                  title="Gestión Anual por Profesional Revisor"
+                  description="Volumen de artículos científicos, capítulos y tesis de posgrado auditados por revisor."
+                >
+                  <div className="h-64 sm:h-72 w-full min-w-0">
+                    <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                      <BarChart
+                        data={compAnalytics.byReviewer}
+                        margin={{ top: 8, right: 16, left: 0, bottom: 8 }}
+                      >
+                        <CartesianGrid
+                          strokeDasharray="3 3"
+                          stroke={METRIK_CHART_COLORS.border}
+                        />
+                        <XAxis dataKey="shortName" tick={METRIK_CHART_AXIS_TICK} />
+                        <YAxis
+                          allowDecimals={false}
+                          width={32}
+                          tick={METRIK_CHART_AXIS_TICK}
+                        />
+                        <Tooltip contentStyle={METRIK_CHART_TOOLTIP_STYLE} />
+                        <Legend iconType="circle" iconSize={8} />
+                        <Bar
+                          dataKey="articulos"
+                          name="Artículos y Capítulos"
+                          stackId="a"
+                          fill={METRIK_CHART_COLORS.blue}
+                        />
+                        <Bar
+                          dataKey="tesisYProyectos"
+                          name="Tesis y Proyectos"
+                          stackId="a"
+                          fill={METRIK_CHART_COLORS.amber}
+                          radius={[4, 4, 0, 0]}
+                        />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </MetrikSectionCard>
               </div>
-            </div>
 
-            {/* Filter Bar */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'minmax(240px, 2fr) repeat(auto-fit, minmax(165px, 1fr))',
-                gap: '10px',
-                marginBottom: '16px',
-              }}
-            >
-              <div className="search-bar" style={{ maxWidth: 'none' }}>
-                <Search size={16} className="search-icon" />
-                <input
-                  type="text"
-                  placeholder="Buscar por título del documento, autor, carpeta o ID SHA-1..."
-                  value={compSearch}
-                  onChange={(e) => setCompSearch(e.target.value)}
+              {/* Gráficos Fila 2: PieChart de Similitud + MetrikCrossFilterCard de IA */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <MetrikSectionCard
+                  eyebrow="COLUMNA OFICIAL SIMILITUDES"
+                  title="Concentración por Rangos de Similitud"
+                  description="Distribución sobre obras calificadas frente al umbral institucional del 20%."
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                    <div className="h-56 sm:h-60 w-full min-w-0">
+                      <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                        <PieChart>
+                          <Pie
+                            data={compAnalytics.simBuckets.filter((b) => b.count > 0)}
+                            dataKey="count"
+                            nameKey="range"
+                            cx="50%"
+                            cy="50%"
+                            innerRadius={44}
+                            outerRadius={76}
+                            paddingAngle={2}
+                          >
+                            {compAnalytics.simBuckets
+                              .filter((b) => b.count > 0)
+                              .map((entry) => (
+                                <Cell key={entry.id} fill={entry.fill} />
+                              ))}
+                          </Pie>
+                          <Tooltip contentStyle={METRIK_CHART_TOOLTIP_STYLE} />
+                        </PieChart>
+                      </ResponsiveContainer>
+                    </div>
+
+                    <div className="space-y-2 min-w-0">
+                      {compAnalytics.simBuckets.map((b) => {
+                        const pct =
+                          compAnalytics.evaluatedCount > 0
+                            ? ((b.count / compAnalytics.evaluatedCount) * 100).toFixed(1)
+                            : '0.0';
+                        return (
+                          <button
+                            key={b.id}
+                            type="button"
+                            onClick={() => {
+                              setCompStatusFilter(b.id);
+                              setActiveTab('compilatio_list');
+                            }}
+                            className="w-full flex items-center justify-between gap-2 rounded-lg border border-border bg-bg/60 hover:bg-surface-muted/70 px-3 py-2 text-left transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <span className="text-xs font-medium text-fg truncate">
+                              {b.range}
+                            </span>
+                            <Badge tone={b.tone} size="sm" className="tabular-nums shrink-0">
+                              {b.count} ({pct}%)
+                            </Badge>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </MetrikSectionCard>
+
+                <MetrikCrossFilterCard
+                  eyebrow="DIAGNÓSTICO ORIENTATIVO DE INTEGRIDAD"
+                  title={`Detección de Escritura con IA (${compAnalytics.withAiCount} evaluados)`}
+                  icon={<Cpu />}
+                  selectedId={compStatusFilter}
+                  onSelect={(id) => {
+                    setCompStatusFilter(id as CompStatusFilter);
+                    setActiveTab('compilatio_list');
+                  }}
+                  rows={compAnalytics.aiBuckets.map((b) => {
+                    const sharePct =
+                      compAnalytics.total > 0 ? (b.count / compAnalytics.total) * 100 : 0;
+                    return {
+                      id: b.id,
+                      label: b.range,
+                      primaryMetric: `${b.count} docs (${sharePct.toFixed(0)}%)`,
+                      secondaryLeft: 'Clic para auditar listado nominal',
+                      sharePct,
+                      tone: b.tone,
+                    };
+                  })}
                 />
               </div>
 
-              <select
-                className="form-select"
-                value={compCollectionFilter}
-                onChange={(e) => setCompCollectionFilter(e.target.value)}
-              >
-                <option value="all">Todas las carpetas ({uniqueCollections.length})</option>
-                {uniqueCollections.map(([id, label]) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                className="form-select"
-                value={compReviewerFilter}
-                onChange={(e) => setCompReviewerFilter(e.target.value)}
-              >
-                <option value="all">Todos los revisores ({uniqueReviewers.length})</option>
-                {uniqueReviewers.map((rev) => (
-                  <option key={rev} value={rev}>
-                    {rev}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                className="form-select"
-                value={compStatusFilter}
-                onChange={(e) => setCompStatusFilter(e.target.value as any)}
-              >
-                <option value="all">Todos los dictámenes</option>
-                <option value="aprobado">✅ Cumplen similitud (≤ 20%)</option>
-                <option value="ajustes">⚠️ Superaron 20% similitud</option>
-                <option value="alerta_ia">🤖 Escritura IA &gt; 30%</option>
-              </select>
-            </div>
-
-            <div style={{ overflowX: 'auto' }}>
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Carpeta / Tipo</th>
-                    <th>Nombre del Documento / Obra</th>
-                    <th>Profesional Revisor</th>
-                    <th style={{ textAlign: 'center' }}>% Similitudes</th>
-                    <th style={{ textAlign: 'center' }}>% IA Potencial</th>
-                    <th style={{ textAlign: 'center' }}>% Sospechosos</th>
-                    <th>Dictamen Similitud</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pagedCompRecords.map((r) => {
-                    const simOk = r.similarityPct != null && r.similarityPct <= 20;
-                    return (
-                      <tr key={r.id}>
-                        <td style={{ whiteSpace: 'nowrap' }}>
-                          <div style={{ fontWeight: 700, fontSize: '12px', color: '#0F172A' }}>{r.collectionLabel}</div>
-                          <div style={{ fontSize: '11px', color: '#64748B' }}>{r.docType}</div>
-                        </td>
-                        <td style={{ maxWidth: '390px' }}>
-                          <div style={{ fontWeight: 700, fontSize: '13px', color: '#0F172A', lineHeight: 1.35 }}>
-                            {r.fileName}
-                          </div>
-                          <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px', fontFamily: 'monospace' }}>
-                            ID: {(r.docHash || '').slice(0, 12)}…
-                            {r.inferredAuthor ? ` · Autor/Tesista: ${r.inferredAuthor}` : ''}
-                          </div>
-                        </td>
-                        <td style={{ fontSize: '12.5px', color: '#334155', fontWeight: 600 }}>{r.reviewerName}</td>
-                        <td style={{ textAlign: 'center' }}>
-                          {r.similarityPct != null ? (
-                            <span
-                              style={{
-                                fontFamily: 'monospace',
-                                fontWeight: 800,
-                                fontSize: '14px',
-                                color: simOk ? '#059669' : '#DC2626',
-                              }}
-                            >
-                              {r.similarityPct}%
-                            </span>
-                          ) : (
-                            <span style={{ fontSize: '11.5px', color: '#94A3B8' }}>En proceso</span>
-                          )}
-                        </td>
-                        <td style={{ textAlign: 'center' }}>
-                          {r.aiPct != null ? (
-                            <span
-                              style={{
-                                fontFamily: 'monospace',
-                                fontWeight: 700,
-                                fontSize: '13px',
-                                color: r.aiPct > 30 ? '#D97706' : '#6D28D9',
-                              }}
-                            >
-                              {r.aiPct}%
-                            </span>
-                          ) : (
-                            <span style={{ fontSize: '11.5px', color: '#94A3B8' }}>—</span>
-                          )}
-                        </td>
-                        <td style={{ textAlign: 'center', fontFamily: 'monospace', fontSize: '13px', color: '#475569' }}>
-                          {r.suspiciousPct != null ? `${r.suspiciousPct}%` : '—'}
-                        </td>
-                        <td>
-                          {r.similarityPct == null ? (
-                            <span
-                              style={{
-                                padding: '3px 9px',
-                                borderRadius: '999px',
-                                fontSize: '11px',
-                                fontWeight: 700,
-                                background: '#F1F5F9',
-                                color: '#475569',
-                              }}
-                            >
-                              En proceso
-                            </span>
-                          ) : (
-                            <span
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                padding: '4px 10px',
-                                borderRadius: '999px',
-                                fontSize: '11px',
-                                fontWeight: 800,
-                                background: simOk ? '#ECFDF5' : '#FEF2F2',
-                                color: simOk ? '#065F46' : '#991B1B',
-                                border: `1px solid ${simOk ? '#A7F3D0' : '#FECACA'}`,
-                                whiteSpace: 'nowrap',
-                              }}
-                            >
-                              {simOk ? <CheckCircle2 size={12} /> : <AlertTriangle size={12} />}
-                              {simOk ? 'Aprobado (≤ 20%)' : 'Ajustar (> 20%)'}
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {compTotalPages > 1 && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '14px', fontSize: '12.5px' }}>
-                <span style={{ color: '#64748B' }}>
-                  Página {compPage} de {compTotalPages}
-                </span>
-                <div style={{ display: 'flex', gap: '6px' }}>
-                  <button
-                    type="button"
-                    disabled={compPage <= 1}
-                    onClick={() => setCompPage((p) => p - 1)}
-                    className="btn btn-secondary btn-sm"
-                  >
-                    Anterior
-                  </button>
-                  <button
-                    type="button"
-                    disabled={compPage >= compTotalPages}
-                    onClick={() => setCompPage((p) => p + 1)}
-                    className="btn btn-secondary btn-sm"
-                  >
-                    Siguiente
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ==================================================================== */}
-        {/* TAB 3 & 4: BANDEJA DE SOLICITUDES EN TRAZABILIDAD ART + LINEAMIENTO  */}
-        {/* ==================================================================== */}
-        {(activeTab === 'bandeja' || activeTab === 'indicadores') && (
-          <>
-            <div className="stats-grid mb-6">
-              <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => setStatusFilter('all')}>
-                <div className="stat-info">
-                  <h4>Solicitudes en Portal ART</h4>
-                  <div className="stat-value">{stats.total}</div>
-                  <div className="stat-subtitle">Sincronizadas con Trazabilidad</div>
-                </div>
-              </div>
-              <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => setStatusFilter('pending')}>
-                <div className="stat-info">
-                  <h4>Pendientes en Cola</h4>
-                  <div className="stat-value" style={{ color: '#1D4ED8' }}>
-                    {stats.pending}
-                  </div>
-                  <div className="stat-subtitle">{stats.needsFixes} esperando ajustes del autor</div>
-                </div>
-              </div>
-              <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => setStatusFilter('APROBADO')}>
-                <div className="stat-info">
-                  <h4>Aprobados (≤ 20%)</h4>
-                  <div className="stat-value" style={{ color: 'var(--primary)' }}>
-                    {stats.approved}
-                  </div>
-                  <div className="stat-subtitle">{stats.firstAttemptApproved} aprobados en 1er intento</div>
-                </div>
-              </div>
-              <div className="stat-card">
-                <div className="stat-info">
-                  <h4>Promedio Bandeja ART</h4>
-                  <div className="stat-value" style={{ color: '#0F766E' }}>
-                    {stats.avgPct === '—' ? `${compAnalytics.avgSim}%` : `${stats.avgPct}%`}
-                  </div>
-                  <div className="stat-subtitle">Tope Lineamiento 2026: 20%</div>
-                </div>
-              </div>
-            </div>
-
-            {loading ? (
-              <p style={{ padding: '32px', textAlign: 'center', color: 'var(--gray-500)' }}>
-                Cargando solicitudes de similitud...
-              </p>
-            ) : activeTab === 'indicadores' ? (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '20px' }}>
-                <div className="card" style={{ gridColumn: '1 / -1' }}>
-                  <div className="card-header">
-                    <h3>👩‍💼 Asignación Oficial por Facultad y Sede (Lineamiento de Publicación 2026)</h3>
-                  </div>
-                  <div className="card-body" style={{ padding: 0 }}>
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th>Profesional Responsable</th>
-                          <th>Facultad / Sede Asignada</th>
-                          <th>Revisiones Compilatio 2026</th>
-                          <th>Expedientes ART Atendidos</th>
-                          <th>En Cola ART</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {OFFICIAL_FACULTY_ASSIGNMENTS.map((fa) => {
-                          const row = stats.byProfessional.find((p) => p.name === fa.professionalName) || {
-                            atendidos: 0,
-                            enCola: 0,
-                          };
-                          const compCnt = compRecords.filter(
-                            (r) => r.reviewerName.toLowerCase() === fa.professionalName.toLowerCase()
-                          ).length;
-                          return (
-                            <tr key={fa.key}>
-                              <td style={{ fontWeight: 700 }}>{fa.professionalName}</td>
-                              <td style={{ fontSize: '12.5px', color: 'var(--gray-600)' }}>{fa.canonicalFaculty}</td>
-                              <td style={{ fontWeight: 800, color: '#0369A1' }}>{compCnt || '—'}</td>
-                              <td style={{ fontWeight: 700, color: 'var(--primary)' }}>{row.atendidos}</td>
-                              <td style={{ fontWeight: 700, color: row.enCola > 0 ? '#1D4ED8' : 'var(--gray-400)' }}>
-                                {row.enCola}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                        {(() => {
-                          const jfCnt = compRecords.filter(
-                            (r) => r.reviewerName === 'Juan Fernando Piñerez Pérez'
-                          ).length;
-                          if (!jfCnt) return null;
-                          return (
-                            <tr style={{ background: '#F8FAFC' }}>
-                              <td style={{ fontWeight: 700 }}>Juan Fernando Piñerez Pérez</td>
-                              <td style={{ fontSize: '12.5px', color: 'var(--gray-600)' }}>
-                                Apoyo Editorial Transversal (Doctorados, Maestrías y Multifacultad / Salud)
-                              </td>
-                              <td style={{ fontWeight: 800, color: '#0369A1' }}>{jfCnt}</td>
-                              <td style={{ fontWeight: 700, color: 'var(--primary)' }}>0</td>
-                              <td style={{ fontWeight: 700, color: 'var(--gray-400)' }}>0</td>
-                            </tr>
-                          );
-                        })()}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <>
-                <div className="card mb-6">
-                  <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                      <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
-                        {[
-                          { key: 'all', label: `Todas (${similarityRequests.length})` },
-                          { key: 'pending', label: `⏳ En cola (${stats.pending})` },
-                          { key: 'REQUIERE_AJUSTES', label: `⚠️ Requiere ajustes (${stats.needsFixes})` },
-                          { key: 'APROBADO', label: `✅ Aprobados ≤20% (${stats.approved})` },
-                          { key: 'RECHAZADO_MAX_INTENTOS', label: `🛑 Tope 3 intentos (${stats.rejectedMax})` },
-                        ].map((b) => (
-                          <button
-                            key={b.key}
-                            type="button"
-                            className={`btn btn-sm ${statusFilter === b.key ? 'btn-primary' : 'btn-secondary'}`}
-                            onClick={() => setStatusFilter(b.key)}
-                          >
-                            {b.label}
-                          </button>
-                        ))}
-                      </div>
-
-                      {myAssignment && (
-                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', fontWeight: 600, cursor: 'pointer' }}>
-                          <input
-                            type="checkbox"
-                            checked={onlyMyAssigned}
-                            onChange={(e) => setOnlyMyAssigned(e.target.checked)}
-                          />
-                          Solo mi bandeja ({shortFaculty(myAssignment.canonicalFaculty)})
-                        </label>
-                      )}
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
-                      <div className="search-bar" style={{ flex: '1 1 280px', maxWidth: '420px' }}>
-                        <Search size={17} className="search-icon" />
-                        <input
-                          type="text"
-                          placeholder="Buscar por código ART, investigador, cédula, manuscrito o revista..."
-                          value={searchTerm}
-                          onChange={(e) => setSearchTerm(e.target.value)}
-                        />
-                      </div>
-                      <select
-                        className="form-select"
-                        style={{ width: 'auto', fontSize: '13px' }}
-                        value={facultyFilter}
-                        onChange={(e) => setFacultyFilter(e.target.value)}
-                      >
-                        <option value="all">Todas las Facultades</option>
-                        {CANONICAL_FACULTIES.map((f) => (
-                          <option key={f} value={f}>
-                            {shortFaculty(f)}
-                          </option>
-                        ))}
-                      </select>
-                      <select
-                        className="form-select"
-                        style={{ width: 'auto', fontSize: '13px' }}
-                        value={campusFilter}
-                        onChange={(e) => setCampusFilter(e.target.value)}
-                      >
-                        <option value="all">Ambas Sedes</option>
-                        <option value="Barranquilla">Barranquilla</option>
-                        <option value="Cúcuta">Cúcuta</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="card">
-                  <div className="card-body" style={{ padding: 0, overflowX: 'auto' }}>
-                    {filteredRequests.length === 0 ? (
-                      <div className="empty-state" style={{ padding: '48px 24px' }}>
-                        <div className="empty-icon">🔍</div>
-                        <h3>No hay solicitudes activas en la Bandeja ART para este filtro</h3>
-                        <p>
-                          Consulta las <strong>{compRecords.length} revisiones anuales ejecutadas en Compilatio</strong> en las dos primeras pestañas, o registra una nueva solicitud vinculada a Trazabilidad de Artículos.
-                        </p>
-                      </div>
-                    ) : (
-                      <table className="data-table">
-                        <thead>
-                          <tr>
-                            <th>Expediente</th>
-                            <th>Manuscrito y Revista Destino</th>
-                            <th>Investigador / Facultad</th>
-                            <th>Profesional Asignado</th>
-                            <th>Intento</th>
-                            <th>% Similitud</th>
-                            <th>Estado</th>
-                            <th>Acción</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {filteredRequests.map((art) => {
-                            const sim = art.similarityService;
-                            const st = STATUS_META[sim?.status || 'SOLICITADO'] || STATUS_META.SOLICITADO;
-                            const pct = sim?.latestPercentage;
-                            return (
-                              <tr key={art.id}>
-                                <td style={{ whiteSpace: 'nowrap' }}>
-                                  <div style={{ fontFamily: 'monospace', fontWeight: 800, fontSize: '12.5px', color: 'var(--primary)' }}>
-                                    {art.articleCode}
-                                  </div>
-                                  <div style={{ fontSize: '11px', color: 'var(--gray-400)' }}>
-                                    {(sim?.requestedAt || art.createdAt || '').slice(0, 10)}
-                                  </div>
-                                </td>
-                                <td style={{ maxWidth: '320px' }}>
-                                  <div style={{ fontWeight: 700, fontSize: '13px', color: 'var(--gray-900)', lineHeight: 1.35 }}>
-                                    {art.title}
-                                  </div>
-                                  <div style={{ fontSize: '11.5px', color: 'var(--gray-500)', marginTop: '2px' }}>
-                                    {art.journalName} · <strong>{art.quartile}</strong> · {art.language}
-                                  </div>
-                                </td>
-                                <td>
-                                  <div style={{ fontWeight: 600, fontSize: '13px' }}>{art.authorName}</div>
-                                  <div style={{ fontSize: '11.5px', color: 'var(--gray-500)' }}>
-                                    {shortFaculty(art.faculty)} · {art.campus}
-                                  </div>
-                                </td>
-                                <td style={{ fontSize: '12.5px', color: 'var(--gray-700)' }}>
-                                  {art.assignedProfessionalName}
-                                </td>
-                                <td style={{ textAlign: 'center', fontFamily: 'monospace', fontWeight: 700 }}>
-                                  {sim?.currentAttempt || sim?.attempts?.length || 1} / 3
-                                </td>
-                                <td style={{ textAlign: 'center' }}>
-                                  {pct != null ? (
-                                    <span
-                                      style={{
-                                        fontFamily: 'monospace',
-                                        fontWeight: 800,
-                                        fontSize: '14px',
-                                        color: pct <= 20 ? '#059669' : '#DC2626',
-                                      }}
-                                    >
-                                      {pct}%
-                                    </span>
-                                  ) : (
-                                    <span style={{ fontSize: '12px', color: 'var(--gray-400)' }}>Pendiente</span>
-                                  )}
-                                </td>
-                                <td>
-                                  <span
-                                    style={{
-                                      display: 'inline-block',
-                                      padding: '4px 9px',
-                                      borderRadius: '999px',
-                                      fontSize: '11.5px',
-                                      fontWeight: 700,
-                                      background: st.bg,
-                                      color: st.color,
-                                      border: `1px solid ${st.border}`,
-                                      whiteSpace: 'nowrap',
-                                    }}
-                                  >
-                                    {st.label}
-                                  </span>
-                                </td>
-                                <td>
-                                  <button
-                                    type="button"
-                                    className="btn btn-secondary btn-sm"
-                                    onClick={() => setSelectedId(art.id)}
-                                  >
-                                    {canEdit ? 'Gestionar' : 'Ver detalle'}
-                                  </button>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    )}
-                  </div>
-                </div>
-              </>
-            )}
-          </>
-        )}
-      </div>
-
-      {/* ===================== MODAL GESTIÓN DE SIMILITUD (HISTORIAL DE INTENTOS + CALIFICACIÓN) ===================== */}
-      {selectedArticle && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(15, 23, 42, 0.55)',
-            zIndex: 200,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '20px',
-          }}
-          onClick={() => setSelectedId(null)}
-        >
-          <div
-            className="card"
-            style={{ width: '100%', maxWidth: '760px', maxHeight: '90vh', overflowY: 'auto' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                  <span style={{ fontFamily: 'monospace', fontWeight: 800, color: 'var(--primary)', fontSize: '13px' }}>
-                    {selectedArticle.articleCode}
-                  </span>
-                  <span className="badge badge-neutral">{selectedArticle.campus}</span>
-                  <span className="badge badge-info">{selectedArticle.quartile}</span>
-                </div>
-                <h3 style={{ fontSize: '16px', margin: 0 }}>{selectedArticle.title}</h3>
-                <div style={{ fontSize: '12.5px', color: 'var(--gray-500)', marginTop: '4px' }}>
-                  Investigador: <strong>{selectedArticle.authorName}</strong> ({selectedArticle.docId || 'Sin CC'}) ·{' '}
-                  {shortFaculty(selectedArticle.faculty)} · Profesional: <strong>{selectedArticle.assignedProfessionalName}</strong>
-                </div>
-              </div>
-              <button type="button" className="btn btn-ghost btn-icon" onClick={() => setSelectedId(null)}>
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-              <div>
-                <h4 style={{ fontSize: '13.5px', fontWeight: 700, marginBottom: '10px', color: 'var(--gray-800)' }}>
-                  📂 Historial de Intentos de Similitud ({selectedArticle.similarityService.attempts.length} de 3 permitidos)
-                </h4>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  {selectedArticle.similarityService.attempts.length === 0 ? (
-                    <div style={{ fontSize: '12.5px', color: 'var(--gray-500)', fontStyle: 'italic' }}>
-                      Sin rondas previas registradas; califique abajo el Intento 1/3.
-                    </div>
-                  ) : (
-                    selectedArticle.similarityService.attempts.map((att) => (
-                      <div
-                        key={att.attemptNumber}
-                        style={{
-                          padding: '12px 14px',
-                          borderRadius: '10px',
-                          background: 'var(--gray-50)',
-                          border: '1px solid var(--gray-200)',
-                          fontSize: '12.5px',
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
-                          <strong>
-                            Intento {att.attemptNumber}/3 · Radicado: {att.submittedAt?.slice(0, 10)}
-                          </strong>
-                          {att.similarityPct != null ? (
-                            <span
-                              style={{
-                                fontWeight: 800,
-                                color: att.passed ? '#059669' : '#DC2626',
-                              }}
-                            >
-                              Resultado: {att.similarityPct}% ({att.passed ? 'APROBADO ≤ 20%' : 'SUPERÓ 20%'})
-                            </span>
-                          ) : (
-                            <span style={{ color: '#1D4ED8', fontWeight: 700 }}>Pendiente de evaluar</span>
-                          )}
-                        </div>
-                        {att.authorNotes && (
-                          <div style={{ marginTop: '4px', color: 'var(--gray-600)' }}>
-                            Nota del autor: {att.authorNotes}
-                          </div>
-                        )}
-                        {att.observations && (
-                          <div style={{ marginTop: '4px', color: 'var(--gray-700)' }}>
-                            Observación Publicaciones ({att.reviewedBy}): <em>{att.observations}</em>
-                          </div>
-                        )}
-                        <div style={{ display: 'flex', gap: '10px', marginTop: '8px', flexWrap: 'wrap' }}>
-                          {att.manuscriptUrl && (
-                            <a
-                              href={att.manuscriptUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="btn btn-secondary btn-sm"
-                            >
-                              <FileText size={13} /> Manuscrito ({att.manuscriptName || 'Ver archivo'})
-                            </a>
-                          )}
-                          {att.reportPdfUrl && (
-                            <a
-                              href={att.reportPdfUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="btn btn-secondary btn-sm"
-                              style={{ color: 'var(--primary)', fontWeight: 700 }}
-                            >
-                              <ShieldCheck size={13} /> Reporte PDF Compilatio ({att.reportPdfName || 'Descargar'})
-                            </a>
-                          )}
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-
-              {canEdit && (
-                <div
-                  style={{
-                    padding: '16px',
-                    borderRadius: '12px',
-                    background: '#F8FAFC',
-                    border: '1px solid var(--gray-200)',
-                  }}
+              {/* Evolución Antes -> Después (Reducción de Similitud entre Intentos) */}
+              {improvementCases.length > 0 ? (
+                <MetrikSectionCard
+                  eyebrow="ACOMPAÑAMIENTO EDITORIAL · EVIDENCIA DE MEJORA"
+                  title="Reducción de Similitud entre Intentos (Antes y Después)"
+                  description="Casos documentados en Compilatio con disminución verificada de similitud y textos sospechosos tras retroalimentación del equipo."
                 >
-                  <h4 style={{ fontSize: '14px', fontWeight: 800, marginBottom: '12px', color: 'var(--gray-900)' }}>
-                    ✅ Registrar Resultado Compilatio (Intento actual:{' '}
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                    {improvementCases.map((c, idx) => {
+                      const delta = Number((c.beforeVal - c.afterVal).toFixed(1));
+                      return (
+                        <div
+                          key={`${c.work}-${idx}`}
+                          className="rounded-xl border border-border bg-bg/60 p-3.5 flex flex-col justify-between gap-2.5 min-w-0"
+                        >
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle truncate">
+                                {c.docType}
+                              </span>
+                              {delta > 0 ? (
+                                <Badge tone="primary" size="sm" className="tabular-nums shrink-0">
+                                  <TrendingDown className="size-3 mr-1" aria-hidden="true" />-
+                                  {delta}%
+                                </Badge>
+                              ) : null}
+                            </div>
+                            <div className="text-xs sm:text-sm font-semibold text-fg leading-snug break-words">
+                              {c.work}
+                            </div>
+                          </div>
+
+                          <div className="space-y-1.5 pt-1 border-t border-border/70">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5 tabular-nums">
+                              <Badge tone="danger" size="sm">
+                                Antes: {c.beforeVal}%
+                              </Badge>
+                              <ArrowRight
+                                className="size-3.5 text-fg-subtle shrink-0"
+                                aria-hidden="true"
+                              />
+                              <Badge tone="success" size="sm">
+                                Después: {c.afterVal}%
+                              </Badge>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 text-[11px] text-fg-muted">
+                              <span className="truncate">{c.metric}</span>
+                              <span className="truncate font-medium">{c.reviewer}</span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </MetrikSectionCard>
+              ) : null}
+
+              {/* Desglose Oficial por Colección Compilatio en MetrikDataTable */}
+              <MetrikSectionCard
+                eyebrow="CONSOLIDADO POR COLECCIÓN"
+                title={`Desglose Oficial por Carpeta Compilatio (${compAnalytics.byCollection.length})`}
+                description="Selecciona cualquier carpeta o el botón Inspeccionar para filtrar sus obras en el Registro Maestro."
+              >
+                <MetrikDataTable
+                  columns={collectionColumns}
+                  data={compAnalytics.byCollection}
+                  resetKey={`${compScope}-${compStatusFilter}-${compReviewerFilter}`}
+                  searchFn={collectionSearchFn}
+                  searchPlaceholder="Buscar colección, facultad o profesional..."
+                  searchAriaLabel="Buscar colección Compilatio"
+                  pageSize={15}
+                  stackOnMobile
+                  emptyTitle="No hay colecciones para los filtros activos"
+                  emptyDescription="Restablece los filtros activos para visualizar todas las carpetas Compilatio."
+                  onClearFilters={hasActiveCompFilters ? resetCompFilters : undefined}
+                />
+              </MetrikSectionCard>
+            </>
+          )}
+        </TabsContent>
+
+        {/* ==================================================================== */}
+        {/* PESTAÑA 2: SOLICITUDES Y ENCARGOS EN BANDEJA ART                     */}
+        {/* ==================================================================== */}
+        <TabsContent value="bandeja" className="space-y-4 sm:space-y-5 mt-0">
+          {loading && articles.length === 0 ? (
+            <MetrikLoadingState kpiCount={4} rows={6} />
+          ) : (
+            <>
+              <MetrikKpiStrip items={bandejaKpis} columns={4} />
+
+              <MetrikSectionCard
+                eyebrow="VENTANILLA DE ARTÍCULOS · LINEAMIENTO L5"
+                title="Bandeja Operativa de Solicitudes y Encargos ART"
+                description="Control de hasta 3 intentos por manuscrito científico, adjuntos PDF Compilatio y sincronización bidireccional con Trazabilidad."
+              >
+                <div className="space-y-4">
+                  <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                    <MetrikChipFilterBar
+                      ariaLabel="Filtrar solicitudes por estado"
+                      value={statusFilter}
+                      onChange={setStatusFilter}
+                      items={[
+                        { value: 'all', label: 'Todas', count: stats.total },
+                        { value: 'pending', label: 'En cola', count: stats.pending },
+                        {
+                          value: 'REQUIERE_AJUSTES',
+                          label: 'Requiere ajustes',
+                          count: stats.needsFixes,
+                        },
+                        {
+                          value: 'APROBADO',
+                          label: 'Aprobados ≤ 20%',
+                          count: stats.approved,
+                        },
+                        {
+                          value: 'RECHAZADO_MAX_INTENTOS',
+                          label: 'Tope 3 intentos',
+                          count: stats.rejectedMax,
+                        },
+                      ]}
+                    />
+
+                    {myAssignment ? (
+                      <div className="flex items-center gap-2 shrink-0">
+                        <Checkbox
+                          id="only-my-assigned-checkbox"
+                          checked={onlyMyAssigned}
+                          onCheckedChange={(checked) =>
+                            setOnlyMyAssignedOverride(checked === true)
+                          }
+                        />
+                        <Label
+                          htmlFor="only-my-assigned-checkbox"
+                          className="text-xs font-medium cursor-pointer"
+                        >
+                          Solo mi bandeja ({shortFaculty(myAssignment.canonicalFaculty)})
+                        </Label>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5 min-w-0">
+                      <Label htmlFor="bandeja-faculty-filter">Facultad</Label>
+                      <Select value={facultyFilter} onValueChange={setFacultyFilter}>
+                        <SelectTrigger id="bandeja-faculty-filter">
+                          <SelectValue placeholder="Todas las Facultades" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">Todas las Facultades</SelectItem>
+                          {CANONICAL_FACULTIES.map((f) => (
+                            <SelectItem key={f} value={f}>
+                              {shortFaculty(f)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-1.5 min-w-0">
+                      <Label htmlFor="bandeja-campus-filter">Sede Institucional</Label>
+                      <Select value={campusFilter} onValueChange={setCampusFilter}>
+                        <SelectTrigger id="bandeja-campus-filter">
+                          <SelectValue placeholder="Ambas Sedes" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">Ambas Sedes</SelectItem>
+                          <SelectItem value="Barranquilla">Barranquilla</SelectItem>
+                          <SelectItem value="Cúcuta">Cúcuta</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+
+                  <MetrikActiveFilterBar
+                    visible={hasActiveBandejaFilters}
+                    onReset={resetBandejaFilters}
+                    summary={
+                      <span className="inline-flex flex-wrap items-center gap-1.5">
+                        <span>
+                          Mostrando <strong>{filteredRequests.length}</strong> de{' '}
+                          {similarityRequests.length} encargos ART
+                        </span>
+                        {statusFilter !== 'all' ? (
+                          <Badge tone="primary" size="sm">
+                            Estado:{' '}
+                            {statusFilter === 'pending'
+                              ? 'En cola'
+                              : STATUS_BADGE_META[statusFilter as SimilarityStatus]?.label ||
+                                statusFilter}
+                          </Badge>
+                        ) : null}
+                        {facultyFilter !== 'all' ? (
+                          <Badge tone="info" size="sm">
+                            {shortFaculty(facultyFilter)}
+                          </Badge>
+                        ) : null}
+                        {campusFilter !== 'all' ? (
+                          <Badge tone="neutral" size="sm">
+                            Sede {campusFilter}
+                          </Badge>
+                        ) : null}
+                        {onlyMyAssigned ? (
+                          <Badge tone="primary" size="sm">
+                            Solo mi bandeja
+                          </Badge>
+                        ) : null}
+                      </span>
+                    }
+                  />
+
+                  <MetrikDataTable
+                    columns={bandejaColumns}
+                    data={filteredRequests}
+                    resetKey={`${statusFilter}-${facultyFilter}-${campusFilter}-${onlyMyAssigned}`}
+                    searchFn={bandejaSearchFn}
+                    searchPlaceholder="Buscar por código ART, investigador, cédula, manuscrito o revista..."
+                    searchAriaLabel="Buscar solicitudes de similitud ART"
+                    pageSize={20}
+                    stackOnMobile
+                    emptyIcon={<Inbox aria-hidden="true" />}
+                    emptyTitle="No hay solicitudes activas en la Bandeja ART para este filtro"
+                    emptyDescription={`Puedes consultar las ${compRecords.length} revisiones auditadas en el Registro Maestro Compilatio o radicar un nuevo encargo.`}
+                    onClearFilters={hasActiveBandejaFilters ? resetBandejaFilters : undefined}
+                  />
+                </div>
+              </MetrikSectionCard>
+            </>
+          )}
+        </TabsContent>
+
+        {/* ==================================================================== */}
+        {/* PESTAÑA 3: REGISTRO MAESTRO COMPILATIO                               */}
+        {/* ==================================================================== */}
+        <TabsContent value="compilatio_list" className="space-y-4 sm:space-y-5 mt-0">
+          {loading && compRecords.length === 0 ? (
+            <MetrikLoadingState kpiCount={3} rows={8} />
+          ) : (
+            <MetrikSectionCard
+              eyebrow="AUDITORÍA NOMINAL POR HASH SHA-1"
+              title={`Directorio Auditado en Compilatio Magister+ (${compFilteredRecords.length} de ${compRecords.length})`}
+              description="Trazabilidad nominal por ID de documento, colección, revisor editorial, similitud textual, escritura IA y textos sospechosos."
+            >
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor="comp-collection-select">Colección / Carpeta</Label>
+                    <Select
+                      value={compCollectionFilter}
+                      onValueChange={setCompCollectionFilter}
+                    >
+                      <SelectTrigger id="comp-collection-select">
+                        <SelectValue placeholder="Todas las carpetas" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">
+                          Todas las carpetas ({uniqueCollections.length})
+                        </SelectItem>
+                        {uniqueCollections.map(([id, label]) => (
+                          <SelectItem key={id} value={id}>
+                            {label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor="comp-reviewer-select">Profesional Revisor</Label>
+                    <Select value={compReviewerFilter} onValueChange={setCompReviewerFilter}>
+                      <SelectTrigger id="comp-reviewer-select">
+                        <SelectValue placeholder="Todos los revisores" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">
+                          Todos los revisores ({uniqueReviewers.length})
+                        </SelectItem>
+                        {uniqueReviewers.map((rev) => (
+                          <SelectItem key={rev} value={rev}>
+                            {rev}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor="comp-status-select">Dictamen / Rango</Label>
+                    <Select
+                      value={compStatusFilter}
+                      onValueChange={(v) => setCompStatusFilter(v as CompStatusFilter)}
+                    >
+                      <SelectTrigger id="comp-status-select">
+                        <SelectValue placeholder="Todos los dictámenes" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          <SelectLabel>Dictámenes principales</SelectLabel>
+                          <SelectItem value="all">Todos los dictámenes</SelectItem>
+                          <SelectItem value="aprobado">Cumplen similitud (≤ 20%)</SelectItem>
+                          <SelectItem value="ajustes">Superaron 20% similitud</SelectItem>
+                          <SelectItem value="alerta_ia">Escritura IA &gt; 30%</SelectItem>
+                          <SelectItem value="en_proceso">En proceso de calificación</SelectItem>
+                        </SelectGroup>
+                        <SelectGroup>
+                          <SelectLabel>Rangos de similitud</SelectLabel>
+                          <SelectItem value="sim_0_5">Similitud 0% – 5% (Óptimo)</SelectItem>
+                          <SelectItem value="sim_5_10">Similitud 5.1% – 10% (Bajo)</SelectItem>
+                          <SelectItem value="sim_10_20">Similitud 10.1% – 20% (Apto)</SelectItem>
+                        </SelectGroup>
+                        <SelectGroup>
+                          <SelectLabel>Niveles de detección IA</SelectLabel>
+                          <SelectItem value="ia_0_10">IA 0% – 10% (Bajo)</SelectItem>
+                          <SelectItem value="ia_10_25">IA 10.1% – 25% (Moderado)</SelectItem>
+                          <SelectItem value="ia_25_50">IA 25.1% – 50% (Seguimiento)</SelectItem>
+                          <SelectItem value="ia_gt_50">IA &gt; 50% (Alerta ética)</SelectItem>
+                          <SelectItem value="ia_none">Sin detector IA activo</SelectItem>
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <MetrikDataTable
+                  columns={compRecordColumns}
+                  data={compFilteredRecords}
+                  resetKey={`${compScope}-${compCollectionFilter}-${compReviewerFilter}-${compStatusFilter}`}
+                  searchFn={compSearchFn}
+                  searchPlaceholder="Buscar por título del documento, autor, carpeta o ID SHA-1..."
+                  searchAriaLabel="Buscar documentos en el Registro Maestro Compilatio"
+                  pageSize={20}
+                  stackOnMobile
+                  emptyTitle="No se encontraron documentos Compilatio"
+                  emptyDescription="Ajusta la búsqueda o limpia los filtros de colección, revisor y dictamen."
+                  onClearFilters={hasActiveCompFilters ? resetCompFilters : undefined}
+                />
+              </div>
+            </MetrikSectionCard>
+          )}
+        </TabsContent>
+
+        {/* ==================================================================== */}
+        {/* PESTAÑA 4: ASIGNACIÓN OFICIAL POR FACULTAD                           */}
+        {/* ==================================================================== */}
+        <TabsContent value="indicadores" className="space-y-4 sm:space-y-5 mt-0">
+          <MetrikKpiStrip items={bandejaKpis} columns={4} />
+
+          <MetrikSectionCard
+            eyebrow="LINEAMIENTO DE PUBLICACIÓN 2026"
+            title="Asignación Oficial de Profesionales por Facultad y Sede"
+            description="Distribución institucional de gestores responsables de auditoría de similitud Compilatio y atención de la Ventanilla de Artículos."
+          >
+            <MetrikDataTable
+              columns={assignmentColumns}
+              data={facultyAssignmentRows}
+              searchFn={assignmentSearchFn}
+              searchPlaceholder="Buscar profesional, facultad o sede..."
+              searchAriaLabel="Buscar asignación por facultad"
+              pageSize={15}
+              stackOnMobile
+              emptyIcon={<Building2 aria-hidden="true" />}
+              emptyTitle="Sin asignaciones registradas"
+            />
+          </MetrikSectionCard>
+        </TabsContent>
+      </Tabs>
+
+      {/* ====================================================================== */}
+      {/* SHEET 1: GESTIÓN DE SIMILITUD E HISTORIAL DE INTENTOS (ART)            */}
+      {/* ====================================================================== */}
+      <MetrikResponsiveSheet
+        open={Boolean(selectedArticle)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedId(null);
+        }}
+        desktopClassName="sm:max-w-2xl"
+        eyebrow={
+          selectedArticle
+            ? `${selectedArticle.articleCode} · ${selectedArticle.campus} · ${selectedArticle.quartile}`
+            : 'EXPEDIENTE ART'
+        }
+        title={selectedArticle?.title ?? 'Gestión de Similitud'}
+        description={
+          selectedArticle
+            ? `Investigador: ${selectedArticle.authorName} (${selectedArticle.docId || 'Sin CC'}) · ${shortFaculty(selectedArticle.faculty)} · Profesional: ${selectedArticle.assignedProfessionalName}`
+            : undefined
+        }
+      >
+        {selectedArticle ? (
+          <div className="space-y-5">
+            {/* Hidden file inputs for Sheet 1 */}
+            {canEdit ? (
+              <>
+                <input
+                  ref={reviewPdfInputRef}
+                  type="file"
+                  accept=".pdf"
+                  className="sr-only"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!f) return;
+                    const up = await uploadAttachment(
+                      selectedArticle.articleCode,
+                      'similitud_pdf',
+                      f,
+                    );
+                    if (up) setReportFile(up);
+                  }}
+                />
+                <input
+                  ref={newAttemptInputRef}
+                  type="file"
+                  accept=".doc,.docx,.pdf"
+                  className="sr-only"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!f) return;
+                    const up = await uploadAttachment(
+                      selectedArticle.articleCode,
+                      'manuscrito_corregido',
+                      f,
+                    );
+                    if (up) setNewAttemptFile(up);
+                  }}
+                />
+              </>
+            ) : null}
+
+            {/* Barra de estado vigente + Compartir nativo + Enlace a Trazabilidad */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface-muted/50 px-3.5 py-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge
+                  tone={
+                    STATUS_BADGE_META[
+                      selectedArticle.similarityService.status || 'SOLICITADO'
+                    ]?.tone ?? 'info'
+                  }
+                  size="sm"
+                  dot
+                >
+                  {
+                    STATUS_BADGE_META[
+                      selectedArticle.similarityService.status || 'SOLICITADO'
+                    ]?.label
+                  }
+                </Badge>
+                {selectedArticle.similarityService.latestPercentage != null ? (
+                  <span className="font-mono text-xs font-bold tabular-nums text-fg">
+                    Vigente: {selectedArticle.similarityService.latestPercentage}%
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <MetrikNativeShareButton
+                  title={`Dictamen de Similitud ${selectedArticle.articleCode} — Unisimón`}
+                  text={selectedArticleShareText}
+                  label="Compartir dictamen"
+                />
+                <Button
+                  asChild
+                  variant="outline"
+                  size="sm"
+                  rightIcon={<ExternalLink aria-hidden="true" />}
+                >
+                  <Link href="/articulos">Trazabilidad ART</Link>
+                </Button>
+              </div>
+            </div>
+
+            {/* Historial de Intentos (1 a 3) */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="font-display text-sm font-semibold text-fg">
+                  Historial de Intentos de Similitud
+                </h4>
+                <Badge tone="neutral" size="sm" className="tabular-nums">
+                  {selectedArticle.similarityService.attempts.length} de 3 permitidos
+                </Badge>
+              </div>
+
+              {selectedArticle.similarityService.attempts.length === 0 ? (
+                <Alert tone="info">
+                  <AlertTitle>Sin rondas calificadas previas</AlertTitle>
+                  <AlertDescription>
+                    Registra abajo el resultado Compilatio correspondiente al Intento 1/3.
+                  </AlertDescription>
+                </Alert>
+              ) : (
+                <div className="space-y-2.5">
+                  {selectedArticle.similarityService.attempts.map((att) => (
+                    <div
+                      key={att.attemptNumber}
+                      className="rounded-xl border border-border bg-bg/60 p-3.5 space-y-2 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-fg tabular-nums">
+                          Intento {att.attemptNumber}/3 · Radicado:{' '}
+                          {att.submittedAt?.slice(0, 10) || '—'}
+                        </span>
+                        {att.similarityPct != null ? (
+                          <Badge
+                            tone={att.passed ? 'success' : 'danger'}
+                            size="sm"
+                            className="tabular-nums"
+                          >
+                            {att.passed ? (
+                              <CheckCircle2 className="size-3 mr-1" aria-hidden="true" />
+                            ) : (
+                              <AlertTriangle className="size-3 mr-1" aria-hidden="true" />
+                            )}
+                            Resultado: {att.similarityPct}% (
+                            {att.passed ? 'APROBADO ≤ 20%' : 'SUPERÓ 20%'})
+                          </Badge>
+                        ) : (
+                          <Badge tone="info" size="sm">
+                            Pendiente de evaluar
+                          </Badge>
+                        )}
+                      </div>
+
+                      {att.authorNotes ? (
+                        <p className="text-fg-muted">
+                          <span className="font-medium text-fg">Nota del autor:</span>{' '}
+                          {att.authorNotes}
+                        </p>
+                      ) : null}
+
+                      {att.observations ? (
+                        <p className="text-fg-muted">
+                          <span className="font-medium text-fg">
+                            Observación Publicaciones ({att.reviewedBy || 'Revisor'}):
+                          </span>{' '}
+                          {att.observations}
+                        </p>
+                      ) : null}
+
+                      {att.manuscriptUrl || att.reportPdfUrl ? (
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          {att.manuscriptUrl ? (
+                            <Button
+                              asChild
+                              variant="outline"
+                              size="sm"
+                              leftIcon={<FileText aria-hidden="true" />}
+                            >
+                              <a
+                                href={att.manuscriptUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                Manuscrito ({att.manuscriptName || 'Ver archivo'})
+                              </a>
+                            </Button>
+                          ) : null}
+                          {att.reportPdfUrl ? (
+                            <Button
+                              asChild
+                              variant="secondary"
+                              size="sm"
+                              leftIcon={<ShieldCheck aria-hidden="true" />}
+                            >
+                              <a
+                                href={att.reportPdfUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                Reporte PDF ({att.reportPdfName || 'Descargar'})
+                              </a>
+                            </Button>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Formulario de Calificación Compilatio */}
+            {canEdit ? (
+              <div className="rounded-xl border border-border bg-surface p-4 space-y-3.5">
+                <div className="space-y-0.5">
+                  <h4 className="font-display text-sm font-semibold text-fg">
+                    Registrar Resultado Compilatio (Intento actual:{' '}
                     {Math.max(1, selectedArticle.similarityService.attempts.length)}/3)
                   </h4>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
-                    <div>
-                      <label className="form-label">% de Similitud obtenido *</label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        step="0.1"
-                        className="form-input"
-                        placeholder="Ej: 6.4"
-                        value={pctInput}
-                        onChange={(e) => setPctInput(e.target.value)}
-                      />
-                      <span style={{ fontSize: '11px', color: 'var(--gray-500)' }}>
-                        ≤ 20% aprueba automáticamente el Lineamiento L5.
-                      </span>
-                    </div>
+                  <p className="text-xs text-fg-muted">
+                    Un porcentaje ≤ 20% aprueba automáticamente el Lineamiento L5 y sincroniza el
+                    Registro Maestro.
+                  </p>
+                </div>
 
-                    <div>
-                      <label className="form-label">Adjuntar Certificado / Reporte PDF Compilatio</label>
-                      <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', width: '100%', justifyContent: 'center' }}>
-                        <Upload size={14} />{' '}
-                        {uploadingKind === 'similitud_pdf'
-                          ? 'Subiendo PDF...'
-                          : reportFile
-                            ? `Adjunto: ${reportFile.fileName}`
-                            : 'Seleccionar PDF de similitud'}
-                        <input
-                          type="file"
-                          accept=".pdf"
-                          style={{ display: 'none' }}
-                          onChange={async (e) => {
-                            const f = e.target.files?.[0];
-                            if (!f) return;
-                            const up = await uploadAttachment(selectedArticle.articleCode, 'similitud_pdf', f);
-                            setReportFile(up);
-                          }}
-                        />
-                      </label>
-                    </div>
-                  </div>
-
-                  <div style={{ marginTop: '10px' }}>
-                    <label className="form-label">Observaciones / Recomendaciones al investigador</label>
-                    <textarea
-                      className="form-input"
-                      rows={2}
-                      placeholder="Ej: Excluidas referencias y citas textuales menores a 1%; cumple criterios institucionales."
-                      value={obsInput}
-                      onChange={(e) => setObsInput(e.target.value)}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor="sim-pct-input" required>
+                      % de Similitud obtenido
+                    </Label>
+                    <Input
+                      id="sim-pct-input"
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.1"
+                      placeholder="Ej: 6.4"
+                      value={pctInput}
+                      onChange={(e) => setPctInput(e.target.value)}
                     />
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '14px', flexWrap: 'wrap', gap: '8px' }}>
-                    <Link href="/articulos" className="btn btn-secondary btn-sm">
-                      Ver en Trazabilidad de Artículos <ExternalLink size={13} />
-                    </Link>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      disabled={busy}
-                      onClick={handleSaveSimilarityReview}
-                    >
-                      {busy ? 'Guardando...' : 'Guardar Dictamen de Similitud'}
-                    </button>
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor="sim-ai-pct-input">% Escritura IA (opcional)</Label>
+                    <Input
+                      id="sim-ai-pct-input"
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.1"
+                      placeholder="Ej: 12.0"
+                      value={reviewAiPctInput}
+                      onChange={(e) => setReviewAiPctInput(e.target.value)}
+                    />
                   </div>
                 </div>
-              )}
 
-              {canEdit &&
-                selectedArticle.similarityService.status === 'REQUIERE_AJUSTES' &&
-                selectedArticle.similarityService.attempts.length < 3 && (
-                  <div
-                    style={{
-                      padding: '14px 16px',
-                      borderRadius: '12px',
-                      background: '#FFFBEB',
-                      border: '1px solid #FDE68A',
-                    }}
-                  >
-                    <h4 style={{ fontSize: '13.5px', fontWeight: 800, color: '#92400E', marginBottom: '8px' }}>
-                      🔄 Radicar Manuscrito Corregido (Abrir Intento {selectedArticle.similarityService.attempts.length + 1}/3)
-                    </h4>
-                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
-                      <input
-                        type="text"
-                        className="form-input"
-                        style={{ flex: '1 1 240px' }}
-                        placeholder="Nota sobre la nueva versión corregida por el autor..."
-                        value={newAttemptNotes}
-                        onChange={(e) => setNewAttemptNotes(e.target.value)}
-                      />
-                      <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
-                        <Upload size={13} />{' '}
-                        {newAttemptFile ? newAttemptFile.fileName : 'Adjuntar manuscrito v' + (selectedArticle.similarityService.attempts.length + 1)}
-                        <input
-                          type="file"
-                          accept=".doc,.docx,.pdf"
-                          style={{ display: 'none' }}
-                          onChange={async (e) => {
-                            const f = e.target.files?.[0];
-                            if (!f) return;
-                            const up = await uploadAttachment(selectedArticle.articleCode, 'manuscrito_corregido', f);
-                            setNewAttemptFile(up);
-                          }}
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        disabled={busy}
-                        onClick={handleSubmitNewAttempt}
-                      >
-                        Abrir Intento {selectedArticle.similarityService.attempts.length + 1}/3
-                      </button>
-                    </div>
-                  </div>
-                )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ===================== MODAL NUEVA SOLICITUD DE SIMILITUD ===================== */}
-      {showCreateModal && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(15, 23, 42, 0.55)',
-            zIndex: 200,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '20px',
-          }}
-          onClick={() => setShowCreateModal(false)}
-        >
-          <div
-            className="card"
-            style={{ width: '100%', maxWidth: '720px', maxHeight: '90vh', overflowY: 'auto' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 style={{ margin: 0 }}>🔍 Nuevo Encargo de Similitud (Compilatio Magister+)</h3>
-              <button type="button" className="btn btn-ghost btn-icon" onClick={() => setShowCreateModal(false)}>
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className={`btn btn-sm ${createMode === 'new_article' ? 'btn-primary' : 'btn-secondary'}`}
-                  onClick={() => setCreateMode('new_article')}
-                >
-                  📄 Nuevo manuscrito científico (crea expediente ART)
-                </button>
-                {articlesWithoutSimilarity.length > 0 && (
-                  <button
+                <div className="space-y-1.5 min-w-0">
+                  <Label>Certificado / Reporte PDF Compilatio</Label>
+                  <Button
                     type="button"
-                    className={`btn btn-sm ${createMode === 'existing_article' ? 'btn-primary' : 'btn-secondary'}`}
-                    onClick={() => setCreateMode('existing_article')}
+                    variant="outline"
+                    size="sm"
+                    fullWidth
+                    loading={uploadingKind === 'similitud_pdf'}
+                    leftIcon={<Upload aria-hidden="true" />}
+                    onClick={() => reviewPdfInputRef.current?.click()}
                   >
-                    🔗 Activar sobre expediente ART existente ({articlesWithoutSimilarity.length})
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className={`btn btn-sm ${createMode === 'direct_compilatio' ? 'btn-primary' : 'btn-secondary'}`}
-                  onClick={() => setCreateMode('direct_compilatio')}
-                >
-                  🎓 Tesis / Capítulo / Registro directo
-                </button>
+                    {reportFile
+                      ? `Adjunto: ${reportFile.fileName}`
+                      : 'Seleccionar PDF de similitud'}
+                  </Button>
+                </div>
+
+                <div className="space-y-1.5 min-w-0">
+                  <Label htmlFor="sim-obs-textarea">
+                    Observaciones / Recomendaciones al investigador
+                  </Label>
+                  <Textarea
+                    id="sim-obs-textarea"
+                    rows={3}
+                    placeholder="Ej: Excluidas referencias y citas textuales menores a 1%; cumple criterios institucionales."
+                    value={obsInput}
+                    onChange={(e) => setObsInput(e.target.value)}
+                  />
+                </div>
+
+                <div className="flex justify-end pt-1">
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    loading={busy}
+                    leftIcon={<CheckCircle2 aria-hidden="true" />}
+                    onClick={() => void handleSaveSimilarityReview()}
+                  >
+                    Guardar Dictamen de Similitud
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+
+            {/* Formulario para abrir nuevo intento cuando requiere ajustes (< 3 intentos) */}
+            {canEdit &&
+            selectedArticle.similarityService.status === 'REQUIERE_AJUSTES' &&
+            selectedArticle.similarityService.attempts.length < 3 ? (
+              <div className="rounded-xl border border-warning/50 bg-warning-soft/40 p-4 space-y-3">
+                <div className="space-y-0.5">
+                  <h4 className="font-display text-sm font-semibold text-fg">
+                    Radicar Manuscrito Corregido (Abrir Intento{' '}
+                    {selectedArticle.similarityService.attempts.length + 1}/3)
+                  </h4>
+                  <p className="text-xs text-fg-muted">
+                    Adjunta la versión corregida remitida por el autor para habilitar una nueva
+                    ronda de evaluación.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5 min-w-0">
+                  <Label htmlFor="new-attempt-notes">Nota de la nueva versión</Label>
+                  <Input
+                    id="new-attempt-notes"
+                    type="text"
+                    placeholder="Nota sobre los ajustes realizados por el autor..."
+                    value={newAttemptNotes}
+                    onChange={(e) => setNewAttemptNotes(e.target.value)}
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    loading={uploadingKind === 'manuscrito_corregido'}
+                    leftIcon={<Upload aria-hidden="true" />}
+                    onClick={() => newAttemptInputRef.current?.click()}
+                  >
+                    {newAttemptFile
+                      ? newAttemptFile.fileName
+                      : `Adjuntar manuscrito v${selectedArticle.similarityService.attempts.length + 1}`}
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    loading={busy}
+                    onClick={() => void handleSubmitNewAttempt()}
+                  >
+                    Abrir Intento {selectedArticle.similarityService.attempts.length + 1}/3
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </MetrikResponsiveSheet>
+
+      {/* ====================================================================== */}
+      {/* SHEET 2: NUEVO ENCARGO INTERNO DE SIMILITUD                            */}
+      {/* ====================================================================== */}
+      <MetrikResponsiveSheet
+        open={showCreateModal}
+        onOpenChange={setShowCreateModal}
+        desktopClassName="sm:max-w-2xl"
+        eyebrow="RADICACIÓN INTERNA · COMPILATIO MAGISTER+"
+        title="Nuevo Encargo de Similitud"
+        description="Crea un expediente ART con asignación automática por facultad, activa similitud en un expediente existente o registra tesis/capítulos directos."
+        footer={
+          <div className="flex flex-wrap items-center justify-end gap-2 w-full">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setShowCreateModal(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              loading={busy}
+              onClick={() => void handleCreateRequest()}
+            >
+              Registrar Solicitud de Similitud
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          {/* Hidden file inputs for Sheet 2 */}
+          <input
+            ref={createReportInputRef}
+            type="file"
+            accept=".pdf"
+            className="sr-only"
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (!f) return;
+              const up = await uploadAttachment('nuevo_similitud', 'similitud_pdf', f);
+              if (up) setCreateReportFile(up);
+            }}
+          />
+          <input
+            ref={createManuscriptInputRef}
+            type="file"
+            accept=".doc,.docx,.pdf"
+            className="sr-only"
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (!f) return;
+              const up = await uploadAttachment('manuscrito', 'manuscrito_similitud', f);
+              if (up) setCreateManuscriptFile(up);
+            }}
+          />
+
+          <MetrikChipFilterBar
+            ariaLabel="Modalidad de radicación"
+            value={createMode}
+            onChange={setCreateMode}
+            items={createModeOptions}
+          />
+
+          {createMode === 'direct_compilatio' ? (
+            <div className="rounded-xl border border-border bg-bg/60 p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1.5 min-w-0">
+                <Label htmlFor="direct-doc-type" required>
+                  Tipo de Obra
+                </Label>
+                <Select value={directDocType} onValueChange={setDirectDocType}>
+                  <SelectTrigger id="direct-doc-type">
+                    <SelectValue placeholder="Tipo de obra" />
+                  </SelectTrigger>
+                  <SelectContent className="z-toast">
+                    <SelectItem value="Tesis Posgrado / Doctoral">
+                      Tesis Posgrado / Doctoral
+                    </SelectItem>
+                    <SelectItem value="Trabajo de Grado / Proyecto">
+                      Trabajo de Grado / Proyecto
+                    </SelectItem>
+                    <SelectItem value="Capítulo de Libro">Capítulo de Libro</SelectItem>
+                    <SelectItem value="Artículo Científico">Artículo Científico</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
 
-              {createMode === 'direct_compilatio' && (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px', padding: '12px 14px', borderRadius: '10px', background: '#EFF6FF', border: '1px solid #BFDBFE' }}>
-                  <div>
-                    <label className="form-label">Tipo de Obra *</label>
-                    <select className="form-select" value={directDocType} onChange={(e) => setDirectDocType(e.target.value)}>
-                      <option value="Tesis Posgrado / Doctoral">Tesis Posgrado / Doctoral</option>
-                      <option value="Trabajo de Grado / Proyecto">Trabajo de Grado / Proyecto</option>
-                      <option value="Capítulo de Libro">Capítulo de Libro</option>
-                      <option value="Artículo Científico">Artículo Científico</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="form-label">% Textos IA (opcional)</label>
-                    <input type="number" min={0} max={100} step="0.1" className="form-input" placeholder="Ej: 14.2" value={directAiPct} onChange={(e) => setDirectAiPct(e.target.value)} />
-                  </div>
-                  <div>
-                    <label className="form-label">% Textos Sospechosos (opcional)</label>
-                    <input type="number" min={0} max={100} step="0.1" className="form-input" placeholder="Ej: 4.5" value={directSuspiciousPct} onChange={(e) => setDirectSuspiciousPct(e.target.value)} />
-                  </div>
-                </div>
-              )}
+              <div className="space-y-1.5 min-w-0">
+                <Label htmlFor="direct-ai-pct">% Textos IA (opc.)</Label>
+                <Input
+                  id="direct-ai-pct"
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.1"
+                  placeholder="Ej: 14.2"
+                  value={directAiPct}
+                  onChange={(e) => setDirectAiPct(e.target.value)}
+                />
+              </div>
 
-              {createMode === 'existing_article' ? (
-                <div>
-                  <label className="form-label">Selecciona el expediente existente en Trazabilidad *</label>
-                  <select
-                    className="form-select"
-                    value={existingTargetId}
-                    onChange={(e) => setExistingTargetId(e.target.value)}
-                  >
-                    <option value="">-- Seleccionar artículo --</option>
-                    {articlesWithoutSimilarity.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.articleCode} · {a.authorName} — {a.title.slice(0, 75)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ) : (
-                <>
-                  <div
-                    style={{
-                      padding: '12px 14px',
-                      borderRadius: '10px',
-                      background: '#F0FDF4',
-                      border: '1px solid #BBF7D0',
-                    }}
-                  >
-                    <label className="form-label" style={{ color: '#166534' }}>
-                      Autocompletar docente desde Directorio de Investigadores (Cédula o Correo @unisimon.edu.co)
-                    </label>
-                    <div style={{ display: 'flex', gap: '8px' }}>
-                      <input
-                        type="text"
-                        className="form-input"
-                        placeholder="Ej: 72272582 o nombre@unisimon.edu.co"
-                        value={lookupInput}
-                        onChange={(e) => setLookupInput(e.target.value)}
-                      />
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={handleLookupResearcher}
-                        disabled={lookingUp}
-                      >
-                        <UserCheck size={14} /> {lookingUp ? 'Buscando...' : 'Buscar'}
-                      </button>
-                    </div>
-                  </div>
+              <div className="space-y-1.5 min-w-0">
+                <Label htmlFor="direct-susp-pct">% Sospechosos (opc.)</Label>
+                <Input
+                  id="direct-susp-pct"
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.1"
+                  placeholder="Ej: 4.5"
+                  value={directSuspiciousPct}
+                  onChange={(e) => setDirectSuspiciousPct(e.target.value)}
+                />
+              </div>
+            </div>
+          ) : null}
 
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
-                    <div>
-                      <label className="form-label">Investigador Principal *</label>
-                      <input
-                        type="text"
-                        className="form-input"
-                        value={form.authorName}
-                        onChange={(e) => setForm({ ...form, authorName: e.target.value })}
-                      />
-                    </div>
-                    <div>
-                      <label className="form-label">Cédula</label>
-                      <input
-                        type="text"
-                        className="form-input"
-                        value={form.docId}
-                        onChange={(e) => setForm({ ...form, docId: e.target.value })}
-                      />
-                    </div>
-                    <div>
-                      <label className="form-label">Correo Institucional</label>
-                      <input
-                        type="email"
-                        className="form-input"
-                        value={form.authorEmail}
-                        onChange={(e) => setForm({ ...form, authorEmail: e.target.value })}
-                      />
-                    </div>
-                    <div>
-                      <label className="form-label">Sede</label>
-                      <select
-                        className="form-select"
-                        value={form.campus}
-                        onChange={(e) => setForm({ ...form, campus: e.target.value as 'Barranquilla' | 'Cúcuta' })}
-                      >
-                        <option value="Barranquilla">Barranquilla</option>
-                        <option value="Cúcuta">Cúcuta</option>
-                      </select>
-                    </div>
-                    <div style={{ gridColumn: 'span 2' }}>
-                      <label className="form-label">Facultad (asigna automáticamente profesional responsable)</label>
-                      <select
-                        className="form-select"
-                        value={form.faculty}
-                        onChange={(e) => setForm({ ...form, faculty: e.target.value })}
-                      >
-                        {CANONICAL_FACULTIES.map((f) => (
-                          <option key={f} value={f}>
-                            {f}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
+          {createMode === 'existing_article' ? (
+            <div className="space-y-3">
+              <div className="space-y-1.5 min-w-0">
+                <Label htmlFor="existing-article-select" required>
+                  Expediente existente en Trazabilidad
+                </Label>
+                <Select
+                  value={existingTargetId || undefined}
+                  onValueChange={setExistingTargetId}
+                >
+                  <SelectTrigger id="existing-article-select">
+                    <SelectValue placeholder="Seleccionar artículo registrado..." />
+                  </SelectTrigger>
+                  <SelectContent className="z-toast">
+                    {articlesWithoutSimilarity
+                      .filter((a) => Boolean(a.id))
+                      .map((a) => (
+                        <SelectItem key={a.id} value={a.id}>
+                          {a.articleCode} · {a.authorName} — {a.title.slice(0, 68)}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </div>
 
-                  <div>
-                    <label className="form-label">Título del Manuscrito *</label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      value={form.title}
-                      onChange={(e) => setForm({ ...form, title: e.target.value })}
-                    />
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
-                    <div>
-                      <label className="form-label">Revista Destino</label>
-                      <input
-                        type="text"
-                        className="form-input"
-                        placeholder="Ej: Heliyon / Sustainability"
-                        value={form.journalName}
-                        onChange={(e) => setForm({ ...form, journalName: e.target.value })}
-                      />
-                    </div>
-                    <div>
-                      <label className="form-label">Cuartil Estimado</label>
-                      <select
-                        className="form-select"
-                        value={form.quartile}
-                        onChange={(e) => setForm({ ...form, quartile: e.target.value })}
-                      >
-                        <option value="Q1">Q1</option>
-                        <option value="Q2">Q2</option>
-                        <option value="Q3">Q3</option>
-                        <option value="Q4">Q4</option>
-                        <option value="S/C">S/C</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="form-label">Idioma</label>
-                      <select
-                        className="form-select"
-                        value={form.language}
-                        onChange={(e) => setForm({ ...form, language: e.target.value })}
-                      >
-                        <option value="Inglés">Inglés</option>
-                        <option value="Español">Español</option>
-                        <option value="Portugués">Portugués</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div
-                    style={{
-                      padding: '12px 14px',
-                      borderRadius: '10px',
-                      background: 'var(--gray-50)',
-                      border: '1px solid var(--gray-200)',
-                    }}
-                  >
-                    <div style={{ fontSize: '12.5px', fontWeight: 700, marginBottom: '8px' }}>
-                      Opcional: Si ya corriste Compilatio, puedes dejar calificado el % y reporte PDF de una vez
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '10px' }}>
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        step="0.1"
-                        className="form-input"
-                        placeholder="% Similitud (dejar vacío si queda en cola)"
-                        value={form.similarityPct}
-                        onChange={(e) => setForm({ ...form, similarityPct: e.target.value })}
-                      />
-                      <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', justifyContent: 'center' }}>
-                        <Upload size={14} />{' '}
-                        {createReportFile ? createReportFile.fileName : 'Subir PDF Reporte Compilatio'}
-                        <input
-                          type="file"
-                          accept=".pdf"
-                          style={{ display: 'none' }}
-                          onChange={async (e) => {
-                            const f = e.target.files?.[0];
-                            if (!f) return;
-                            const up = await uploadAttachment('nuevo_similitud', 'similitud_pdf', f);
-                            setCreateReportFile(up);
-                          }}
-                        />
-                      </label>
-                    </div>
-                  </div>
-                </>
-              )}
-
-              <div>
-                <label className="form-label">Adjuntar Manuscrito Word/PDF (opcional)</label>
-                <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
-                  <Upload size={14} />{' '}
-                  {createManuscriptFile ? createManuscriptFile.fileName : 'Seleccionar archivo del manuscrito'}
-                  <input
-                    type="file"
-                    accept=".doc,.docx,.pdf"
-                    style={{ display: 'none' }}
-                    onChange={async (e) => {
-                      const f = e.target.files?.[0];
-                      if (!f) return;
-                      const up = await uploadAttachment('manuscrito', 'manuscrito_similitud', f);
-                      setCreateManuscriptFile(up);
+              <div className="space-y-1.5 min-w-0">
+                <Label htmlFor="existing-author-notes">Nota de radicación (opcional)</Label>
+                <Textarea
+                  id="existing-author-notes"
+                  rows={2}
+                  placeholder="Observaciones iniciales sobre el manuscrito a auditar..."
+                  value={form.authorNotes}
+                  onChange={(e) => setForm({ ...form, authorNotes: e.target.value })}
+                />
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* Buscador rápido en Directorio de Investigadores */}
+              <div className="rounded-xl border border-border bg-surface-muted/50 p-3.5 space-y-2">
+                <Label htmlFor="researcher-lookup-input">
+                  Autocompletar docente desde Directorio (Cédula o Correo @unisimon.edu.co)
+                </Label>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <Input
+                    id="researcher-lookup-input"
+                    type="text"
+                    placeholder="Ej: 72272582 o nombre@unisimon.edu.co"
+                    value={lookupInput}
+                    onChange={(e) => setLookupInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleLookupResearcher();
+                      }
                     }}
                   />
-                </label>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    loading={lookingUp}
+                    leftIcon={<UserCheck aria-hidden="true" />}
+                    onClick={() => void handleLookupResearcher()}
+                    className="shrink-0"
+                  >
+                    Buscar docente
+                  </Button>
+                </div>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '8px' }}>
-                <button type="button" className="btn btn-secondary" onClick={() => setShowCreateModal(false)}>
-                  Cancelar
-                </button>
-                <button type="button" className="btn btn-primary" disabled={busy} onClick={handleCreateRequest}>
-                  {busy ? 'Guardando...' : 'Registrar Solicitud de Similitud'}
-                </button>
+              {/* Datos del investigador en grilla mobile-first sin span roto */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5 min-w-0">
+                  <Label htmlFor="create-author-name" required={createMode === 'new_article'}>
+                    Investigador / Autor Principal
+                  </Label>
+                  <Input
+                    id="create-author-name"
+                    type="text"
+                    value={form.authorName}
+                    onChange={(e) => setForm({ ...form, authorName: e.target.value })}
+                  />
+                </div>
+
+                <div className="space-y-1.5 min-w-0">
+                  <Label htmlFor="create-doc-id">Documento / Cédula</Label>
+                  <Input
+                    id="create-doc-id"
+                    type="text"
+                    value={form.docId}
+                    onChange={(e) => setForm({ ...form, docId: e.target.value })}
+                  />
+                </div>
+
+                <div className="space-y-1.5 min-w-0">
+                  <Label htmlFor="create-author-email">Correo Institucional</Label>
+                  <Input
+                    id="create-author-email"
+                    type="email"
+                    value={form.authorEmail}
+                    onChange={(e) => setForm({ ...form, authorEmail: e.target.value })}
+                  />
+                </div>
+
+                <div className="space-y-1.5 min-w-0">
+                  <Label htmlFor="create-campus-select">Sede</Label>
+                  <Select
+                    value={form.campus}
+                    onValueChange={(v) =>
+                      setForm({ ...form, campus: v as 'Barranquilla' | 'Cúcuta' })
+                    }
+                  >
+                    <SelectTrigger id="create-campus-select">
+                      <SelectValue placeholder="Seleccionar sede" />
+                    </SelectTrigger>
+                    <SelectContent className="z-toast">
+                      <SelectItem value="Barranquilla">Barranquilla</SelectItem>
+                      <SelectItem value="Cúcuta">Cúcuta</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="sm:col-span-2 space-y-1.5 min-w-0">
+                  <Label htmlFor="create-faculty-select">
+                    Facultad (asigna automáticamente profesional responsable)
+                  </Label>
+                  <Select
+                    value={form.faculty}
+                    onValueChange={(v) => setForm({ ...form, faculty: v })}
+                  >
+                    <SelectTrigger id="create-faculty-select">
+                      <SelectValue placeholder="Seleccionar facultad" />
+                    </SelectTrigger>
+                    <SelectContent className="z-toast">
+                      {CANONICAL_FACULTIES.map((f) => (
+                        <SelectItem key={f} value={f}>
+                          {f}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
-            </div>
+
+              <div className="space-y-1.5 min-w-0">
+                <Label htmlFor="create-manuscript-title" required>
+                  Título del Manuscrito / Obra
+                </Label>
+                <Input
+                  id="create-manuscript-title"
+                  type="text"
+                  value={form.title}
+                  onChange={(e) => setForm({ ...form, title: e.target.value })}
+                />
+              </div>
+
+              {createMode === 'new_article' ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="sm:col-span-2 space-y-1.5 min-w-0">
+                    <Label htmlFor="create-journal-name">Revista Destino</Label>
+                    <Input
+                      id="create-journal-name"
+                      type="text"
+                      placeholder="Ej: Heliyon / Sustainability"
+                      value={form.journalName}
+                      onChange={(e) => setForm({ ...form, journalName: e.target.value })}
+                    />
+                  </div>
+
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor="create-quartile-select">Cuartil Estimado</Label>
+                    <Select
+                      value={form.quartile}
+                      onValueChange={(v) => setForm({ ...form, quartile: v })}
+                    >
+                      <SelectTrigger id="create-quartile-select">
+                        <SelectValue placeholder="Cuartil" />
+                      </SelectTrigger>
+                      <SelectContent className="z-toast">
+                        <SelectItem value="Q1">Q1</SelectItem>
+                        <SelectItem value="Q2">Q2</SelectItem>
+                        <SelectItem value="Q3">Q3</SelectItem>
+                        <SelectItem value="Q4">Q4</SelectItem>
+                        <SelectItem value="S/C">S/C</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor="create-language-select">Idioma</Label>
+                    <Select
+                      value={form.language}
+                      onValueChange={(v) => setForm({ ...form, language: v })}
+                    >
+                      <SelectTrigger id="create-language-select">
+                        <SelectValue placeholder="Idioma" />
+                      </SelectTrigger>
+                      <SelectContent className="z-toast">
+                        <SelectItem value="Inglés">Inglés</SelectItem>
+                        <SelectItem value="Español">Español</SelectItem>
+                        <SelectItem value="Portugués">Portugués</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              ) : null}
+
+              {/* Calificación inmediata opcional */}
+              <div className="rounded-xl border border-border bg-bg/60 p-3.5 space-y-3">
+                <div className="text-xs font-semibold text-fg">
+                  Calificación inmediata opcional (si ya ejecutaste Compilatio)
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor="create-sim-pct">% Similitud obtenido</Label>
+                    <Input
+                      id="create-sim-pct"
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.1"
+                      placeholder="Vacío si queda en cola"
+                      value={form.similarityPct}
+                      onChange={(e) => setForm({ ...form, similarityPct: e.target.value })}
+                    />
+                  </div>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    fullWidth
+                    loading={uploadingKind === 'similitud_pdf'}
+                    leftIcon={<Upload aria-hidden="true" />}
+                    onClick={() => createReportInputRef.current?.click()}
+                  >
+                    {createReportFile
+                      ? createReportFile.fileName
+                      : 'Subir PDF Reporte Compilatio'}
+                  </Button>
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* Adjunto de manuscrito Word/PDF */}
+          <div className="space-y-1.5 min-w-0">
+            <Label>Adjuntar Manuscrito Word / PDF (opcional)</Label>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              loading={uploadingKind === 'manuscrito_similitud'}
+              leftIcon={<Upload aria-hidden="true" />}
+              onClick={() => createManuscriptInputRef.current?.click()}
+            >
+              {createManuscriptFile
+                ? createManuscriptFile.fileName
+                : 'Seleccionar archivo del manuscrito'}
+            </Button>
           </div>
         </div>
-      )}
-    </div>
+      </MetrikResponsiveSheet>
+    </MetrikPageShell>
   );
 }

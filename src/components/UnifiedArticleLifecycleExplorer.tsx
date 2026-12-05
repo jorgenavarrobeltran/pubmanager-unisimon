@@ -1,38 +1,221 @@
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import * as XLSX from 'xlsx';
 import {
-  Search,
-  X,
+  ArrowRight,
+  BookOpen,
+  Building2,
+  ExternalLink,
   FileSearch,
+  FileSpreadsheet,
+  FolderKanban,
+  Globe,
+  GitBranch,
   Languages,
   Receipt,
-  Globe,
-  ExternalLink,
-  FileSpreadsheet,
-  ChevronLeft,
-  ChevronRight,
-  ArrowRight,
-  CheckCircle2,
-  Clock,
 } from 'lucide-react';
 import { OFFICIAL_UNISIMON_FACULTIES } from '@/lib/unisimonFaculties';
 import { useAuth } from '@/contexts/AuthContext';
+import {
+  Badge,
+  Button,
+  Card,
+  Label,
+  MetrikActiveFilterBar,
+  MetrikChipFilterBar,
+  MetrikCrossFilterCard,
+  MetrikKpiStrip,
+  MetrikNativeShareButton,
+  MetrikResponsiveSheet,
+  MetrikSectionCard,
+  MetrikSegmentedBar,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  cn,
+  type MetrikChipFilterItem,
+  type MetrikCrossFilterRow,
+  type MetrikKpiItem,
+  type MetrikSegmentItem,
+} from '@/components/ui/metrik-patterns';
+import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
 
 const cop = (n: number) =>
-  new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(n || 0);
+  new Intl.NumberFormat('es-CO', {
+    style: 'currency',
+    currency: 'COP',
+    maximumFractionDigits: 0,
+  }).format(n || 0);
+
 const usd = (n: number) =>
-  new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(n || 0);
+  new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    maximumFractionDigits: 2,
+  }).format(n || 0);
 
 const PAGE_SIZE = 25;
+const YEARS_LIST = ['2026', '2025', '2024', '2023', '2022', '2021', '2020'] as const;
 
-interface UnifiedArticleLifecycleExplorerProps {
-  dossiers: any[];
+export interface DossierSimilarityStep {
+  active?: boolean;
+  pct?: number | null;
+  aiPct?: number | null;
+  reviewer?: string | null;
+  status?: string | null;
+}
+
+export interface DossierTranslationStep {
+  active?: boolean;
+  unisilCode?: string | null;
+  service?: string | null;
+  wordCount?: number | null;
+  feeUSD?: number | null;
+  confirmedOn?: string | null;
+  deliveredOn?: string | null;
+  turnaroundDays?: number | null;
+  status?: string | null;
+}
+
+export interface DossierApcStep {
+  active?: boolean;
+  apcId?: string | null;
+  publisher?: string | null;
+  purchaseOrder?: string | null;
+  paidDate?: string | null;
+  paidCOP?: number | null;
+  currency?: string | null;
+  originalAmount?: number | null;
+  status?: string | null;
+}
+
+export interface DossierScopusStep {
+  active?: boolean;
+  hasUnisimonAfid?: boolean;
+  eid?: string | null;
+  doi?: string | null;
+  citations?: number | null;
+  sdgGoals?: number[];
+}
+
+export interface ArticleLifecycleDossier {
+  id?: string;
+  articleCode?: string;
+  year?: number | string;
+  originKind?: 'operativo' | 'historico_consolidado' | string;
+  authorName?: string;
+  authorEmail?: string | null;
+  docId?: string | null;
+  faculty?: string;
+  campus?: string;
+  title?: string;
+  journalName?: string;
+  quartile?: string;
+  pipelineStage?: string;
+  operationalArticleId?: string | null;
+  steps?: {
+    similarity?: DossierSimilarityStep;
+    translation?: DossierTranslationStep;
+    apc?: DossierApcStep;
+    scopus?: DossierScopusStep;
+  };
+}
+
+export interface UnifiedArticleLifecycleExplorerProps {
+  dossiers: ArticleLifecycleDossier[];
   initialQuery?: string;
   activeOperationalCount?: number;
   onOpenOperationalDrawer?: (articleId: string) => void;
+}
+
+const JOURNEY_LABELS: Record<string, string> = {
+  ALL: 'Todos los artículos',
+  FULL_3: 'Ruta completa (Similitud + ENAGO + APC)',
+  MULTI: '2 o más servicios cruzados',
+  SIM: 'Revisión de Similitud Compilatio',
+  TRANS: 'Traducción y Edición ENAGO',
+  APC: 'Financiados con Pago APC',
+  SCOPUS_OK: 'Indexados en Elsevier Scopus',
+  APC_PENDING_SCOPUS: 'APC pagado en tránsito a Scopus',
+  OPERATIVO: 'En trámite activo de ventanilla',
+};
+
+function matchesJourney(d: ArticleLifecycleDossier, journey: string): boolean {
+  if (journey === 'ALL') return true;
+  const st = d.steps || {};
+  const svcCount =
+    (st.similarity?.active ? 1 : 0) +
+    (st.translation?.active ? 1 : 0) +
+    (st.apc?.active ? 1 : 0);
+  if (journey === 'FULL_3') return svcCount === 3;
+  if (journey === 'MULTI') return svcCount >= 2;
+  if (journey === 'SIM') return Boolean(st.similarity?.active);
+  if (journey === 'TRANS') return Boolean(st.translation?.active);
+  if (journey === 'APC') return Boolean(st.apc?.active);
+  if (journey === 'SCOPUS_OK') return Boolean(st.scopus?.active);
+  if (journey === 'APC_PENDING_SCOPUS') return Boolean(st.apc?.active && !st.scopus?.active);
+  if (journey === 'OPERATIVO') return d.originKind === 'operativo';
+  return true;
+}
+
+function matchesQuartile(d: ArticleLifecycleDossier, qf: string): boolean {
+  if (qf === 'ALL') return true;
+  if (qf === 'Q1_Q2') return d.quartile === 'Q1' || d.quartile === 'Q2';
+  return d.quartile === qf;
+}
+
+function buildSearchHaystack(d: ArticleLifecycleDossier): string {
+  const st = d.steps || {};
+  return [
+    d.articleCode,
+    d.title,
+    d.authorName,
+    d.docId,
+    d.faculty,
+    d.journalName,
+    st.translation?.unisilCode,
+    st.apc?.purchaseOrder,
+    st.scopus?.doi,
+    st.scopus?.eid,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+}
+
+function searchDossierRow(row: ArticleLifecycleDossier, normalizedQuery: string): boolean {
+  return buildSearchHaystack(row).includes(normalizedQuery);
+}
+
+function buildDossierShareText(d: ArticleLifecycleDossier): string {
+  const st = d.steps || {};
+  const simLine = st.similarity?.active
+    ? `Similitud Compilatio: ${st.similarity.pct != null ? `${st.similarity.pct}%` : 'Evaluado'}`
+    : 'Similitud: Sin registro';
+  const transLine = st.translation?.active
+    ? `Traducción ENAGO: ${st.translation.unisilCode || 'Activo'} (${usd(Number(st.translation.feeUSD || 0))} USD)`
+    : 'Traducción ENAGO: Sin encargo';
+  const apcLine = st.apc?.active
+    ? `Pago APC: ${cop(Number(st.apc.paidCOP || 0))}${st.apc.purchaseOrder ? ` · OC ${st.apc.purchaseOrder}` : ''}`
+    : 'Pago APC: Sin desembolso';
+  const scopusLine = st.scopus?.active
+    ? `Scopus: Indexado (${st.scopus.eid || 'Verificado'}) · ${st.scopus.citations || 0} citaciones${st.scopus.doi ? ` · https://doi.org/${String(st.scopus.doi).replace(/^https?:\/\/doi\.org\//i, '')}` : ''}`
+    : 'Scopus: En proceso editorial';
+
+  return [
+    `Expediente ${d.articleCode || 'S/C'} · Vigencia ${d.year || '—'}`,
+    `Artículo: ${d.title || 'Sin título'}`,
+    `Investigador(a): ${d.authorName || '—'} · ${d.faculty || '—'}`,
+    `Revista: ${d.journalName || 'Por definir'} (${d.quartile || 'S/C'})`,
+    `1. ${simLine}`,
+    `2. ${transLine}`,
+    `3. ${apcLine}`,
+    `4. ${scopusLine}`,
+    'PubManager — Universidad Simón Bolívar',
+  ].join('\n');
 }
 
 export default function UnifiedArticleLifecycleExplorer({
@@ -42,174 +225,297 @@ export default function UnifiedArticleLifecycleExplorer({
   onOpenOperationalDrawer,
 }: UnifiedArticleLifecycleExplorerProps) {
   const { hasAccess, profile } = useAuth();
-  const [search, setSearch] = useState(initialQuery);
+
+  // Prefiltro automático por facultad para coeditores / gestores sin setState en useEffect
+  const roleDefaultFaculty =
+    (profile?.role === 'editor_revista' || profile?.role === 'editor_libros') &&
+    profile?.canonical_faculty
+      ? profile.canonical_faculty
+      : 'ALL';
+
+  const [manualFacultyFilter, setManualFacultyFilter] = useState<string | null>(null);
+  const facultyFilter = manualFacultyFilter ?? roleDefaultFaculty;
+
   const [yearFilter, setYearFilter] = useState('ALL');
-  const [facultyFilter, setFacultyFilter] = useState('ALL');
   const [journeyFilter, setJourneyFilter] = useState('ALL');
   const [quartileFilter, setQuartileFilter] = useState('ALL');
-  const [page, setPage] = useState(1);
-  const [selectedDossier, setSelectedDossier] = useState<any | null>(null);
+  const [exporting, setExporting] = useState(false);
 
-  // Prefiltrar automáticamente a la Facultad asignada para Coeditores / Gestores de Facultad
-  useEffect(() => {
-    if (
-      (profile?.role === 'editor_revista' || profile?.role === 'editor_libros') &&
-      profile?.canonical_faculty
-    ) {
-      setFacultyFilter(profile.canonical_faculty);
-    }
-  }, [profile?.role, profile?.canonical_faculty]);
+  // Manejo reactivo de initialQuery (ej. ?q=UNISIL-...) sin efectos síncronos en cascada
+  const [dismissedInitialQuery, setDismissedInitialQuery] = useState<string | null>(null);
+  const trimmedInitialQuery = initialQuery.trim();
+  const activeInitialQuery =
+    trimmedInitialQuery.length > 0 && dismissedInitialQuery !== trimmedInitialQuery
+      ? trimmedInitialQuery
+      : '';
 
-  useEffect(() => {
-    if (initialQuery && initialQuery.trim()) {
-      setSearch(initialQuery.trim());
-    }
-  }, [initialQuery]);
+  const [manualSelectedDossier, setManualSelectedDossier] =
+    useState<ArticleLifecycleDossier | null>(null);
+  const [closedAutoMatchKey, setClosedAutoMatchKey] = useState<string | null>(null);
 
-  // If initialQuery uniquely matches 1 dossier, auto-open its Clinical History modal!
-  useEffect(() => {
-    if (!initialQuery || !dossiers.length) return;
-    const q = initialQuery.trim().toLowerCase();
+  const autoMatchedDossier = useMemo(() => {
+    const q = trimmedInitialQuery.toLowerCase();
+    if (!q || dossiers.length === 0) return null;
     const matches = dossiers.filter((d) =>
       `${d.articleCode || ''} ${d.title || ''} ${d.steps?.translation?.unisilCode || ''} ${d.steps?.scopus?.doi || ''} ${d.steps?.scopus?.eid || ''}`
         .toLowerCase()
-        .includes(q)
+        .includes(q),
     );
-    if (matches.length === 1) {
-      setSelectedDossier(matches[0]);
+    return matches.length === 1 ? matches[0] : null;
+  }, [trimmedInitialQuery, dossiers]);
+
+  const autoMatchKey = autoMatchedDossier
+    ? `${trimmedInitialQuery}::${autoMatchedDossier.id ?? autoMatchedDossier.articleCode ?? ''}`
+    : null;
+
+  const selectedDossier =
+    manualSelectedDossier ??
+    (autoMatchKey && closedAutoMatchKey !== autoMatchKey ? autoMatchedDossier : null);
+
+  const closeDossierSheet = () => {
+    setManualSelectedDossier(null);
+    if (autoMatchKey) setClosedAutoMatchKey(autoMatchKey);
+  };
+
+  // Cálculo analítico unificado en pasadas eficientes (js-combine-iterations)
+  const analytics = useMemo(() => {
+    const q = activeInitialQuery.toLowerCase();
+    const yearCounts: Record<string, number> = { ALL: 0 };
+    const facultyStatsMap = new Map<
+      string,
+      { count: number; scopusCount: number; q1q2Count: number; apcCOP: number; trUSD: number }
+    >();
+    for (const f of OFFICIAL_UNISIMON_FACULTIES) {
+      facultyStatsMap.set(f, { count: 0, scopusCount: 0, q1q2Count: 0, apcCOP: 0, trUSD: 0 });
     }
-  }, [initialQuery, dossiers]);
 
-  // Base context filtered by Year + Faculty + Quartile + Search (before Journey step filter)
-  const contextDossiers = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return dossiers.filter((d) => {
-      if (yearFilter !== 'ALL' && String(d.year) !== yearFilter) return false;
-      if (facultyFilter !== 'ALL' && d.faculty !== facultyFilter) return false;
-      if (quartileFilter !== 'ALL') {
-        if (quartileFilter === 'Q1_Q2') {
-          if (d.quartile !== 'Q1' && d.quartile !== 'Q2') return false;
-        } else if (d.quartile !== quartileFilter) {
-          return false;
-        }
-      }
-      if (q) {
-        const st = d.steps || {};
-        const hay = [
-          d.articleCode,
-          d.title,
-          d.authorName,
-          d.docId,
-          d.journalName,
-          st.translation?.unisilCode,
-          st.apc?.purchaseOrder,
-          st.scopus?.doi,
-          st.scopus?.eid,
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [dossiers, search, yearFilter, facultyFilter, quartileFilter]);
+    const contextDossiers: ArticleLifecycleDossier[] = [];
+    const filteredDossiers: ArticleLifecycleDossier[] = [];
 
-  // Per-year counts respecting Faculty + Quartile + Journey + Search filters
-  const yearCounts = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const counts: Record<string, number> = { ALL: 0 };
+    let ctxFull3 = 0;
+    let ctxMulti = 0;
+    let ctxSim = 0;
+    let ctxTrans = 0;
+    let ctxApc = 0;
+    let ctxScopus = 0;
+    let ctxApcPending = 0;
+    let ctxOperativo = 0;
+
+    let operativoCount = 0;
+    let simCount = 0;
+    let trCount = 0;
+    let trUSD = 0;
+    let apcCount = 0;
+    let apcCOP = 0;
+    let scopusCount = 0;
+    let q1q2Count = 0;
+    let citations = 0;
+
+    let segScopusHighImpact = 0;
+    let segScopusOther = 0;
+    let segFundedInTransit = 0;
+    let segEditorialReview = 0;
+
     for (const d of dossiers) {
-      if (facultyFilter !== 'ALL' && d.faculty !== facultyFilter) continue;
-      if (quartileFilter !== 'ALL') {
-        if (quartileFilter === 'Q1_Q2') {
-          if (d.quartile !== 'Q1' && d.quartile !== 'Q2') continue;
-        } else if (d.quartile !== quartileFilter) {
-          continue;
+      const okQuery = !q || buildSearchHaystack(d).includes(q);
+      if (!okQuery) continue;
+
+      const okYear = yearFilter === 'ALL' || String(d.year) === yearFilter;
+      const okFaculty = facultyFilter === 'ALL' || d.faculty === facultyFilter;
+      const okQuartile = matchesQuartile(d, quartileFilter);
+      const okJourney = matchesJourney(d, journeyFilter);
+
+      // 1. Conteos por año (respetan Facultad + Cuartil + Ruta + Query)
+      if (okFaculty && okQuartile && okJourney) {
+        yearCounts.ALL = (yearCounts.ALL || 0) + 1;
+        const yk = String(d.year || '');
+        if (yk) yearCounts[yk] = (yearCounts[yk] || 0) + 1;
+      }
+
+      // 2. Estadísticas por Facultad (respetan Año + Cuartil + Ruta + Query para cross-filtering)
+      if (okYear && okQuartile && okJourney) {
+        const facKey = d.faculty || 'Sin Facultad Asignada';
+        const prev = facultyStatsMap.get(facKey) ?? {
+          count: 0,
+          scopusCount: 0,
+          q1q2Count: 0,
+          apcCOP: 0,
+          trUSD: 0,
+        };
+        prev.count += 1;
+        if (d.steps?.scopus?.active) prev.scopusCount += 1;
+        if (d.quartile === 'Q1' || d.quartile === 'Q2') prev.q1q2Count += 1;
+        prev.apcCOP += Number(d.steps?.apc?.paidCOP || 0);
+        prev.trUSD += Number(d.steps?.translation?.feeUSD || 0);
+        facultyStatsMap.set(facKey, prev);
+      }
+
+      // 3. Base contextual (Año + Facultad + Cuartil + Query, antes de filtrar Ruta)
+      if (okYear && okFaculty && okQuartile) {
+        contextDossiers.push(d);
+        const st = d.steps || {};
+        const svcCount =
+          (st.similarity?.active ? 1 : 0) +
+          (st.translation?.active ? 1 : 0) +
+          (st.apc?.active ? 1 : 0);
+        if (svcCount === 3) ctxFull3 += 1;
+        if (svcCount >= 2) ctxMulti += 1;
+        if (st.similarity?.active) ctxSim += 1;
+        if (st.translation?.active) ctxTrans += 1;
+        if (st.apc?.active) ctxApc += 1;
+        if (st.scopus?.active) ctxScopus += 1;
+        if (st.apc?.active && !st.scopus?.active) ctxApcPending += 1;
+        if (d.originKind === 'operativo') ctxOperativo += 1;
+
+        // 4. Expedientes finales filtrados y KPIs en vivo
+        if (okJourney) {
+          filteredDossiers.push(d);
+          if (d.originKind === 'operativo') operativoCount += 1;
+          if (st.similarity?.active) simCount += 1;
+          if (st.translation?.active) {
+            trCount += 1;
+            trUSD += Number(st.translation.feeUSD || 0);
+          }
+          if (st.apc?.active) {
+            apcCount += 1;
+            apcCOP += Number(st.apc.paidCOP || 0);
+          }
+          const isHighImpact = d.quartile === 'Q1' || d.quartile === 'Q2';
+          if (isHighImpact) q1q2Count += 1;
+          if (st.scopus?.active) {
+            scopusCount += 1;
+            citations += Number(st.scopus.citations || 0);
+            if (isHighImpact) segScopusHighImpact += 1;
+            else segScopusOther += 1;
+          } else if (st.apc?.active || st.translation?.active) {
+            segFundedInTransit += 1;
+          } else {
+            segEditorialReview += 1;
+          }
         }
       }
-      const st = d.steps || {};
-      const svcCount =
-        (st.similarity?.active ? 1 : 0) +
-        (st.translation?.active ? 1 : 0) +
-        (st.apc?.active ? 1 : 0);
-      if (journeyFilter === 'MULTI' && svcCount < 2) continue;
-      if (journeyFilter === 'SIM' && !st.similarity?.active) continue;
-      if (journeyFilter === 'TRANS' && !st.translation?.active) continue;
-      if (journeyFilter === 'APC' && !st.apc?.active) continue;
-      if (journeyFilter === 'SCOPUS_OK' && !st.scopus?.active) continue;
-      if (journeyFilter === 'APC_PENDING_SCOPUS' && !(st.apc?.active && !st.scopus?.active)) continue;
-      if (journeyFilter === 'OPERATIVO' && d.originKind !== 'operativo') continue;
-      if (q) {
-        const hay = [
-          d.articleCode,
-          d.title,
-          d.authorName,
-          d.docId,
-          d.journalName,
-          st.translation?.unisilCode,
-          st.apc?.purchaseOrder,
-          st.scopus?.doi,
-          st.scopus?.eid,
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
-        if (!hay.includes(q)) continue;
-      }
-      counts.ALL = (counts.ALL || 0) + 1;
-      const yk = String(d.year || '');
-      if (yk) counts[yk] = (counts[yk] || 0) + 1;
     }
-    return counts;
-  }, [dossiers, search, facultyFilter, quartileFilter, journeyFilter]);
 
-  const filtered = useMemo(() => {
-    if (journeyFilter === 'ALL') return contextDossiers;
-    return contextDossiers.filter((d) => {
-      const st = d.steps || {};
-      const svcCount =
-        (st.similarity?.active ? 1 : 0) +
-        (st.translation?.active ? 1 : 0) +
-        (st.apc?.active ? 1 : 0);
-      if (journeyFilter === 'MULTI' && svcCount < 2) return false;
-      if (journeyFilter === 'SIM' && !st.similarity?.active) return false;
-      if (journeyFilter === 'TRANS' && !st.translation?.active) return false;
-      if (journeyFilter === 'APC' && !st.apc?.active) return false;
-      if (journeyFilter === 'SCOPUS_OK' && !st.scopus?.active) return false;
-      if (journeyFilter === 'APC_PENDING_SCOPUS' && !(st.apc?.active && !st.scopus?.active)) return false;
-      if (journeyFilter === 'OPERATIVO' && d.originKind !== 'operativo') return false;
-      return true;
+    const totalFacultyBase = Array.from(facultyStatsMap.values()).reduce(
+      (acc, v) => acc + v.count,
+      0,
+    );
+    const facultyRows: MetrikCrossFilterRow[] = OFFICIAL_UNISIMON_FACULTIES.map((fac) => {
+      const s = facultyStatsMap.get(fac) ?? {
+        count: 0,
+        scopusCount: 0,
+        q1q2Count: 0,
+        apcCOP: 0,
+        trUSD: 0,
+      };
+      const pct = totalFacultyBase > 0 ? (s.count / totalFacultyBase) * 100 : 0;
+      const scopusPct = totalFacultyBase > 0 ? (s.scopusCount / totalFacultyBase) * 100 : 0;
+      return {
+        id: fac,
+        label: fac,
+        primaryMetric: `${s.count.toLocaleString('es-CO')} art.`,
+        secondaryLeft: `${s.scopusCount} Scopus · ${s.q1q2Count} Q1/Q2`,
+        secondaryRight:
+          s.apcCOP > 0
+            ? cop(s.apcCOP)
+            : s.trUSD > 0
+              ? `${usd(s.trUSD)} USD`
+              : `${pct.toFixed(0)}%`,
+        sharePct: scopusPct,
+        tone: 'primary',
+        secondarySharePct: Math.max(0, pct - scopusPct),
+        secondaryTone: 'info',
+      };
     });
-  }, [contextDossiers, journeyFilter]);
 
-  // Dynamic KPIs computed directly from `filtered` so every filter (Year, Faculty, Quartile, Journey, Search) updates all 5 cards
-  const liveKpis = useMemo(() => {
-    const total = filtered.length;
-    const operativoCount = filtered.filter((d) => d.originKind === 'operativo').length;
-    const simCount = filtered.filter((d) => d.steps?.similarity?.active).length;
-    const trCount = filtered.filter((d) => d.steps?.translation?.active).length;
-    const trUSD = filtered.reduce((s, d) => s + Number(d.steps?.translation?.feeUSD || 0), 0);
-    const apcCount = filtered.filter((d) => d.steps?.apc?.active).length;
-    const apcCOP = filtered.reduce((s, d) => s + Number(d.steps?.apc?.paidCOP || 0), 0);
-    const scopusCount = filtered.filter((d) => d.steps?.scopus?.active).length;
-    const q1q2Count = filtered.filter((d) => d.quartile === 'Q1' || d.quartile === 'Q2').length;
-    const citations = filtered.reduce((s, d) => s + Number(d.steps?.scopus?.citations || 0), 0);
+    const ctxTotal = Math.max(1, contextDossiers.length);
+    const journeyRows: MetrikCrossFilterRow[] = [
+      {
+        id: 'MULTI',
+        label: '2 o más servicios cruzados',
+        primaryMetric: `${ctxMulti.toLocaleString('es-CO')} art.`,
+        secondaryLeft: `${ctxFull3} con ruta triple completa (1+2+3)`,
+        secondaryRight: `${((ctxMulti / ctxTotal) * 100).toFixed(1)}%`,
+        sharePct: (ctxMulti / ctxTotal) * 100,
+        tone: 'primary',
+      },
+      {
+        id: 'SIM',
+        label: 'Paso 1 · Similitud Compilatio',
+        primaryMetric: `${ctxSim.toLocaleString('es-CO')} art.`,
+        secondaryLeft: 'Evaluación antiplagio e IA generativa',
+        secondaryRight: `${((ctxSim / ctxTotal) * 100).toFixed(1)}%`,
+        sharePct: (ctxSim / ctxTotal) * 100,
+        tone: 'info',
+      },
+      {
+        id: 'TRANS',
+        label: 'Paso 2 · Traducción ENAGO',
+        primaryMetric: `${ctxTrans.toLocaleString('es-CO')} art.`,
+        secondaryLeft: 'Edición académica internacional',
+        secondaryRight: `${((ctxTrans / ctxTotal) * 100).toFixed(1)}%`,
+        sharePct: (ctxTrans / ctxTotal) * 100,
+        tone: 'info',
+      },
+      {
+        id: 'APC',
+        label: 'Paso 3 · Financiación APC',
+        primaryMetric: `${ctxApc.toLocaleString('es-CO')} art.`,
+        secondaryLeft: `${ctxApcPending} en tránsito a indexación Scopus`,
+        secondaryRight: `${((ctxApc / ctxTotal) * 100).toFixed(1)}%`,
+        sharePct: (ctxApc / ctxTotal) * 100,
+        tone: 'success',
+      },
+      {
+        id: 'SCOPUS_OK',
+        label: 'Paso 4 · Indexados en Scopus',
+        primaryMetric: `${ctxScopus.toLocaleString('es-CO')} art.`,
+        secondaryLeft: 'Publicación científica verificada',
+        secondaryRight: `${((ctxScopus / ctxTotal) * 100).toFixed(1)}%`,
+        sharePct: (ctxScopus / ctxTotal) * 100,
+        tone: 'primary',
+      },
+    ];
 
-    // Context counts for the Ruta Editorial dropdown options
-    const ctxMulti = contextDossiers.filter((d) => {
-      const st = d.steps || {};
-      return (st.similarity?.active ? 1 : 0) + (st.translation?.active ? 1 : 0) + (st.apc?.active ? 1 : 0) >= 2;
-    }).length;
-    const ctxSim = contextDossiers.filter((d) => d.steps?.similarity?.active).length;
-    const ctxTrans = contextDossiers.filter((d) => d.steps?.translation?.active).length;
-    const ctxApc = contextDossiers.filter((d) => d.steps?.apc?.active).length;
-    const ctxScopus = contextDossiers.filter((d) => d.steps?.scopus?.active).length;
-    const ctxApcPending = contextDossiers.filter((d) => d.steps?.apc?.active && !d.steps?.scopus?.active).length;
-    const ctxOperativo = contextDossiers.filter((d) => d.originKind === 'operativo').length;
+    const portfolioSegments: MetrikSegmentItem[] = [
+      {
+        id: 'scopus-q1q2',
+        label: 'Scopus Alto Impacto (Q1/Q2)',
+        value: segScopusHighImpact,
+        tone: 'success',
+        detail: `${segScopusHighImpact.toLocaleString('es-CO')} art.`,
+      },
+      {
+        id: 'scopus-other',
+        label: 'Scopus Q3/Q4/S.C.',
+        value: segScopusOther,
+        tone: 'primary',
+        detail: `${segScopusOther.toLocaleString('es-CO')} art.`,
+      },
+      {
+        id: 'in-transit',
+        label: 'Con Apoyo ENAGO/APC en Tránsito',
+        value: segFundedInTransit,
+        tone: 'warning',
+        detail: `${segFundedInTransit.toLocaleString('es-CO')} art.`,
+      },
+      {
+        id: 'editorial-prep',
+        label: 'Revisión / Preparación Editorial',
+        value: segEditorialReview,
+        tone: 'info',
+        detail: `${segEditorialReview.toLocaleString('es-CO')} art.`,
+      },
+    ];
 
     return {
-      total,
+      yearCounts,
+      contextDossiers,
+      filteredDossiers,
+      facultyRows,
+      journeyRows,
+      portfolioSegments,
+      total: filteredDossiers.length,
       operativoCount,
       simCount,
       trCount,
@@ -219,6 +525,7 @@ export default function UnifiedArticleLifecycleExplorer({
       scopusCount,
       q1q2Count,
       citations,
+      ctxFull3,
       ctxMulti,
       ctxSim,
       ctxTrans,
@@ -227,635 +534,871 @@ export default function UnifiedArticleLifecycleExplorer({
       ctxApcPending,
       ctxOperativo,
     };
-  }, [filtered, contextDossiers]);
+  }, [
+    dossiers,
+    activeInitialQuery,
+    yearFilter,
+    facultyFilter,
+    quartileFilter,
+    journeyFilter,
+  ]);
+
+  const { filteredDossiers, contextDossiers, yearCounts } = analytics;
 
   const hasFilters =
     yearFilter !== 'ALL' ||
     facultyFilter !== 'ALL' ||
     journeyFilter !== 'ALL' ||
     quartileFilter !== 'ALL' ||
-    search.trim() !== '';
+    activeInitialQuery !== '';
 
-  const clearAllFilters = () => {
+  const resetFilters = () => {
     setYearFilter('ALL');
-    setFacultyFilter('ALL');
+    setManualFacultyFilter('ALL');
     setJourneyFilter('ALL');
     setQuartileFilter('ALL');
-    setSearch('');
+    if (trimmedInitialQuery.length > 0) {
+      setDismissedInitialQuery(trimmedInitialQuery);
+    }
   };
 
-  useEffect(() => {
-    setPage(1);
-  }, [search, yearFilter, facultyFilter, journeyFilter, quartileFilter]);
+  const kpiItems = useMemo<MetrikKpiItem[]>(
+    () => [
+      {
+        id: 'ALL',
+        label: hasFilters ? 'Expedientes Filtrados' : 'Expedientes Históricos',
+        value: analytics.total.toLocaleString('es-CO'),
+        hint: hasFilters
+          ? `de ${dossiers.length.toLocaleString('es-CO')} históricos${yearFilter !== 'ALL' ? ` · Vigencia ${yearFilter}` : ''}`
+          : `${(activeOperationalCount || analytics.operativoCount).toLocaleString('es-CO')} en ventanilla activa`,
+        icon: <FolderKanban aria-hidden="true" />,
+        active: journeyFilter === 'ALL' && hasFilters,
+        onClick: () => setJourneyFilter('ALL'),
+      },
+      {
+        id: 'SIM',
+        label: 'Paso 1 · Similitud',
+        value: analytics.simCount.toLocaleString('es-CO'),
+        hint: 'Manuscritos evaluados en Compilatio',
+        icon: <FileSearch aria-hidden="true" />,
+        active: journeyFilter === 'SIM',
+        onClick: () => setJourneyFilter((prev) => (prev === 'SIM' ? 'ALL' : 'SIM')),
+      },
+      {
+        id: 'TRANS',
+        label: 'Paso 2 · Traducción ENAGO',
+        value: analytics.trCount.toLocaleString('es-CO'),
+        hint: `${usd(analytics.trUSD)} USD invertidos en edición`,
+        icon: <Languages aria-hidden="true" />,
+        active: journeyFilter === 'TRANS',
+        onClick: () => setJourneyFilter((prev) => (prev === 'TRANS' ? 'ALL' : 'TRANS')),
+      },
+      {
+        id: 'APC',
+        label: 'Paso 3 · Pagos APC',
+        value: analytics.apcCount.toLocaleString('es-CO'),
+        hint: `${cop(analytics.apcCOP)} desembolsados`,
+        icon: <Receipt aria-hidden="true" />,
+        active: journeyFilter === 'APC',
+        onClick: () => setJourneyFilter((prev) => (prev === 'APC' ? 'ALL' : 'APC')),
+      },
+      {
+        id: 'SCOPUS_OK',
+        label: 'Paso 4 · En Scopus',
+        value: analytics.scopusCount.toLocaleString('es-CO'),
+        hint:
+          analytics.scopusCount > 0
+            ? `${analytics.q1q2Count.toLocaleString('es-CO')} Q1/Q2 · ${analytics.citations.toLocaleString('es-CO')} citaciones`
+            : 'Artículos trazados ya indexados',
+        icon: <Globe aria-hidden="true" />,
+        active: journeyFilter === 'SCOPUS_OK',
+        onClick: () =>
+          setJourneyFilter((prev) => (prev === 'SCOPUS_OK' ? 'ALL' : 'SCOPUS_OK')),
+      },
+    ],
+    [analytics, activeOperationalCount, dossiers.length, hasFilters, journeyFilter, yearFilter],
+  );
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const slice = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const yearChipItems = useMemo<MetrikChipFilterItem[]>(
+    () => [
+      {
+        value: 'ALL',
+        label: 'Histórico 2020–2026',
+        count: yearCounts.ALL ?? dossiers.length,
+      },
+      ...YEARS_LIST.map((y) => ({
+        value: y,
+        label: y,
+        count: yearCounts[y] ?? 0,
+      })),
+    ],
+    [yearCounts, dossiers.length],
+  );
 
-  const handleExportExcel = () => {
-    const wb = XLSX.utils.book_new();
-    const rows = filtered.map((d, idx) => ({
-      N: idx + 1,
-      Codigo_Expediente: d.articleCode,
-      Anio: d.year,
-      Origen: d.originKind === 'operativo' ? 'Trámite Ventanilla' : 'Histórico Consolidado',
-      Investigador: d.authorName,
-      Cedula: d.docId || '',
-      Facultad_Oficial: d.faculty,
-      Sede: d.campus,
-      Titulo_Articulo: d.title,
-      Revista: d.journalName,
-      Cuartil: d.quartile,
-      Paso_1_Similitud: d.steps?.similarity?.active
-        ? d.steps.similarity.pct != null
-          ? `${d.steps.similarity.pct}%`
-          : 'Evaluado'
-        : '—',
-      Paso_2_Traduccion_ENAGO: d.steps?.translation?.active
-        ? d.steps.translation.unisilCode || 'Sí'
-        : '—',
-      Inversion_ENAGO_USD: Number(d.steps?.translation?.feeUSD || 0),
-      Paso_3_Pago_APC: d.steps?.apc?.active ? d.steps.apc.status || 'PAGADA' : '—',
-      Inversion_APC_COP: Number(d.steps?.apc?.paidCOP || 0),
-      Paso_4_Indexado_Scopus: d.steps?.scopus?.active ? 'SÍ' : 'NO',
-      EID_Scopus: d.steps?.scopus?.eid || '',
-      DOI: d.steps?.scopus?.doi || '',
-      Citaciones_Scopus: Number(d.steps?.scopus?.citations || 0),
-    }));
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Historico 360 Articulos');
-    XLSX.writeFile(wb, `Historico_360_Expedientes_Articulos_${filtered.length}.xlsx`);
+  const lifecycleColumns = useMemo<ColumnDef<ArticleLifecycleDossier>[]>(
+    () => [
+      {
+        id: 'codigo_anio',
+        header: 'Código / Año',
+        accessorFn: (row) => `${row.year || 0}-${row.articleCode || ''}`,
+        cell: ({ row }) => {
+          const d = row.original;
+          return (
+            <div className="space-y-1 sm:whitespace-nowrap">
+              <div className="font-mono text-xs font-semibold text-fg">
+                {d.articleCode || 'S/C'}
+              </div>
+              <div className="text-xs text-fg-muted tabular-nums">Vigencia {d.year}</div>
+              {d.originKind === 'operativo' ? (
+                <Badge tone="primary" size="sm">
+                  En Ventanilla
+                </Badge>
+              ) : null}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'articulo_revista',
+        header: 'Artículo y Revista',
+        accessorFn: (row) => row.title || '',
+        cell: ({ row }) => {
+          const d = row.original;
+          return (
+            <div className="min-w-0 max-w-md space-y-1 text-left">
+              <button
+                type="button"
+                onClick={() => setManualSelectedDossier(d)}
+                className="text-left font-medium text-xs sm:text-sm text-fg hover:text-primary transition-colors duration-fast line-clamp-2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {d.title || 'Manuscrito sin título'}
+              </button>
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-info font-medium">
+                <BookOpen className="size-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate max-w-[240px]">{d.journalName || 'Por definir'}</span>
+                {d.quartile && d.quartile !== 'S/C' ? (
+                  <Badge
+                    tone={
+                      d.quartile === 'Q1'
+                        ? 'success'
+                        : d.quartile === 'Q2'
+                          ? 'info'
+                          : 'neutral'
+                    }
+                    size="sm"
+                  >
+                    {d.quartile}
+                  </Badge>
+                ) : null}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'investigador_facultad',
+        header: 'Investigador y Facultad',
+        accessorFn: (row) => row.authorName || '',
+        cell: ({ row }) => {
+          const d = row.original;
+          return (
+            <div className="min-w-0 max-w-[220px] space-y-0.5 text-left">
+              <div className="text-xs sm:text-sm font-medium text-fg break-words">
+                {d.authorName || 'Investigador Unisimón'}
+              </div>
+              <div className="text-xs text-fg-muted break-words">{d.faculty || '—'}</div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'ruta_servicios',
+        header: 'Línea de Tiempo (1 → 4)',
+        accessorFn: (row) => {
+          const st = row.steps || {};
+          return (
+            (st.similarity?.active ? 1 : 0) +
+            (st.translation?.active ? 1 : 0) +
+            (st.apc?.active ? 1 : 0) +
+            (st.scopus?.active ? 1 : 0)
+          );
+        },
+        cell: ({ row }) => {
+          const st = row.original.steps || {};
+          return (
+            <div
+              data-stack-full="true"
+              className="flex flex-wrap items-center gap-1 min-w-0"
+            >
+              <Badge tone={st.similarity?.active ? 'info' : 'neutral'} size="sm">
+                1. Similitud
+                {st.similarity?.pct != null ? ` (${st.similarity.pct}%)` : ''}
+              </Badge>
+              <ArrowRight
+                className="size-3 text-fg-subtle shrink-0 hidden sm:inline"
+                aria-hidden="true"
+              />
+              <Badge tone={st.translation?.active ? 'primary' : 'neutral'} size="sm">
+                2. {st.translation?.unisilCode || 'ENAGO'}
+              </Badge>
+              <ArrowRight
+                className="size-3 text-fg-subtle shrink-0 hidden sm:inline"
+                aria-hidden="true"
+              />
+              <Badge tone={st.apc?.active ? 'success' : 'neutral'} size="sm">
+                3. APC
+              </Badge>
+              <ArrowRight
+                className="size-3 text-fg-subtle shrink-0 hidden sm:inline"
+                aria-hidden="true"
+              />
+              <Badge tone={st.scopus?.active ? 'success' : 'neutral'} size="sm">
+                4.{' '}
+                {st.scopus?.active
+                  ? `Scopus (${st.scopus.citations || 0} cit.)`
+                  : 'Scopus'}
+              </Badge>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'inversion_total',
+        header: 'Inversión Total',
+        accessorFn: (row) =>
+          Number(row.steps?.apc?.paidCOP || 0) +
+          Number(row.steps?.translation?.feeUSD || 0) * 4000,
+        cell: ({ row }) => {
+          const st = row.original.steps || {};
+          const feeUSD = Number(st.translation?.feeUSD || 0);
+          const paidCOP = Number(st.apc?.paidCOP || 0);
+          return (
+            <div className="text-right tabular-nums sm:whitespace-nowrap space-y-0.5">
+              {feeUSD > 0 ? (
+                <div className="font-mono text-xs font-semibold text-info">
+                  {usd(feeUSD)} USD
+                </div>
+              ) : null}
+              {paidCOP > 0 ? (
+                <div className="font-mono text-xs font-semibold text-primary">
+                  {cop(paidCOP)}
+                </div>
+              ) : null}
+              {feeUSD <= 0 && paidCOP <= 0 ? (
+                <span className="font-mono text-xs text-fg-subtle">$0</span>
+              ) : null}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'ficha',
+        header: 'Ficha',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div className="flex justify-end sm:justify-center">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setManualSelectedDossier(row.original)}
+            >
+              Historia 360°
+            </Button>
+          </div>
+        ),
+      },
+    ],
+    [],
+  );
+
+  const handleExportExcel = async () => {
+    if (exporting || filteredDossiers.length === 0) return;
+    setExporting(true);
+    try {
+      const XLSX = await import('xlsx');
+      const wb = XLSX.utils.book_new();
+      const rows = filteredDossiers.map((d, idx) => ({
+        N: idx + 1,
+        Codigo_Expediente: d.articleCode,
+        Anio: d.year,
+        Origen:
+          d.originKind === 'operativo' ? 'Trámite Ventanilla' : 'Histórico Consolidado',
+        Investigador: d.authorName,
+        Cedula: d.docId || '',
+        Facultad_Oficial: d.faculty,
+        Sede: d.campus,
+        Titulo_Articulo: d.title,
+        Revista: d.journalName,
+        Cuartil: d.quartile,
+        Paso_1_Similitud: d.steps?.similarity?.active
+          ? d.steps.similarity.pct != null
+            ? `${d.steps.similarity.pct}%`
+            : 'Evaluado'
+          : '—',
+        Paso_2_Traduccion_ENAGO: d.steps?.translation?.active
+          ? d.steps.translation.unisilCode || 'Sí'
+          : '—',
+        Inversion_ENAGO_USD: Number(d.steps?.translation?.feeUSD || 0),
+        Paso_3_Pago_APC: d.steps?.apc?.active ? d.steps.apc.status || 'PAGADA' : '—',
+        Inversion_APC_COP: Number(d.steps?.apc?.paidCOP || 0),
+        Paso_4_Indexado_Scopus: d.steps?.scopus?.active ? 'SÍ' : 'NO',
+        EID_Scopus: d.steps?.scopus?.eid || '',
+        DOI: d.steps?.scopus?.doi || '',
+        Citaciones_Scopus: Number(d.steps?.scopus?.citations || 0),
+      }));
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(rows),
+        'Historico 360 Articulos',
+      );
+      XLSX.writeFile(
+        wb,
+        `Historico_360_Expedientes_Articulos_${filteredDossiers.length}.xlsx`,
+      );
+    } finally {
+      setExporting(false);
+    }
   };
+
+  const resetKey = `${yearFilter}|${facultyFilter}|${journeyFilter}|${quartileFilter}|${activeInitialQuery}`;
+
+  const activeFilterParts: string[] = [];
+  if (yearFilter !== 'ALL') activeFilterParts.push(`Vigencia ${yearFilter}`);
+  if (facultyFilter !== 'ALL') activeFilterParts.push(facultyFilter);
+  if (quartileFilter !== 'ALL') {
+    activeFilterParts.push(quartileFilter === 'Q1_Q2' ? 'Cuartil Q1 + Q2' : `Cuartil ${quartileFilter}`);
+  }
+  if (journeyFilter !== 'ALL') {
+    activeFilterParts.push(JOURNEY_LABELS[journeyFilter] || journeyFilter);
+  }
+  if (activeInitialQuery) {
+    activeFilterParts.push(`Consulta "${activeInitialQuery}"`);
+  }
 
   return (
-    <div>
-      {/* ─── FRANJA EJECUTIVA DE 5 KPIs REACTIVOS A TODOS LOS FILTROS (AÑO · FACULTAD · CUARTIL · RUTA · BÚSQUEDA) ─── */}
-      <div
-        style={{
-          background: 'white',
-          borderRadius: '18px',
-          border: '1px solid var(--gray-200)',
-          padding: '20px 24px',
-          marginBottom: '18px',
-          boxShadow: '0 4px 20px rgba(0,0,0,0.035)',
-        }}
-      >
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
-            gap: '14px',
-          }}
-        >
-          {[
-            {
-              key: 'ALL',
-              label: hasFilters ? 'Expedientes Filtrados' : 'Expedientes Históricos',
-              value: liveKpis.total.toLocaleString('es-CO'),
-              sub: hasFilters
-                ? `de ${dossiers.length.toLocaleString('es-CO')} históricos${yearFilter !== 'ALL' ? ` · Año ${yearFilter}` : ''}`
-                : `${activeOperationalCount || liveKpis.operativoCount} en trámite de ventanilla activa`,
-              color: '#0F172A',
-              bg: '#F8FAFC',
-            },
-            {
-              key: 'SIM',
-              label: 'Paso 1 · Similitud',
-              value: liveKpis.simCount.toLocaleString('es-CO'),
-              sub: 'Manuscritos evaluados en Compilatio',
-              color: '#0891B2',
-              bg: '#ECFEFF',
-            },
-            {
-              key: 'TRANS',
-              label: 'Paso 2 · Traducción ENAGO',
-              value: liveKpis.trCount.toLocaleString('es-CO'),
-              sub: `${usd(liveKpis.trUSD)} USD invertidos en edición`,
-              color: '#4F46E5',
-              bg: '#EEF2FF',
-            },
-            {
-              key: 'APC',
-              label: 'Paso 3 · Pagos APC',
-              value: liveKpis.apcCount.toLocaleString('es-CO'),
-              sub: `${cop(liveKpis.apcCOP)} desembolsados`,
-              color: '#09843B',
-              bg: '#F0FDF4',
-            },
-            {
-              key: 'SCOPUS_OK',
-              label: 'Paso 4 · En Scopus',
-              value: liveKpis.scopusCount.toLocaleString('es-CO'),
-              sub:
-                liveKpis.scopusCount > 0
-                  ? `${liveKpis.q1q2Count} Q1/Q2 · ${liveKpis.citations.toLocaleString('es-CO')} citaciones`
-                  : 'Artículos trazados ya indexados',
-              color: '#0D9488',
-              bg: '#F0FDFA',
-            },
-          ].map((k) => {
-            const isStepSelected = k.key !== 'ALL' && journeyFilter === k.key;
-            return (
-              <div
-                key={k.key}
-                onClick={() => {
-                  if (k.key === 'ALL') {
-                    setJourneyFilter('ALL');
-                  } else {
-                    setJourneyFilter((prev) => (prev === k.key ? 'ALL' : k.key));
-                  }
-                }}
-                title={
-                  k.key === 'ALL'
-                    ? 'Ver todos los expedientes del filtro actual'
-                    : `Clic para filtrar por ${k.label}`
-                }
-                style={{
-                  background: k.bg,
-                  borderRadius: '12px',
-                  borderLeft: `4px solid ${k.color}`,
-                  outline: isStepSelected ? `2px solid ${k.color}` : 'none',
-                  padding: '15px 16px',
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                  {k.label}
-                </div>
-                <div style={{ fontSize: '23px', fontWeight: 900, color: '#0F172A', margin: '4px 0', lineHeight: 1.1 }}>
-                  {k.value}
-                </div>
-                <div style={{ fontSize: '11.5px', color: '#475569', fontWeight: 600 }}>{k.sub}</div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+    <div className="metrik-scope w-full max-w-full min-w-0 space-y-4 sm:space-y-5">
+      {/* 1. Tira Ejecutiva de 5 KPIs Interactivos */}
+      <MetrikKpiStrip items={kpiItems} columns={5} />
 
-      {/* QUICK YEAR PILLS */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '10px', marginBottom: '16px' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '7px', alignItems: 'center' }}>
-          {[
-            { key: 'ALL', label: `Histórico 2020–2026 (${yearCounts.ALL ?? dossiers.length})` },
-            { key: '2026', label: `2026 (${yearCounts['2026'] ?? 0})` },
-            { key: '2025', label: `2025 (${yearCounts['2025'] ?? 0})` },
-            { key: '2024', label: `2024 (${yearCounts['2024'] ?? 0})` },
-            { key: '2023', label: `2023 (${yearCounts['2023'] ?? 0})` },
-            { key: '2022', label: `2022 (${yearCounts['2022'] ?? 0})` },
-            { key: '2021', label: `2021 (${yearCounts['2021'] ?? 0})` },
-            { key: '2020', label: `2020 (${yearCounts['2020'] ?? 0})` },
-          ].map((yp) => {
-            const active = yearFilter === yp.key;
-            return (
-              <button
-                key={yp.key}
-                type="button"
-                onClick={() => setYearFilter(yp.key)}
-                style={{
-                  padding: '6px 13px',
-                  borderRadius: '999px',
-                  border: active ? '1.5px solid #09843B' : '1px solid #CBD5E1',
-                  background: active ? '#ECFDF5' : 'white',
-                  color: active ? '#065F46' : '#475569',
-                  fontSize: '12px',
-                  fontWeight: active ? 800 : 600,
-                  cursor: 'pointer',
-                }}
-              >
-                {yp.label}
-              </button>
-            );
-          })}
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          {hasFilters && (
-            <button
-              type="button"
-              onClick={clearAllFilters}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                padding: '7px 12px',
-                borderRadius: '10px',
-                border: '1px solid #FECACA',
-                background: '#FEF2F2',
-                color: '#B91C1C',
-                fontSize: '12px',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              <X size={13} /> Limpiar filtros
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={handleExportExcel}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '8px 14px',
-              borderRadius: '10px',
-              border: '1px solid #CBD5E1',
-              background: 'white',
-              color: '#0F172A',
-              fontSize: '12.5px',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            <FileSpreadsheet size={15} color="#059669" /> Exportar Histórico ({filtered.length}) a Excel
-          </button>
-        </div>
-      </div>
-
-      {/* FILTER BAR */}
-      <div className="card" style={{ padding: '16px 20px', marginBottom: '16px' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '12px', marginBottom: '12px', alignItems: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '9px 14px', borderRadius: '11px', border: '1.5px solid #CBD5E1', background: '#F8FAFC' }}>
-            <Search size={16} color="#64748B" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar historia de artículo por título, autor, código UNISIL, ART, orden de compra, DOI o EID..."
-              style={{ border: 'none', outline: 'none', background: 'transparent', width: '100%', fontSize: '13.5px', fontWeight: 600, color: '#0F172A' }}
-            />
-            {search && (
-              <button type="button" onClick={() => setSearch('')} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#64748B' }}>
-                <X size={15} />
-              </button>
-            )}
-          </div>
-          <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#475569', whiteSpace: 'nowrap' }}>
-            <strong>{filtered.length}</strong> expedientes
+      {/* 2. Filtro Rápido por Vigencias + Composición Proporcional */}
+      <Card className="w-full max-w-full min-w-0 rounded-xl bg-surface p-3.5 sm:p-4 space-y-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <span className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+            VIGENCIAS CONSOLIDADAS Y MADUREZ DE PORTAFOLIO
+          </span>
+          <span className="text-xs text-fg-muted tabular-nums">
+            <strong className="text-fg">{filteredDossiers.length.toLocaleString('es-CO')}</strong>{' '}
+            expedientes en el corte actual
           </span>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: '10px' }}>
-          <select value={journeyFilter} onChange={(e) => setJourneyFilter(e.target.value)} style={{ padding: '8px 11px', borderRadius: '9px', border: '1px solid #CBD5E1', fontSize: '12.5px', fontWeight: 600, background: 'white' }}>
-            <option value="ALL">Ruta Editorial: Todos los artículos ({contextDossiers.length})</option>
-            <option value="MULTI">🔗 Con 2 o más servicios cruzados ({liveKpis.ctxMulti})</option>
-            <option value="SIM">🔍 Pasaron por Similitud Compilatio ({liveKpis.ctxSim})</option>
-            <option value="TRANS">🌐 Pasaron por Traducción ENAGO ({liveKpis.ctxTrans})</option>
-            <option value="APC">💳 Financiados con Pago APC ({liveKpis.ctxApc})</option>
-            <option value="SCOPUS_OK">🟢 Ya Indexados en Scopus ({liveKpis.ctxScopus})</option>
-            <option value="APC_PENDING_SCOPUS">⏳ APC Pagado en tránsito a Scopus ({liveKpis.ctxApcPending})</option>
-            <option value="OPERATIVO">⚡ En Trámite Activo de Ventanilla ({liveKpis.ctxOperativo})</option>
-          </select>
+        <MetrikChipFilterBar
+          items={yearChipItems}
+          value={yearFilter}
+          onChange={setYearFilter}
+          ariaLabel="Filtrar expedientes por año de vigencia"
+        />
 
-          <select value={facultyFilter} onChange={(e) => setFacultyFilter(e.target.value)} style={{ padding: '8px 11px', borderRadius: '9px', border: '1px solid #CBD5E1', fontSize: '12.5px', fontWeight: 600, background: 'white' }}>
-            <option value="ALL">Facultad: Todas las 6 unidades</option>
-            {OFFICIAL_UNISIMON_FACULTIES.map((f) => (
-              <option key={f} value={f}>{f}</option>
-            ))}
-          </select>
+        <MetrikSegmentedBar
+          segments={analytics.portfolioSegments}
+          ariaLabel="Composición del portafolio de artículos por madurez editorial"
+        />
+      </Card>
 
-          <select value={quartileFilter} onChange={(e) => setQuartileFilter(e.target.value)} style={{ padding: '8px 11px', borderRadius: '9px', border: '1px solid #CBD5E1', fontSize: '12.5px', fontWeight: 600, background: 'white' }}>
-            <option value="ALL">Cuartil: Todos</option>
-            <option value="Q1_Q2">Alto Impacto (Q1 + Q2)</option>
-            <option value="Q1">Solo Q1</option>
-            <option value="Q2">Solo Q2</option>
-            <option value="Q3">Solo Q3</option>
-            <option value="Q4">Solo Q4</option>
-          </select>
-        </div>
+      {/* 3. Tarjetas Analíticas de Cross-Filtering (Facultad Oficial y Ruta Editorial) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 min-w-0">
+        <MetrikCrossFilterCard
+          eyebrow="FILTRO CRUZADO POR UNIDAD ACADÉMICA"
+          title="Concentración por Facultad Oficial"
+          icon={<Building2 aria-hidden="true" />}
+          rows={analytics.facultyRows}
+          selectedId={facultyFilter !== 'ALL' ? facultyFilter : null}
+          onSelect={(id) =>
+            setManualFacultyFilter(facultyFilter === id ? 'ALL' : id)
+          }
+        />
+
+        <MetrikCrossFilterCard
+          eyebrow="FILTRO CRUZADO POR ETAPA"
+          title="Flujo por Ruta de Servicios Editoriales"
+          icon={<GitBranch aria-hidden="true" />}
+          rows={analytics.journeyRows}
+          selectedId={journeyFilter !== 'ALL' ? journeyFilter : null}
+          onSelect={(id) =>
+            setJourneyFilter((prev) => (prev === id ? 'ALL' : id))
+          }
+        />
       </div>
 
-      {/* UNIFIED 360 LIFECYCLE TABLE */}
-      <div className="card" style={{ overflow: 'hidden' }}>
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
-            <thead>
-              <tr style={{ background: '#F8FAFC', borderBottom: '2px solid #E2E8F0', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.4px', color: '#64748B' }}>
-                <th style={{ padding: '13px 16px' }}>Código / Año</th>
-                <th style={{ padding: '13px 16px' }}>Artículo & Revista</th>
-                <th style={{ padding: '13px 16px' }}>Investigador & Facultad</th>
-                <th style={{ padding: '13px 16px' }}>Línea de Tiempo de Servicios (1 → 4)</th>
-                <th style={{ padding: '13px 16px', textAlign: 'right' }}>Inversión Total</th>
-                <th style={{ padding: '13px 16px', textAlign: 'center' }}>Ficha</th>
-              </tr>
-            </thead>
-            <tbody>
-              {slice.map((d) => {
-                const st = d.steps || {};
-                return (
-                  <tr
-                    key={d.id}
-                    onClick={() => setSelectedDossier(d)}
-                    style={{ borderBottom: '1px solid #F1F5F9', cursor: 'pointer', transition: 'background 0.12s' }}
-                    onMouseEnter={(e) => (e.currentTarget.style.background = '#F8FAFC')}
-                    onMouseLeave={(e) => (e.currentTarget.style.background = 'white')}
-                  >
-                    <td style={{ padding: '14px 16px', whiteSpace: 'nowrap', verticalAlign: 'top' }}>
-                      <div style={{ fontWeight: 800, color: '#0F172A', fontSize: '12.5px' }}>{d.articleCode}</div>
-                      <div style={{ fontSize: '11.5px', color: '#64748B', fontWeight: 700, marginTop: '2px' }}>Año {d.year}</div>
-                      {d.originKind === 'operativo' && (
-                        <span style={{ display: 'inline-block', marginTop: '3px', padding: '1px 6px', borderRadius: '5px', background: '#ECFDF5', color: '#065F46', fontSize: '10px', fontWeight: 800 }}>
-                          En Ventanilla
-                        </span>
-                      )}
-                    </td>
-
-                    <td style={{ padding: '14px 16px', maxWidth: '340px', verticalAlign: 'top' }}>
-                      <div style={{ fontWeight: 700, color: '#0F172A', lineHeight: 1.38 }}>{d.title}</div>
-                      <div style={{ fontSize: '11.5px', color: '#0E7490', fontWeight: 700, marginTop: '4px' }}>
-                        📖 {d.journalName} {d.quartile && d.quartile !== 'S/C' ? `· ${d.quartile}` : ''}
-                      </div>
-                    </td>
-
-                    <td style={{ padding: '14px 16px', maxWidth: '220px', verticalAlign: 'top' }}>
-                      <div style={{ fontWeight: 700, color: '#1E293B' }}>{d.authorName}</div>
-                      <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '2px' }}>{d.faculty}</div>
-                    </td>
-
-                    {/* 4-STAGE HORIZONTAL STEPPER */}
-                    <td style={{ padding: '14px 16px', verticalAlign: 'top' }}>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '5px' }}>
-                        <span
-                          style={{
-                            padding: '4px 8px',
-                            borderRadius: '7px',
-                            fontSize: '11px',
-                            fontWeight: st.similarity?.active ? 800 : 600,
-                            background: st.similarity?.active ? '#ECFEFF' : '#F8FAFC',
-                            color: st.similarity?.active ? '#0E7490' : '#CBD5E1',
-                            border: `1px solid ${st.similarity?.active ? '#A5F3FC' : '#F1F5F9'}`,
-                          }}
-                        >
-                          1. Similitud{st.similarity?.pct != null ? ` (${st.similarity.pct}%)` : ''}
-                        </span>
-                        <ArrowRight size={11} color="#CBD5E1" />
-                        <span
-                          style={{
-                            padding: '4px 8px',
-                            borderRadius: '7px',
-                            fontSize: '11px',
-                            fontWeight: st.translation?.active ? 800 : 600,
-                            background: st.translation?.active ? '#EEF2FF' : '#F8FAFC',
-                            color: st.translation?.active ? '#4338CA' : '#CBD5E1',
-                            border: `1px solid ${st.translation?.active ? '#C7D2FE' : '#F1F5F9'}`,
-                          }}
-                        >
-                          2. {st.translation?.unisilCode || 'ENAGO'}
-                        </span>
-                        <ArrowRight size={11} color="#CBD5E1" />
-                        <span
-                          style={{
-                            padding: '4px 8px',
-                            borderRadius: '7px',
-                            fontSize: '11px',
-                            fontWeight: st.apc?.active ? 800 : 600,
-                            background: st.apc?.active ? '#ECFDF5' : '#F8FAFC',
-                            color: st.apc?.active ? '#065F46' : '#CBD5E1',
-                            border: `1px solid ${st.apc?.active ? '#A7F3D0' : '#F1F5F9'}`,
-                          }}
-                        >
-                          3. APC
-                        </span>
-                        <ArrowRight size={11} color="#CBD5E1" />
-                        <span
-                          style={{
-                            padding: '4px 8px',
-                            borderRadius: '7px',
-                            fontSize: '11px',
-                            fontWeight: st.scopus?.active ? 800 : 600,
-                            background: st.scopus?.active ? '#DCFCE7' : '#F8FAFC',
-                            color: st.scopus?.active ? '#15803D' : '#CBD5E1',
-                            border: `1px solid ${st.scopus?.active ? '#86EFAC' : '#F1F5F9'}`,
-                          }}
-                        >
-                          4. {st.scopus?.active ? `Scopus (${st.scopus.citations || 0} cit.)` : 'Scopus'}
-                        </span>
-                      </div>
-                    </td>
-
-                    <td style={{ padding: '14px 16px', textAlign: 'right', verticalAlign: 'top', whiteSpace: 'nowrap', fontWeight: 800 }}>
-                      {st.translation?.feeUSD > 0 && (
-                        <div style={{ color: '#4338CA', fontSize: '12px' }}>{usd(st.translation.feeUSD)} USD</div>
-                      )}
-                      {st.apc?.paidCOP > 0 && (
-                        <div style={{ color: '#09843B', fontSize: '12px' }}>{cop(st.apc.paidCOP)}</div>
-                      )}
-                      {!(st.translation?.feeUSD > 0) && !(st.apc?.paidCOP > 0) && (
-                        <span style={{ color: '#94A3B8', fontSize: '12px' }}>$0</span>
-                      )}
-                    </td>
-
-                    <td style={{ padding: '14px 16px', textAlign: 'center', verticalAlign: 'top' }} onClick={(e) => e.stopPropagation()}>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedDossier(d)}
-                        style={{
-                          padding: '6px 11px',
-                          borderRadius: '8px',
-                          border: '1px solid #A7F3D0',
-                          background: '#F0FDF4',
-                          color: '#065F46',
-                          fontSize: '12px',
-                          fontWeight: 800,
-                          cursor: 'pointer',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        Historia 360°
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-
-        {/* PAGINATION */}
-        <div style={{ padding: '14px 20px', borderTop: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px', color: '#475569' }}>
+      {/* 4. Cinta de Filtros Activos */}
+      <MetrikActiveFilterBar
+        visible={hasFilters}
+        summary={
           <span>
-            Mostrando <strong>{filtered.length === 0 ? 0 : (page - 1) * PAGE_SIZE + 1}</strong> – <strong>{Math.min(page * PAGE_SIZE, filtered.length)}</strong> de <strong>{filtered.length}</strong> expedientes históricos
+            Mostrando{' '}
+            <strong className="font-semibold">
+              {filteredDossiers.length.toLocaleString('es-CO')}
+            </strong>{' '}
+            de {dossiers.length.toLocaleString('es-CO')} expedientes ·{' '}
+            {activeFilterParts.join(' · ')}
           </span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <button
-              type="button"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '6px 12px', borderRadius: '8px', border: '1px solid #CBD5E1', background: 'white', cursor: page <= 1 ? 'not-allowed' : 'pointer', opacity: page <= 1 ? 0.45 : 1, fontWeight: 700 }}
+        }
+        onReset={resetFilters}
+      />
+
+      {/* 5. Controles Select + Tabla Histórica 360° */}
+      <MetrikSectionCard
+        eyebrow="DIRECTORIO TRAZABLE 2020–2026"
+        title="Explorador Histórico 360° de Artículos"
+        description="Trazabilidad unificada por manuscrito desde revisión de similitud Compilatio, traducción ENAGO y pago APC hasta indexación oficial en Scopus."
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4 min-w-0">
+          <div className="space-y-1.5 min-w-0">
+            <Label htmlFor="lifecycle-journey-select" className="text-xs">
+              Ruta de Servicios Editoriales
+            </Label>
+            <Select value={journeyFilter} onValueChange={setJourneyFilter}>
+              <SelectTrigger id="lifecycle-journey-select" className="w-full">
+                <SelectValue placeholder="Seleccione ruta editorial" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">
+                  Todos los artículos ({contextDossiers.length})
+                </SelectItem>
+                <SelectItem value="FULL_3">
+                  Ruta completa: 3 servicios ({analytics.ctxFull3})
+                </SelectItem>
+                <SelectItem value="MULTI">
+                  Con 2 o más servicios cruzados ({analytics.ctxMulti})
+                </SelectItem>
+                <SelectItem value="SIM">
+                  Pasaron por Similitud Compilatio ({analytics.ctxSim})
+                </SelectItem>
+                <SelectItem value="TRANS">
+                  Pasaron por Traducción ENAGO ({analytics.ctxTrans})
+                </SelectItem>
+                <SelectItem value="APC">
+                  Financiados con Pago APC ({analytics.ctxApc})
+                </SelectItem>
+                <SelectItem value="SCOPUS_OK">
+                  Ya indexados en Scopus ({analytics.ctxScopus})
+                </SelectItem>
+                <SelectItem value="APC_PENDING_SCOPUS">
+                  APC pagado en tránsito a Scopus ({analytics.ctxApcPending})
+                </SelectItem>
+                <SelectItem value="OPERATIVO">
+                  En trámite activo de ventanilla ({analytics.ctxOperativo})
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-1.5 min-w-0">
+            <Label htmlFor="lifecycle-faculty-select" className="text-xs">
+              Facultad Oficial
+            </Label>
+            <Select
+              value={facultyFilter}
+              onValueChange={(v) => setManualFacultyFilter(v)}
             >
-              <ChevronLeft size={15} /> Anterior
-            </button>
-            <span style={{ fontWeight: 700 }}>{page} / {totalPages}</span>
-            <button
-              type="button"
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '6px 12px', borderRadius: '8px', border: '1px solid #CBD5E1', background: 'white', cursor: page >= totalPages ? 'not-allowed' : 'pointer', opacity: page >= totalPages ? 0.45 : 1, fontWeight: 700 }}
-            >
-              Siguiente <ChevronRight size={15} />
-            </button>
+              <SelectTrigger id="lifecycle-faculty-select" className="w-full">
+                <SelectValue placeholder="Todas las facultades" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">Todas las 6 unidades académicas</SelectItem>
+                {OFFICIAL_UNISIMON_FACULTIES.map((f) => (
+                  <SelectItem key={f} value={f}>
+                    {f}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-1.5 min-w-0">
+            <Label htmlFor="lifecycle-quartile-select" className="text-xs">
+              Cuartil de Revista
+            </Label>
+            <Select value={quartileFilter} onValueChange={setQuartileFilter}>
+              <SelectTrigger id="lifecycle-quartile-select" className="w-full">
+                <SelectValue placeholder="Todos los cuartiles" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">Todos los cuartiles</SelectItem>
+                <SelectItem value="Q1_Q2">Alto Impacto (Q1 + Q2)</SelectItem>
+                <SelectItem value="Q1">Solo Q1</SelectItem>
+                <SelectItem value="Q2">Solo Q2</SelectItem>
+                <SelectItem value="Q3">Solo Q3</SelectItem>
+                <SelectItem value="Q4">Solo Q4</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
         </div>
-      </div>
 
-      {/* ─── MODAL: HISTORIA CLÍNICA EDITORIAL DEL ARTÍCULO (PASOS 1 A 4) ─── */}
-      {selectedDossier && (
-        <div
-          onClick={() => setSelectedDossier(null)}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', zIndex: 1100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{ background: 'white', borderRadius: '20px', maxWidth: '760px', width: '100%', maxHeight: '88vh', overflowY: 'auto', padding: '28px', position: 'relative', boxShadow: '0 20px 50px rgba(0,0,0,0.25)' }}
-          >
-            <button
+        <MetrikDataTable
+          stackOnMobile
+          pageSize={PAGE_SIZE}
+          resetKey={resetKey}
+          searchFn={searchDossierRow}
+          searchPlaceholder="Buscar por título, autor, cédula, UNISIL, ART, OC, DOI o EID..."
+          searchAriaLabel="Buscar expediente histórico de artículo"
+          columns={lifecycleColumns}
+          data={filteredDossiers}
+          onClearFilters={hasFilters ? resetFilters : undefined}
+          emptyTitle="Sin expedientes para este corte"
+          emptyDescription="No hay manuscritos que coincidan con la combinación actual de vigencia, facultad, cuartil o ruta editorial."
+          toolbarActions={
+            <Button
               type="button"
-              onClick={() => setSelectedDossier(null)}
-              style={{ position: 'absolute', top: '18px', right: '18px', border: 'none', background: '#F1F5F9', borderRadius: '50%', width: '32px', height: '32px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+              variant="outline"
+              size="sm"
+              loading={exporting}
+              disabled={filteredDossiers.length === 0}
+              leftIcon={<FileSpreadsheet aria-hidden="true" />}
+              onClick={handleExportExcel}
             >
-              <X size={16} />
-            </button>
+              Exportar Excel ({filteredDossiers.length})
+            </Button>
+          }
+        />
+      </MetrikSectionCard>
 
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '8px' }}>
-              <span style={{ fontSize: '11px', fontWeight: 900, padding: '3px 9px', borderRadius: '6px', background: '#0F172A', color: 'white' }}>
-                {selectedDossier.articleCode}
-              </span>
-              <span style={{ fontSize: '11px', fontWeight: 800, padding: '3px 9px', borderRadius: '6px', background: '#ECFDF5', color: '#065F46' }}>
-                Vigencia {selectedDossier.year} · Cuartil {selectedDossier.quartile}
-              </span>
-              <span style={{ fontSize: '11px', fontWeight: 700, padding: '3px 9px', borderRadius: '6px', background: '#F1F5F9', color: '#475569' }}>
-                {selectedDossier.faculty}
-              </span>
+      {/* 6. Sheet Maestro-Detalle: Historia Clínica Editorial 360° */}
+      <MetrikResponsiveSheet
+        open={Boolean(selectedDossier)}
+        onOpenChange={(open) => {
+          if (!open) closeDossierSheet();
+        }}
+        desktopClassName="sm:max-w-2xl"
+        eyebrow={
+          selectedDossier
+            ? `${selectedDossier.articleCode || 'EXPEDIENTE'} · VIGENCIA ${selectedDossier.year || '—'}`
+            : undefined
+        }
+        title={selectedDossier?.title || 'Historia 360° del Artículo'}
+        description={
+          selectedDossier ? (
+            <span>
+              Investigador(a):{' '}
+              <strong className="text-fg">{selectedDossier.authorName || '—'}</strong>
+              {selectedDossier.docId ? ` (CC ${selectedDossier.docId})` : ''} · Revista:{' '}
+              <strong className="text-fg">
+                {selectedDossier.journalName || 'Por definir'}
+              </strong>
+            </span>
+          ) : undefined
+        }
+        footer={
+          selectedDossier ? (
+            <div className="flex flex-wrap items-center justify-end gap-2 w-full">
+              <MetrikNativeShareButton
+                title={`Historia 360° · ${selectedDossier.articleCode || 'Artículo'}`}
+                text={buildDossierShareText(selectedDossier)}
+                label="Compartir 360°"
+              />
+              {selectedDossier.operationalArticleId && onOpenOperationalDrawer ? (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  rightIcon={<ArrowRight aria-hidden="true" />}
+                  onClick={() => {
+                    const targetId = selectedDossier.operationalArticleId!;
+                    closeDossierSheet();
+                    onOpenOperationalDrawer(targetId);
+                  }}
+                >
+                  Abrir en Ventanilla Operativa
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={closeDossierSheet}
+              >
+                Cerrar
+              </Button>
+            </div>
+          ) : undefined
+        }
+      >
+        {selectedDossier ? (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone="solid" size="sm">
+                {selectedDossier.articleCode || 'S/C'}
+              </Badge>
+              <Badge tone="primary" size="sm">
+                Vigencia {selectedDossier.year} · Cuartil{' '}
+                {selectedDossier.quartile || 'S/C'}
+              </Badge>
+              {selectedDossier.faculty ? (
+                <Badge tone="neutral" size="sm">
+                  {selectedDossier.faculty}
+                </Badge>
+              ) : null}
+              {selectedDossier.campus ? (
+                <Badge tone="neutral" size="sm">
+                  Sede {selectedDossier.campus}
+                </Badge>
+              ) : null}
+              {selectedDossier.originKind === 'operativo' ? (
+                <Badge tone="info" size="sm" dot>
+                  Trámite en Ventanilla
+                </Badge>
+              ) : null}
             </div>
 
-            <h3 style={{ fontSize: '19px', fontWeight: 800, color: '#0F172A', lineHeight: 1.35, margin: '0 0 6px' }}>
-              {selectedDossier.title}
-            </h3>
-            <p style={{ margin: '0 0 18px', fontSize: '13px', color: '#475569' }}>
-              <strong>Investigador(a):</strong> {selectedDossier.authorName} {selectedDossier.docId ? `(CC ${selectedDossier.docId})` : ''} · <strong>Revista:</strong> {selectedDossier.journalName}
-            </p>
+            <MetrikKpiStrip
+              columns={3}
+              items={[
+                {
+                  id: 'dossier-enago',
+                  label: 'Inversión ENAGO',
+                  value: `${usd(Number(selectedDossier.steps?.translation?.feeUSD || 0))} USD`,
+                  hint: selectedDossier.steps?.translation?.unisilCode || 'Sin cargo ENAGO',
+                },
+                {
+                  id: 'dossier-apc',
+                  label: 'Desembolso APC',
+                  value: cop(Number(selectedDossier.steps?.apc?.paidCOP || 0)),
+                  hint: selectedDossier.steps?.apc?.purchaseOrder
+                    ? `OC ${selectedDossier.steps.apc.purchaseOrder}`
+                    : 'Fondo APC Unisimón',
+                },
+                {
+                  id: 'dossier-scopus',
+                  label: 'Citaciones Scopus',
+                  value: Number(
+                    selectedDossier.steps?.scopus?.citations || 0,
+                  ).toLocaleString('es-CO'),
+                  hint: selectedDossier.steps?.scopus?.active
+                    ? selectedDossier.steps.scopus.eid || 'Indexación verificada'
+                    : 'Pendiente de indexación',
+                },
+              ]}
+            />
 
-            {/* 4 CHRONOLOGICAL STAGE CARDS */}
-            <div style={{ display: 'grid', gap: '12px', marginBottom: '20px' }}>
+            {/* Línea de Tiempo Cronológica de 4 Etapas */}
+            <div className="space-y-3">
               {/* Etapa 1: Similitud */}
-              <div style={{ padding: '14px 16px', borderRadius: '12px', background: selectedDossier.steps?.similarity?.active ? '#ECFEFF' : '#F8FAFC', border: `1px solid ${selectedDossier.steps?.similarity?.active ? '#A5F3FC' : '#E2E8F0'}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <FileSearch size={20} color={selectedDossier.steps?.similarity?.active ? '#0891B2' : '#94A3B8'} />
-                  <div>
-                    <div style={{ fontWeight: 800, fontSize: '13.5px', color: '#0F172A' }}>1. Revisión de Similitud (Compilatio Magister+)</div>
-                    <div style={{ fontSize: '12px', color: '#475569' }}>
+              <div
+                className={cn(
+                  'rounded-xl border p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3',
+                  selectedDossier.steps?.similarity?.active
+                    ? 'border-info/35 bg-info-soft/35'
+                    : 'border-border bg-bg/60',
+                )}
+              >
+                <div className="flex items-start gap-3 min-w-0">
+                  <FileSearch
+                    className={cn(
+                      'size-4 shrink-0 mt-0.5',
+                      selectedDossier.steps?.similarity?.active
+                        ? 'text-info'
+                        : 'text-fg-subtle',
+                    )}
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="text-xs sm:text-sm font-semibold text-fg">
+                      1. Revisión de Similitud (Compilatio Magister+)
+                    </div>
+                    <div className="text-xs text-fg-muted tabular-nums">
                       {selectedDossier.steps?.similarity?.active
-                        ? `Similitud registrada: ${selectedDossier.steps.similarity.pct != null ? `${selectedDossier.steps.similarity.pct}%` : 'Evaluado'}${selectedDossier.steps.similarity.reviewer ? ` · Revisor: ${selectedDossier.steps.similarity.reviewer}` : ''}`
+                        ? `Similitud registrada: ${
+                            selectedDossier.steps.similarity.pct != null
+                              ? `${selectedDossier.steps.similarity.pct}%`
+                              : 'Evaluado'
+                          }${
+                            selectedDossier.steps.similarity.reviewer
+                              ? ` · Revisor: ${selectedDossier.steps.similarity.reviewer}`
+                              : ''
+                          }`
                         : 'No registra solicitud previa de similitud en este expediente.'}
                     </div>
                   </div>
                 </div>
-                {selectedDossier.steps?.similarity?.active && hasAccess('similitud') && (
-                  <Link href="/similitud" style={{ fontSize: '12px', fontWeight: 800, color: '#0E7490', textDecoration: 'none' }}>
-                    Ir a Similitud →
-                  </Link>
-                )}
+                {selectedDossier.steps?.similarity?.active && hasAccess('similitud') ? (
+                  <Button
+                    asChild
+                    variant="outline"
+                    size="sm"
+                    rightIcon={<ArrowRight aria-hidden="true" />}
+                    className="shrink-0 bg-surface"
+                  >
+                    <Link href="/similitud">Ir a Similitud</Link>
+                  </Button>
+                ) : null}
               </div>
 
               {/* Etapa 2: Traducción ENAGO */}
-              <div style={{ padding: '14px 16px', borderRadius: '12px', background: selectedDossier.steps?.translation?.active ? '#EEF2FF' : '#F8FAFC', border: `1px solid ${selectedDossier.steps?.translation?.active ? '#C7D2FE' : '#E2E8F0'}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <Languages size={20} color={selectedDossier.steps?.translation?.active ? '#4F46E5' : '#94A3B8'} />
-                  <div>
-                    <div style={{ fontWeight: 800, fontSize: '13.5px', color: '#0F172A' }}>2. Traducción y Edición Científica (ENAGO)</div>
-                    <div style={{ fontSize: '12px', color: '#475569' }}>
+              <div
+                className={cn(
+                  'rounded-xl border p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3',
+                  selectedDossier.steps?.translation?.active
+                    ? 'border-primary/35 bg-primary-soft/35'
+                    : 'border-border bg-bg/60',
+                )}
+              >
+                <div className="flex items-start gap-3 min-w-0">
+                  <Languages
+                    className={cn(
+                      'size-4 shrink-0 mt-0.5',
+                      selectedDossier.steps?.translation?.active
+                        ? 'text-primary'
+                        : 'text-fg-subtle',
+                    )}
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="text-xs sm:text-sm font-semibold text-fg">
+                      2. Traducción y Edición Científica (ENAGO)
+                    </div>
+                    <div className="text-xs text-fg-muted tabular-nums">
                       {selectedDossier.steps?.translation?.active
-                        ? `${selectedDossier.steps.translation.unisilCode || 'Encargo ENAGO'} · ${selectedDossier.steps.translation.service || 'Edición académica'}${selectedDossier.steps.translation.wordCount ? ` · ${Number(selectedDossier.steps.translation.wordCount).toLocaleString('es-CO')} palabras` : ''} · Costo: ${usd(selectedDossier.steps.translation.feeUSD)} USD`
+                        ? `${selectedDossier.steps.translation.unisilCode || 'Encargo ENAGO'} · ${
+                            selectedDossier.steps.translation.service || 'Edición académica'
+                          }${
+                            selectedDossier.steps.translation.wordCount
+                              ? ` · ${Number(selectedDossier.steps.translation.wordCount).toLocaleString('es-CO')} palabras`
+                              : ''
+                          } · Costo: ${usd(Number(selectedDossier.steps.translation.feeUSD || 0))} USD`
                         : 'Sin encargo de traducción ENAGO asociado.'}
                     </div>
                   </div>
                 </div>
-                {selectedDossier.steps?.translation?.active && hasAccess('traducciones') && (
-                  <Link href="/traducciones" style={{ fontSize: '12px', fontWeight: 800, color: '#4338CA', textDecoration: 'none' }}>
-                    Ir a Traducciones →
-                  </Link>
-                )}
+                {selectedDossier.steps?.translation?.active &&
+                hasAccess('traducciones') ? (
+                  <Button
+                    asChild
+                    variant="outline"
+                    size="sm"
+                    rightIcon={<ArrowRight aria-hidden="true" />}
+                    className="shrink-0 bg-surface"
+                  >
+                    <Link href="/traducciones">Ir a Traducciones</Link>
+                  </Button>
+                ) : null}
               </div>
 
               {/* Etapa 3: Pago APC */}
-              <div style={{ padding: '14px 16px', borderRadius: '12px', background: selectedDossier.steps?.apc?.active ? '#ECFDF5' : '#F8FAFC', border: `1px solid ${selectedDossier.steps?.apc?.active ? '#A7F3D0' : '#E2E8F0'}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <Receipt size={20} color={selectedDossier.steps?.apc?.active ? '#09843B' : '#94A3B8'} />
-                  <div>
-                    <div style={{ fontWeight: 800, fontSize: '13.5px', color: '#0F172A' }}>3. Financiación de Pago APC</div>
-                    <div style={{ fontSize: '12px', color: '#475569' }}>
+              <div
+                className={cn(
+                  'rounded-xl border p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3',
+                  selectedDossier.steps?.apc?.active
+                    ? 'border-success/40 bg-success-soft/35'
+                    : 'border-border bg-bg/60',
+                )}
+              >
+                <div className="flex items-start gap-3 min-w-0">
+                  <Receipt
+                    className={cn(
+                      'size-4 shrink-0 mt-0.5',
+                      selectedDossier.steps?.apc?.active
+                        ? 'text-success'
+                        : 'text-fg-subtle',
+                    )}
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="text-xs sm:text-sm font-semibold text-fg">
+                      3. Financiación de Pago APC
+                    </div>
+                    <div className="text-xs text-fg-muted tabular-nums">
                       {selectedDossier.steps?.apc?.active
-                        ? `Editorial: ${selectedDossier.steps.apc.publisher || 'Internacional'} · Desembolso: ${cop(selectedDossier.steps.apc.paidCOP)}${selectedDossier.steps.apc.purchaseOrder ? ` · OC ${selectedDossier.steps.apc.purchaseOrder}` : ''}${selectedDossier.steps.apc.paidDate ? ` · Fecha: ${selectedDossier.steps.apc.paidDate}` : ''}`
+                        ? `Editorial: ${selectedDossier.steps.apc.publisher || 'Internacional'} · Desembolso: ${cop(
+                            Number(selectedDossier.steps.apc.paidCOP || 0),
+                          )}${
+                            selectedDossier.steps.apc.purchaseOrder
+                              ? ` · OC ${selectedDossier.steps.apc.purchaseOrder}`
+                              : ''
+                          }${
+                            selectedDossier.steps.apc.paidDate
+                              ? ` · Fecha: ${selectedDossier.steps.apc.paidDate}`
+                              : ''
+                          }`
                         : 'Sin desembolso del Fondo APC Unisimón.'}
                     </div>
                   </div>
                 </div>
-                {selectedDossier.steps?.apc?.active && hasAccess('apc') && (
-                  <Link href="/apc" style={{ fontSize: '12px', fontWeight: 800, color: '#065F46', textDecoration: 'none' }}>
-                    Ir a Pagos APC →
-                  </Link>
-                )}
+                {selectedDossier.steps?.apc?.active && hasAccess('apc') ? (
+                  <Button
+                    asChild
+                    variant="outline"
+                    size="sm"
+                    rightIcon={<ArrowRight aria-hidden="true" />}
+                    className="shrink-0 bg-surface"
+                  >
+                    <Link href="/apc">Ir a Pagos APC</Link>
+                  </Button>
+                ) : null}
               </div>
 
               {/* Etapa 4: Publicación en Scopus */}
-              <div style={{ padding: '14px 16px', borderRadius: '12px', background: selectedDossier.steps?.scopus?.active ? '#F0FDF4' : '#FFFBEB', border: `1px solid ${selectedDossier.steps?.scopus?.active ? '#86EFAC' : '#FDE68A'}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <Globe size={20} color={selectedDossier.steps?.scopus?.active ? '#15803D' : '#D97706'} />
-                  <div>
-                    <div style={{ fontWeight: 800, fontSize: '13.5px', color: '#0F172A' }}>4. Indexación Científica en Elsevier Scopus</div>
-                    <div style={{ fontSize: '12px', color: '#475569' }}>
+              <div
+                className={cn(
+                  'rounded-xl border p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3',
+                  selectedDossier.steps?.scopus?.active
+                    ? 'border-success/40 bg-success-soft/35'
+                    : 'border-warning/40 bg-warning-soft/35',
+                )}
+              >
+                <div className="flex items-start gap-3 min-w-0">
+                  <Globe
+                    className={cn(
+                      'size-4 shrink-0 mt-0.5',
+                      selectedDossier.steps?.scopus?.active
+                        ? 'text-success'
+                        : 'text-warning',
+                    )}
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="text-xs sm:text-sm font-semibold text-fg">
+                      4. Indexación Científica en Elsevier Scopus
+                    </div>
+                    <div className="text-xs text-fg-muted tabular-nums">
                       {selectedDossier.steps?.scopus?.active
-                        ? `Indexado (${selectedDossier.steps.scopus.eid || 'Verificado'}) · ${selectedDossier.steps.scopus.citations || 0} citaciones${selectedDossier.steps.scopus.sdgGoals?.length ? ` · ${selectedDossier.steps.scopus.sdgGoals.map((g: number) => `ODS ${g}`).join(' · ')}` : ''}`
+                        ? `Indexado (${selectedDossier.steps.scopus.eid || 'Verificado'}) · ${
+                            selectedDossier.steps.scopus.citations || 0
+                          } citaciones${
+                            selectedDossier.steps.scopus.sdgGoals?.length
+                              ? ` · ${selectedDossier.steps.scopus.sdgGoals
+                                  .map((g) => `ODS ${g}`)
+                                  .join(' · ')}`
+                              : ''
+                          }`
                         : 'En proceso editorial / pendiente de aparición en Elsevier Scopus.'}
                     </div>
                   </div>
                 </div>
-                {selectedDossier.steps?.scopus?.doi && (
-                  <a
-                    href={`https://doi.org/${String(selectedDossier.steps.scopus.doi).replace(/^https?:\/\/doi\.org\//i, '')}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    style={{ fontSize: '12px', fontWeight: 800, color: '#1D4ED8', textDecoration: 'none' }}
+                {selectedDossier.steps?.scopus?.doi ? (
+                  <Button
+                    asChild
+                    variant="outline"
+                    size="sm"
+                    rightIcon={<ExternalLink aria-hidden="true" />}
+                    className="shrink-0 bg-surface"
                   >
-                    Abrir DOI <ExternalLink size={12} style={{ display: 'inline' }} />
-                  </a>
-                )}
+                    <a
+                      href={`https://doi.org/${String(
+                        selectedDossier.steps.scopus.doi,
+                      ).replace(/^https?:\/\/doi\.org\//i, '')}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Abrir DOI
+                    </a>
+                  </Button>
+                ) : null}
               </div>
             </div>
-
-            {/* FOOTER ACTIONS */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', flexWrap: 'wrap' }}>
-              {selectedDossier.operationalArticleId && onOpenOperationalDrawer && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const id = selectedDossier.operationalArticleId;
-                    setSelectedDossier(null);
-                    onOpenOperationalDrawer(id);
-                  }}
-                  style={{
-                    padding: '9px 16px',
-                    borderRadius: '10px',
-                    border: 'none',
-                    background: '#09843B',
-                    color: 'white',
-                    fontSize: '13px',
-                    fontWeight: 800,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Abrir Gestión Operativa del Expediente →
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setSelectedDossier(null)}
-                className="btn btn-secondary btn-sm"
-              >
-                Cerrar
-              </button>
-            </div>
           </div>
-        </div>
-      )}
+        ) : null}
+      </MetrikResponsiveSheet>
     </div>
   );
 }

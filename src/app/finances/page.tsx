@@ -1,48 +1,134 @@
 'use client';
 
-import { useEffect, useState, useCallback, useMemo, Fragment } from 'react';
-import * as XLSX from 'xlsx';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
 import {
-  DollarSign,
-  TrendingUp,
-  Plus,
-  Pencil,
-  Trash2,
+  AlertTriangle,
+  BookOpen,
   Building2,
-  Briefcase,
-  PiggyBank,
-  Search,
-  Upload,
-  Download,
-  Receipt,
+  Calendar,
   CheckCircle2,
   Clock,
+  Copy,
+  Download,
+  FileSpreadsheet,
+  FilterX,
+  Handshake,
+  Layers,
+  Pencil,
+  Plus,
   RefreshCw,
-  BookOpen,
-  Award,
-  X,
+  Scale,
+  Trash2,
+  TrendingUp,
+  Upload,
+  Users,
+  Wallet,
 } from 'lucide-react';
 import {
-  BarChart,
   Bar,
-  PieChart,
-  Pie,
+  BarChart,
+  CartesianGrid,
   Cell,
+  Legend,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
   XAxis,
   YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  Legend,
 } from 'recharts';
-import ServiceForm from '@/components/ServiceForm';
-import ProviderForm from '@/components/ProviderForm';
-import ConfirmDialog from '@/components/ConfirmDialog';
-import FinanceReconciliationTab from '@/components/FinanceReconciliationTab';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  Badge,
+  Button,
+  EmptyState,
+  METRIK_CHART_AXIS_TICK,
+  METRIK_CHART_COLORS,
+  METRIK_CHART_TOOLTIP_STYLE,
+  MetrikErrorState,
+  MetrikKpiStrip,
+  MetrikLoadingState,
+  MetrikNativeShareButton,
+  MetrikPageHeader,
+  MetrikPageShell,
+  MetrikResponsiveSheet,
+  MetrikScrollableTabsList,
+  MetrikSectionCard,
+  MetrikShareViewButton,
+  Progress,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Tabs,
+  TabsContent,
+  TabsTrigger,
+  cn,
+  toast,
+  type MetrikBadgeTone,
+  type MetrikKpiItem,
+} from '@/components/ui/metrik-patterns';
+import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
 
-type FinTab = 'presupuesto' | 'ordenes' | 'conciliacion' | 'proveedores' | 'convenios';
+const ServiceForm = dynamic(() => import('@/components/ServiceForm'));
+const ProviderForm = dynamic(() => import('@/components/ProviderForm'));
+const FinanceReconciliationTab = dynamic(
+  () => import('@/components/FinanceReconciliationTab'),
+  { loading: () => <MetrikLoadingState kpiCount={4} rows={5} /> },
+);
+
+type FinTab =
+  | 'presupuesto'
+  | 'ordenes'
+  | 'conciliacion'
+  | 'proveedores'
+  | 'convenios';
+
+type BudgetGroupFilter =
+  | 'ALL'
+  | 'GASTOS DE FUNCIONAMIENTO'
+  | 'GASTOS DE PERSONAL';
+
+type PoStateFilter =
+  | 'all'
+  | 'cerradas'
+  | 'transito'
+  | 'atipicos'
+  | 'duplicadas';
+
+const FIN_TABS: readonly FinTab[] = [
+  'presupuesto',
+  'ordenes',
+  'conciliacion',
+  'proveedores',
+  'convenios',
+];
+
+const BUDGET_GROUPS: readonly BudgetGroupFilter[] = [
+  'ALL',
+  'GASTOS DE FUNCIONAMIENTO',
+  'GASTOS DE PERSONAL',
+];
+
+const PO_STATES: readonly PoStateFilter[] = [
+  'all',
+  'cerradas',
+  'transito',
+  'atipicos',
+  'duplicadas',
+];
 
 interface DatawaveBudgetAccount {
   year: number;
@@ -82,21 +168,147 @@ interface DatawavePurchaseOrder {
   amount: number;
 }
 
-const CHART_COLORS = ['#09843B', '#0DB5CD', '#F6B221', '#EE7534', '#2563EB', '#7C3AED', '#DB2777', '#0F766E'];
-const MONTH_NAMES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-const PO_PAGE_SIZE = 18;
+interface MonthlyExecutionPoint {
+  monthIndex?: number;
+  month: string;
+  publicaciones: number;
+  otrosFuncionamiento: number;
+  personal: number;
+  totalMes: number;
+}
 
-const STATUS_COLORS: Record<string, { bg: string; color: string }> = {
-  cotizado: { bg: '#E3F2FD', color: '#1565C0' },
-  en_proceso: { bg: '#FFF3E0', color: '#F57C00' },
-  facturado: { bg: '#F3E5F5', color: '#7B1FA2' },
-  pagado: { bg: '#E8F5E9', color: '#2E7D32' },
+interface ProviderRecord {
+  id: string;
+  name: string;
+  nit?: string | null;
+  contact_name?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  service_types?: string[] | null;
+  status?: string | null;
+  notes?: string | null;
+  created_at?: string | null;
+}
+
+interface EnrichedProviderRecord extends ProviderRecord {
+  totalHist: number;
+  total2026: number;
+  uniqueHist: number;
+  unique2026: number;
+}
+
+interface ExternalServiceRecord {
+  id: string;
+  service_type?: string | null;
+  client_name: string;
+  description?: string | null;
+  amount?: number | null;
+  invoice_number?: string | null;
+  request_date?: string | null;
+  date?: string | null;
+  status?: string | null;
+  notes?: string | null;
+  created_at?: string | null;
+}
+
+type RechartsTooltipValue =
+  | number
+  | string
+  | ReadonlyArray<number | string>
+  | undefined;
+
+const MONTH_NAMES = [
+  'Ene',
+  'Feb',
+  'Mar',
+  'Abr',
+  'May',
+  'Jun',
+  'Jul',
+  'Ago',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dic',
+];
+
+const MONTH_FULL_NAMES = [
+  'Enero',
+  'Febrero',
+  'Marzo',
+  'Abril',
+  'Mayo',
+  'Junio',
+  'Julio',
+  'Agosto',
+  'Septiembre',
+  'Octubre',
+  'Noviembre',
+  'Diciembre',
+];
+
+const SERVICE_STATUS_META: Record<
+  string,
+  { label: string; tone: MetrikBadgeTone }
+> = {
+  cotizado: { label: 'Cotizado', tone: 'info' },
+  en_proceso: { label: 'En proceso', tone: 'warning' },
+  facturado: { label: 'Facturado', tone: 'primary' },
+  pagado: { label: 'Pagado', tone: 'success' },
 };
 
-function classifyOrderCatClient(orderDesc: string, prodName: string, prodDetail: string, accName: string, provider: string): string {
-  const itemTxt = `${orderDesc} ${prodName} ${prodDetail} ${provider}`.toLowerCase();
+function toSafeNumber(v: unknown): number {
+  if (typeof v === 'number') {
+    return Number.isFinite(v) ? v : 0;
+  }
+  if (typeof v === 'string') {
+    const trimmed = v.trim();
+    if (!trimmed) return 0;
+    const cleaned = trimmed.replace(/[^0-9,.-]/g, '');
+    if (!cleaned) return 0;
+    let normalized = cleaned;
+    const lastComma = cleaned.lastIndexOf(',');
+    const lastDot = cleaned.lastIndexOf('.');
+    if (lastComma > lastDot) {
+      normalized = cleaned.replace(/\./g, '').replace(',', '.');
+    } else if (lastDot > lastComma && lastComma !== -1) {
+      normalized = cleaned.replace(/,/g, '');
+    } else if (
+      lastComma === -1 &&
+      (cleaned.match(/\./g) || []).length > 1
+    ) {
+      normalized = cleaned.replace(/\./g, '');
+    }
+    const n = Number(normalized);
+    return Number.isFinite(n) ? n : 0;
+  }
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function toNumericTooltipValue(v: RechartsTooltipValue): number {
+  if (Array.isArray(v)) {
+    return toSafeNumber(v[0]);
+  }
+  return toSafeNumber(v);
+}
+
+function classifyOrderCatClient(
+  orderDesc: string,
+  prodName: string,
+  prodDetail: string,
+  accName: string,
+  provider: string,
+): string {
+  const itemTxt =
+    `${orderDesc} ${prodName} ${prodDetail} ${provider}`.toLowerCase();
   const accTxt = `${accName}`.toLowerCase();
-  if (itemTxt.includes('crimson') || itemTxt.includes('enago') || itemTxt.includes('traduccion') || itemTxt.includes('traducción')) {
+  if (
+    itemTxt.includes('crimson') ||
+    itemTxt.includes('enago') ||
+    itemTxt.includes('traduccion') ||
+    itemTxt.includes('traducción')
+  ) {
     return 'Traducción y Edición (ENAGO / Artículos)';
   }
   if (
@@ -128,16 +340,50 @@ function classifyOrderCatClient(orderDesc: string, prodName: string, prodDetail:
   ) {
     return 'Producción y Diagramación de Revistas';
   }
-  if (itemTxt.includes('feria') || itemTxt.includes('stand') || accTxt.includes('promocion') || itemTxt.includes('unilibros')) {
+  if (
+    itemTxt.includes('feria') ||
+    itemTxt.includes('stand') ||
+    accTxt.includes('promocion') ||
+    itemTxt.includes('unilibros')
+  ) {
     return 'Ferias del Libro y Divulgación Editorial';
   }
-  if (itemTxt.includes('sostenimiento') || itemTxt.includes('suscripcion') || itemTxt.includes('suscripción') || itemTxt.includes('membresia') || itemTxt.includes('afiliacion') || itemTxt.includes('canva') || itemTxt.includes('linking association') || itemTxt.includes('doi')) {
+  if (
+    itemTxt.includes('sostenimiento') ||
+    itemTxt.includes('suscripcion') ||
+    itemTxt.includes('suscripción') ||
+    itemTxt.includes('membresia') ||
+    itemTxt.includes('afiliacion') ||
+    itemTxt.includes('canva') ||
+    itemTxt.includes('linking association') ||
+    itemTxt.includes('doi')
+  ) {
     return 'Suscripciones, Membresías y Software (ASEUC / Canva / DOI)';
   }
-  if (itemTxt.includes('tiquete') || itemTxt.includes('alojamiento') || accTxt.includes('manutencion') || itemTxt.includes('hotel') || itemTxt.includes('turismo') || itemTxt.includes('viajar') || itemTxt.includes('aviatur') || itemTxt.includes('transporte')) {
+  if (
+    itemTxt.includes('tiquete') ||
+    itemTxt.includes('alojamiento') ||
+    accTxt.includes('manutencion') ||
+    itemTxt.includes('hotel') ||
+    itemTxt.includes('turismo') ||
+    itemTxt.includes('viajar') ||
+    itemTxt.includes('aviatur') ||
+    itemTxt.includes('transporte')
+  ) {
     return 'Movilidad Académica y Viáticos Editoriales';
   }
-  if (itemTxt.includes('libro') || itemTxt.includes('guia') || itemTxt.includes('guía') || itemTxt.includes('cartilla') || itemTxt.includes('ejemplar') || itemTxt.includes('impres') || itemTxt.includes('edicion') || itemTxt.includes('edición') || itemTxt.includes('isbn') || accTxt.includes('dotacion de libros')) {
+  if (
+    itemTxt.includes('libro') ||
+    itemTxt.includes('guia') ||
+    itemTxt.includes('guía') ||
+    itemTxt.includes('cartilla') ||
+    itemTxt.includes('ejemplar') ||
+    itemTxt.includes('impres') ||
+    itemTxt.includes('edicion') ||
+    itemTxt.includes('edición') ||
+    itemTxt.includes('isbn') ||
+    accTxt.includes('dotacion de libros')
+  ) {
     return 'Edición, Diagramación e Impresión de Libros';
   }
   return 'Dotación, Equipos y Operación Editorial';
@@ -146,95 +392,187 @@ function classifyOrderCatClient(orderDesc: string, prodName: string, prodDetail:
 export default function FinancesPage() {
   const { isReadOnly } = useAuth();
   const canEdit = !isReadOnly('finances');
+  const dwInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [activeTab, setActiveTab] = useState<FinTab>('presupuesto');
-  const [selectedPeriod, setSelectedPeriod] = useState<string>('2026'); // 'ALL' | '2026' | '2025' | ...
-  const [budgetGroupFilter, setBudgetGroupFilter] = useState<'ALL' | 'GASTOS DE FUNCIONAMIENTO' | 'GASTOS DE PERSONAL'>('ALL');
-  const [expandedAccount, setExpandedAccount] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<FinTab>(() =>
+    readInitialUrlParam<FinTab>('tab', 'presupuesto', FIN_TABS),
+  );
+  const [selectedPeriod, setSelectedPeriod] = useState<string>(() => {
+    const raw = readInitialUrlParam<string>('period', '2026');
+    return raw.toLowerCase() === 'historico' || raw === 'ALL' ? 'ALL' : raw;
+  });
+  const [budgetGroupFilter, setBudgetGroupFilter] =
+    useState<BudgetGroupFilter>(() =>
+      readInitialUrlParam<BudgetGroupFilter>('group', 'ALL', BUDGET_GROUPS),
+    );
+  const [selectedBudgetAccount, setSelectedBudgetAccount] =
+    useState<DatawaveBudgetAccount | null>(null);
 
-  // DataWave store loaded directly from PostgreSQL
-  const [budgetAccounts, setBudgetAccounts] = useState<DatawaveBudgetAccount[]>([]);
-  const [monthlyExecution, setMonthlyExecution] = useState<any[]>([]);
-  const [purchaseOrders, setPurchaseOrders] = useState<DatawavePurchaseOrder[]>([]);
-  const [exportedAtLabel, setExportedAtLabel] = useState<string>('Corte DataWave 2026');
+  // DataWave store loaded from PostgreSQL cloud-store
+  const [budgetAccounts, setBudgetAccounts] = useState<DatawaveBudgetAccount[]>(
+    [],
+  );
+  const [monthlyExecution, setMonthlyExecution] = useState<
+    MonthlyExecutionPoint[]
+  >([]);
+  const [purchaseOrders, setPurchaseOrders] = useState<DatawavePurchaseOrder[]>(
+    [],
+  );
+  const [exportedAtLabel, setExportedAtLabel] = useState<string>('');
 
   // Supabase tables (providers + external_services)
-  const [providers, setProviders] = useState<any[]>([]);
-  const [services, setServices] = useState<any[]>([]);
+  const [providers, setProviders] = useState<ProviderRecord[]>([]);
+  const [services, setServices] = useState<ExternalServiceRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [importingDw, setImportingDw] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
 
-  // Filters for Purchase Orders & Providers
-  const [poSearch, setPoSearch] = useState('');
-  const [poCategoryFilter, setPoCategoryFilter] = useState('all');
-  const [poStateFilter, setPoStateFilter] = useState<'all' | 'cerradas' | 'transito' | 'atipicos' | 'duplicadas'>('all');
-  const [poPage, setPoPage] = useState(1);
-  const [provSearch, setProvSearch] = useState('');
+  // Sub-filters for Purchase Orders
+  const [poCategoryFilter, setPoCategoryFilter] = useState<string>(() =>
+    readInitialUrlParam<string>('cat', 'all'),
+  );
+  const [poStateFilter, setPoStateFilter] = useState<PoStateFilter>(() =>
+    readInitialUrlParam<PoStateFilter>('poState', 'all', PO_STATES),
+  );
 
-  // Modals
+  useEffect(() => {
+    syncParamsToUrl(
+      {
+        tab: activeTab,
+        period: selectedPeriod === 'ALL' ? 'historico' : selectedPeriod,
+        group: budgetGroupFilter,
+        cat: poCategoryFilter,
+        poState: poStateFilter,
+      },
+      {
+        tab: 'presupuesto',
+        period: '2026',
+        group: 'ALL',
+        cat: 'all',
+        poState: 'all',
+      },
+    );
+  }, [
+    activeTab,
+    selectedPeriod,
+    budgetGroupFilter,
+    poCategoryFilter,
+    poStateFilter,
+  ]);
+
+  // Modals & Delete confirmation
   const [showService, setShowService] = useState(false);
   const [showProvider, setShowProvider] = useState(false);
-  const [editItem, setEditItem] = useState<any>(null);
-  const [deleteItem, setDeleteItem] = useState<{ table: string; id: string; label: string } | null>(null);
+  const [editProvider, setEditProvider] = useState<ProviderRecord | null>(null);
+  const [editService, setEditService] = useState<ExternalServiceRecord | null>(
+    null,
+  );
+  const [deleteItem, setDeleteItem] = useState<{
+    table: string;
+    id: string;
+    label: string;
+  } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const formatCOP = (a: number) =>
-    new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(a || 0);
+  const formatCOP = useCallback(
+    (a: number) =>
+      new Intl.NumberFormat('es-CO', {
+        style: 'currency',
+        currency: 'COP',
+        maximumFractionDigits: 0,
+      }).format(a || 0),
+    [],
+  );
 
-  const formatCompactCOP = (a: number) => {
-    if (Math.abs(a) >= 1_000_000_000) return `$${(a / 1_000_000_000).toFixed(2)} mil M`;
-    if (Math.abs(a) >= 1_000_000) return `$${(a / 1_000_000).toFixed(1)} M`;
-    return formatCOP(a);
-  };
+  const formatCompactCOP = useCallback(
+    (a: number) => {
+      if (Math.abs(a) >= 1_000_000_000) {
+        return `$${(a / 1_000_000_000).toFixed(2)} mil M`;
+      }
+      if (Math.abs(a) >= 1_000_000) {
+        return `$${(a / 1_000_000).toFixed(1)} M`;
+      }
+      return formatCOP(a);
+    },
+    [formatCOP],
+  );
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (showSpinner = false) => {
+    if (showSpinner) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const supabase = createClient();
       const [dwRes, pRes, sRes] = await Promise.all([
-        fetch('/api/cloud-store?module=finances-datawave', { cache: 'no-store' }).catch(() => null),
+        fetch('/api/cloud-store?module=finances-datawave', {
+          cache: 'no-store',
+        }),
         supabase.from('providers').select('*').order('name'),
-        supabase.from('external_services').select('*').order('request_date', { ascending: false }),
+        supabase
+          .from('external_services')
+          .select('*')
+          .order('request_date', { ascending: false }),
       ]);
 
-      if (dwRes && dwRes.ok) {
+      const loadErrors: string[] = [];
+
+      if (!dwRes.ok) {
+        loadErrors.push(
+          `No se pudo consultar el almacén DataWave (HTTP ${dwRes.status}).`,
+        );
+      } else {
         const dw = await dwRes.json();
-        if (Array.isArray(dw.budgetExecution2026) && dw.budgetExecution2026.length > 0) {
+        if (
+          Array.isArray(dw.budgetExecution2026) &&
+          dw.budgetExecution2026.length > 0
+        ) {
           setBudgetAccounts(dw.budgetExecution2026);
         }
-        if (Array.isArray(dw.monthlyExecution2026) && dw.monthlyExecution2026.length > 0) {
+        if (
+          Array.isArray(dw.monthlyExecution2026) &&
+          dw.monthlyExecution2026.length > 0
+        ) {
           setMonthlyExecution(dw.monthlyExecution2026);
         }
         if (Array.isArray(dw.purchaseOrders) && dw.purchaseOrders.length > 0) {
           setPurchaseOrders(dw.purchaseOrders);
         }
-        if (dw.exportedAt) setExportedAtLabel(dw.exportedAt);
+        if (dw.exportedAt) {
+          setExportedAtLabel(String(dw.exportedAt));
+        }
       }
 
-      setProviders(pRes.data || []);
-      setServices(sRes.data || []);
+      if (pRes.error) {
+        loadErrors.push(`Proveedores: ${pRes.error.message}`);
+      } else {
+        setProviders((pRes.data as ProviderRecord[] | null) || []);
+      }
+
+      if (sRes.error) {
+        loadErrors.push(`Convenios: ${sRes.error.message}`);
+      } else {
+        setServices((sRes.data as ExternalServiceRecord[] | null) || []);
+      }
+
+      setError(loadErrors.length > 0 ? loadErrors.join(' · ') : null);
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Error inesperado de red al consultar los datos financieros.';
+      setError(message);
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadData();
-    if (typeof window !== 'undefined' && window.location.search.includes('tab=conciliacion')) {
-      setActiveTab('conciliacion');
-    }
+    const id = window.setTimeout(() => {
+      void loadData(false);
+    }, 0);
+    return () => window.clearTimeout(id);
   }, [loadData]);
-
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 5000);
-    return () => clearTimeout(t);
-  }, [toast]);
-
-  useEffect(() => {
-    setPoPage(1);
-  }, [selectedPeriod, poSearch, poCategoryFilter, poStateFilter]);
 
   /* ============================================================================
    * 1. BUDGET EXECUTION ANALYTICS (DataWave CC 340201008 — 2026)
@@ -245,10 +583,19 @@ export default function FinancesPage() {
   }, [budgetAccounts, budgetGroupFilter]);
 
   const budgetKpis = useMemo(() => {
-    const totalApproved = filteredBudgetAccounts.reduce((s, a) => s + (a.approvedBudget || 0), 0);
-    const totalExecuted = filteredBudgetAccounts.reduce((s, a) => s + (a.executedTotal || 0), 0);
+    const totalApproved = filteredBudgetAccounts.reduce(
+      (s, a) => s + (a.approvedBudget || 0),
+      0,
+    );
+    const totalExecuted = filteredBudgetAccounts.reduce(
+      (s, a) => s + (a.executedTotal || 0),
+      0,
+    );
     const remaining = totalApproved - totalExecuted;
-    const pct = totalApproved > 0 ? Number(((totalExecuted / totalApproved) * 100).toFixed(1)) : 0;
+    const pct =
+      totalApproved > 0
+        ? Number(((totalExecuted / totalApproved) * 100).toFixed(1))
+        : 0;
 
     const funcApproved = budgetAccounts
       .filter((a) => a.budgetGroup === 'GASTOS DE FUNCIONAMIENTO')
@@ -271,12 +618,54 @@ export default function FinancesPage() {
     };
   }, [filteredBudgetAccounts, budgetAccounts]);
 
+  const activeMonthsRangeLabel = useMemo(() => {
+    const activeIndices: number[] = [];
+    monthlyExecution.forEach((m, idx) => {
+      const mIdx = typeof m.monthIndex === 'number' ? m.monthIndex : idx;
+      const sum =
+        (m.totalMes ?? 0) ||
+        (m.publicaciones || 0) +
+          (m.otrosFuncionamiento || 0) +
+          (m.personal || 0);
+      if (sum > 0 && mIdx >= 0 && mIdx < MONTH_FULL_NAMES.length) {
+        activeIndices.push(mIdx);
+      }
+    });
+    if (activeIndices.length === 0) return '';
+    const first = Math.min(...activeIndices);
+    const last = Math.max(...activeIndices);
+    if (first === last) return MONTH_FULL_NAMES[first];
+    return `${MONTH_FULL_NAMES[first]} – ${MONTH_FULL_NAMES[last]}`;
+  }, [monthlyExecution]);
+
   /* ============================================================================
-   * 2. PURCHASE ORDERS ANALYTICS (2021–2026 Historical + Per-Year)
+   * 2. PURCHASE ORDERS ANALYTICS (Historical + Per-Year)
    * ============================================================================ */
   const availableYears = useMemo(() => {
-    const yrs = Array.from(new Set(purchaseOrders.map((p) => p.year))).sort((a, b) => b - a);
+    const yrs = Array.from(new Set(purchaseOrders.map((p) => p.year))).sort(
+      (a, b) => b - a,
+    );
     return yrs.length > 0 ? yrs : [2026, 2025, 2024, 2023, 2022, 2021];
+  }, [purchaseOrders]);
+
+  const yearRangeLabel = useMemo(() => {
+    if (availableYears.length === 0) return '2021–2026';
+    const minYr = Math.min(...availableYears);
+    const maxYr = Math.max(...availableYears);
+    return minYr === maxYr ? `${minYr}` : `${minYr}–${maxYr}`;
+  }, [availableYears]);
+
+  const historicalPoSummary = useMemo(() => {
+    const uniqueOrders = new Set(purchaseOrders.map((p) => p.poNumber)).size;
+    const totalAmount = purchaseOrders.reduce(
+      (s, p) => s + (p.amount || 0),
+      0,
+    );
+    return {
+      totalLines: purchaseOrders.length,
+      uniqueOrders,
+      totalAmount,
+    };
   }, [purchaseOrders]);
 
   const periodScopedOrders = useMemo(() => {
@@ -319,7 +708,9 @@ export default function FinancesPage() {
       const pos = (sorted.length - 1) * q;
       const base = Math.floor(pos);
       const rest = pos - base;
-      return sorted[base + 1] !== undefined ? sorted[base] + rest * (sorted[base + 1] - sorted[base]) : sorted[base];
+      return sorted[base + 1] !== undefined
+        ? sorted[base] + rest * (sorted[base + 1] - sorted[base])
+        : sorted[base];
     };
 
     const byCat = new Map<string, DatawavePurchaseOrder[]>();
@@ -329,9 +720,15 @@ export default function FinancesPage() {
       byCat.set(p.editorialCategory, arr);
     }
 
-    const out = new Map<string, { ratio: string; median: number; fence: number }>();
+    const out = new Map<
+      string,
+      { ratio: string; median: number; fence: number }
+    >();
     for (const [, arr] of byCat.entries()) {
-      const vals = arr.map((x) => x.amount).filter((v) => v > 0).sort((a, b) => a - b);
+      const vals = arr
+        .map((x) => x.amount)
+        .filter((v) => v > 0)
+        .sort((a, b) => a - b);
       if (vals.length < 4) continue;
       const med = quantile(vals, 0.5);
       const q1 = quantile(vals, 0.25);
@@ -352,60 +749,68 @@ export default function FinancesPage() {
   }, [purchaseOrders]);
 
   const filteredOrders = useMemo(() => {
-    const q = poSearch.trim().toLowerCase();
     return periodScopedOrders.filter((p) => {
-      if (poCategoryFilter !== 'all' && p.editorialCategory !== poCategoryFilter) return false;
+      if (
+        poCategoryFilter !== 'all' &&
+        p.editorialCategory !== poCategoryFilter
+      ) {
+        return false;
+      }
       if (poStateFilter === 'cerradas' && p.isCommittedPending) return false;
       if (poStateFilter === 'transito' && !p.isCommittedPending) return false;
-      if (poStateFilter === 'atipicos' && !outlierMetaById.has(p.id)) return false;
-      if (poStateFilter === 'duplicadas' && !duplicatePoIds.has(p.id)) return false;
-      if (q) {
-        const hit =
-          p.poNumber.toLowerCase().includes(q) ||
-          p.provider.toLowerCase().includes(q) ||
-          (p.nit || '').toLowerCase().includes(q) ||
-          p.orderDescription.toLowerCase().includes(q) ||
-          (p.productDetail || '').toLowerCase().includes(q) ||
-          p.accountName.toLowerCase().includes(q);
-        if (!hit) return false;
+      if (poStateFilter === 'atipicos' && !outlierMetaById.has(p.id)) {
+        return false;
+      }
+      if (poStateFilter === 'duplicadas' && !duplicatePoIds.has(p.id)) {
+        return false;
       }
       return true;
     });
-  }, [periodScopedOrders, poSearch, poCategoryFilter, poStateFilter, duplicatePoIds, outlierMetaById]);
+  }, [
+    periodScopedOrders,
+    poCategoryFilter,
+    poStateFilter,
+    duplicatePoIds,
+    outlierMetaById,
+  ]);
 
   const hasPoSubFilters = Boolean(
-    poCategoryFilter !== 'all' ||
-    poStateFilter !== 'all' ||
-    poSearch.trim()
+    poCategoryFilter !== 'all' || poStateFilter !== 'all',
   );
 
   const poAnalytics = useMemo(() => {
     const srcOrders = filteredOrders;
     const uniquePoSet = new Set(srcOrders.map((p) => p.poNumber));
     const totalAmount = srcOrders.reduce((s, p) => s + (p.amount || 0), 0);
-    const closedAmount = srcOrders
-      .filter((p) => !p.isCommittedPending)
-      .reduce((s, p) => s + (p.amount || 0), 0);
+    const closedOrders = srcOrders.filter((p) => !p.isCommittedPending);
+    const closedAmount = closedOrders.reduce((s, p) => s + (p.amount || 0), 0);
     const transitOrders = srcOrders.filter((p) => p.isCommittedPending);
-    const transitAmount = transitOrders.reduce((s, p) => s + (p.amount || 0), 0);
+    const transitAmount = transitOrders.reduce(
+      (s, p) => s + (p.amount || 0),
+      0,
+    );
 
-    // Yearly historical chart (always 2021..2026, scoped by category/state/search when filtered)
-    const yrMap = new Map<number, { year: string; valorMillones: number; totalCOP: number; ordersSet: Set<string> }>();
-    const q = poSearch.trim().toLowerCase();
+    // Yearly historical chart scoped consistently by category/state (including outliers & duplicates)
+    const yrMap = new Map<
+      number,
+      {
+        year: string;
+        valorMillones: number;
+        totalCOP: number;
+        ordersSet: Set<string>;
+      }
+    >();
     for (const p of purchaseOrders) {
-      if (poCategoryFilter !== 'all' && p.editorialCategory !== poCategoryFilter) continue;
+      if (
+        poCategoryFilter !== 'all' &&
+        p.editorialCategory !== poCategoryFilter
+      ) {
+        continue;
+      }
       if (poStateFilter === 'cerradas' && p.isCommittedPending) continue;
       if (poStateFilter === 'transito' && !p.isCommittedPending) continue;
-      if (q) {
-        const hit =
-          p.poNumber.toLowerCase().includes(q) ||
-          p.provider.toLowerCase().includes(q) ||
-          (p.nit || '').toLowerCase().includes(q) ||
-          p.orderDescription.toLowerCase().includes(q) ||
-          (p.productDetail || '').toLowerCase().includes(q) ||
-          p.accountName.toLowerCase().includes(q);
-        if (!hit) continue;
-      }
+      if (poStateFilter === 'atipicos' && !outlierMetaById.has(p.id)) continue;
+      if (poStateFilter === 'duplicadas' && !duplicatePoIds.has(p.id)) continue;
       const row = yrMap.get(p.year) || {
         year: String(p.year),
         valorMillones: 0,
@@ -425,7 +830,10 @@ export default function FinancesPage() {
       }));
 
     // Editorial Category breakdown for selected & filtered orders
-    const catMap = new Map<string, { name: string; value: number; count: number }>();
+    const catMap = new Map<
+      string,
+      { name: string; value: number; count: number }
+    >();
     for (const p of srcOrders) {
       const c = p.editorialCategory || 'Otro';
       const row = catMap.get(c) || { name: c, value: 0, count: 0 };
@@ -434,20 +842,31 @@ export default function FinancesPage() {
       catMap.set(c, row);
     }
     const byCategory = Array.from(catMap.values())
-      .map((c) => ({ ...c, millones: Math.round((c.value / 1_000_000) * 10) / 10 }))
+      .map((c) => ({
+        ...c,
+        millones: Math.round((c.value / 1_000_000) * 10) / 10,
+      }))
       .sort((a, b) => b.value - a.value);
 
     // Top providers for selected & filtered orders
-    const prvMap = new Map<string, { provider: string; totalCOP: number; ordersSet: Set<string> }>();
+    const prvMap = new Map<
+      string,
+      { provider: string; totalCOP: number; ordersSet: Set<string> }
+    >();
     for (const p of srcOrders) {
-      const row = prvMap.get(p.provider) || { provider: p.provider, totalCOP: 0, ordersSet: new Set() };
+      const row = prvMap.get(p.provider) || {
+        provider: p.provider,
+        totalCOP: 0,
+        ordersSet: new Set<string>(),
+      };
       row.totalCOP += p.amount || 0;
       row.ordersSet.add(p.poNumber);
       prvMap.set(p.provider, row);
     }
     const topProviders = Array.from(prvMap.values())
       .map((x) => ({
-        provider: x.provider.length > 28 ? x.provider.slice(0, 26) + '…' : x.provider,
+        provider:
+          x.provider.length > 28 ? x.provider.slice(0, 26) + '…' : x.provider,
         fullProvider: x.provider,
         totalCOP: Math.round(x.totalCOP),
         millones: Math.round((x.totalCOP / 1_000_000) * 10) / 10,
@@ -460,37 +879,74 @@ export default function FinancesPage() {
       linesCount: srcOrders.length,
       uniquePoCount: uniquePoSet.size,
       totalAmount,
+      closedLinesCount: closedOrders.length,
+      closedUniquePoCount: new Set(closedOrders.map((p) => p.poNumber)).size,
       closedAmount,
       transitLinesCount: transitOrders.length,
+      transitUniquePoCount: new Set(transitOrders.map((p) => p.poNumber)).size,
       transitAmount,
       yearlyHistory,
       byCategory,
       topProviders,
     };
-  }, [filteredOrders, purchaseOrders, poCategoryFilter, poStateFilter, poSearch]);
+  }, [
+    filteredOrders,
+    purchaseOrders,
+    poCategoryFilter,
+    poStateFilter,
+    outlierMetaById,
+    duplicatePoIds,
+  ]);
+
+  const auditCountsInPeriod = useMemo(() => {
+    let outliers = 0;
+    let duplicates = 0;
+    const flaggedSet = new Set<string>();
+    for (const p of periodScopedOrders) {
+      if (outlierMetaById.has(p.id)) {
+        outliers += 1;
+        flaggedSet.add(p.id);
+      }
+      if (duplicatePoIds.has(p.id)) {
+        duplicates += 1;
+        flaggedSet.add(p.id);
+      }
+    }
+    return {
+      outliers,
+      duplicates,
+      totalFlagged: flaggedSet.size,
+    };
+  }, [periodScopedOrders, outlierMetaById, duplicatePoIds]);
 
   const uniquePoCategories = useMemo(
-    () => Array.from(new Set(purchaseOrders.map((p) => p.editorialCategory))).sort(),
-    [purchaseOrders]
+    () =>
+      Array.from(
+        new Set(purchaseOrders.map((p) => p.editorialCategory)),
+      ).sort(),
+    [purchaseOrders],
   );
 
-  const poTotalPages = Math.max(1, Math.ceil(filteredOrders.length / PO_PAGE_SIZE));
-  const pagedOrders = filteredOrders.slice((poPage - 1) * PO_PAGE_SIZE, poPage * PO_PAGE_SIZE);
-
   // Enrich Supabase providers with live PO totals
-  const enrichedProviders = useMemo(() => {
-    const q = provSearch.trim().toLowerCase();
+  const enrichedProviders = useMemo<EnrichedProviderRecord[]>(() => {
     return providers
       .map((p) => {
         const matchingPos = purchaseOrders.filter(
           (o) =>
-            (p.nit && o.nit && String(p.nit).trim() === String(o.nit).trim()) ||
-            o.provider.toUpperCase().trim() === String(p.name || '').toUpperCase().trim()
+            (p.nit &&
+              o.nit &&
+              String(p.nit).trim() === String(o.nit).trim()) ||
+            o.provider.toUpperCase().trim() ===
+              String(p.name || '').toUpperCase().trim(),
         );
         const totalHist = matchingPos.reduce((s, o) => s + o.amount, 0);
-        const total2026 = matchingPos.filter((o) => o.year === 2026).reduce((s, o) => s + o.amount, 0);
+        const total2026 = matchingPos
+          .filter((o) => o.year === 2026)
+          .reduce((s, o) => s + o.amount, 0);
         const uniqueHist = new Set(matchingPos.map((o) => o.poNumber)).size;
-        const unique2026 = new Set(matchingPos.filter((o) => o.year === 2026).map((o) => o.poNumber)).size;
+        const unique2026 = new Set(
+          matchingPos.filter((o) => o.year === 2026).map((o) => o.poNumber),
+        ).size;
         return {
           ...p,
           totalHist,
@@ -499,16 +955,8 @@ export default function FinancesPage() {
           unique2026,
         };
       })
-      .filter((p) => {
-        if (!q) return true;
-        return (
-          String(p.name || '').toLowerCase().includes(q) ||
-          String(p.nit || '').toLowerCase().includes(q) ||
-          (p.service_types || []).join(' ').toLowerCase().includes(q)
-        );
-      })
       .sort((a, b) => b.total2026 - a.total2026 || b.totalHist - a.totalHist);
-  }, [providers, purchaseOrders, provSearch]);
+  }, [providers, purchaseOrders]);
 
   const filteredServices = useMemo(() => {
     if (selectedPeriod === 'ALL') return services;
@@ -519,50 +967,828 @@ export default function FinancesPage() {
   }, [services, selectedPeriod]);
 
   /* ============================================================================
-   * 3. AUTO-DETECTING DATAWAVE EXCEL IMPORTER (Órdenes de Compra & Ejecución)
+   * DATATABLE COLUMN DEFINITIONS (MOBILE STACKABLE + SORTABLE)
+   * ============================================================================ */
+  const budgetColumns = useMemo<ColumnDef<DatawaveBudgetAccount>[]>(
+    () => [
+      {
+        id: 'cuenta',
+        header: 'Código',
+        accessorFn: (a) => `${a.accountId} ${a.accountName} ${a.budgetGroup}`,
+        cell: ({ row }) => {
+          const a = row.original;
+          return (
+            <button
+              type="button"
+              aria-label={`Ver desglose mensual de la cuenta ${a.accountId} ${a.accountName}`}
+              onClick={() => setSelectedBudgetAccount(a)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface-muted/50 px-2 py-1 font-mono text-xs font-semibold tabular-nums text-primary hover:border-primary/40 hover:bg-primary-soft/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors duration-fast sm:whitespace-nowrap"
+            >
+              <Calendar className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>{a.accountId}</span>
+              <span className="text-[10px] font-sans font-medium text-fg-muted">
+                12m
+              </span>
+            </button>
+          );
+        },
+      },
+      {
+        id: 'rubro',
+        header: 'Cuenta Contable',
+        accessorFn: (a) => a.accountName,
+        cell: ({ row }) => {
+          const a = row.original;
+          return (
+            <button
+              type="button"
+              onClick={() => setSelectedBudgetAccount(a)}
+              className="min-w-0 text-right sm:text-left font-medium text-fg hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm transition-colors duration-fast break-words"
+            >
+              {a.accountName}
+            </button>
+          );
+        },
+      },
+      {
+        id: 'categoria',
+        header: 'Categoría',
+        accessorFn: (a) => a.budgetGroup,
+        cell: ({ row }) => {
+          const a = row.original;
+          return (
+            <Badge
+              size="sm"
+              tone={
+                a.budgetGroup === 'GASTOS DE FUNCIONAMIENTO'
+                  ? 'primary'
+                  : 'neutral'
+              }
+            >
+              {a.budgetGroup === 'GASTOS DE FUNCIONAMIENTO'
+                ? 'Funcionamiento'
+                : 'Personal'}
+            </Badge>
+          );
+        },
+      },
+      {
+        id: 'aprobado',
+        header: 'Aprobado',
+        accessorFn: (a) => a.approvedBudget,
+        cell: ({ row }) => {
+          const a = row.original;
+          return (
+            <div className="text-right font-mono text-xs tabular-nums text-fg-muted sm:whitespace-nowrap">
+              {a.approvedBudget > 0 ? formatCOP(a.approvedBudget) : '—'}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'ejecutado',
+        header: 'Ejecutado',
+        accessorFn: (a) => a.executedTotal,
+        cell: ({ row }) => {
+          const a = row.original;
+          return (
+            <div className="text-right font-mono text-xs font-semibold tabular-nums text-fg sm:whitespace-nowrap">
+              {formatCOP(a.executedTotal)}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'saldo',
+        header: 'Saldo',
+        accessorFn: (a) => a.remainingBalance,
+        cell: ({ row }) => {
+          const a = row.original;
+          const overBudget =
+            a.approvedBudget > 0 && a.executedTotal > a.approvedBudget;
+          return (
+            <div
+              className={cn(
+                'text-right font-mono text-xs font-semibold tabular-nums sm:whitespace-nowrap',
+                a.approvedBudget === 0
+                  ? 'text-fg-subtle'
+                  : overBudget
+                    ? 'text-danger'
+                    : 'text-success',
+              )}
+            >
+              {a.approvedBudget > 0
+                ? formatCOP(a.remainingBalance)
+                : 'Cargo directo'}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'avance',
+        header: '% Ejecución',
+        accessorFn: (a) => a.executionPct ?? -1,
+        cell: ({ row }) => {
+          const a = row.original;
+          const pct = a.executionPct ?? 0;
+          if (a.approvedBudget <= 0) {
+            return (
+              <div className="text-right text-xs text-fg-subtle sm:whitespace-nowrap">
+                Sin ppto. base
+              </div>
+            );
+          }
+          return (
+            <div className="flex items-center justify-end gap-2 w-28 sm:w-auto sm:min-w-[140px]">
+              <Progress
+                value={Math.min(100, Math.max(0, pct))}
+                tone={pct > 95 ? 'danger' : pct > 80 ? 'warning' : 'primary'}
+                aria-label={`Avance cuenta ${a.accountId}: ${pct}%`}
+                className="w-16 sm:flex-1"
+              />
+              <span className="font-mono text-xs font-semibold tabular-nums text-fg w-10 text-right">
+                {pct}%
+              </span>
+            </div>
+          );
+        },
+      },
+    ],
+    [formatCOP],
+  );
+
+  const poColumns = useMemo<ColumnDef<DatawavePurchaseOrder>[]>(
+    () => [
+      {
+        id: 'orden',
+        header: 'Orden / Fecha',
+        accessorFn: (po) =>
+          `${po.poNumber} ${po.date} ${po.provider} ${po.nit || ''} ${po.orderDescription} ${po.productDetail || ''} ${po.productName || ''} ${po.accountCode || ''} ${po.accountName} ${po.editorialCategory}`,
+        cell: ({ row }) => {
+          const po = row.original;
+          const isDup = duplicatePoIds.has(po.id);
+          const outlier = outlierMetaById.get(po.id);
+          return (
+            <div className="min-w-0 flex flex-col items-end sm:items-start gap-0.5 sm:whitespace-nowrap">
+              <div
+                className={cn(
+                  'font-mono text-xs font-semibold tabular-nums',
+                  isDup
+                    ? 'text-danger'
+                    : outlier
+                      ? 'text-fg'
+                      : 'text-primary',
+                )}
+              >
+                OC {po.poNumber}
+              </div>
+              <div className="font-mono text-[11px] tabular-nums text-fg-muted">
+                {po.date}
+              </div>
+              {(isDup || outlier) && (
+                <div className="mt-1 flex flex-wrap justify-end sm:justify-start gap-1">
+                  {isDup && (
+                    <Badge size="sm" tone="danger">
+                      <Copy className="size-3 mr-1" aria-hidden="true" />
+                      Posible duplicada
+                    </Badge>
+                  )}
+                  {outlier && (
+                    <Badge
+                      size="sm"
+                      tone="warning"
+                      className="tabular-nums"
+                      title={`Mediana histórica de esta línea editorial: ${formatCOP(outlier.median)} · Umbral Tukey: ${formatCOP(outlier.fence)}`}
+                    >
+                      <AlertTriangle
+                        className="size-3 mr-1"
+                        aria-hidden="true"
+                      />
+                      Atípico ({outlier.ratio}× mediana)
+                    </Badge>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'proveedor',
+        header: 'Proveedor / NIT',
+        accessorFn: (po) => po.provider,
+        cell: ({ row }) => {
+          const po = row.original;
+          return (
+            <div className="min-w-0 text-right sm:text-left">
+              <div className="text-xs font-semibold text-fg break-words">
+                {po.provider}
+              </div>
+              <div className="font-mono text-[11px] tabular-nums text-fg-muted mt-0.5">
+                NIT: {po.nit || '—'}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'descripcion',
+        header: 'Descripción DataWave',
+        accessorFn: (po) => po.productDetail || po.orderDescription,
+        cell: ({ row }) => {
+          const po = row.original;
+          return (
+            <div
+              className="min-w-0 max-w-sm text-left sm:text-left"
+              title={po.productDetail || po.orderDescription}
+            >
+              <div className="text-xs font-medium text-fg leading-snug break-words">
+                {po.orderDescription}
+              </div>
+              {po.productDetail &&
+              po.productDetail !== po.orderDescription ? (
+                <div className="text-[11px] text-info mt-1 leading-snug break-words">
+                  {po.productDetail.length > 145
+                    ? `${po.productDetail.slice(0, 145)}…`
+                    : po.productDetail}
+                </div>
+              ) : (
+                <div className="text-[11px] text-fg-muted mt-0.5 break-words">
+                  {po.productName}
+                </div>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'linea',
+        header: 'Línea / Cuenta',
+        accessorFn: (po) => po.editorialCategory,
+        cell: ({ row }) => {
+          const po = row.original;
+          return (
+            <div className="min-w-0 text-right sm:text-left">
+              <div className="text-xs font-medium text-fg break-words">
+                {po.editorialCategory}
+              </div>
+              <div className="font-mono text-[11px] tabular-nums text-fg-muted mt-0.5 break-words">
+                {po.accountCode
+                  ? `${po.accountCode} · ${po.accountName}`
+                  : po.accountName}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'estado',
+        header: 'Estado',
+        accessorFn: (po) =>
+          po.isCommittedPending ? 'En tránsito' : 'Cerrada',
+        cell: ({ row }) => {
+          const po = row.original;
+          return (
+            <div className="sm:whitespace-nowrap">
+              <Badge
+                size="sm"
+                tone={po.isCommittedPending ? 'warning' : 'success'}
+                dot
+              >
+                {po.isCommittedPending
+                  ? 'En tránsito (Aplicada)'
+                  : 'Cerrada / Ejecutada'}
+              </Badge>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'valor',
+        header: 'Valor (COP)',
+        accessorFn: (po) => po.amount,
+        cell: ({ row }) => {
+          const po = row.original;
+          const isDup = duplicatePoIds.has(po.id);
+          return (
+            <div
+              className={cn(
+                'text-right font-mono text-xs font-semibold tabular-nums sm:whitespace-nowrap',
+                isDup ? 'text-danger' : 'text-fg',
+              )}
+            >
+              {formatCOP(po.amount)}
+            </div>
+          );
+        },
+      },
+    ],
+    [duplicatePoIds, outlierMetaById, formatCOP],
+  );
+
+  const providerColumns = useMemo<ColumnDef<EnrichedProviderRecord>[]>(() => {
+    const cols: ColumnDef<EnrichedProviderRecord>[] = [
+      {
+        id: 'proveedor',
+        header: 'Proveedor',
+        accessorFn: (p) =>
+          `${p.name} ${p.nit || ''} ${(p.service_types || []).join(' ')}`,
+        cell: ({ row }) => (
+          <div className="min-w-0 text-right sm:text-left font-medium text-fg break-words">
+            {row.original.name}
+          </div>
+        ),
+      },
+      {
+        id: 'nit',
+        header: 'NIT / ID Fiscal',
+        accessorFn: (p) => p.nit || '',
+        cell: ({ row }) => (
+          <div className="font-mono text-xs tabular-nums text-fg-muted sm:whitespace-nowrap">
+            {row.original.nit || '—'}
+          </div>
+        ),
+      },
+      {
+        id: 'especialidad',
+        header: 'Especialidad',
+        accessorFn: (p) => (p.service_types || []).join(', '),
+        cell: ({ row }) => {
+          const types = row.original.service_types || [];
+          if (types.length === 0) {
+            return <span className="text-xs text-fg-subtle">—</span>;
+          }
+          return (
+            <div className="min-w-0 flex flex-wrap justify-end sm:justify-start gap-1.5">
+              {types.map((t) => (
+                <Badge key={t} size="sm" tone="neutral">
+                  {t}
+                </Badge>
+              ))}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'oc_2026',
+        header: 'OC 2026',
+        accessorFn: (p) => p.unique2026,
+        cell: ({ row }) => {
+          const p = row.original;
+          return (
+            <div
+              className={cn(
+                'text-right font-mono text-xs font-semibold tabular-nums sm:whitespace-nowrap',
+                p.unique2026 > 0 ? 'text-primary' : 'text-fg-subtle',
+              )}
+            >
+              {p.unique2026 || '—'}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'contratado_2026',
+        header: 'Contratado 2026',
+        accessorFn: (p) => p.total2026,
+        cell: ({ row }) => {
+          const p = row.original;
+          return (
+            <div
+              className={cn(
+                'text-right font-mono text-xs font-semibold tabular-nums sm:whitespace-nowrap',
+                p.total2026 > 0 ? 'text-primary' : 'text-fg-subtle',
+              )}
+            >
+              {p.total2026 > 0 ? formatCOP(p.total2026) : '—'}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'historico',
+        header: 'Histórico',
+        accessorFn: (p) => p.totalHist,
+        cell: ({ row }) => {
+          const p = row.original;
+          return (
+            <div className="text-right font-mono text-xs tabular-nums text-fg sm:whitespace-nowrap">
+              {p.totalHist > 0
+                ? `${formatCOP(p.totalHist)} (${p.uniqueHist} OC)`
+                : '—'}
+            </div>
+          );
+        },
+      },
+    ];
+
+    if (canEdit) {
+      cols.push({
+        id: 'acciones',
+        header: 'Acciones',
+        enableSorting: false,
+        cell: ({ row }) => {
+          const p = row.original;
+          return (
+            <div className="inline-flex items-center justify-end gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={`Editar proveedor ${p.name}`}
+                onClick={() => {
+                  setEditProvider(p);
+                  setShowProvider(true);
+                }}
+              >
+                <Pencil className="size-4" aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={`Eliminar proveedor ${p.name}`}
+                className="text-danger hover:text-danger hover:bg-danger-soft/50"
+                onClick={() =>
+                  setDeleteItem({
+                    table: 'providers',
+                    id: p.id,
+                    label: p.name,
+                  })
+                }
+              >
+                <Trash2 className="size-4" aria-hidden="true" />
+              </Button>
+            </div>
+          );
+        },
+      });
+    }
+
+    return cols;
+  }, [formatCOP, canEdit]);
+
+  const serviceColumns = useMemo<ColumnDef<ExternalServiceRecord>[]>(() => {
+    const cols: ColumnDef<ExternalServiceRecord>[] = [
+      {
+        id: 'fecha',
+        header: 'Fecha',
+        accessorFn: (s) =>
+          s.request_date ||
+          s.date ||
+          (s.created_at ? String(s.created_at).substring(0, 10) : ''),
+        cell: ({ row }) => {
+          const s = row.original;
+          const dateText =
+            s.request_date ||
+            s.date ||
+            (s.created_at ? String(s.created_at).substring(0, 10) : '—');
+          return (
+            <div className="font-mono text-xs tabular-nums text-fg-muted sm:whitespace-nowrap">
+              {dateText}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'entidad',
+        header: 'Entidad Aliada',
+        accessorFn: (s) =>
+          `${s.client_name} ${s.description || ''} ${s.invoice_number || ''}`,
+        cell: ({ row }) => (
+          <div className="min-w-0 text-right sm:text-left font-medium text-fg break-words">
+            {row.original.client_name}
+          </div>
+        ),
+      },
+      {
+        id: 'concepto',
+        header: 'Concepto / Convenio',
+        accessorFn: (s) => s.description || '',
+        cell: ({ row }) => (
+          <div className="min-w-0 max-w-md text-right sm:text-left text-xs text-fg-muted break-words">
+            {row.original.description || '—'}
+          </div>
+        ),
+      },
+      {
+        id: 'monto',
+        header: 'Monto',
+        accessorFn: (s) => s.amount ?? 0,
+        cell: ({ row }) => (
+          <div className="text-right font-mono text-xs font-semibold tabular-nums text-fg sm:whitespace-nowrap">
+            {formatCOP(row.original.amount ?? 0)}
+          </div>
+        ),
+      },
+      {
+        id: 'soporte',
+        header: 'Soporte / Factura',
+        accessorFn: (s) => s.invoice_number || '',
+        cell: ({ row }) => (
+          <div className="font-mono text-xs tabular-nums text-fg-muted sm:whitespace-nowrap">
+            {row.original.invoice_number || '—'}
+          </div>
+        ),
+      },
+      {
+        id: 'estado',
+        header: 'Estado',
+        accessorFn: (s) => s.status || '',
+        cell: ({ row }) => {
+          const s = row.original;
+          const statusKey = s.status || '';
+          const statusMeta = SERVICE_STATUS_META[statusKey] ?? {
+            label: String(s.status || 'Sin estado'),
+            tone: 'neutral' as MetrikBadgeTone,
+          };
+          return (
+            <div className="sm:whitespace-nowrap">
+              <Badge size="sm" tone={statusMeta.tone} dot>
+                {statusMeta.label}
+              </Badge>
+            </div>
+          );
+        },
+      },
+    ];
+
+    if (canEdit) {
+      cols.push({
+        id: 'acciones',
+        header: 'Acciones',
+        enableSorting: false,
+        cell: ({ row }) => {
+          const s = row.original;
+          return (
+            <div className="inline-flex items-center justify-end gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={`Editar convenio con ${s.client_name}`}
+                onClick={() => {
+                  setEditService(s);
+                  setShowService(true);
+                }}
+              >
+                <Pencil className="size-4" aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={`Eliminar convenio con ${s.client_name}`}
+                className="text-danger hover:text-danger hover:bg-danger-soft/50"
+                onClick={() =>
+                  setDeleteItem({
+                    table: 'external_services',
+                    id: s.id,
+                    label: s.client_name,
+                  })
+                }
+              >
+                <Trash2 className="size-4" aria-hidden="true" />
+              </Button>
+            </div>
+          );
+        },
+      });
+    }
+
+    return cols;
+  }, [formatCOP, canEdit]);
+
+  /* ============================================================================
+   * KPI STRIPS BY CONTEXT (Z1-05)
+   * ============================================================================ */
+  const budgetKpiItems = useMemo<MetrikKpiItem[]>(() => {
+    const pctTone: MetrikBadgeTone =
+      budgetKpis.pct > 95
+        ? 'danger'
+        : budgetKpis.pct > 80
+          ? 'warning'
+          : 'primary';
+
+    return [
+      {
+        id: 'budget-approved',
+        label: 'Presupuesto Aprobado 2026',
+        value: formatCompactCOP(budgetKpis.totalApproved),
+        hint: `Func.: ${formatCompactCOP(budgetKpis.funcApproved)} · Pers.: ${formatCompactCOP(budgetKpis.persApproved)}`,
+        icon: <Wallet />,
+      },
+      {
+        id: 'budget-executed',
+        label: 'Ejecutado Acumulado',
+        value: formatCompactCOP(budgetKpis.totalExecuted),
+        badge: {
+          text: `${budgetKpis.pct}%`,
+          tone: pctTone,
+        },
+        hint: activeMonthsRangeLabel
+          ? `${activeMonthsRangeLabel} · ${formatCOP(budgetKpis.totalExecuted)}`
+          : formatCOP(budgetKpis.totalExecuted),
+        icon: <TrendingUp />,
+      },
+      {
+        id: 'budget-remaining',
+        label: 'Saldo Disponible',
+        value: formatCompactCOP(budgetKpis.remaining),
+        badge:
+          budgetKpis.remaining < 0
+            ? { text: 'Sobregiro', tone: 'danger' }
+            : { text: 'Vigente', tone: 'success' },
+        hint: formatCOP(budgetKpis.remaining),
+        icon: <CheckCircle2 />,
+      },
+      {
+        id: 'budget-52111901',
+        label: 'Publicaciones y Suscrip. 52111901',
+        value: formatCompactCOP(budgetKpis.pubExecuted),
+        badge: {
+          text: `${budgetKpis.pubPct}%`,
+          tone: 'info',
+        },
+        hint: `Aprobado rubro: ${formatCompactCOP(budgetKpis.pubApproved)}`,
+        icon: <BookOpen />,
+      },
+    ];
+  }, [budgetKpis, activeMonthsRangeLabel, formatCompactCOP, formatCOP]);
+
+  const poKpiItems = useMemo<MetrikKpiItem[]>(() => {
+    const periodTag =
+      selectedPeriod === 'ALL' ? yearRangeLabel : selectedPeriod;
+    const closedPct =
+      poAnalytics.totalAmount > 0
+        ? Math.round((poAnalytics.closedAmount / poAnalytics.totalAmount) * 100)
+        : 0;
+
+    return [
+      {
+        id: 'po-committed',
+        label: `Total Comprometido OC (${periodTag})`,
+        value: formatCompactCOP(poAnalytics.totalAmount),
+        badge: {
+          text: `${poAnalytics.uniquePoCount} OC`,
+          tone: 'primary',
+        },
+        hint: `${formatCOP(poAnalytics.totalAmount)} · ${poAnalytics.linesCount} ítems`,
+        icon: <FileSpreadsheet />,
+      },
+      {
+        id: 'po-closed',
+        label: 'Órdenes Cerradas',
+        value: formatCompactCOP(poAnalytics.closedAmount),
+        badge: {
+          text: `${closedPct}%`,
+          tone: 'success',
+        },
+        hint: `${poAnalytics.closedUniquePoCount} OC (${poAnalytics.closedLinesCount} ítems liquidados)`,
+        icon: <CheckCircle2 />,
+        active: activeTab === 'ordenes' && poStateFilter === 'cerradas',
+        onClick:
+          activeTab === 'ordenes'
+            ? () => {
+                setPoStateFilter((cur) =>
+                  cur === 'cerradas' ? 'all' : 'cerradas',
+                );
+              }
+            : undefined,
+      },
+      {
+        id: 'po-transit',
+        label: 'En Tránsito / Abiertas',
+        value: formatCompactCOP(poAnalytics.transitAmount),
+        badge:
+          poAnalytics.transitLinesCount > 0
+            ? { text: `${poAnalytics.transitLinesCount} ítems`, tone: 'warning' }
+            : { text: 'Al día', tone: 'neutral' },
+        hint: `${poAnalytics.transitUniquePoCount} OC pendientes de facturación`,
+        icon: <Clock />,
+        active: activeTab === 'ordenes' && poStateFilter === 'transito',
+        onClick:
+          activeTab === 'ordenes'
+            ? () => {
+                setPoStateFilter((cur) =>
+                  cur === 'transito' ? 'all' : 'transito',
+                );
+              }
+            : undefined,
+      },
+      {
+        id: 'po-audit',
+        label: 'Alertas de Auditoría',
+        value: `${auditCountsInPeriod.totalFlagged}`,
+        badge:
+          auditCountsInPeriod.totalFlagged > 0
+            ? {
+                text:
+                  auditCountsInPeriod.duplicates > 0 ? 'Revisar' : 'Atípicas',
+                tone: auditCountsInPeriod.duplicates > 0 ? 'danger' : 'warning',
+              }
+            : { text: 'Sin alertas', tone: 'success' },
+        hint: `${auditCountsInPeriod.outliers} atípicas · ${auditCountsInPeriod.duplicates} posibles duplicadas`,
+        icon: <AlertTriangle />,
+        active:
+          activeTab === 'ordenes' &&
+          (poStateFilter === 'atipicos' || poStateFilter === 'duplicadas'),
+        onClick:
+          activeTab === 'ordenes' && auditCountsInPeriod.totalFlagged > 0
+            ? () => {
+                setPoStateFilter((cur) => {
+                  if (cur === 'atipicos' && auditCountsInPeriod.duplicates > 0) {
+                    return 'duplicadas';
+                  }
+                  if (cur === 'atipicos' || cur === 'duplicadas') {
+                    return 'all';
+                  }
+                  return auditCountsInPeriod.outliers > 0
+                    ? 'atipicos'
+                    : 'duplicadas';
+                });
+              }
+            : undefined,
+      },
+    ];
+  }, [
+    selectedPeriod,
+    yearRangeLabel,
+    poAnalytics,
+    auditCountsInPeriod,
+    activeTab,
+    poStateFilter,
+    formatCompactCOP,
+    formatCOP,
+  ]);
+
+  /* ============================================================================
+   * 3. AUTO-DETECTING DATAWAVE EXCEL IMPORTER (Z1-02)
    * ============================================================================ */
   const handleImportDatawaveExcel = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setImportingDw(true);
     try {
-      let importedOrders: DatawavePurchaseOrder[] = [];
+      const XLSX = await import('xlsx');
+      const importedOrders: DatawavePurchaseOrder[] = [];
       let importedBudget: DatawaveBudgetAccount[] | null = null;
-      let importedMonthly: any[] | null = null;
+      let importedMonthly: MonthlyExecutionPoint[] | null = null;
 
       for (const file of Array.from(files)) {
         const buf = await file.arrayBuffer();
         const wb = XLSX.read(buf, { type: 'array' });
-        const ws = wb.Sheets[wb.SheetNames[0]];
-        const rows: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+        const firstSheetName = wb.SheetNames[0];
+        if (!firstSheetName) continue;
+        const ws = wb.Sheets[firstSheetName];
+        const rows: unknown[][] = XLSX.utils.sheet_to_json(ws, {
+          header: 1,
+          defval: '',
+        });
 
         // Detect header row (usually row index 3 in DataWave)
         const headerIdx = rows.findIndex((r) =>
           r.some(
             (c) =>
               String(c).toLowerCase().includes('orden de compra') ||
-              String(c).toLowerCase().includes('cuenta contable')
-          )
+              String(c).toLowerCase().includes('cuenta contable'),
+          ),
         );
         if (headerIdx === -1) continue;
-        const headers = rows[headerIdx].map((h) => String(h).toLowerCase().trim());
-        const dataRows = rows.slice(headerIdx + 1).filter((r) => r[0] !== '' && r[0] != null);
+        const headers = rows[headerIdx].map((h) =>
+          String(h).toLowerCase().trim(),
+        );
+        const dataRows = rows
+          .slice(headerIdx + 1)
+          .filter((r) => r[0] !== '' && r[0] != null);
 
         // Case A: DataWave Purchase Orders Report
         if (headers.some((h) => h.includes('orden de compra'))) {
           dataRows.forEach((r, idx) => {
             const poNumber = String(r[0]).trim();
             const date = String(r[1] || '').trim();
-            const year = parseInt(date.slice(0, 4), 10) || new Date().getFullYear();
+            const parsedYr = parseInt(date.slice(0, 4), 10);
+            const year = Number.isFinite(parsedYr)
+              ? parsedYr
+              : new Date().getFullYear();
             const nit = String(r[2] || '').trim();
-            const provider = String(r[3] || '').trim().replace(/\s+/g, ' ').replace(/\s+\.$/, '');
-            const orderDescription = String(r[4] || '').trim().replace(/\s+/g, ' ');
-            const productName = String(r[5] || '').trim().replace(/\s+/g, ' ');
-            const productDetail = String(r[6] || '').trim().replace(/\s+/g, ' ');
+            const provider = String(r[3] || '')
+              .trim()
+              .replace(/\s+/g, ' ')
+              .replace(/\s+\.$/, '');
+            const orderDescription = String(r[4] || '')
+              .trim()
+              .replace(/\s+/g, ' ');
+            const productName = String(r[5] || '')
+              .trim()
+              .replace(/\s+/g, ' ');
+            const productDetail = String(r[6] || '')
+              .trim()
+              .replace(/\s+/g, ' ');
             const accountCode = String(r[7] || '').trim();
             const accountName = String(r[8] || 'PUBLICACIONES').trim();
             const orderStatus = String(r[13] || '').trim();
             const utilizationStatus = String(r[14] || '').trim();
-            const amount = Math.round(Number(r[15] || 0) * 100) / 100;
+            const amount = Math.round(toSafeNumber(r[15]) * 100) / 100;
             importedOrders.push({
               id: `po-${poNumber}-${Date.now()}-${idx}`,
               poNumber,
@@ -580,8 +1806,16 @@ export default function FinancesPage() {
               campus: 'Barranquilla',
               orderStatus,
               utilizationStatus,
-              isCommittedPending: orderStatus === 'APLICADO' && utilizationStatus === 'NO UTILIZADA',
-              editorialCategory: classifyOrderCatClient(orderDescription, productName, productDetail, accountName, provider),
+              isCommittedPending:
+                orderStatus === 'APLICADO' &&
+                utilizationStatus === 'NO UTILIZADA',
+              editorialCategory: classifyOrderCatClient(
+                orderDescription,
+                productName,
+                productDetail,
+                accountName,
+                provider,
+              ),
               amount,
             });
           });
@@ -591,13 +1825,20 @@ export default function FinancesPage() {
           const accMap = new Map<string, DatawaveBudgetAccount>();
           for (const r of dataRows) {
             const campus = String(r[0] || 'Barranquilla').trim();
-            const year = Number(r[1] || 2026);
+            const parsedYear = Math.trunc(toSafeNumber(r[1]));
+            const year = parsedYear > 0 ? parsedYear : 2026;
             const accountId = String(r[4] || '').trim();
-            const accountName = String(r[5] || '').trim().replace(/\s+/g, ' ');
+            const accountName = String(r[5] || '')
+              .trim()
+              .replace(/\s+/g, ' ');
             const budgetGroup = String(r[6] || '').trim();
             const movType = String(r[7] || '').trim();
-            const mVals = r.slice(8, 20).map((v) => Math.round(Number(v || 0) * 100) / 100);
-            const sum = Math.round(mVals.reduce((s, v) => s + v, 0) * 100) / 100;
+            const mVals = r
+              .slice(8, 20)
+              .map((v) => Math.round(toSafeNumber(v) * 100) / 100);
+            while (mVals.length < 12) mVals.push(0);
+            const sum =
+              Math.round(mVals.reduce((s, v) => s + v, 0) * 100) / 100;
 
             const key = `${year}-${accountId}`;
             const cur = accMap.get(key) || {
@@ -612,8 +1853,8 @@ export default function FinancesPage() {
               executedTotal: 0,
               remainingBalance: 0,
               executionPct: null,
-              approvedMonthly: Array(12).fill(0),
-              executedMonthly: Array(12).fill(0),
+              approvedMonthly: Array<number>(12).fill(0),
+              executedMonthly: Array<number>(12).fill(0),
             };
             if (movType.toLowerCase().includes('aprobado')) {
               cur.approvedBudget = sum;
@@ -627,10 +1868,20 @@ export default function FinancesPage() {
           importedBudget = Array.from(accMap.values())
             .map((a) => ({
               ...a,
-              remainingBalance: Math.round((a.approvedBudget - a.executedTotal) * 100) / 100,
-              executionPct: a.approvedBudget > 0 ? Number(((a.executedTotal / a.approvedBudget) * 100).toFixed(1)) : null,
+              remainingBalance:
+                Math.round((a.approvedBudget - a.executedTotal) * 100) / 100,
+              executionPct:
+                a.approvedBudget > 0
+                  ? Number(
+                      ((a.executedTotal / a.approvedBudget) * 100).toFixed(1),
+                    )
+                  : null,
             }))
-            .sort((a, b) => (b.approvedBudget || b.executedTotal) - (a.approvedBudget || a.executedTotal));
+            .sort(
+              (a, b) =>
+                (b.approvedBudget || b.executedTotal) -
+                (a.approvedBudget || a.executedTotal),
+            );
 
           importedMonthly = MONTH_NAMES.map((month, idx) => {
             let pub = 0;
@@ -639,8 +1890,9 @@ export default function FinancesPage() {
             for (const acc of importedBudget!) {
               const v = acc.executedMonthly[idx] || 0;
               if (acc.accountId === '52111901') pub += v;
-              else if (acc.budgetGroup === 'GASTOS DE FUNCIONAMIENTO') otros += v;
-              else pers += v;
+              else if (acc.budgetGroup === 'GASTOS DE FUNCIONAMIENTO') {
+                otros += v;
+              } else pers += v;
             }
             return {
               monthIndex: idx,
@@ -655,7 +1907,9 @@ export default function FinancesPage() {
       }
 
       if (importedOrders.length === 0 && !importedBudget) {
-        setToast('⚠️ No se detectó estructura de Órdenes de Compra ni Ejecución Presupuestal DataWave en el Excel.');
+        toast.error(
+          'No se detectó estructura de Órdenes de Compra ni Ejecución Presupuestal DataWave en el archivo seleccionado.',
+        );
         return;
       }
 
@@ -664,752 +1918,619 @@ export default function FinancesPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           module: 'finances-datawave',
-          ...(importedOrders.length > 0 ? { upsertPurchaseOrders: importedOrders } : {}),
-          ...(importedBudget ? { budgetExecution2026: importedBudget, monthlyExecution2026: importedMonthly } : {}),
+          ...(importedOrders.length > 0
+            ? { upsertPurchaseOrders: importedOrders }
+            : {}),
+          ...(importedBudget
+            ? {
+                budgetExecution2026: importedBudget,
+                monthlyExecution2026: importedMonthly,
+              }
+            : {}),
           exportedAt: new Date().toLocaleString('es-CO'),
         }),
       });
-      if (res.ok) {
-        await loadData();
-        setToast(
-          `✅ Reporte DataWave sincronizado en la nube (${importedOrders.length > 0 ? `${importedOrders.length} líneas de OC` : ''}${importedOrders.length > 0 && importedBudget ? ' + ' : ''}${importedBudget ? `${importedBudget.length} cuentas presupuestales` : ''}).`
+
+      if (!res.ok) {
+        toast.error(
+          `No se pudo guardar el reporte DataWave en la nube (HTTP ${res.status}).`,
         );
-      } else {
-        setToast('⚠️ Error guardando el reporte DataWave en la nube.');
+        return;
       }
+
+      await loadData(true);
+      const summaryParts: string[] = [];
+      if (importedOrders.length > 0) {
+        summaryParts.push(`${importedOrders.length} líneas de OC`);
+      }
+      if (importedBudget) {
+        summaryParts.push(`${importedBudget.length} cuentas presupuestales`);
+      }
+      toast.success(
+        `Reporte DataWave sincronizado correctamente (${summaryParts.join(' + ')}).`,
+      );
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Error procesando el archivo Excel de DataWave.';
+      toast.error(msg);
     } finally {
       setImportingDw(false);
     }
   };
 
-  const handleExportConsolidatedExcel = () => {
-    const wb = XLSX.utils.book_new();
+  const handleExportConsolidatedExcel = async () => {
+    try {
+      const XLSX = await import('xlsx');
+      const wb = XLSX.utils.book_new();
 
-    const budRows = budgetAccounts.map((a) => ({
-      'Cuenta Contable': a.accountId,
-      'Nombre de Cuenta': a.accountName,
-      'Categoría Presupuestal': a.budgetGroup,
-      'Presupuesto Aprobado 2026 (COP)': a.approvedBudget,
-      'Total Ejecutado Ene-Nov 2026 (COP)': a.executedTotal,
-      'Saldo Disponible (COP)': a.remainingBalance,
-      '% Ejecución': a.executionPct != null ? `${a.executionPct}%` : '—',
-    }));
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(budRows), 'Ejecucion_Ppto_2026');
+      const budRows = budgetAccounts.map((a) => ({
+        'Cuenta Contable': a.accountId,
+        'Nombre de Cuenta': a.accountName,
+        'Categoría Presupuestal': a.budgetGroup,
+        'Presupuesto Aprobado 2026 (COP)': a.approvedBudget,
+        'Total Ejecutado 2026 (COP)': a.executedTotal,
+        'Saldo Disponible (COP)': a.remainingBalance,
+        '% Ejecución': a.executionPct != null ? `${a.executionPct}%` : '—',
+      }));
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(budRows),
+        'Ejecucion_Ppto_2026',
+      );
 
-    const poRows = filteredOrders.map((p) => ({
-      'N° Orden de Compra': p.poNumber,
-      Fecha: p.date,
-      Año: p.year,
-      NIT: p.nit,
-      Proveedor: p.provider,
-      'Línea Editorial': p.editorialCategory,
-      'Descripción Orden': p.orderDescription,
-      'Cuenta Contable': `${p.accountCode} - ${p.accountName}`,
-      'Estado Orden': p.orderStatus,
-      'Estado Utilización': p.utilizationStatus,
-      'Valor (COP)': p.amount,
-    }));
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(poRows), 'Ordenes_Compra_DataWave');
+      const poRows = filteredOrders.map((p) => ({
+        'N° Orden de Compra': p.poNumber,
+        Fecha: p.date,
+        Año: p.year,
+        NIT: p.nit,
+        Proveedor: p.provider,
+        'Línea Editorial': p.editorialCategory,
+        'Descripción Orden': p.orderDescription,
+        'Cuenta Contable': `${p.accountCode} - ${p.accountName}`,
+        'Estado Orden': p.orderStatus,
+        'Estado Utilización': p.utilizationStatus,
+        'Valor (COP)': p.amount,
+      }));
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(poRows),
+        'Ordenes_Compra_DataWave',
+      );
 
-    const provRows = enrichedProviders.map((p) => ({
-      Proveedor: p.name,
-      NIT: p.nit || '—',
-      Especialidad: (p.service_types || []).join(', '),
-      'OC en 2026': p.unique2026,
-      'Contratado 2026 (COP)': p.total2026,
-      'OC Históricas (2021-2026)': p.uniqueHist,
-      'Contratado Histórico (COP)': p.totalHist,
-      Estado: p.status,
-    }));
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(provRows), 'Proveedores_CC340201008');
+      const provRows = enrichedProviders.map((p) => ({
+        Proveedor: p.name,
+        NIT: p.nit || '—',
+        Especialidad: (p.service_types || []).join(', '),
+        'OC en 2026': p.unique2026,
+        'Contratado 2026 (COP)': p.total2026,
+        [`OC Históricas (${yearRangeLabel})`]: p.uniqueHist,
+        'Contratado Histórico (COP)': p.totalHist,
+        Estado: p.status || '—',
+      }));
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(provRows),
+        'Proveedores_CC340201008',
+      );
 
-    XLSX.writeFile(
-      wb,
-      `Finanzas_DataWave_Publicaciones_${selectedPeriod === 'ALL' ? 'Historico_2021_2026' : selectedPeriod}.xlsx`
-    );
+      XLSX.writeFile(
+        wb,
+        `Finanzas_DataWave_Publicaciones_${selectedPeriod === 'ALL' ? `Historico_${yearRangeLabel.replace('–', '_')}` : selectedPeriod}.xlsx`,
+      );
+      toast.success('Consolidado financiero exportado en formato Excel.');
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'No se pudo generar el archivo Excel.';
+      toast.error(msg);
+    }
   };
 
+  /* ============================================================================
+   * 4. SAFE DELETE WITH SUPABASE VALIDATION (Z1-03)
+   * ============================================================================ */
   const handleDelete = async () => {
     if (!deleteItem) return;
     setDeleting(true);
-    const supabase = createClient();
-    await supabase.from(deleteItem.table).delete().eq('id', deleteItem.id);
-    setDeleting(false);
-    setDeleteItem(null);
-    loadData();
+    try {
+      const supabase = createClient();
+      const { error: delError } = await supabase
+        .from(deleteItem.table)
+        .delete()
+        .eq('id', deleteItem.id);
+
+      if (delError) {
+        toast.error(
+          `No se pudo eliminar "${deleteItem.label}": ${delError.message}`,
+        );
+        return;
+      }
+
+      const deletedLabel = deleteItem.label;
+      setDeleteItem(null);
+      toast.success(`Registro "${deletedLabel}" eliminado correctamente.`);
+      await loadData(true);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Error inesperado al eliminar el registro.';
+      toast.error(msg);
+    } finally {
+      setDeleting(false);
+    }
   };
 
+  const resetOrderFilters = useCallback(() => {
+    setPoCategoryFilter('all');
+    setPoStateFilter('all');
+  }, []);
+
+  /* ============================================================================
+   * 5. INITIAL SKELETON LOADING STATE (Z1-04)
+   * ============================================================================ */
+  if (loading && budgetAccounts.length === 0 && purchaseOrders.length === 0) {
+    return (
+      <MetrikPageShell>
+        <MetrikLoadingState kpiCount={4} rows={6} />
+      </MetrikPageShell>
+    );
+  }
+
   return (
-    <div className="page-container">
-      {/* ─── BANNER HERO INSTITUCIONAL ESMERALDA UNISIMÓN ─── */}
-      <div
-        style={{
-          background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
-          borderRadius: '20px',
-          padding: '28px 32px',
-          color: 'white',
-          marginBottom: '22px',
-          boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '24px',
-          position: 'relative',
-          overflow: 'hidden',
-        }}
-      >
-        <div style={{ position: 'absolute', right: '-35px', top: '-40px', opacity: 0.09, pointerEvents: 'none' }}>
-          <DollarSign size={265} />
-        </div>
+    <MetrikPageShell>
+      <MetrikPageHeader
+        eyebrow="FINANZAS · CENTRO DE COSTO 340201008"
+        badgeText={
+          exportedAtLabel
+            ? `Corte DataWave: ${exportedAtLabel}`
+            : 'DataWave Unisimón'
+        }
+        title="Ejecución Presupuestal y Órdenes de Compra"
+        description="Seguimiento analítico del presupuesto aprobado, órdenes de compra, conciliación cambiaria TRM, proveedores y convenios editoriales."
+        actions={
+          <>
+            <MetrikShareViewButton
+              title="Ejecución Presupuestal DataWave — Unisimón"
+              summaryText="Corte analítico financiero del Departamento de Publicaciones (CC 340201008) — Universidad Simón Bolívar."
+            />
 
-        <div style={{ zIndex: 1, maxWidth: '650px' }}>
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              background: 'rgba(255,255,255,0.16)',
-              backdropFilter: 'blur(8px)',
-              padding: '5px 14px',
-              borderRadius: '30px',
-              fontSize: '11.5px',
-              fontWeight: 700,
-              letterSpacing: '0.5px',
-              marginBottom: '12px',
-              border: '1px solid rgba(255,255,255,0.26)',
-            }}
-          >
-            <DollarSign size={14} /> BODEGA FINANCIERA DATAWAVE · CENTRO DE COSTO 340201008
-          </div>
-          <h1 style={{ fontSize: '29px', fontWeight: 800, margin: '0 0 8px 0', lineHeight: 1.2, letterSpacing: '-0.4px' }}>
-            Gestión Financiera, Presupuesto y Compras
-          </h1>
-          <p style={{ fontSize: '13.5px', color: 'rgba(255,255,255,0.9)', margin: 0, lineHeight: 1.55 }}>
-            Control contable mensual del Departamento de Publicaciones, rubro misional 52111901 (Libros, Revistas y Pagos APC), órdenes de compra históricas (2021–2026) y proveedores registrados.
-          </p>
-        </div>
-
-        {/* Tarjeta Ordenador del Centro de Costo */}
-        <div
-          style={{
-            zIndex: 1,
-            background: 'rgba(255, 255, 255, 0.14)',
-            backdropFilter: 'blur(12px)',
-            border: '1px solid rgba(255, 255, 255, 0.28)',
-            borderRadius: '16px',
-            padding: '16px 20px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '15px',
-            minWidth: '320px',
-          }}
-        >
-          <div
-            style={{
-              width: '48px',
-              height: '48px',
-              borderRadius: '12px',
-              background: '#FFFFFF',
-              color: '#09843B',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontWeight: 800,
-              fontSize: '17px',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
-              flexShrink: 0,
-            }}
-          >
-            JN
-          </div>
-          <div style={{ flex: 1 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '2px' }}>
-              <span
-                style={{
-                  fontSize: '10px',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.8px',
-                  background: '#09843B',
-                  color: 'white',
-                  padding: '2px 8px',
-                  borderRadius: '12px',
-                  fontWeight: 700,
-                }}
-              >
-                CENTRO DE COSTO 340201008
-              </span>
-            </div>
-            <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#FFFFFF' }}>
-              Jorge Armando Navarro Beltrán
-            </div>
-            <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.86)' }}>
-              Jefe del Departamento de Publicaciones
-            </div>
-            <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.72)', marginTop: '2px' }}>
-              Fuente: DataWave ({exportedAtLabel})
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ─── PESTAÑAS SEGMENTADAS + ACCIONES OPERATIVAS ─── */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '14px', marginBottom: '16px' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', background: 'var(--gray-100)', padding: '4px', borderRadius: '12px', gap: '4px' }}>
-          {[
-            { key: 'presupuesto', label: `Ejecución 2026 (${budgetAccounts.length})`, icon: PiggyBank },
-            { key: 'ordenes', label: `Órdenes Compra (${poAnalytics.uniquePoCount} OC)`, icon: Receipt },
-            { key: 'conciliacion', label: 'Conciliación APC/Libros + TRM', icon: RefreshCw },
-            { key: 'proveedores', label: `Proveedores (${enrichedProviders.length})`, icon: Building2 },
-            { key: 'convenios', label: `Convenios (${filteredServices.length})`, icon: Briefcase },
-          ].map((t) => {
-            const Icon = t.icon;
-            const active = activeTab === t.key;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => setActiveTab(t.key as FinTab)}
-                style={{
-                  padding: '8.5px 15px',
-                  borderRadius: '9px',
-                  border: 'none',
-                  cursor: 'pointer',
-                  fontSize: '13px',
-                  fontWeight: active ? 700 : 600,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '7px',
-                  background: active ? 'white' : 'transparent',
-                  color: active ? '#09843B' : 'var(--gray-600)',
-                  boxShadow: active ? '0 2px 8px rgba(0,0,0,0.08)' : 'none',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                <Icon size={15} /> {t.label}
-              </button>
-            );
-          })}
-        </div>
-
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-          <button
-            type="button"
-            onClick={loadData}
-            disabled={loading}
-            style={{
-              display: 'inline-flex', alignItems: 'center', gap: '6px',
-              padding: '8.5px 13px', borderRadius: '10px', border: '1px solid #CBD5E1',
-              background: 'white', color: '#0F172A', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
-            }}
-          >
-            <RefreshCw size={15} color="#09843B" /> Actualizar
-          </button>
-
-          <button
-            type="button"
-            onClick={handleExportConsolidatedExcel}
-            style={{
-              display: 'inline-flex', alignItems: 'center', gap: '6px',
-              padding: '8.5px 13px', borderRadius: '10px', border: '1px solid #CBD5E1',
-              background: 'white', color: '#0F172A', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
-            }}
-          >
-            <Download size={15} color="#059669" /> Exportar Excel
-          </button>
-
-          {canEdit && (
-            <label
-              style={{
-                cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px',
-                padding: '9px 15px', borderRadius: '10px', background: '#09843B', color: 'white',
-                fontSize: '13px', fontWeight: 700, boxShadow: '0 4px 12px rgba(9,132,59,0.22)',
-              }}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              loading={loading}
+              leftIcon={<RefreshCw aria-hidden="true" />}
+              onClick={() => void loadData(true)}
             >
-              <Upload size={15} /> {importingDw ? 'Sincronizando...' : 'Importar DataWave (.xlsx)'}
-              <input
-                type="file"
-                accept=".xlsx,.xls"
-                multiple
-                style={{ display: 'none' }}
-                disabled={importingDw}
-                onChange={(e) => {
-                  handleImportDatawaveExcel(e.target.files);
-                  e.target.value = '';
-                }}
-              />
-            </label>
-          )}
-        </div>
-      </div>
+              Actualizar
+            </Button>
 
-      <div>
-        {toast && (
-          <div
-            style={{
-              marginBottom: '16px',
-              padding: '12px 16px',
-              borderRadius: '12px',
-              background: toast.startsWith('✅') ? '#ECFDF5' : '#FFFBEB',
-              border: `1px solid ${toast.startsWith('✅') ? '#A7F3D0' : '#FDE68A'}`,
-              color: toast.startsWith('✅') ? '#065F46' : '#92400E',
-              fontSize: '13px',
-              fontWeight: 700,
-            }}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              leftIcon={<Download aria-hidden="true" />}
+              onClick={handleExportConsolidatedExcel}
+            >
+              Exportar Excel
+            </Button>
+
+            {canEdit && (
+              <>
+                <input
+                  ref={dwInputRef}
+                  type="file"
+                  accept=".xlsx,.xls"
+                  multiple
+                  className="hidden"
+                  disabled={importingDw}
+                  aria-label="Importar archivo Excel DataWave"
+                  onChange={(e) => {
+                    void handleImportDatawaveExcel(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  loading={importingDw}
+                  leftIcon={<Upload aria-hidden="true" />}
+                  onClick={() => dwInputRef.current?.click()}
+                >
+                  {importingDw ? 'Sincronizando...' : 'Importar DataWave'}
+                </Button>
+              </>
+            )}
+          </>
+        }
+      />
+
+      {error && (
+        <MetrikErrorState
+          message={error}
+          onRetry={() => void loadData(true)}
+        />
+      )}
+
+      <Tabs
+        value={activeTab}
+        onValueChange={(val) => setActiveTab(val as FinTab)}
+        className="space-y-4 sm:space-y-6"
+      >
+        <MetrikScrollableTabsList>
+          <TabsTrigger value="presupuesto" className="gap-1.5 sm:gap-2 shrink-0">
+            <Wallet className="size-4 shrink-0" aria-hidden="true" />
+            <span>Presupuesto 2026</span>
+            <Badge size="sm" tone="neutral" className="tabular-nums">
+              {budgetAccounts.length}
+            </Badge>
+          </TabsTrigger>
+
+          <TabsTrigger value="ordenes" className="gap-1.5 sm:gap-2 shrink-0">
+            <FileSpreadsheet className="size-4 shrink-0" aria-hidden="true" />
+            <span>Órdenes de Compra</span>
+            <Badge size="sm" tone="neutral" className="tabular-nums">
+              {poAnalytics.uniquePoCount}
+            </Badge>
+          </TabsTrigger>
+
+          <TabsTrigger
+            value="conciliacion"
+            className="gap-1.5 sm:gap-2 shrink-0"
           >
-            {toast}
-          </div>
+            <Scale className="size-4 shrink-0" aria-hidden="true" />
+            <span>Conciliación y TRM</span>
+          </TabsTrigger>
+
+          <TabsTrigger value="proveedores" className="gap-1.5 sm:gap-2 shrink-0">
+            <Building2 className="size-4 shrink-0" aria-hidden="true" />
+            <span>Proveedores</span>
+            <Badge size="sm" tone="neutral" className="tabular-nums">
+              {enrichedProviders.length}
+            </Badge>
+          </TabsTrigger>
+
+          <TabsTrigger value="convenios" className="gap-1.5 sm:gap-2 shrink-0">
+            <Handshake className="size-4 shrink-0" aria-hidden="true" />
+            <span>Convenios</span>
+            <Badge size="sm" tone="neutral" className="tabular-nums">
+              {filteredServices.length}
+            </Badge>
+          </TabsTrigger>
+        </MetrikScrollableTabsList>
+
+        {/* Context-specific KPIs & Period Selector (Z1-05) */}
+        {activeTab === 'presupuesto' && (
+          <MetrikKpiStrip items={budgetKpiItems} columns={4} />
         )}
 
-        {/* Píldoras de Vigencia Homologadas */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap', marginBottom: '18px' }}>
-          <button
-            type="button"
-            onClick={() => setSelectedPeriod('ALL')}
-            style={{
-              padding: '6px 13px',
-              borderRadius: '999px',
-              cursor: 'pointer',
-              border: selectedPeriod === 'ALL' ? '1.5px solid #09843B' : '1px solid #CBD5E1',
-              background: selectedPeriod === 'ALL' ? '#ECFDF5' : 'white',
-              color: selectedPeriod === 'ALL' ? '#065F46' : '#475569',
-              fontWeight: selectedPeriod === 'ALL' ? 800 : 600,
-              fontSize: '12px',
-            }}
-          >
-            Histórico Completo 2021–2026 (200 OC)
-          </button>
-          {availableYears.map((yr) => {
-            const active = selectedPeriod === String(yr);
-            return (
-              <button
-                key={yr}
-                type="button"
-                onClick={() => setSelectedPeriod(String(yr))}
-                style={{
-                  padding: '6px 13px',
-                  borderRadius: '999px',
-                  cursor: 'pointer',
-                  border: active ? '1.5px solid #09843B' : '1px solid #CBD5E1',
-                  background: active ? '#ECFDF5' : 'white',
-                  color: active ? '#065F46' : '#475569',
-                  fontWeight: active ? 800 : 600,
-                  fontSize: '12px',
-                }}
+        {(activeTab === 'ordenes' || activeTab === 'conciliacion') && (
+          <div className="space-y-4 min-w-0">
+            <div className="w-full max-w-full min-w-0 rounded-xl border border-border bg-surface px-3.5 py-3 sm:px-4 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+              <div className="flex items-center gap-2 text-fg-subtle shrink-0">
+                <Calendar className="size-4 shrink-0" aria-hidden="true" />
+                <span className="font-mono text-[11px] uppercase tracking-widest">
+                  Vigencia de órdenes y conciliación
+                </span>
+              </div>
+
+              <div
+                role="group"
+                aria-label="Seleccionar vigencia de órdenes de compra"
+                className="w-full max-w-full min-w-0 overflow-x-auto flex sm:flex-wrap items-center gap-2 pb-1 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
               >
-                {yr === 2026 ? '2026 (Vigente)' : yr}
-              </button>
-            );
-          })}
-        </div>
+                <button
+                  type="button"
+                  aria-pressed={selectedPeriod === 'ALL'}
+                  onClick={() => setSelectedPeriod('ALL')}
+                  className={cn(
+                    'shrink-0 inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium tabular-nums transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    selectedPeriod === 'ALL'
+                      ? 'border-primary bg-primary-soft text-fg font-semibold'
+                      : 'border-border bg-surface text-fg-muted hover:border-border-strong hover:text-fg',
+                  )}
+                >
+                  <span>Histórico {yearRangeLabel}</span>
+                  <span className="font-mono text-[11px] text-fg-subtle tabular-nums">
+                    ({historicalPoSummary.uniqueOrders} OC)
+                  </span>
+                </button>
 
-        {/* ─── FRANJA EJECUTIVA DE 6 KPIs FINANCIEROS DATAWAVE (REACTIVOS AL AÑO SELECCIONADO) ─── */}
-        <div
-          style={{
-            background: 'white',
-            borderRadius: '18px',
-            border: '1px solid var(--gray-200)',
-            padding: '20px 24px',
-            marginBottom: '20px',
-            boxShadow: '0 4px 20px rgba(0,0,0,0.035)',
-          }}
-        >
-          {(selectedPeriod === '2026' || selectedPeriod === 'ALL') && !hasPoSubFilters && activeTab !== 'ordenes' ? (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: '13px' }}>
-              <div style={{ padding: '14px 15px', background: '#F8FAFC', borderRadius: '12px', borderLeft: '4px solid #0F172A' }}>
-                <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                  Ppto. Aprobado 2026
-                </div>
-                <div style={{ fontSize: '23px', fontWeight: 900, color: '#0F172A', marginTop: '4px', lineHeight: 1.1 }}>
-                  {formatCompactCOP(budgetKpis.totalApproved)}
-                </div>
-                <div style={{ fontSize: '11px', color: '#475569', marginTop: '5px', fontWeight: 600 }}>
-                  {formatCOP(budgetKpis.totalApproved)}
-                </div>
-              </div>
-
-              <div style={{ padding: '14px 15px', background: '#F0FDF4', borderRadius: '12px', borderLeft: '4px solid #09843B' }}>
-                <div style={{ fontSize: '11px', fontWeight: 700, color: '#166534', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                  Ejecutado Contable 2026
-                </div>
-                <div style={{ fontSize: '23px', fontWeight: 900, color: '#09843B', marginTop: '4px', lineHeight: 1.1 }}>
-                  {formatCompactCOP(budgetKpis.totalExecuted)}
-                </div>
-                <div style={{ fontSize: '11px', color: '#166534', marginTop: '5px', fontWeight: 700 }}>
-                  {budgetKpis.pct}% ejecutado (Ene–Nov)
-                </div>
-              </div>
-
-              <div style={{ padding: '14px 15px', background: '#FFFBEB', borderRadius: '12px', borderLeft: '4px solid #D97706' }}>
-                <div style={{ fontSize: '11px', fontWeight: 700, color: '#92400E', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                  Saldo por Ejecutar 2026
-                </div>
-                <div style={{ fontSize: '23px', fontWeight: 900, color: '#B45309', marginTop: '4px', lineHeight: 1.1 }}>
-                  {formatCompactCOP(budgetKpis.remaining)}
-                </div>
-                <div style={{ fontSize: '11px', color: '#92400E', marginTop: '5px', fontWeight: 600 }}>
-                  Disponibilidad vigencia 2026
-                </div>
-              </div>
-
-              <div style={{ padding: '14px 15px', background: '#ECFEFF', borderRadius: '12px', borderLeft: '4px solid #0891B2' }}>
-                <div style={{ fontSize: '11px', fontWeight: 700, color: '#0E7490', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                  Rubro 52111901 Public.
-                </div>
-                <div style={{ fontSize: '23px', fontWeight: 900, color: '#0E7490', marginTop: '4px', lineHeight: 1.1 }}>
-                  {formatCompactCOP(budgetKpis.pubExecuted)}
-                </div>
-                <div style={{ fontSize: '11px', color: '#155E75', marginTop: '5px', fontWeight: 600 }}>
-                  {budgetKpis.pubPct}% de {formatCompactCOP(budgetKpis.pubApproved)}
-                </div>
-              </div>
-
-              <div style={{ padding: '14px 15px', background: '#EEF2FF', borderRadius: '12px', borderLeft: '4px solid #4F46E5' }}>
-                <div style={{ fontSize: '11px', fontWeight: 700, color: '#3730A3', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                  Órdenes ({selectedPeriod === 'ALL' ? '2021–26' : selectedPeriod})
-                </div>
-                <div style={{ fontSize: '23px', fontWeight: 900, color: '#4338CA', marginTop: '4px', lineHeight: 1.1 }}>
-                  {poAnalytics.uniquePoCount} OC
-                </div>
-                <div style={{ fontSize: '11px', color: '#4338CA', marginTop: '5px', fontWeight: 600 }}>
-                  {formatCompactCOP(poAnalytics.totalAmount)} ({poAnalytics.linesCount} líneas)
-                </div>
-              </div>
-
-              <div style={{ padding: '14px 15px', background: '#FFF7ED', borderRadius: '12px', borderLeft: '4px solid #EA580C' }}>
-                <div style={{ fontSize: '11px', fontWeight: 700, color: '#9A3412', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                  Compromisos Tránsito
-                </div>
-                <div style={{ fontSize: '23px', fontWeight: 900, color: '#C2410C', marginTop: '4px', lineHeight: 1.1 }}>
-                  {formatCompactCOP(poAnalytics.transitAmount)}
-                </div>
-                <div style={{ fontSize: '11px', color: '#9A3412', marginTop: '5px', fontWeight: 600 }}>
-                  {poAnalytics.transitLinesCount} ítems por facturar
-                </div>
+                {availableYears.map((yr) => {
+                  const isSelected = selectedPeriod === String(yr);
+                  return (
+                    <button
+                      key={yr}
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => setSelectedPeriod(String(yr))}
+                      className={cn(
+                        'shrink-0 inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs font-medium tabular-nums transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        isSelected
+                          ? 'border-primary bg-primary-soft text-fg font-semibold'
+                          : 'border-border bg-surface text-fg-muted hover:border-border-strong hover:text-fg',
+                      )}
+                    >
+                      <span>{yr}</span>
+                      {yr === 2026 && (
+                        <span className="font-mono text-[10px] uppercase text-primary">
+                          Vigente
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             </div>
-          ) : (
-            (() => {
-              const uniqueProvidersCount = new Set(filteredOrders.map((p) => p.provider)).size;
-              const periodLabel = selectedPeriod === 'ALL' ? '2021–26' : selectedPeriod;
-              const topCat = poAnalytics.byCategory[0];
-              const closedPct = poAnalytics.totalAmount > 0
-                ? Math.round((poAnalytics.closedAmount / poAnalytics.totalAmount) * 100)
-                : 0;
-              const avgPerPo = poAnalytics.uniquePoCount > 0
-                ? Math.round(poAnalytics.totalAmount / poAnalytics.uniquePoCount)
-                : 0;
-              return (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: '13px' }}>
-                  <div style={{ padding: '14px 15px', background: '#F8FAFC', borderRadius: '12px', borderLeft: '4px solid #0F172A' }}>
-                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                      Contratado ({periodLabel})
-                    </div>
-                    <div style={{ fontSize: '23px', fontWeight: 900, color: '#0F172A', marginTop: '4px', lineHeight: 1.1 }}>
-                      {formatCompactCOP(poAnalytics.totalAmount)}
-                    </div>
-                    <div style={{ fontSize: '11px', color: '#475569', marginTop: '5px', fontWeight: 600 }}>
-                      {formatCOP(poAnalytics.totalAmount)}
-                    </div>
-                  </div>
 
-                  <div style={{ padding: '14px 15px', background: '#F0FDF4', borderRadius: '12px', borderLeft: '4px solid #09843B' }}>
-                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#166534', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                      Ejecutado Cerrado ({periodLabel})
-                    </div>
-                    <div style={{ fontSize: '23px', fontWeight: 900, color: '#09843B', marginTop: '4px', lineHeight: 1.1 }}>
-                      {formatCompactCOP(poAnalytics.closedAmount)}
-                    </div>
-                    <div style={{ fontSize: '11px', color: '#166534', marginTop: '5px', fontWeight: 700 }}>
-                      {closedPct}% facturado y liquidado
-                    </div>
-                  </div>
-
-                  <div style={{ padding: '14px 15px', background: '#EEF2FF', borderRadius: '12px', borderLeft: '4px solid #4F46E5' }}>
-                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#3730A3', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                      Órdenes Emitidas ({periodLabel})
-                    </div>
-                    <div style={{ fontSize: '23px', fontWeight: 900, color: '#4338CA', marginTop: '4px', lineHeight: 1.1 }}>
-                      {poAnalytics.uniquePoCount} OC
-                    </div>
-                    <div style={{ fontSize: '11px', color: '#4338CA', marginTop: '5px', fontWeight: 600 }}>
-                      Prom. {formatCompactCOP(avgPerPo)} / OC ({poAnalytics.linesCount} ítems)
-                    </div>
-                  </div>
-
-                  <div style={{ padding: '14px 15px', background: '#ECFEFF', borderRadius: '12px', borderLeft: '4px solid #0891B2' }}>
-                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#0E7490', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                      Principal Rubro ({periodLabel})
-                    </div>
-                    <div style={{ fontSize: '23px', fontWeight: 900, color: '#0E7490', marginTop: '4px', lineHeight: 1.1 }}>
-                      {topCat ? formatCompactCOP(topCat.value) : '$0'}
-                    </div>
-                    <div style={{ fontSize: '11px', color: '#155E75', marginTop: '5px', fontWeight: 600 }}>
-                      {topCat ? `${topCat.name} (${topCat.count} ítems)` : 'Sin órdenes registradas'}
-                    </div>
-                  </div>
-
-                  <div style={{ padding: '14px 15px', background: '#FFFBEB', borderRadius: '12px', borderLeft: '4px solid #D97706' }}>
-                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#92400E', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                      Proveedores ({periodLabel})
-                    </div>
-                    <div style={{ fontSize: '23px', fontWeight: 900, color: '#B45309', marginTop: '4px', lineHeight: 1.1 }}>
-                      {uniqueProvidersCount}
-                    </div>
-                    <div style={{ fontSize: '11px', color: '#92400E', marginTop: '5px', fontWeight: 600 }}>
-                      Contratistas editoriales ({periodLabel})
-                    </div>
-                  </div>
-
-                  <div style={{ padding: '14px 15px', background: '#FFF7ED', borderRadius: '12px', borderLeft: '4px solid #EA580C' }}>
-                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#9A3412', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                      Compromisos Tránsito ({periodLabel})
-                    </div>
-                    <div style={{ fontSize: '23px', fontWeight: 900, color: '#C2410C', marginTop: '4px', lineHeight: 1.1 }}>
-                      {formatCompactCOP(poAnalytics.transitAmount)}
-                    </div>
-                    <div style={{ fontSize: '11px', color: '#9A3412', marginTop: '5px', fontWeight: 600 }}>
-                      {poAnalytics.transitLinesCount} ítems pendientes de factura
-                    </div>
-                  </div>
-                </div>
-              );
-            })()
-          )}
-        </div>
+            <MetrikKpiStrip items={poKpiItems} columns={4} />
+          </div>
+        )}
 
         {/* ==================================================================== */}
         {/* TAB 1: EJECUCIÓN PRESUPUESTAL OFICIAL DATAWAVE 2026                  */}
         {/* ==================================================================== */}
-        {activeTab === 'presupuesto' && (
-          <div style={{ display: 'grid', gap: '20px' }}>
-            {/* Sub-filter by Budget Macro-Group */}
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              {[
-                { id: 'ALL', label: `🏛️ Todo el Centro de Costo (${formatCompactCOP(budgetKpis.funcApproved + budgetKpis.persApproved)})` },
-                { id: 'GASTOS DE FUNCIONAMIENTO', label: `📚 Gastos de Funcionamiento y Publicaciones (${formatCompactCOP(budgetKpis.funcApproved)})` },
-                { id: 'GASTOS DE PERSONAL', label: `👥 Gastos de Personal (${formatCompactCOP(budgetKpis.persApproved)})` },
-              ].map((g) => {
-                const active = budgetGroupFilter === g.id;
-                return (
-                  <button
-                    key={g.id}
-                    type="button"
-                    onClick={() => setBudgetGroupFilter(g.id as any)}
-                    style={{
-                      padding: '6.5px 14px',
-                      borderRadius: '999px',
-                      border: active ? '1.5px solid #09843B' : '1px solid #CBD5E1',
-                      background: active ? '#ECFDF5' : 'white',
-                      color: active ? '#065F46' : '#475569',
-                      fontSize: '12px',
-                      fontWeight: active ? 800 : 600,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {g.label}
-                  </button>
-                );
-              })}
-            </div>
+        <TabsContent value="presupuesto" className="mt-0 space-y-4 sm:space-y-6">
+          {/* Sub-filter by Budget Macro-Group */}
+          <div
+            role="group"
+            aria-label="Filtrar por grupo presupuestal"
+            className="w-full max-w-full min-w-0 overflow-x-auto flex sm:flex-wrap items-center gap-2 pb-1 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
+            {[
+              {
+                id: 'ALL' as const,
+                label: 'Todo el Centro de Costo',
+                amount: budgetKpis.funcApproved + budgetKpis.persApproved,
+                icon: Layers,
+              },
+              {
+                id: 'GASTOS DE FUNCIONAMIENTO' as const,
+                label: 'Funcionamiento y Publicaciones',
+                amount: budgetKpis.funcApproved,
+                icon: BookOpen,
+              },
+              {
+                id: 'GASTOS DE PERSONAL' as const,
+                label: 'Gastos de Personal',
+                amount: budgetKpis.persApproved,
+                icon: Users,
+              },
+            ].map((group) => {
+              const Icon = group.icon;
+              const active = budgetGroupFilter === group.id;
+              return (
+                <button
+                  key={group.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setBudgetGroupFilter(group.id)}
+                  className={cn(
+                    'shrink-0 inline-flex items-center gap-2 rounded-md border px-3.5 py-2 text-xs font-medium transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    active
+                      ? 'border-primary bg-primary-soft text-fg font-semibold'
+                      : 'border-border bg-surface text-fg-muted hover:border-border-strong hover:text-fg',
+                  )}
+                >
+                  <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>{group.label}</span>
+                  <span className="font-mono text-[11px] tabular-nums text-fg-subtle">
+                    ({formatCompactCOP(group.amount)})
+                  </span>
+                </button>
+              );
+            })}
+          </div>
 
-            {/* Row 1 Charts: Monthly Execution 2026 + Historical Purchase Orders 2021-2026 */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: '18px' }}>
-              <div className="card" style={{ padding: '20px 22px' }}>
-                <h4 style={{ margin: '0 0 4px', fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
-                  📈 Curva Mensual de Ejecución Contable 2026 (Enero – Noviembre)
-                </h4>
-                <p style={{ margin: '0 0 14px', fontSize: '12px', color: '#64748B' }}>
-                  Desembolsos mensuales causados en DataWave: Rubro Publicaciones (52111901), Funcionamiento y Personal
-                </p>
-                <div style={{ width: '100%', height: 280 }}>
-                  <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
-                    <BarChart data={monthlyExecution} margin={{ top: 8, right: 16, left: 4, bottom: 5 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
-                      <XAxis dataKey="month" fontSize={11.5} />
-                      <YAxis tickFormatter={(v) => `$${Math.round(v / 1_000_000)}M`} fontSize={11} />
-                      <Tooltip formatter={(value: any) => formatCOP(Number(value))} />
-                      <Legend wrapperStyle={{ fontSize: '12px' }} />
-                      <Bar dataKey="publicaciones" name="52111901 Publicaciones" stackId="a" fill="#09843B" />
-                      <Bar dataKey="otrosFuncionamiento" name="Otros Funcionamiento" stackId="a" fill="#0DB5CD" />
-                      <Bar dataKey="personal" name="Gastos de Personal" stackId="a" fill="#94A3B8" radius={[5, 5, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-
-              <div className="card" style={{ padding: '20px 22px' }}>
-                <h4 style={{ margin: '0 0 4px', fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
-                  🏛️ Histórico de Contratación por Órdenes de Compra (2021–2026)
-                </h4>
-                <p style={{ margin: '0 0 14px', fontSize: '12px', color: '#64748B' }}>
-                  Evolución multianual de las 200 órdenes de compra emitidas por el Departamento ($1.835,6 M acumulados)
-                </p>
-                <div style={{ width: '100%', height: 280 }}>
-                  <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
-                    <BarChart data={poAnalytics.yearlyHistory} margin={{ top: 8, right: 16, left: 4, bottom: 5 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
-                      <XAxis dataKey="year" fontSize={12} />
-                      <YAxis tickFormatter={(v) => `$${v}M`} fontSize={11} />
+          {/* Row 1 Charts: Monthly Execution 2026 + Historical Purchase Orders */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <MetrikSectionCard
+              className="min-w-0"
+              eyebrow="EJECUCIÓN MENSUAL 2026"
+              title={`Curva Mensual de Ejecución Contable${activeMonthsRangeLabel ? ` (${activeMonthsRangeLabel})` : ''}`}
+              description="Desembolsos mensuales causados en DataWave: rubro misional 52111901, otros gastos de funcionamiento y personal."
+            >
+              {monthlyExecution.length === 0 ? (
+                <EmptyState
+                  icon={<TrendingUp className="size-6" aria-hidden="true" />}
+                  title="Sin movimientos mensuales registrados"
+                  description="Importa el reporte de ejecución presupuestal DataWave para visualizar la curva mensual."
+                />
+              ) : (
+                <div className="h-60 sm:h-72 w-full min-w-0">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={monthlyExecution}
+                      margin={{ top: 8, right: 12, left: 4, bottom: 4 }}
+                    >
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        stroke={METRIK_CHART_COLORS.border}
+                        vertical={false}
+                      />
+                      <XAxis
+                        dataKey="month"
+                        tick={METRIK_CHART_AXIS_TICK}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        tickFormatter={(v) =>
+                          `$${Math.round(Number(v) / 1_000_000)}M`
+                        }
+                        tick={METRIK_CHART_AXIS_TICK}
+                        axisLine={false}
+                        tickLine={false}
+                      />
                       <Tooltip
-                        formatter={(value: any, name: any) =>
-                          name === 'Millones COP' ? `$${value} M COP` : `${value} órdenes`
+                        contentStyle={METRIK_CHART_TOOLTIP_STYLE}
+                        formatter={(value: RechartsTooltipValue) =>
+                          formatCOP(toNumericTooltipValue(value))
                         }
                       />
-                      <Legend wrapperStyle={{ fontSize: '12px' }} />
-                      <Bar dataKey="millonesCOP" name="Millones COP" fill="#052B38" radius={[6, 6, 0, 0]} />
+                      <Legend
+                        iconType="circle"
+                        iconSize={8}
+                        formatter={(val) => (
+                          <span className="text-xs text-fg-muted">{val}</span>
+                        )}
+                      />
+                      <Bar
+                        dataKey="publicaciones"
+                        name="52111901 Publicaciones"
+                        stackId="a"
+                        fill={METRIK_CHART_COLORS.teal}
+                      />
+                      <Bar
+                        dataKey="otrosFuncionamiento"
+                        name="Otros Funcionamiento"
+                        stackId="a"
+                        fill={METRIK_CHART_COLORS.blue}
+                      />
+                      <Bar
+                        dataKey="personal"
+                        name="Gastos de Personal"
+                        stackId="a"
+                        fill={METRIK_CHART_COLORS.slate}
+                        radius={[4, 4, 0, 0]}
+                      />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
-              </div>
-            </div>
+              )}
+            </MetrikSectionCard>
 
-            {/* Accounting Accounts Table */}
-            <div className="card" style={{ padding: '20px 24px' }}>
-              <div style={{ marginBottom: '12px' }}>
-                <h3 style={{ margin: 0, fontSize: '15.5px', fontWeight: 800, color: '#0F172A' }}>
-                  📋 Detalle Oficial por Cuenta Contable — Centro de Costo 340201008 (Vigencia 2026)
-                </h3>
-                <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#64748B' }}>
-                  Haz clic en cualquier cuenta para desplegar la ejecución mes a mes (Enero a Noviembre 2026)
-                </p>
-              </div>
-
-              <div style={{ overflowX: 'auto' }}>
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Código Cuenta</th>
-                      <th>Nombre de Cuenta Contable</th>
-                      <th>Categorización</th>
-                      <th style={{ textAlign: 'right' }}>Presupuesto Aprobado</th>
-                      <th style={{ textAlign: 'right' }}>Total Ejecutado</th>
-                      <th style={{ textAlign: 'right' }}>Saldo Disponible</th>
-                      <th style={{ width: '170px' }}>% Ejecución</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredBudgetAccounts.map((acc) => {
-                      const isOpen = expandedAccount === acc.accountId;
-                      const pct = acc.executionPct ?? 0;
-                      const overBudget = acc.approvedBudget > 0 && acc.executedTotal > acc.approvedBudget;
-                      return (
-                        <Fragment key={acc.accountId}>
-                          <tr
-                            style={{ cursor: 'pointer', background: isOpen ? '#F0FDF4' : undefined }}
-                            onClick={() => setExpandedAccount(isOpen ? null : acc.accountId)}
-                          >
-                            <td style={{ fontFamily: 'monospace', fontWeight: 800, color: 'var(--primary)' }}>
-                              {acc.accountId}
-                            </td>
-                            <td style={{ fontWeight: 700, color: '#0F172A' }}>{acc.accountName}</td>
-                            <td>
-                              <span
-                                style={{
-                                  fontSize: '11px',
-                                  fontWeight: 700,
-                                  padding: '3px 8px',
-                                  borderRadius: '999px',
-                                  background: acc.budgetGroup === 'GASTOS DE FUNCIONAMIENTO' ? '#ECFDF5' : '#F1F5F9',
-                                  color: acc.budgetGroup === 'GASTOS DE FUNCIONAMIENTO' ? '#065F46' : '#475569',
-                                }}
-                              >
-                                {acc.budgetGroup === 'GASTOS DE FUNCIONAMIENTO' ? 'Funcionamiento' : 'Personal'}
-                              </span>
-                            </td>
-                            <td style={{ textAlign: 'right', fontFamily: 'monospace', fontWeight: 600 }}>
-                              {acc.approvedBudget > 0 ? formatCOP(acc.approvedBudget) : '—'}
-                            </td>
-                            <td style={{ textAlign: 'right', fontFamily: 'monospace', fontWeight: 800, color: '#0F172A' }}>
-                              {formatCOP(acc.executedTotal)}
-                            </td>
-                            <td
-                              style={{
-                                textAlign: 'right',
-                                fontFamily: 'monospace',
-                                fontWeight: 700,
-                                color: acc.approvedBudget === 0 ? '#64748B' : overBudget ? '#DC2626' : '#059669',
-                              }}
-                            >
-                              {acc.approvedBudget > 0 ? formatCOP(acc.remainingBalance) : 'Cargo directo'}
-                            </td>
-                            <td>
-                              {acc.approvedBudget > 0 ? (
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                  <div style={{ flex: 1, height: '8px', background: '#E2E8F0', borderRadius: '999px', overflow: 'hidden' }}>
-                                    <div
-                                      style={{
-                                        width: `${Math.min(100, pct)}%`,
-                                        height: '100%',
-                                        background: overBudget ? '#DC2626' : pct > 85 ? '#F59E0B' : '#09843B',
-                                      }}
-                                    />
-                                  </div>
-                                  <span style={{ fontSize: '12px', fontWeight: 800, minWidth: '44px', textAlign: 'right' }}>
-                                    {pct}%
-                                  </span>
-                                </div>
-                              ) : (
-                                <span style={{ fontSize: '11.5px', color: '#94A3B8' }}>Sin ppto base</span>
-                              )}
-                            </td>
-                          </tr>
-                          {isOpen && (
-                            <tr style={{ background: '#F8FAFC' }}>
-                              <td colSpan={7} style={{ padding: '12px 16px' }}>
-                                <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#334155', marginBottom: '8px' }}>
-                                  Desglose mensual ejecutado en 2026 — {acc.accountId} {acc.accountName}:
-                                </div>
-                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(105px, 1fr))', gap: '8px' }}>
-                                  {MONTH_NAMES.map((mName, mIdx) => {
-                                    const val = acc.executedMonthly[mIdx] || 0;
-                                    return (
-                                      <div
-                                        key={mName}
-                                        style={{
-                                          padding: '6px 8px',
-                                          borderRadius: '8px',
-                                          background: val > 0 ? 'white' : 'transparent',
-                                          border: '1px solid #E2E8F0',
-                                        }}
-                                      >
-                                        <div style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748B' }}>{mName}</div>
-                                        <div style={{ fontSize: '12px', fontWeight: 800, color: val > 0 ? '#09843B' : '#CBD5E1' }}>
-                                          {val > 0 ? formatCOP(val) : '$0'}
-                                        </div>
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              </td>
-                            </tr>
-                          )}
-                        </Fragment>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            <MetrikSectionCard
+              className="min-w-0"
+              eyebrow={`SERIE HISTÓRICA ${yearRangeLabel}`}
+              title="Contratación Multianual por Órdenes de Compra"
+              description={`Evolución de ${historicalPoSummary.uniqueOrders} órdenes únicas (${purchaseOrders.length} registros) por ${formatCompactCOP(historicalPoSummary.totalAmount)} acumulados.`}
+            >
+              {poAnalytics.yearlyHistory.length === 0 ? (
+                <EmptyState
+                  icon={
+                    <FileSpreadsheet className="size-6" aria-hidden="true" />
+                  }
+                  title="Sin historial de órdenes para graficar"
+                  description="No hay órdenes de compra cargadas o coincidentes con los filtros activos."
+                />
+              ) : (
+                <div className="h-60 sm:h-72 w-full min-w-0">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={poAnalytics.yearlyHistory}
+                      margin={{ top: 8, right: 12, left: 4, bottom: 4 }}
+                    >
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        stroke={METRIK_CHART_COLORS.border}
+                        vertical={false}
+                      />
+                      <XAxis
+                        dataKey="year"
+                        tick={METRIK_CHART_AXIS_TICK}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        tickFormatter={(v) => `$${v}M`}
+                        tick={METRIK_CHART_AXIS_TICK}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <Tooltip
+                        contentStyle={METRIK_CHART_TOOLTIP_STYLE}
+                        formatter={(
+                          value: RechartsTooltipValue,
+                          name: number | string | undefined,
+                        ) =>
+                          name === 'Millones COP'
+                            ? `$${toNumericTooltipValue(value)} M COP`
+                            : `${toNumericTooltipValue(value)} órdenes`
+                        }
+                      />
+                      <Legend
+                        iconType="circle"
+                        iconSize={8}
+                        formatter={(val) => (
+                          <span className="text-xs text-fg-muted">{val}</span>
+                        )}
+                      />
+                      <Bar
+                        dataKey="millonesCOP"
+                        name="Millones COP"
+                        fill={METRIK_CHART_COLORS.blue}
+                        radius={[4, 4, 0, 0]}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </MetrikSectionCard>
           </div>
-        )}
+
+          {/* Accounting Accounts DataTable */}
+          <MetrikSectionCard
+            eyebrow="CONTABILIDAD DATAWAVE · VIGENCIA 2026"
+            title="Detalle Oficial por Cuenta Contable — Centro de Costo 340201008"
+            description={
+              activeMonthsRangeLabel
+                ? `Toca el código o nombre de cualquier cuenta para abrir el desglose mensual (${activeMonthsRangeLabel} 2026).`
+                : 'Toca el código o nombre de cualquier cuenta para abrir su desglose mensual de los 12 periodos.'
+            }
+          >
+            <MetrikDataTable
+              resetKey={`budget-${budgetGroupFilter}`}
+              columns={budgetColumns}
+              data={filteredBudgetAccounts}
+              filterColumn="cuenta"
+              filterPlaceholder="Filtrar código o nombre de cuenta contable..."
+              pageSize={15}
+              emptyIcon={<Wallet className="size-6" aria-hidden="true" />}
+              emptyTitle="Sin cuentas presupuestales en esta vista"
+              emptyDescription="No existen rubros asociados a esta categoría o aún no se ha cargado el corte contable."
+              onClearFilters={
+                budgetGroupFilter !== 'ALL'
+                  ? () => setBudgetGroupFilter('ALL')
+                  : undefined
+              }
+              clearFiltersLabel="Mostrar todas las cuentas"
+            />
+          </MetrikSectionCard>
+        </TabsContent>
 
         {/* ==================================================================== */}
-        {/* TAB 2: ÓRDENES DE COMPRA DATAWAVE (2021–2026)                        */}
+        {/* TAB 2: ÓRDENES DE COMPRA DATAWAVE                                    */}
         {/* ==================================================================== */}
-        {activeTab === 'ordenes' && (
-          <div style={{ display: 'grid', gap: '20px' }}>
-            {/* Top Charts for Selected Period */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '18px' }}>
-              <div className="card" style={{ padding: '20px 22px' }}>
-                <h4 style={{ margin: '0 0 4px', fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
-                  🎯 Inversión por Línea Editorial ({selectedPeriod === 'ALL' ? 'Histórico 2021–2026' : `Vigencia ${selectedPeriod}`})
-                </h4>
-                <p style={{ margin: '0 0 12px', fontSize: '12px', color: '#64748B' }}>
-                  Distribución del valor contratado ({formatCOP(poAnalytics.totalAmount)}) por destino editorial
-                </p>
-                <div style={{ width: '100%', height: 240 }}>
-                  <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
+        <TabsContent value="ordenes" className="mt-0 space-y-4 sm:space-y-6">
+          {/* Top Charts for Selected Period */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <MetrikSectionCard
+              className="min-w-0"
+              eyebrow={
+                selectedPeriod === 'ALL'
+                  ? `HISTÓRICO ${yearRangeLabel}`
+                  : `VIGENCIA ${selectedPeriod}`
+              }
+              title="Inversión por Línea Editorial"
+              description={`Distribución del valor contratado (${formatCOP(poAnalytics.totalAmount)}) por destino editorial.`}
+            >
+              {poAnalytics.byCategory.length === 0 ? (
+                <EmptyState
+                  icon={
+                    <FileSpreadsheet className="size-6" aria-hidden="true" />
+                  }
+                  title="Sin datos de líneas editoriales"
+                  description="Ajusta los filtros activos para visualizar la participación por categoría."
+                />
+              ) : (
+                <div className="h-60 sm:h-72 w-full min-w-0">
+                  <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
                         data={poAnalytics.byCategory}
@@ -1417,501 +2538,561 @@ export default function FinancesPage() {
                         nameKey="name"
                         cx="50%"
                         cy="50%"
-                        innerRadius={50}
-                        outerRadius={86}
-                        label={(e: any) => `$${e.millones}M`}
+                        innerRadius={52}
+                        outerRadius={88}
+                        label={(entry) =>
+                          `$${Math.round(((entry.value ?? 0) / 1_000_000) * 10) / 10}M`
+                        }
                       >
                         {poAnalytics.byCategory.map((_, i) => (
-                          <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
+                          <Cell
+                            key={i}
+                            fill={
+                              METRIK_CHART_COLORS.categorical[
+                                i % METRIK_CHART_COLORS.categorical.length
+                              ]
+                            }
+                          />
                         ))}
                       </Pie>
-                      <Tooltip formatter={(v: any) => formatCOP(Number(v))} />
+                      <Tooltip
+                        contentStyle={METRIK_CHART_TOOLTIP_STYLE}
+                        formatter={(v: RechartsTooltipValue) =>
+                          formatCOP(toNumericTooltipValue(v))
+                        }
+                      />
                     </PieChart>
                   </ResponsiveContainer>
                 </div>
-              </div>
+              )}
+            </MetrikSectionCard>
 
-              <div className="card" style={{ padding: '20px 22px' }}>
-                <h4 style={{ margin: '0 0 4px', fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
-                  🏢 Principales Proveedores Contratados ({selectedPeriod === 'ALL' ? '2021–2026' : selectedPeriod})
-                </h4>
-                <p style={{ margin: '0 0 12px', fontSize: '12px', color: '#64748B' }}>
-                  Ranking por monto total adjudicado en órdenes de compra del periodo
-                </p>
-                <div style={{ width: '100%', height: 240 }}>
-                  <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
-                    <BarChart data={poAnalytics.topProviders} layout="vertical" margin={{ left: 16, right: 20 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
-                      <XAxis type="number" tickFormatter={(v) => `$${v}M`} fontSize={11} />
-                      <YAxis type="category" dataKey="provider" width={180} fontSize={11} />
-                      <Tooltip formatter={(v: any) => `$${v} M COP`} />
-                      <Bar dataKey="millones" name="Millones COP" fill="#09843B" radius={[0, 6, 6, 0]} />
+            <MetrikSectionCard
+              className="min-w-0"
+              eyebrow={
+                selectedPeriod === 'ALL'
+                  ? `TOP PROVEEDORES ${yearRangeLabel}`
+                  : `TOP PROVEEDORES ${selectedPeriod}`
+              }
+              title="Principales Proveedores Contratados"
+              description="Ranking por monto total adjudicado en órdenes de compra del periodo seleccionado."
+            >
+              {poAnalytics.topProviders.length === 0 ? (
+                <EmptyState
+                  icon={<Building2 className="size-6" aria-hidden="true" />}
+                  title="Sin proveedores en este filtro"
+                  description="No se registran adjudicaciones para los criterios seleccionados."
+                />
+              ) : (
+                <div className="h-60 sm:h-72 w-full min-w-0">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={poAnalytics.topProviders}
+                      layout="vertical"
+                      margin={{ top: 4, left: 4, right: 16, bottom: 4 }}
+                    >
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        stroke={METRIK_CHART_COLORS.border}
+                        horizontal={false}
+                      />
+                      <XAxis
+                        type="number"
+                        tickFormatter={(v) => `$${v}M`}
+                        tick={METRIK_CHART_AXIS_TICK}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        type="category"
+                        dataKey="provider"
+                        width={112}
+                        tickFormatter={(v) => {
+                          const s = String(v ?? '');
+                          return s.length > 15 ? `${s.slice(0, 15)}…` : s;
+                        }}
+                        tick={METRIK_CHART_AXIS_TICK}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <Tooltip
+                        contentStyle={METRIK_CHART_TOOLTIP_STYLE}
+                        labelFormatter={(label, payload) => {
+                          const first = payload?.[0]?.payload as
+                            | { fullProvider?: string }
+                            | undefined;
+                          return first?.fullProvider || label;
+                        }}
+                        formatter={(v: RechartsTooltipValue) =>
+                          `$${toNumericTooltipValue(v)} M COP`
+                        }
+                      />
+                      <Bar
+                        dataKey="millones"
+                        name="Millones COP"
+                        fill={METRIK_CHART_COLORS.teal}
+                        radius={[0, 4, 4, 0]}
+                      />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
-              </div>
-            </div>
-
-            {/* Purchase Orders Table */}
-            <div className="card" style={{ padding: '20px 24px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '14px' }}>
-                <div>
-                  <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 800 }}>
-                    🧾 Registro Nominal de Órdenes de Compra ({filteredOrders.length} ítems · {formatCOP(filteredOrders.reduce((s, x) => s + x.amount, 0))})
-                  </h3>
-                  <p style={{ margin: '2px 0 0', fontSize: '12.5px', color: '#64748B' }}>
-                    Cerradas / ejecutadas: <strong>{formatCOP(poAnalytics.closedAmount)}</strong> · Comprometidas en tránsito (Aplicadas): <strong>{formatCOP(poAnalytics.transitAmount)}</strong>
-                  </p>
-                </div>
-              </div>
-
-              {/* Filters */}
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'minmax(240px, 2fr) repeat(auto-fit, minmax(180px, 1fr))',
-                  gap: '10px',
-                  marginBottom: '16px',
-                }}
-              >
-                <div className="search-bar" style={{ maxWidth: 'none' }}>
-                  <Search size={16} className="search-icon" />
-                  <input
-                    type="text"
-                    placeholder="Buscar por N° Orden (ej. 48889), proveedor, libro, revista o cuenta..."
-                    value={poSearch}
-                    onChange={(e) => setPoSearch(e.target.value)}
-                  />
-                </div>
-
-                <select className="form-select" value={poCategoryFilter} onChange={(e) => setPoCategoryFilter(e.target.value)}>
-                  <option value="all">Todas las líneas editoriales</option>
-                  {uniquePoCategories.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-
-                <select className="form-select" value={poStateFilter} onChange={(e) => setPoStateFilter(e.target.value as any)}>
-                  <option value="all">Todos los estados de orden</option>
-                  <option value="cerradas">✅ Cerradas / Ejecutadas</option>
-                  <option value="transito">⏳ Aplicadas / En tránsito (sin facturar)</option>
-                  <option value="atipicos">
-                    🟠 Montos atípicos vs. histórico ({periodScopedOrders.filter((x) => outlierMetaById.has(x.id)).length})
-                  </option>
-                  <option value="duplicadas">
-                    🚨 Posibles OC duplicadas ({periodScopedOrders.filter((x) => duplicatePoIds.has(x.id)).length})
-                  </option>
-                </select>
-              </div>
-
-              <div style={{ overflowX: 'auto' }}>
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Orden / Fecha</th>
-                      <th>Proveedor / NIT</th>
-                      <th>Descripción e Ítem Específico (DataWave)</th>
-                      <th>Línea Editorial / Cuenta</th>
-                      <th>Estado DataWave</th>
-                      <th style={{ textAlign: 'right' }}>Valor (COP)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {pagedOrders.map((po) => {
-                      const isDup = duplicatePoIds.has(po.id);
-                      const outlier = outlierMetaById.get(po.id);
-                      const rowBg = isDup ? '#FEF2F2' : outlier ? '#FFF7ED' : undefined;
-                      return (
-                        <tr
-                          key={po.id}
-                          style={{
-                            background: rowBg,
-                            borderLeft: isDup ? '4px solid #DC2626' : outlier ? '4px solid #F97316' : undefined,
-                          }}
-                        >
-                          <td style={{ whiteSpace: 'nowrap' }}>
-                            <div
-                              style={{
-                                fontFamily: 'monospace',
-                                fontWeight: 800,
-                                color: isDup ? '#DC2626' : outlier ? '#C2410C' : 'var(--primary)',
-                                fontSize: '13px',
-                              }}
-                            >
-                              OC #{po.poNumber}
-                            </div>
-                            <div style={{ fontSize: '11.5px', color: '#64748B' }}>{po.date}</div>
-                            {isDup && (
-                              <span
-                                style={{
-                                  display: 'inline-block',
-                                  marginTop: '3px',
-                                  padding: '2px 7px',
-                                  borderRadius: '6px',
-                                  background: '#FEE2E2',
-                                  color: '#991B1B',
-                                  fontSize: '10px',
-                                  fontWeight: 800,
-                                }}
-                              >
-                                ⚠️ Posible OC duplicada
-                              </span>
-                            )}
-                            {outlier && (
-                              <span
-                                title={`Mediana histórica de esta línea editorial: ${formatCOP(outlier.median)} · Umbral atípico: ${formatCOP(outlier.fence)}`}
-                                style={{
-                                  display: 'inline-block',
-                                  marginTop: '3px',
-                                  padding: '2px 7px',
-                                  borderRadius: '6px',
-                                  background: '#FFEDD5',
-                                  border: '1px solid #FDBA74',
-                                  color: '#C2410C',
-                                  fontSize: '10px',
-                                  fontWeight: 800,
-                                }}
-                              >
-                                🟠 Monto atípico ({outlier.ratio}× mediana)
-                              </span>
-                            )}
-                          </td>
-                          <td>
-                            <div style={{ fontWeight: 700, fontSize: '12.5px', color: '#0F172A' }}>{po.provider}</div>
-                            <div style={{ fontSize: '11px', color: '#64748B', fontFamily: 'monospace' }}>NIT: {po.nit || '—'}</div>
-                          </td>
-                          <td style={{ maxWidth: '410px' }} title={po.productDetail || po.orderDescription}>
-                            <div style={{ fontWeight: 700, fontSize: '12.5px', color: '#1E293B', lineHeight: 1.35 }}>
-                              {po.orderDescription}
-                            </div>
-                            {po.productDetail && po.productDetail !== po.orderDescription ? (
-                              <div style={{ fontSize: '11.5px', color: '#0369A1', marginTop: '3px', lineHeight: 1.3 }}>
-                                ↳ {po.productDetail.length > 145 ? po.productDetail.slice(0, 145) + '…' : po.productDetail}
-                              </div>
-                            ) : (
-                              <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>{po.productName}</div>
-                            )}
-                          </td>
-                          <td>
-                            <div style={{ fontSize: '12px', fontWeight: 600, color: '#0F172A' }}>{po.editorialCategory}</div>
-                            <div style={{ fontSize: '11px', color: '#64748B', fontFamily: 'monospace' }}>
-                              {po.accountCode ? `${po.accountCode} · ${po.accountName}` : po.accountName}
-                            </div>
-                          </td>
-                          <td>
-                            <span
-                              style={{
-                                display: 'inline-block',
-                                padding: '3px 9px',
-                                borderRadius: '999px',
-                                fontSize: '11px',
-                                fontWeight: 800,
-                                background: po.isCommittedPending ? '#FFFBEB' : '#ECFDF5',
-                                color: po.isCommittedPending ? '#B45309' : '#065F46',
-                                border: `1px solid ${po.isCommittedPending ? '#FDE68A' : '#A7F3D0'}`,
-                                whiteSpace: 'nowrap',
-                              }}
-                            >
-                              {po.isCommittedPending ? '⏳ En tránsito (Aplicada)' : '✓ Cerrada / Ejecutada'}
-                            </span>
-                          </td>
-                          <td
-                            style={{
-                              textAlign: 'right',
-                              fontFamily: 'monospace',
-                              fontWeight: 800,
-                              fontSize: '13px',
-                              whiteSpace: 'nowrap',
-                              color: outlier ? '#C2410C' : undefined,
-                            }}
-                          >
-                            {formatCOP(po.amount)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {poTotalPages > 1 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '14px', fontSize: '12.5px' }}>
-                  <span style={{ color: '#64748B' }}>
-                    Página {poPage} de {poTotalPages}
-                  </span>
-                  <div style={{ display: 'flex', gap: '6px' }}>
-                    <button
-                      type="button"
-                      disabled={poPage <= 1}
-                      onClick={() => setPoPage((p) => p - 1)}
-                      className="btn btn-secondary btn-sm"
-                    >
-                      Anterior
-                    </button>
-                    <button
-                      type="button"
-                      disabled={poPage >= poTotalPages}
-                      onClick={() => setPoPage((p) => p + 1)}
-                      className="btn btn-secondary btn-sm"
-                    >
-                      Siguiente
-                    </button>
-                  </div>
-                </div>
               )}
-            </div>
+            </MetrikSectionCard>
           </div>
-        )}
 
-        {/* ==================================================================== */}
-        {/* TAB 3: PROVEEDORES INSTITUCIONALES (SINCRONIZADOS CON DATAWAVE)      */}
-        {/* ==================================================================== */}
-        {activeTab === 'proveedores' && (
-          <div className="card" style={{ padding: '20px 24px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '16px' }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 800 }}>
-                  🏢 Directorio Oficial de Proveedores — Publicaciones ({enrichedProviders.length})
-                </h3>
-                <p style={{ margin: '2px 0 0', fontSize: '12.5px', color: '#64748B' }}>
-                  Proveedores nacionales e internacionales vinculados al Centro de Costo 340201008 con trazabilidad de órdenes 2021–2026
-                </p>
-              </div>
-              <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-                <div className="search-bar" style={{ minWidth: '250px' }}>
-                  <Search size={15} className="search-icon" />
-                  <input
-                    type="text"
-                    placeholder="Buscar proveedor, NIT o servicio..."
-                    value={provSearch}
-                    onChange={(e) => setProvSearch(e.target.value)}
-                  />
-                </div>
-                {canEdit && (
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => {
-                      setEditItem(null);
-                      setShowProvider(true);
-                    }}
-                  >
-                    <Plus size={14} /> Nuevo Proveedor
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div style={{ overflowX: 'auto' }}>
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Proveedor</th>
-                    <th>NIT / ID Fiscal</th>
-                    <th>Líneas de Servicio</th>
-                    <th style={{ textAlign: 'center' }}>OC 2026</th>
-                    <th style={{ textAlign: 'right' }}>Contratado 2026</th>
-                    <th style={{ textAlign: 'right' }}>Histórico 2021–2026</th>
-                    {canEdit && <th></th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {enrichedProviders.map((p) => (
-                    <tr key={p.id}>
-                      <td style={{ fontWeight: 700, color: '#0F172A' }}>{p.name}</td>
-                      <td style={{ fontFamily: 'monospace', fontSize: '12px' }}>{p.nit || '—'}</td>
-                      <td>
-                        <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                          {(p.service_types || []).map((t: string) => (
-                            <span
-                              key={t}
-                              style={{
-                                fontSize: '10.5px',
-                                padding: '2px 7px',
-                                borderRadius: '999px',
-                                background: '#F0FDF4',
-                                border: '1px solid #BBF7D0',
-                                color: '#166534',
-                                fontWeight: 700,
-                              }}
-                            >
-                              {t}
-                            </span>
-                          ))}
-                        </div>
-                      </td>
-                      <td style={{ textAlign: 'center', fontWeight: 800, color: p.unique2026 > 0 ? '#09843B' : '#94A3B8' }}>
-                        {p.unique2026 || '—'}
-                      </td>
-                      <td style={{ textAlign: 'right', fontFamily: 'monospace', fontWeight: 800, color: p.total2026 > 0 ? '#09843B' : '#94A3B8' }}>
-                        {p.total2026 > 0 ? formatCOP(p.total2026) : '—'}
-                      </td>
-                      <td style={{ textAlign: 'right', fontFamily: 'monospace', fontWeight: 700, color: '#334155' }}>
-                        {p.totalHist > 0 ? `${formatCOP(p.totalHist)} (${p.uniqueHist} OC)` : '—'}
-                      </td>
-                      {canEdit && (
-                        <td>
-                          <div className="flex gap-1">
-                            <button
-                              className="btn btn-ghost btn-icon"
-                              onClick={() => {
-                                setEditItem(p);
-                                setShowProvider(true);
-                              }}
-                            >
-                              <Pencil size={14} />
-                            </button>
-                            <button
-                              className="btn btn-ghost btn-icon"
-                              onClick={() => setDeleteItem({ table: 'providers', id: p.id, label: p.name })}
-                            >
-                              <Trash2 size={14} color="var(--error)" />
-                            </button>
-                          </div>
-                        </td>
-                      )}
-                    </tr>
+          {/* Purchase Orders DataTable */}
+          <MetrikSectionCard
+            eyebrow="TRAZABILIDAD NOMINAL DATAWAVE"
+            title={
+              <span className="tabular-nums">
+                Registro de Órdenes de Compra ({filteredOrders.length} ítems ·{' '}
+                {formatCOP(poAnalytics.totalAmount)})
+              </span>
+            }
+            description={
+              <span className="tabular-nums">
+                Cerradas / ejecutadas:{' '}
+                <strong className="font-semibold text-fg">
+                  {formatCOP(poAnalytics.closedAmount)}
+                </strong>{' '}
+                · En tránsito (aplicadas):{' '}
+                <strong className="font-semibold text-fg">
+                  {formatCOP(poAnalytics.transitAmount)}
+                </strong>
+              </span>
+            }
+            actions={
+              hasPoSubFilters ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  leftIcon={<FilterX aria-hidden="true" />}
+                  onClick={resetOrderFilters}
+                >
+                  Limpiar filtros
+                </Button>
+              ) : undefined
+            }
+          >
+            {/* Category & State Selectors */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+              <Select
+                value={poCategoryFilter}
+                onValueChange={setPoCategoryFilter}
+              >
+                <SelectTrigger aria-label="Filtrar por línea editorial">
+                  <SelectValue placeholder="Todas las líneas editoriales" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">
+                    Todas las líneas editoriales
+                  </SelectItem>
+                  {uniquePoCategories.map((cat) => (
+                    <SelectItem key={cat} value={cat}>
+                      {cat}
+                    </SelectItem>
                   ))}
-                </tbody>
-              </table>
+                </SelectContent>
+              </Select>
+
+              <Select
+                value={poStateFilter}
+                onValueChange={(v) => setPoStateFilter(v as PoStateFilter)}
+              >
+                <SelectTrigger aria-label="Filtrar por estado o alerta de auditoría">
+                  <SelectValue placeholder="Todos los estados" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">
+                    Todos los estados de orden
+                  </SelectItem>
+                  <SelectItem value="cerradas">
+                    Cerradas / ejecutadas
+                  </SelectItem>
+                  <SelectItem value="transito">
+                    Aplicadas / en tránsito (sin facturar)
+                  </SelectItem>
+                  <SelectItem value="atipicos">
+                    Montos atípicos vs. histórico (
+                    {auditCountsInPeriod.outliers})
+                  </SelectItem>
+                  <SelectItem value="duplicadas">
+                    Posibles OC duplicadas ({auditCountsInPeriod.duplicates})
+                  </SelectItem>
+                </SelectContent>
+              </Select>
             </div>
-          </div>
-        )}
+
+            <MetrikDataTable
+              resetKey={`po-${selectedPeriod}-${poCategoryFilter}-${poStateFilter}`}
+              columns={poColumns}
+              data={filteredOrders}
+              filterColumn="orden"
+              filterPlaceholder="Buscar N.° OC, proveedor, NIT, descripción o cuenta..."
+              pageSize={15}
+              emptyIcon={<FileSpreadsheet className="size-6" aria-hidden="true" />}
+              emptyTitle="Sin órdenes de compra para estos criterios"
+              emptyDescription="No se hallaron líneas de compra que coincidan con la categoría, estado o vigencia activa."
+              onClearFilters={
+                hasPoSubFilters || selectedPeriod !== 'ALL'
+                  ? () => {
+                      resetOrderFilters();
+                      setSelectedPeriod('ALL');
+                    }
+                  : undefined
+              }
+              clearFiltersLabel="Restablecer filtros y vigencia"
+            />
+          </MetrikSectionCard>
+        </TabsContent>
 
         {/* ==================================================================== */}
-        {/* TAB 4: CONVENIOS DE COEDICIÓN Y REPORTES GREMIALES (ASCUN / ASEUC)   */}
+        {/* TAB 3: CONCILIACIÓN APC / LIBROS + TRM                               */}
         {/* ==================================================================== */}
-        {activeTab === 'convenios' && (
-          <div className="card">
-            <div className="card-header">
-              <div>
-                <h3 style={{ margin: 0 }}>🤝 Convenios de Coedición y Liquidaciones Gremiales (ASCUN / ASEUC)</h3>
-                <p style={{ margin: '3px 0 0', fontSize: '12px', color: '#64748B' }}>
-                  Ediciones Unisimón opera bajo acceso abierto 100% gratuito; aquí se registran cofinanciaciones interinstitucionales y reportes puntuales de estands colectivos ASEUC.
-                </p>
-              </div>
-              {canEdit && (
-                <button
-                  className="btn btn-primary btn-sm"
+        <TabsContent value="conciliacion" className="mt-0">
+          <FinanceReconciliationTab
+            canEdit={canEdit}
+            selectedYearFilter={selectedPeriod}
+          />
+        </TabsContent>
+
+        {/* ==================================================================== */}
+        {/* TAB 4: PROVEEDORES INSTITUCIONALES (SINCRONIZADOS CON DATAWAVE)      */}
+        {/* ==================================================================== */}
+        <TabsContent value="proveedores" className="mt-0">
+          <MetrikSectionCard
+            eyebrow="DIRECTORIO CONTRACTUAL · CC 340201008"
+            title={
+              <span className="tabular-nums">
+                Proveedores Institucionales — Publicaciones (
+                {enrichedProviders.length})
+              </span>
+            }
+            description={`Proveedores nacionales e internacionales vinculados con trazabilidad de órdenes DataWave (${yearRangeLabel}).`}
+            actions={
+              canEdit ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<Plus aria-hidden="true" />}
                   onClick={() => {
-                    setEditItem(null);
-                    setShowService(true);
+                    setEditProvider(null);
+                    setShowProvider(true);
                   }}
                 >
-                  <Plus size={14} /> Registrar Convenio
-                </button>
-              )}
-            </div>
-            <div className="card-body" style={{ padding: 0 }}>
-              {filteredServices.length === 0 ? (
-                <div className="empty-state">
-                  <div className="empty-icon">🤝</div>
-                  <h3>Sin convenios o liquidaciones en este filtro</h3>
-                  <p>Cambia la vigencia a Histórico 2021–2026 o registra un nuevo convenio interinstitucional.</p>
+                  Nuevo Proveedor
+                </Button>
+              ) : undefined
+            }
+          >
+            <MetrikDataTable
+              columns={providerColumns}
+              data={enrichedProviders}
+              filterColumn="proveedor"
+              filterPlaceholder="Buscar proveedor, NIT o especialidad..."
+              pageSize={15}
+              emptyIcon={<Building2 className="size-6" aria-hidden="true" />}
+              emptyTitle="Sin proveedores registrados"
+              emptyDescription="Registra proveedores editoriales para cruzar automáticamente su contratación en DataWave."
+            />
+          </MetrikSectionCard>
+        </TabsContent>
+
+        {/* ==================================================================== */}
+        {/* TAB 5: CONVENIOS DE COEDICIÓN Y REPORTES GREMIALES (ASCUN / ASEUC)   */}
+        {/* ==================================================================== */}
+        <TabsContent value="convenios" className="mt-0">
+          <MetrikSectionCard
+            eyebrow="COEDICIÓN Y GREMIOS EDITORIALES"
+            title={
+              <span className="tabular-nums">
+                Convenios de Coedición y Liquidaciones Gremiales (ASCUN / ASEUC)
+              </span>
+            }
+            description="Ediciones Unisimón opera bajo acceso abierto 100% gratuito; aquí se registran cofinanciaciones interinstitucionales y reportes puntuales de estands colectivos."
+            actions={
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="w-44">
+                  <Select
+                    value={selectedPeriod}
+                    onValueChange={setSelectedPeriod}
+                  >
+                    <SelectTrigger aria-label="Filtrar convenios por vigencia">
+                      <SelectValue placeholder="Vigencia" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ALL">
+                        Histórico ({yearRangeLabel})
+                      </SelectItem>
+                      {availableYears.map((yr) => (
+                        <SelectItem key={yr} value={String(yr)}>
+                          Vigencia {yr}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
-              ) : (
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Fecha</th>
-                      <th>Entidad Aliada</th>
-                      <th>Concepto / Convenio</th>
-                      <th style={{ textAlign: 'right' }}>Monto</th>
-                      <th>Soporte / Factura</th>
-                      <th>Estado</th>
-                      {canEdit && <th></th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredServices.map((s) => (
-                      <tr key={s.id}>
-                        <td style={{ fontSize: '12px', color: 'var(--gray-500)', whiteSpace: 'nowrap' }}>
-                          {s.request_date || s.date || (s.created_at ? s.created_at.substring(0, 10) : '—')}
-                        </td>
-                        <td style={{ fontWeight: 700 }}>{s.client_name}</td>
-                        <td style={{ fontSize: '12.5px', maxWidth: '400px' }}>{s.description || '—'}</td>
-                        <td style={{ textAlign: 'right', fontFamily: 'monospace', fontWeight: 800, color: '#09843B' }}>
-                          {formatCOP(s.amount)}
-                        </td>
-                        <td style={{ fontSize: '12px', color: 'var(--gray-500)' }}>{s.invoice_number || '—'}</td>
-                        <td>
-                          <span
-                            style={{
-                              fontSize: '11px',
-                              fontWeight: 700,
-                              padding: '3px 9px',
-                              borderRadius: '999px',
-                              background: STATUS_COLORS[s.status]?.bg || '#F5F5F5',
-                              color: STATUS_COLORS[s.status]?.color || '#666',
-                            }}
-                          >
-                            {s.status}
-                          </span>
-                        </td>
-                        {canEdit && (
-                          <td>
-                            <div className="flex gap-1">
-                              <button
-                                className="btn btn-ghost btn-icon"
-                                onClick={() => {
-                                  setEditItem(s);
-                                  setShowService(true);
-                                }}
-                              >
-                                <Pencil size={14} />
-                              </button>
-                              <button
-                                className="btn btn-ghost btn-icon"
-                                onClick={() => setDeleteItem({ table: 'external_services', id: s.id, label: s.client_name })}
-                              >
-                                <Trash2 size={14} color="var(--error)" />
-                              </button>
-                            </div>
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
+
+                {canEdit && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={<Plus aria-hidden="true" />}
+                    onClick={() => {
+                      setEditService(null);
+                      setShowService(true);
+                    }}
+                  >
+                    Registrar Convenio
+                  </Button>
+                )}
+              </div>
+            }
+          >
+            <MetrikDataTable
+              resetKey={`services-${selectedPeriod}`}
+              columns={serviceColumns}
+              data={filteredServices}
+              filterColumn="entidad"
+              filterPlaceholder="Buscar entidad aliada, concepto o soporte..."
+              pageSize={10}
+              emptyIcon={<Handshake className="size-6" aria-hidden="true" />}
+              emptyTitle="Sin convenios o liquidaciones en esta vigencia"
+              emptyDescription="Cambia el selector a histórico completo o registra un nuevo convenio interinstitucional."
+              onClearFilters={
+                selectedPeriod !== 'ALL'
+                  ? () => setSelectedPeriod('ALL')
+                  : undefined
+              }
+              clearFiltersLabel={`Ver histórico ${yearRangeLabel}`}
+            />
+          </MetrikSectionCard>
+        </TabsContent>
+      </Tabs>
+
+      {/* Monthly Budget Breakdown Sheet (Bottom Sheet en celular / Side Drawer en PC) */}
+      <MetrikResponsiveSheet
+        open={Boolean(selectedBudgetAccount)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setSelectedBudgetAccount(null);
+          }
+        }}
+        eyebrow={
+          selectedBudgetAccount
+            ? `CUENTA CONTABLE · ${selectedBudgetAccount.accountId}`
+            : undefined
+        }
+        title={selectedBudgetAccount?.accountName ?? ''}
+        description={
+          selectedBudgetAccount
+            ? `Centro de Costo ${selectedBudgetAccount.costCenterCode} · Vigencia ${selectedBudgetAccount.year}`
+            : undefined
+        }
+      >
+        {selectedBudgetAccount ? (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Badge
+                size="sm"
+                tone={
+                  selectedBudgetAccount.budgetGroup ===
+                  'GASTOS DE FUNCIONAMIENTO'
+                    ? 'primary'
+                    : 'neutral'
+                }
+              >
+                {selectedBudgetAccount.budgetGroup ===
+                'GASTOS DE FUNCIONAMIENTO'
+                  ? 'Funcionamiento y Publicaciones'
+                  : 'Gastos de Personal'}
+              </Badge>
+
+              <MetrikNativeShareButton
+                size="sm"
+                variant="outline"
+                label="Compartir ficha"
+                title={`Cuenta ${selectedBudgetAccount.accountId} — ${selectedBudgetAccount.accountName}`}
+                text={`Cuenta contable ${selectedBudgetAccount.accountId} (${selectedBudgetAccount.accountName}) · CC ${selectedBudgetAccount.costCenterCode} (${selectedBudgetAccount.year}) — Aprobado: ${selectedBudgetAccount.approvedBudget > 0 ? formatCOP(selectedBudgetAccount.approvedBudget) : 'Cargo directo'} | Ejecutado: ${formatCOP(selectedBudgetAccount.executedTotal)}${selectedBudgetAccount.executionPct != null ? ` (${selectedBudgetAccount.executionPct}%)` : ''} | Saldo: ${selectedBudgetAccount.approvedBudget > 0 ? formatCOP(selectedBudgetAccount.remainingBalance) : 'N/A'}.`}
+                url={
+                  typeof window !== 'undefined'
+                    ? window.location.href
+                    : undefined
+                }
+              />
             </div>
-          </div>
-        )}
 
-        {activeTab === 'conciliacion' && (
-          <FinanceReconciliationTab canEdit={canEdit} selectedYearFilter={selectedPeriod} />
-        )}
-      </div>
+            <div className="grid grid-cols-2 gap-2.5">
+                <div className="rounded-lg border border-border bg-surface-muted/40 p-3">
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                    Aprobado
+                  </div>
+                  <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-fg">
+                    {selectedBudgetAccount.approvedBudget > 0
+                      ? formatCOP(selectedBudgetAccount.approvedBudget)
+                      : '—'}
+                  </div>
+                </div>
 
-      {/* Modals */}
+                <div className="rounded-lg border border-border bg-surface-muted/40 p-3">
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                    Ejecutado
+                  </div>
+                  <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-primary">
+                    {formatCOP(selectedBudgetAccount.executedTotal)}
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-border bg-surface-muted/40 p-3">
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                    Saldo
+                  </div>
+                  <div
+                    className={cn(
+                      'mt-1 font-mono text-sm font-semibold tabular-nums',
+                      selectedBudgetAccount.approvedBudget === 0
+                        ? 'text-fg-subtle'
+                        : selectedBudgetAccount.remainingBalance < 0
+                          ? 'text-danger'
+                          : 'text-success',
+                    )}
+                  >
+                    {selectedBudgetAccount.approvedBudget > 0
+                      ? formatCOP(selectedBudgetAccount.remainingBalance)
+                      : 'Cargo directo'}
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-border bg-surface-muted/40 p-3">
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                    % Ejecución
+                  </div>
+                  <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-fg">
+                    {selectedBudgetAccount.executionPct != null
+                      ? `${selectedBudgetAccount.executionPct}%`
+                      : 'Sin ppto. base'}
+                  </div>
+                  {selectedBudgetAccount.approvedBudget > 0 && (
+                    <Progress
+                      value={Math.min(
+                        100,
+                        Math.max(0, selectedBudgetAccount.executionPct ?? 0),
+                      )}
+                      tone={
+                        (selectedBudgetAccount.executionPct ?? 0) > 95
+                          ? 'danger'
+                          : (selectedBudgetAccount.executionPct ?? 0) > 80
+                            ? 'warning'
+                            : 'primary'
+                      }
+                      aria-label={`Avance anual cuenta ${selectedBudgetAccount.accountId}`}
+                      className="mt-2"
+                    />
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-border bg-surface overflow-hidden">
+                <div className="grid grid-cols-12 gap-2 px-3.5 py-2.5 bg-surface-muted/50 border-b border-border font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                  <div className="col-span-4">Mes</div>
+                  <div className="col-span-4 text-right">Aprobado</div>
+                  <div className="col-span-4 text-right">Ejecutado</div>
+                </div>
+                <div className="divide-y divide-border">
+                  {MONTH_FULL_NAMES.map((monthFullName, mIdx) => {
+                    const appVal =
+                      selectedBudgetAccount.approvedMonthly?.[mIdx] || 0;
+                    const execVal =
+                      selectedBudgetAccount.executedMonthly?.[mIdx] || 0;
+                    return (
+                      <div
+                        key={monthFullName}
+                        className={cn(
+                          'grid grid-cols-12 items-center gap-2 px-3.5 py-2.5 text-xs',
+                          execVal > 0 ? 'bg-surface' : 'bg-surface-muted/20',
+                        )}
+                      >
+                        <div className="col-span-4 font-medium text-fg">
+                          {monthFullName}
+                        </div>
+                        <div className="col-span-4 text-right font-mono text-xs tabular-nums text-fg-muted">
+                          {appVal > 0 ? formatCOP(appVal) : '$0'}
+                        </div>
+                        <div
+                          className={cn(
+                            'col-span-4 text-right font-mono text-xs font-semibold tabular-nums',
+                            execVal > 0 ? 'text-primary' : 'text-fg-subtle',
+                          )}
+                        >
+                          {execVal > 0 ? formatCOP(execVal) : '$0'}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+        ) : null}
+      </MetrikResponsiveSheet>
+
+      {/* Modals & Official AlertDialog (Z1-03) */}
       <ServiceForm
         isOpen={showService}
         onClose={() => {
           setShowService(false);
-          setEditItem(null);
+          setEditService(null);
         }}
-        onSaved={loadData}
-        service={editItem}
+        onSaved={() => void loadData(true)}
+        service={editService}
       />
+
       <ProviderForm
         isOpen={showProvider}
         onClose={() => {
           setShowProvider(false);
-          setEditItem(null);
+          setEditProvider(null);
         }}
-        onSaved={loadData}
-        provider={editItem}
+        onSaved={() => void loadData(true)}
+        provider={editProvider}
       />
-      <ConfirmDialog
-        isOpen={!!deleteItem}
-        onClose={() => setDeleteItem(null)}
-        onConfirm={handleDelete}
-        loading={deleting}
-        title="Eliminar Registro"
-        message={`¿Eliminar "${deleteItem?.label}"?`}
-      />
-    </div>
+
+      <AlertDialog
+        open={Boolean(deleteItem)}
+        onOpenChange={(open) => {
+          if (!open && !deleting) {
+            setDeleteItem(null);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Confirmar eliminación</AlertDialogTitle>
+            <AlertDialogDescription>
+              ¿Estás seguro de eliminar permanentemente el registro{' '}
+              <strong className="font-semibold text-fg">
+                {deleteItem?.label}
+              </strong>
+              ? Esta acción no se puede deshacer.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deleting}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleDelete();
+              }}
+              className="bg-danger text-white hover:bg-danger/90"
+            >
+              {deleting ? 'Eliminando...' : 'Eliminar registro'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </MetrikPageShell>
   );
 }

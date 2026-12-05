@@ -1,134 +1,236 @@
 'use client';
 
-import { useState, useEffect, Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import dynamic from 'next/dynamic';
-import { Sparkles, FileText, Download, Calendar, BookOpen, BarChart3, Globe, ShieldCheck } from 'lucide-react';
+import {
+  Award,
+  BarChart3,
+  BookOpen,
+  Calendar,
+  Download,
+  FileSearch,
+  FileText,
+  Globe,
+  GraduationCap,
+  Languages,
+  Library,
+  MessageSquare,
+  Presentation,
+  Receipt,
+  ShieldCheck,
+  Sparkles,
+  Users,
+  Wallet,
+} from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
+import {
+  Badge,
+  Button,
+  Card,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+  EmptyState,
+  MetrikLoadingState,
+  MetrikPageHeader,
+  MetrikPageShell,
+  MetrikScrollableTabsList,
+  MetrikShareViewButton,
+  Tabs,
+  TabsContent,
+  TabsTrigger,
+  type MetrikBadgeTone,
+} from '@/components/ui/metrik-patterns';
 
-const AIReportGenerator = dynamic(() => import('@/components/AIReportGenerator'), { ssr: false });
-const ExecutiveIntelligenceCenter = dynamic(() => import('@/components/ExecutiveIntelligenceCenter'), { ssr: false });
-const CnaAndSdgIntelligencePanel = dynamic(() => import('@/components/CnaAndSdgIntelligencePanel'), { ssr: false });
-const BoletinEditorial2026 = dynamic(() => import('@/components/BoletinEditorial2026'), { ssr: false });
-const MincienciasPreventiveAuditor = dynamic(() => import('@/components/MincienciasPreventiveAuditor'), { ssr: false });
+const AIReportGenerator = dynamic(
+  () => import('@/components/AIReportGenerator'),
+  { ssr: false },
+);
+const ExecutiveIntelligenceCenter = dynamic(
+  () => import('@/components/ExecutiveIntelligenceCenter'),
+  {
+    ssr: false,
+    loading: () => <MetrikLoadingState kpiCount={4} rows={4} />,
+  },
+);
+const CnaAndSdgIntelligencePanel = dynamic(
+  () => import('@/components/CnaAndSdgIntelligencePanel'),
+  {
+    ssr: false,
+    loading: () => <MetrikLoadingState kpiCount={4} rows={4} />,
+  },
+);
+const BoletinEditorial2026 = dynamic(
+  () => import('@/components/BoletinEditorial2026'),
+  {
+    ssr: false,
+    loading: () => <MetrikLoadingState kpiCount={3} rows={5} />,
+  },
+);
+const MincienciasPreventiveAuditor = dynamic(
+  () => import('@/components/MincienciasPreventiveAuditor'),
+  {
+    ssr: false,
+    loading: () => <MetrikLoadingState kpiCount={4} rows={5} />,
+  },
+);
 
-const REPORTS = [
-  {
-    icon: '🔬',
-    title: 'Informe de Similitud (Compilatio), Artículos y Metri-K',
-    aiType: 'articulos',
-    desc: 'Consolidado anual de revisiones en Compilatio Magister+ (similitud ≤20%, detección de IA y textos sospechosos), evaluación anti-depredadoras, cotizaciones ENAGO, pagos APC y trazabilidad.',
-    accent: '#09843B',
-  },
-  {
-    icon: '🧾',
-    title: 'Informe de Pagos APC',
-    aiType: 'apc',
-    desc: 'Monitoreo de la bolsa de presupuesto anual, financiamiento de cargos de procesamiento de artículos, métricas de alto impacto (Q1/Q2), costos promedio y ranking de autores beneficiarios.',
-    accent: '#09843B',
-  },
-  {
-    icon: '🌐',
-    title: 'Informe de Traducciones ENAGO',
-    aiType: 'translations',
-    desc: 'Control del depósito prepagado con ENAGO: saldo del paquete vigente, cierre anual, servicios descontados, costo por palabra, investigadores, facultades y cuartiles (USD).',
-    accent: '#0891B2',
-  },
-  {
-    icon: '📚',
-    title: 'Informe de Libros y Sello Editorial',
-    aiType: 'books',
-    desc: 'Producción de libros y capítulos por año, tipo y formato, cobertura en acceso abierto Bonga, ediciones impresas y recomendaciones editoriales.',
-    accent: '#09843B',
-  },
-  {
-    icon: '📰',
-    title: 'Informe de Revistas Científicas OJS',
-    aiType: 'journals',
-    desc: 'Estado de indexación de las 5 revistas científicas, cuartiles Scopus, categorías Publindex, índice h en Google Scholar y visibilidad.',
-    accent: '#0891B2',
-  },
-  {
-    icon: '🎓',
-    title: 'Informe de Mentorías y Grupos Scienti',
-    aiType: 'mentoring',
-    desc: 'Acompañamiento a investigadores: sesiones completadas por mentor, cobertura por facultad, adopción de Metri-K y grupos atendidos.',
-    accent: '#4F46E5',
-  },
-  {
-    icon: '🎤',
-    title: 'Informe de Jornadas de Capacitación',
-    aiType: 'jornadas',
-    desc: 'Balance integral de las Jornadas Docentes: asistencia por sesión, tasa de certificación (≥80%), cobertura por facultades/sedes y satisfacción.',
-    accent: '#4F46E5',
-  },
-  {
-    icon: '💰',
-    title: 'Informe Financiero y Compras (DataWave)',
-    aiType: 'finances',
-    desc: 'Ejecución presupuestal oficial del Centro de Costo 340201008 (Publicaciones, Funcionamiento y Personal), curva mensual, 200 órdenes de compra y proveedores.',
-    accent: '#EA580C',
-  },
-  {
-    icon: '📜',
-    title: 'Informe de Certificados y Avales Minciencias',
-    aiType: 'certificates',
-    desc: 'Certificados y avales expedidos por tipología Minciencias, origen editorial (Sello Unisimón vs. Externa), firmas en Vicerrectoría y verificación QR.',
-    accent: '#09843B',
-  },
-  {
-    icon: '👥',
-    title: 'Informe de Equipo y Cumplimiento SLA',
-    aiType: 'team',
-    desc: 'Evaluación ponderada del equipo editorial frente a la media grupal, cumplimiento SLA, comparativo interanual y desempeño por facultad asignada.',
-    accent: '#0F172A',
-  },
-  {
-    icon: '🏫',
-    title: 'Informe Escuela de Editores (PEC — SI2)',
-    aiType: 'editors_school',
-    desc: 'Balance de las 3 cohortes de formación editorial (2024–2026), semilleros certificados, pasantía PEC en revistas USB y diversidad disciplinar.',
-    accent: '#0891B2',
-  },
-  {
-    icon: '📊',
-    title: 'Informe Ejecutivo Integral 360°',
-    aiType: 'executive',
-    desc: 'Síntesis ejecutiva holística de toda la gestión del Departamento de Publicaciones para Rectoría, Vicerrectoría de Investigación y Consejo Académico.',
-    accent: '#04391B',
-  },
-  {
-    icon: '🎯',
-    title: 'Análisis Estratégico Personalizado',
-    aiType: 'custom',
-    desc: 'Formula tu propia consulta o cruce analítico y genera un informe ejecutivo a medida con datos institucionales en tiempo real.',
-    accent: '#475569',
-  },
+type ReportsTab =
+  | 'ejecutivo'
+  | 'minciencias_audit'
+  | 'boletin_vice'
+  | 'cna_ods'
+  | 'ia';
+
+const REPORT_TABS: readonly ReportsTab[] = [
+  'ejecutivo',
+  'minciencias_audit',
+  'boletin_vice',
+  'cna_ods',
+  'ia',
 ];
 
-type ReportsTab = 'ejecutivo' | 'minciencias_audit' | 'boletin_vice' | 'cna_ods' | 'ia';
-
-function ReportsTabSync({ onTab }: { onTab: (t: ReportsTab) => void }) {
-  const sp = useSearchParams();
-  const t = sp.get('tab');
-  useEffect(() => {
-    if (t === 'boletin_vice' || t === 'cna_ods' || t === 'ia' || t === 'ejecutivo' || t === 'minciencias_audit') {
-      onTab(t);
-    }
-  }, [t, onTab]);
-  return null;
+interface AiReportCatalogItem {
+  aiType: string;
+  category: string;
+  tone: MetrikBadgeTone;
+  Icon: ComponentType<{ className?: string }>;
+  title: string;
+  desc: string;
 }
+
+const REPORTS: AiReportCatalogItem[] = [
+  {
+    aiType: 'articulos',
+    category: 'Integridad y Trazabilidad',
+    tone: 'primary',
+    Icon: FileSearch,
+    title: 'Informe de Similitud (Compilatio), Artículos y Metri-K',
+    desc: 'Consolidado anual de revisiones en Compilatio Magister+ (similitud <= 20%, detección de IA y textos sospechosos), evaluación anti-depredadoras, cotizaciones ENAGO, pagos APC y trazabilidad.',
+  },
+  {
+    aiType: 'apc',
+    category: 'Financiación Q1/Q2',
+    tone: 'success',
+    Icon: Receipt,
+    title: 'Informe de Pagos APC',
+    desc: 'Monitoreo de la bolsa de presupuesto anual, financiamiento de cargos de procesamiento de artículos, métricas de alto impacto (Q1/Q2), costos promedio y ranking de autores beneficiarios.',
+  },
+  {
+    aiType: 'translations',
+    category: 'Bolsa ENAGO (USD)',
+    tone: 'info',
+    Icon: Languages,
+    title: 'Informe de Traducciones ENAGO',
+    desc: 'Control del depósito prepagado con ENAGO: saldo del paquete vigente, cierre anual, servicios descontados, costo por palabra, investigadores, facultades y cuartiles (USD).',
+  },
+  {
+    aiType: 'books',
+    category: 'Sello Editorial',
+    tone: 'primary',
+    Icon: Library,
+    title: 'Informe de Libros y Sello Editorial',
+    desc: 'Producción de libros y capítulos por año, tipo y formato, cobertura en acceso abierto Bonga, ediciones impresas y recomendaciones editoriales.',
+  },
+  {
+    aiType: 'journals',
+    category: 'Scopus y Publindex',
+    tone: 'info',
+    Icon: BookOpen,
+    title: 'Informe de Revistas Científicas OJS',
+    desc: 'Estado de indexación de las 5 revistas científicas, cuartiles Scopus, categorías Publindex, índice h en Google Scholar y visibilidad.',
+  },
+  {
+    aiType: 'mentoring',
+    category: 'Grupos Scienti',
+    tone: 'primary',
+    Icon: GraduationCap,
+    title: 'Informe de Mentorías y Grupos Scienti',
+    desc: 'Acompañamiento a investigadores: sesiones completadas por mentor, cobertura por facultad, adopción de Metri-K y grupos atendidos.',
+  },
+  {
+    aiType: 'jornadas',
+    category: 'Formación Docente',
+    tone: 'info',
+    Icon: Presentation,
+    title: 'Informe de Jornadas de Capacitación',
+    desc: 'Balance integral de las Jornadas Docentes: asistencia por sesión, tasa de certificación (>= 80%), cobertura por facultades/sedes y satisfacción.',
+  },
+  {
+    aiType: 'finances',
+    category: 'DataWave CC 340201008',
+    tone: 'warning',
+    Icon: Wallet,
+    title: 'Informe Financiero y Compras (DataWave)',
+    desc: 'Ejecución presupuestal oficial del Centro de Costo 340201008 (Publicaciones, Funcionamiento y Personal), curva mensual, 200 órdenes de compra y proveedores.',
+  },
+  {
+    aiType: 'certificates',
+    category: 'Avales Minciencias',
+    tone: 'success',
+    Icon: Award,
+    title: 'Informe de Certificados y Avales Minciencias',
+    desc: 'Certificados y avales expedidos por tipología Minciencias, origen editorial (Sello Unisimón vs. Externa), firmas en Vicerrectoría y verificación QR.',
+  },
+  {
+    aiType: 'team',
+    category: 'Desempeño y SLA',
+    tone: 'neutral',
+    Icon: Users,
+    title: 'Informe de Equipo y Cumplimiento SLA',
+    desc: 'Evaluación ponderada del equipo editorial frente a la media grupal, cumplimiento SLA, comparativo interanual y desempeño por facultad asignada.',
+  },
+  {
+    aiType: 'editors_school',
+    category: 'Semilleros PEC — SI2',
+    tone: 'info',
+    Icon: GraduationCap,
+    title: 'Informe Escuela de Editores (PEC — SI2)',
+    desc: 'Balance de las 3 cohortes de formación editorial (2024–2026), semilleros certificados, pasantía PEC en revistas USB y diversidad disciplinar.',
+  },
+  {
+    aiType: 'executive',
+    category: 'Vicerrectoría y Rectoría',
+    tone: 'primary',
+    Icon: BarChart3,
+    title: 'Informe Ejecutivo Integral 360°',
+    desc: 'Síntesis ejecutiva holística de toda la gestión del Departamento de Publicaciones para Rectoría, Vicerrectoría de Investigación y Consejo Académico.',
+  },
+  {
+    aiType: 'custom',
+    category: 'Consulta Abierta',
+    tone: 'neutral',
+    Icon: MessageSquare,
+    title: 'Análisis Estratégico Personalizado',
+    desc: 'Formula tu propia consulta o cruce analítico y genera un informe ejecutivo a medida con datos institucionales en tiempo real.',
+  },
+];
 
 export default function ReportsPage() {
   const { profile, allowedReportTypes } = useAuth();
   const isAiOnlyReports = profile?.role === 'coord_proyectos';
-  const visibleReports = REPORTS.filter(r => allowedReportTypes.includes(r.aiType));
-  const canGenerateExecutive = !isAiOnlyReports && allowedReportTypes.includes('executive');
-  const [activeTab, setActiveTab] = useState<ReportsTab>('ejecutivo');
+
+  const visibleReports = useMemo(
+    () => REPORTS.filter((r) => allowedReportTypes.includes(r.aiType)),
+    [allowedReportTypes],
+  );
+  const canGenerateExecutive =
+    !isAiOnlyReports && allowedReportTypes.includes('executive');
+
+  const [activeTab, setActiveTab] = useState<ReportsTab>(() =>
+    readInitialUrlParam<ReportsTab>('tab', 'ejecutivo', REPORT_TABS),
+  );
   const effectiveTab: ReportsTab = isAiOnlyReports ? 'ia' : activeTab;
+
   const [aiOpen, setAiOpen] = useState(false);
   const [selectedType, setSelectedType] = useState('apc');
   const [selectedPeriod, setSelectedPeriod] = useState<number>(1);
+
+  useEffect(() => {
+    syncParamsToUrl({ tab: effectiveTab }, { tab: 'ejecutivo' });
+  }, [effectiveTab]);
 
   const openAI = (type: string, periodYears: number = 1) => {
     setSelectedType(type);
@@ -136,326 +238,208 @@ export default function ReportsPage() {
     setAiOpen(true);
   };
 
+  const handleTabChange = (next: string) => {
+    if ((REPORT_TABS as readonly string[]).includes(next)) {
+      setActiveTab(next as ReportsTab);
+    }
+  };
+
   return (
-    <div className="page-container">
-      <Suspense fallback={null}>
-        <ReportsTabSync onTab={setActiveTab} />
-      </Suspense>
+    <MetrikPageShell>
+      <MetrikPageHeader
+        eyebrow={
+          isAiOnlyReports
+            ? 'INFORMES CON IA · APC, SIMILITUD Y TRADUCCIONES'
+            : 'INTELIGENCIA INSTITUCIONAL · VICERRECTORÍA, CNA Y AGENDA 2030'
+        }
+        badgeText={
+          isAiOnlyReports
+            ? `${visibleReports.length} módulos IA`
+            : 'Boletín 2026 · 8 págs.'
+        }
+        badgeTone="primary"
+        title={
+          isAiOnlyReports
+            ? 'Informes con IA: Pagos APC, Similitud y Traducciones'
+            : 'Centro de Informes Ejecutivos, Vicerrectoría y CNA'
+        }
+        description={
+          isAiOnlyReports
+            ? 'Generador de informes ejecutivos asistidos por IA para el seguimiento de Pagos APC, revisiones de Similitud Compilatio y Traducciones ENAGO.'
+            : 'Informes oficiales para Vicerrectoría de Investigación (consolidado Word/Excel y Boletín Ejecutivo diagramado de 8 páginas), dossiers CNA para los 34 programas académicos, radar de los 17 ODS e informes asistidos por IA.'
+        }
+        actions={
+          <>
+            <MetrikShareViewButton
+              title="Centro de Informes Ejecutivos — PubManager Unisimón"
+              summaryText="Centro de Informes Ejecutivos, Vicerrectoría, Auditor Minciencias, CNA y Generador IA — Universidad Simón Bolívar."
+            />
+            {!isAiOnlyReports ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<BookOpen aria-hidden="true" />}
+                  onClick={() => setActiveTab('boletin_vice')}
+                >
+                  Boletín 2026
+                </Button>
+                <Button
+                  asChild
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<Download aria-hidden="true" />}
+                >
+                  <a
+                    href="/boletin/Boletin_Gestion_Editorial_Unisimon_2026.pdf"
+                    download="Informe_Boletin_Editorial_Vicerrectoria_2026.pdf"
+                  >
+                    PDF Boletín 2026
+                  </a>
+                </Button>
+              </>
+            ) : null}
+            {canGenerateExecutive ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<Calendar aria-hidden="true" />}
+                  onClick={() => openAI('executive', 0)}
+                >
+                  Ejecutivo Histórico IA
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  leftIcon={<Sparkles aria-hidden="true" />}
+                  onClick={() => openAI('executive', 1)}
+                >
+                  Informe Ejecutivo IA (2026)
+                </Button>
+              </>
+            ) : null}
+          </>
+        }
+      />
 
-      {/* ─── BANNER HERO INSTITUCIONAL ESMERALDA UNISIMÓN ─── */}
-      <div
-        style={{
-          background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
-          borderRadius: '20px',
-          padding: '28px 32px',
-          color: 'white',
-          marginBottom: '22px',
-          boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '24px',
-          position: 'relative',
-          overflow: 'hidden',
-        }}
-      >
-        <div style={{ position: 'absolute', right: '-35px', top: '-40px', opacity: 0.09, pointerEvents: 'none' }}>
-          <BarChart3 size={265} />
-        </div>
+      <Tabs value={effectiveTab} onValueChange={handleTabChange}>
+        <MetrikScrollableTabsList>
+          {!isAiOnlyReports ? (
+            <>
+              <TabsTrigger value="ejecutivo" className="gap-1.5">
+                <FileText className="size-4 shrink-0" aria-hidden="true" />
+                <span>Informes Vicerrectoría y Simulador</span>
+              </TabsTrigger>
+              <TabsTrigger value="minciencias_audit" className="gap-1.5">
+                <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />
+                <span>Auditor Preventivo Minciencias y Metri-K</span>
+              </TabsTrigger>
+              <TabsTrigger value="boletin_vice" className="gap-1.5">
+                <BookOpen className="size-4 shrink-0" aria-hidden="true" />
+                <span>Boletín Ejecutivo Vicerrectoría (8 Págs.)</span>
+              </TabsTrigger>
+              <TabsTrigger value="cna_ods" className="gap-1.5">
+                <Globe className="size-4 shrink-0" aria-hidden="true" />
+                <span>Dossiers CNA (34 Prog.) y 17 ODS</span>
+              </TabsTrigger>
+            </>
+          ) : null}
+          <TabsTrigger value="ia" className="gap-1.5 tabular-nums">
+            <Sparkles className="size-4 shrink-0" aria-hidden="true" />
+            <span>Informes con IA ({visibleReports.length})</span>
+          </TabsTrigger>
+        </MetrikScrollableTabsList>
 
-        <div style={{ zIndex: 1, maxWidth: '650px' }}>
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              background: 'rgba(255,255,255,0.16)',
-              backdropFilter: 'blur(8px)',
-              padding: '5px 14px',
-              borderRadius: '30px',
-              fontSize: '11.5px',
-              fontWeight: 700,
-              letterSpacing: '0.5px',
-              marginBottom: '12px',
-              border: '1px solid rgba(255,255,255,0.26)',
-            }}
-          >
-            <BarChart3 size={14} /> {isAiOnlyReports ? 'INFORMES CON IA · APC, SIMILITUD Y TRADUCCIONES' : 'INTELIGENCIA INSTITUCIONAL · VICERRECTORÍA, CNA & AGENDA 2030'}
-          </div>
-          <h1 style={{ fontSize: '29px', fontWeight: 800, margin: '0 0 8px 0', lineHeight: 1.2, letterSpacing: '-0.4px' }}>
-            {isAiOnlyReports ? 'Informes con IA: Pagos APC, Similitud y Traducciones' : 'Centro de Informes Ejecutivos, Vicerrectoría y CNA'}
-          </h1>
-          <p style={{ fontSize: '13.5px', color: 'rgba(255,255,255,0.9)', margin: 0, lineHeight: 1.55 }}>
-            {isAiOnlyReports
-              ? 'Generador de informes ejecutivos asistidos por IA para el seguimiento de Pagos APC, revisiones de Similitud Compilatio y Traducciones ENAGO.'
-              : 'Informes oficiales para Vicerrectoría de Investigación (consolidado Word/Excel y Boletín Ejecutivo diagramado de 8 páginas), dossiers CNA para los 34 programas académicos, radar de los 17 ODS e informes con IA.'}
-          </p>
-        </div>
+        {!isAiOnlyReports ? (
+          <>
+            <TabsContent value="ejecutivo" className="min-w-0">
+              <ExecutiveIntelligenceCenter
+                onOpenBoletinVicerrectoria={() => setActiveTab('boletin_vice')}
+              />
+            </TabsContent>
 
-        {/* Tarjeta Informe Destacado de Vicerrectoría */}
-        {!isAiOnlyReports && (
-          <div
-            style={{
-              zIndex: 1,
-              background: 'rgba(255, 255, 255, 0.14)',
-              backdropFilter: 'blur(12px)',
-              border: '1px solid rgba(255, 255, 255, 0.28)',
-              borderRadius: '16px',
-              padding: '16px 20px',
-              minWidth: '305px',
-            }}
-          >
-            <div style={{ fontSize: '10.5px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.8px', color: '#A7F3D0', marginBottom: '6px' }}>
-              ENTREGABLE VICERRECTORÍA DE INVESTIGACIÓN
-            </div>
-            <div style={{ fontSize: '14.5px', fontWeight: 800, color: '#FFFFFF', marginBottom: '10px' }}>
-              Boletín Ejecutivo de Gestión Editorial · 8 Págs.
-            </div>
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                onClick={() => setActiveTab('boletin_vice')}
-                style={{
-                  padding: '7px 12px',
-                  borderRadius: '8px',
-                  border: 'none',
-                  background: '#FFFFFF',
-                  color: '#064E24',
-                  fontWeight: 800,
-                  fontSize: '12px',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                }}
-              >
-                <BookOpen size={13} /> Abrir Informe Diagramado
-              </button>
-              <a
-                href="/boletin/Boletin_Gestion_Editorial_Unisimon_2026.pdf"
-                download="Informe_Boletin_Editorial_Vicerrectoria_2026.pdf"
-                style={{
-                  padding: '7px 12px',
-                  borderRadius: '8px',
-                  background: 'rgba(255,255,255,0.16)',
-                  border: '1px solid rgba(255,255,255,0.32)',
-                  color: '#FFFFFF',
-                  fontWeight: 700,
-                  fontSize: '12px',
-                  textDecoration: 'none',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                }}
-              >
-                <Download size={13} /> PDF Oficial
-              </a>
-            </div>
-          </div>
-        )}
-      </div>
+            <TabsContent value="minciencias_audit" className="min-w-0">
+              <MincienciasPreventiveAuditor defaultKind="ALL" />
+            </TabsContent>
 
-      {/* ─── PESTAÑAS SEGMENTADAS + ACCIÓN RÁPIDA IA ─── */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '14px', marginBottom: '20px' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', background: 'var(--gray-100)', padding: '4px', borderRadius: '12px', gap: '4px' }}>
-          {(isAiOnlyReports
-            ? [{ id: 'ia' as const, label: `Informes con IA (${visibleReports.length})`, icon: Sparkles }]
-            : [
-                { id: 'ejecutivo' as const, label: 'Informes Vicerrectoría & Simulador', icon: FileText },
-                { id: 'minciencias_audit' as const, label: 'Auditor Preventivo Minciencias & Metri-K', icon: ShieldCheck },
-                { id: 'boletin_vice' as const, label: 'Boletín Ejecutivo Vicerrectoría (8 Págs.)', icon: BookOpen },
-                { id: 'cna_ods' as const, label: 'Dossiers CNA (34 Prog.) & 17 ODS', icon: Globe },
-                { id: 'ia' as const, label: `Informes con IA (${visibleReports.length})`, icon: Sparkles },
-              ]
-          ).map((t) => {
-            const Icon = t.icon;
-            const active = effectiveTab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setActiveTab(t.id)}
-                style={{
-                  padding: '8.5px 15px',
-                  borderRadius: '9px',
-                  border: 'none',
-                  cursor: 'pointer',
-                  fontSize: '13px',
-                  fontWeight: active ? 700 : 600,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '7px',
-                  background: active ? 'white' : 'transparent',
-                  color: active ? '#09843B' : 'var(--gray-600)',
-                  boxShadow: active ? '0 2px 8px rgba(0,0,0,0.08)' : 'none',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                <Icon size={15} /> {t.label}
-              </button>
-            );
-          })}
-        </div>
+            <TabsContent value="boletin_vice" className="min-w-0">
+              <BoletinEditorial2026 />
+            </TabsContent>
 
-        {canGenerateExecutive && (
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              onClick={() => openAI('executive', 0)}
-              style={{
-                padding: '8.5px 14px',
-                borderRadius: '10px',
-                background: 'white',
-                border: '1px solid #CBD5E1',
-                color: '#0F172A',
-                fontSize: '12.5px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-              }}
-            >
-              <Calendar size={14} color="#475569" /> Ejecutivo Histórico IA
-            </button>
-            <button
-              type="button"
-              onClick={() => openAI('executive', 1)}
-              style={{
-                padding: '9px 16px',
-                borderRadius: '10px',
-                background: '#09843B',
-                border: 'none',
-                color: 'white',
-                fontSize: '13px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                boxShadow: '0 4px 12px rgba(9,132,59,0.22)',
-              }}
-            >
-              <Sparkles size={15} /> Informe Ejecutivo IA (2026)
-            </button>
-          </div>
-        )}
-      </div>
+            <TabsContent value="cna_ods" className="min-w-0">
+              <CnaAndSdgIntelligencePanel />
+            </TabsContent>
+          </>
+        ) : null}
 
-      <div>
-        {effectiveTab === 'ejecutivo' && (
-          <ExecutiveIntelligenceCenter onOpenBoletinVicerrectoria={() => setActiveTab('boletin_vice')} />
-        )}
+        <TabsContent value="ia" className="min-w-0">
+          {visibleReports.length === 0 ? (
+            <EmptyState
+              icon={<Sparkles aria-hidden="true" />}
+              title="Sin informes asistidos por IA disponibles"
+              description="Tu perfil actual no cuenta con módulos habilitados en el generador de informes con IA."
+            />
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 min-w-0">
+              {visibleReports.map((report) => {
+                const Icon = report.Icon;
+                return (
+                  <Card
+                    key={report.aiType}
+                    className="flex flex-col justify-between rounded-xl border border-border bg-surface shadow-xs hover:border-border-strong transition-colors duration-fast min-w-0"
+                  >
+                    <CardHeader className="px-4 pt-4 pb-2 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          aria-hidden="true"
+                          className="inline-flex size-9 items-center justify-center rounded-lg bg-surface-muted text-primary shrink-0"
+                        >
+                          <Icon className="size-4" />
+                        </span>
+                        <Badge tone={report.tone} size="sm">
+                          {report.category}
+                        </Badge>
+                      </div>
+                      <CardTitle className="font-display text-base font-semibold text-fg leading-snug">
+                        {report.title}
+                      </CardTitle>
+                      <CardDescription className="text-xs sm:text-sm text-fg-muted leading-relaxed">
+                        {report.desc}
+                      </CardDescription>
+                    </CardHeader>
 
-        {effectiveTab === 'minciencias_audit' && <MincienciasPreventiveAuditor defaultKind="ALL" />}
-
-        {effectiveTab === 'boletin_vice' && <BoletinEditorial2026 />}
-
-        {effectiveTab === 'cna_ods' && <CnaAndSdgIntelligencePanel />}
-
-        {effectiveTab === 'ia' && (
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
-              gap: '18px',
-            }}
-          >
-            {visibleReports.map((report, i) => (
-              <div
-                key={i}
-                style={{
-                  background: 'white',
-                  borderRadius: '16px',
-                  border: '1px solid var(--gray-200)',
-                  borderLeft: `4px solid ${report.accent}`,
-                  overflow: 'hidden',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  boxShadow: '0 4px 16px rgba(0,0,0,0.03)',
-                }}
-              >
-                <div style={{ padding: '20px', flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: '13px' }}>
-                      <div
-                        style={{
-                          width: '44px',
-                          height: '44px',
-                          borderRadius: '12px',
-                          background: '#F8FAFC',
-                          border: '1px solid #E2E8F0',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontSize: '22px',
-                          flexShrink: 0,
-                        }}
+                    <CardFooter className="px-4 pb-4 pt-3 mt-2 border-t border-border flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        leftIcon={<Sparkles aria-hidden="true" />}
+                        onClick={() => openAI(report.aiType, 1)}
+                        className="flex-1 min-w-0"
                       >
-                        {report.icon}
-                      </div>
-                      <div style={{ flex: 1 }}>
-                        <h3 style={{ fontSize: '14.5px', fontWeight: 800, color: '#0F172A', margin: 0 }}>
-                          {report.title}
-                        </h3>
-                        <p style={{ fontSize: '12px', color: '#64748B', marginTop: '6px', lineHeight: 1.5 }}>
-                          {report.desc}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', gap: '8px', marginTop: '16px', paddingTop: '14px', borderTop: '1px solid #F1F5F9' }}>
-                    <button
-                      type="button"
-                      onClick={() => openAI(report.aiType, 1)}
-                      style={{
-                        flex: 1,
-                        background: '#09843B',
-                        color: '#fff',
-                        border: 'none',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                        fontWeight: 700,
-                        borderRadius: '9px',
-                        padding: '8.5px 12px',
-                        fontSize: '12px',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <Sparkles size={13} /> Vigencia 2026
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => openAI(report.aiType, 0)}
-                      style={{
-                        background: 'white',
-                        color: '#334155',
-                        border: '1px solid #CBD5E1',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '5px',
-                        fontWeight: 700,
-                        borderRadius: '9px',
-                        padding: '8.5px 12px',
-                        fontSize: '12px',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <Calendar size={12} /> Histórico
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+                        Vigencia 2026
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        leftIcon={<Calendar aria-hidden="true" />}
+                        onClick={() => openAI(report.aiType, 0)}
+                      >
+                        Histórico
+                      </Button>
+                    </CardFooter>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+        </TabsContent>
+      </Tabs>
 
       <AIReportGenerator
         isOpen={aiOpen}
@@ -463,6 +447,6 @@ export default function ReportsPage() {
         initialType={selectedType}
         initialPeriodYears={selectedPeriod}
       />
-    </div>
+    </MetrikPageShell>
   );
 }

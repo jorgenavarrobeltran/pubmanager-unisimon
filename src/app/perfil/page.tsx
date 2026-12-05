@@ -1,34 +1,79 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import {
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  useMemo,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
 import Link from 'next/link';
 import {
+  ArrowRight,
+  Bell,
+  BookOpen,
+  Briefcase,
+  Building2,
   Camera,
+  Check,
   CheckCircle2,
+  Clock,
+  ExternalLink,
+  Globe,
   KeyRound,
   Mail,
+  MapPin,
   Phone,
+  Plus,
   ShieldCheck,
+  Sparkles,
   Trash2,
   UploadCloud,
   User,
   UserCheck,
-  Globe,
-  Building2,
-  BookOpen,
-  Bell,
-  ExternalLink,
-  RefreshCw,
-  Plus,
   X,
-  Briefcase,
-  Sparkles,
-  MapPin,
-  Clock,
 } from 'lucide-react';
 import { useAuth, ACCESS_MATRIX } from '@/contexts/AuthContext';
 import { createClient } from '@/lib/supabase/client';
 import { invalidateInstantClientCache } from '@/lib/clientFastCache';
+import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  Input,
+  Label,
+  MetrikLoadingState,
+  MetrikNativeShareButton,
+  MetrikPageHeader,
+  MetrikPageShell,
+  MetrikScrollableTabsList,
+  Progress,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Separator,
+  Switch,
+  Tabs,
+  TabsContent,
+  TabsTrigger,
+  Textarea,
+  cn,
+  toast,
+} from '@/components/ui/metrik-patterns';
+
+const PROFILE_TABS = ['datos', 'redes', 'seguridad'] as const;
+type ProfileTab = (typeof PROFILE_TABS)[number];
+
+const TRANSVERSAL_FACULTY_SENTINEL = '__TRANSVERSAL__';
 
 const ROLE_LABELS: Record<string, string> = {
   admin: 'Administrador — Jefatura de Publicaciones',
@@ -110,6 +155,44 @@ const DEFAULT_FACULTIES = [
   'Departamento de Ciencias Sociales y Humanas',
 ];
 
+interface ProfileApiPayload {
+  officialFaculties?: string[];
+  profile?: {
+    isProfessorProfile?: boolean;
+    isStaffProfile?: boolean;
+    avatarUrl?: string | null;
+    fullName?: string;
+    jobTitle?: string;
+    phone?: string;
+    officeExtension?: string;
+    officeHours?: string;
+    campus?: string;
+    staffLinkageType?: string;
+    adheredToPublications?: boolean;
+    administrativeUnit?: string;
+    editorialSpecialties?: string[];
+    canonicalFaculty?: string;
+    academicProgram?: string;
+    researchGroup?: string;
+    researchLines?: string[];
+    orcid?: string;
+    scopusAuthorId?: string;
+    cvlacUrl?: string;
+    googleScholarUrl?: string;
+    researchgateUrl?: string;
+    linkedinUrl?: string;
+    wosResearcherId?: string;
+    academiaUrl?: string;
+    otherAcademicUrl?: string;
+    bio?: string;
+    notifyEmail?: boolean;
+    email?: string;
+    docId?: string;
+    journalName?: string;
+    mincienciasCategory?: string;
+  };
+}
+
 async function compressAvatarImage(file: File): Promise<File> {
   return new Promise((resolve) => {
     if (typeof window === 'undefined') {
@@ -134,7 +217,7 @@ async function compressAvatarImage(file: File): Promise<File> {
       const sx = Math.max(0, (img.width - minSide) / 2);
       const sy = Math.max(0, (img.height - minSide) / 2);
 
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = 'rgb(255, 255, 255)';
       ctx.fillRect(0, 0, targetSize, targetSize);
       ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, targetSize, targetSize);
 
@@ -147,7 +230,7 @@ async function compressAvatarImage(file: File): Promise<File> {
           resolve(new File([blob], 'avatar.webp', { type: 'image/webp' }));
         },
         'image/webp',
-        0.88
+        0.88,
       );
     };
     img.onerror = () => {
@@ -162,12 +245,16 @@ export default function MiPerfilPage() {
   const { user, profile, refreshProfile } = useAuth();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [activeTab, setActiveTab] = useState<'datos' | 'redes' | 'seguridad'>('datos');
+  const [activeTab, setActiveTab] = useState<ProfileTab>(() =>
+    readInitialUrlParam<ProfileTab>('tab', 'datos', PROFILE_TABS),
+  );
   const [loadingData, setLoadingData] = useState(true);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [dragActive, setDragActive] = useState(false);
-  const [feedbackMsg, setFeedbackMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [feedbackMsg, setFeedbackMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(
+    null,
+  );
 
   const [officialFaculties, setOfficialFaculties] = useState<string[]>(DEFAULT_FACULTIES);
   const [isProfessorProfile, setIsProfessorProfile] = useState(false);
@@ -220,12 +307,16 @@ export default function MiPerfilPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [savingPwd, setSavingPwd] = useState(false);
 
+  // Sync active tab to URL without cascading renders
+  useEffect(() => {
+    syncParamsToUrl({ tab: activeTab }, { tab: 'datos' });
+  }, [activeTab]);
+
   const loadFullProfile = useCallback(async () => {
-    setLoadingData(true);
     try {
       const res = await fetch('/api/profile', { cache: 'no-store' });
       if (res.ok) {
-        const json = await res.json();
+        const json = (await res.json()) as ProfileApiPayload;
         if (Array.isArray(json.officialFaculties) && json.officialFaculties.length > 0) {
           setOfficialFaculties(json.officialFaculties);
         }
@@ -242,7 +333,9 @@ export default function MiPerfilPage() {
         setStaffLinkageType(p.staffLinkageType || 'administrativo_publicaciones');
         setAdheredToPublications(Boolean(p.adheredToPublications));
         setAdministrativeUnit(p.administrativeUnit || '');
-        setEditorialSpecialties(Array.isArray(p.editorialSpecialties) ? p.editorialSpecialties : []);
+        setEditorialSpecialties(
+          Array.isArray(p.editorialSpecialties) ? p.editorialSpecialties : [],
+        );
         setCanonicalFaculty(p.canonicalFaculty || '');
         setAcademicProgram(p.academicProgram || '');
         setResearchGroup(p.researchGroup || '');
@@ -269,9 +362,11 @@ export default function MiPerfilPage() {
   }, []);
 
   useEffect(() => {
-    if (user) {
-      loadFullProfile();
-    }
+    if (!user) return;
+    const timer = window.setTimeout(() => {
+      void loadFullProfile();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [user, loadFullProfile]);
 
   // Calculate profile completeness percentage
@@ -285,7 +380,14 @@ export default function MiPerfilPage() {
     if (isProfessorProfile) {
       checks.push(Boolean(canonicalFaculty));
       checks.push(researchLines.length > 0);
-      checks.push(Boolean(orcid.trim() || scopusAuthorId.trim() || googleScholarUrl.trim() || cvlacUrl.trim()));
+      checks.push(
+        Boolean(
+          orcid.trim() ||
+            scopusAuthorId.trim() ||
+            googleScholarUrl.trim() ||
+            cvlacUrl.trim(),
+        ),
+      );
     }
     if (isStaffProfile) {
       checks.push(Boolean(jobTitle.trim()));
@@ -311,7 +413,83 @@ export default function MiPerfilPage() {
     administrativeUnit,
   ]);
 
-  const toggleItemInList = (list: string[], setList: (v: string[]) => void, item: string) => {
+  const roleBadgeLabel = profile?.role
+    ? ROLE_LABELS[profile.role] || profile.role
+    : 'Perfil Activo';
+
+  // Academic signature & scientific IDs summary for native sharing
+  const shareSignatureText = useMemo(() => {
+    const lines: string[] = [
+      `${fullName || profile?.full_name || 'Perfil Institucional'} — Universidad Simón Bolívar`,
+    ];
+    if (jobTitle.trim()) {
+      lines.push(`Cargo: ${jobTitle.trim()}`);
+    } else {
+      lines.push(`Rol: ${roleBadgeLabel}`);
+    }
+    if (canonicalFaculty.trim()) {
+      lines.push(`Facultad: ${canonicalFaculty.trim()} (${campus})`);
+    } else if (administrativeUnit.trim()) {
+      lines.push(`Unidad: ${administrativeUnit.trim()} (${campus})`);
+    }
+    if (researchGroup.trim()) {
+      lines.push(
+        `Grupo Scienti: ${researchGroup.trim()}${mincienciasCategory ? ` (${mincienciasCategory})` : ''}`,
+      );
+    }
+    if (email && !email.endsWith('@docentes.unisimon.local')) {
+      lines.push(`Correo: ${email}`);
+    }
+    if (orcid.trim()) {
+      const orcidHref = orcid.trim().startsWith('http')
+        ? orcid.trim()
+        : `https://orcid.org/${orcid.trim()}`;
+      lines.push(`ORCID: ${orcidHref}`);
+    }
+    if (scopusAuthorId.trim()) {
+      lines.push(
+        `Scopus Author ID: ${scopusAuthorId.trim()} (https://www.scopus.com/authid/detail.uri?authorId=${encodeURIComponent(scopusAuthorId.trim())})`,
+      );
+    }
+    if (googleScholarUrl.trim()) {
+      lines.push(`Google Scholar: ${googleScholarUrl.trim()}`);
+    }
+    if (cvlacUrl.trim()) {
+      lines.push(`CvLAC: ${cvlacUrl.trim()}`);
+    }
+    return lines.join('\n');
+  }, [
+    fullName,
+    profile?.full_name,
+    jobTitle,
+    roleBadgeLabel,
+    canonicalFaculty,
+    campus,
+    administrativeUnit,
+    researchGroup,
+    mincienciasCategory,
+    email,
+    orcid,
+    scopusAuthorId,
+    googleScholarUrl,
+    cvlacUrl,
+  ]);
+
+  const allSpecialtyOptions = useMemo(() => {
+    const merged = [...SUGGESTED_EDITORIAL_SPECIALTIES];
+    for (const sp of editorialSpecialties) {
+      if (!merged.some((x) => x.toLowerCase() === sp.toLowerCase())) {
+        merged.push(sp);
+      }
+    }
+    return merged;
+  }, [editorialSpecialties]);
+
+  const toggleItemInList = (
+    list: string[],
+    setList: (v: string[]) => void,
+    item: string,
+  ) => {
     const exists = list.some((x) => x.toLowerCase() === item.toLowerCase());
     if (exists) {
       setList(list.filter((x) => x.toLowerCase() !== item.toLowerCase()));
@@ -341,7 +519,9 @@ export default function MiPerfilPage() {
   const handleUploadAvatar = async (rawFile: File) => {
     setFeedbackMsg(null);
     if (!rawFile.type.startsWith('image/')) {
-      setFeedbackMsg({ type: 'err', text: 'Por favor selecciona una imagen (JPG, PNG o WEBP).' });
+      const errText = 'Por favor selecciona una imagen (JPG, PNG o WEBP).';
+      setFeedbackMsg({ type: 'err', text: errText });
+      toast.error(errText);
       return;
     }
 
@@ -355,21 +535,24 @@ export default function MiPerfilPage() {
         method: 'POST',
         body: fd,
       });
-      const json = await res.json();
+      const json = (await res.json()) as { avatarUrl?: string; error?: string };
       if (!res.ok) {
-        setFeedbackMsg({ type: 'err', text: json.error || 'No fue posible subir la fotografía.' });
+        const errText = json.error || 'No fue posible subir la fotografía.';
+        setFeedbackMsg({ type: 'err', text: errText });
+        toast.error(errText);
         return;
       }
 
-      setAvatarUrl(json.avatarUrl);
+      setAvatarUrl(json.avatarUrl || null);
       invalidateInstantClientCache('team-360:');
       await refreshProfile();
-      setFeedbackMsg({
-        type: 'ok',
-        text: 'Tu foto de perfil quedó actualizada en toda la plataforma.',
-      });
+      const okText = 'Tu foto de perfil quedó actualizada en toda la plataforma.';
+      setFeedbackMsg({ type: 'ok', text: okText });
+      toast.success(okText);
     } catch {
-      setFeedbackMsg({ type: 'err', text: 'Error de red al subir la fotografía.' });
+      const errText = 'Error de red al subir la fotografía.';
+      setFeedbackMsg({ type: 'err', text: errText });
+      toast.error(errText);
     } finally {
       setUploadingPhoto(false);
     }
@@ -384,22 +567,29 @@ export default function MiPerfilPage() {
         setAvatarUrl(null);
         invalidateInstantClientCache('team-360:');
         await refreshProfile();
-        setFeedbackMsg({ type: 'ok', text: 'Foto de perfil eliminada. Se restauraron tus iniciales.' });
+        const okText = 'Foto de perfil eliminada. Se restauraron tus iniciales.';
+        setFeedbackMsg({ type: 'ok', text: okText });
+        toast.success(okText);
       }
     } finally {
       setUploadingPhoto(false);
     }
   };
 
-  const handleSaveProfile = async (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setFeedbackMsg(null);
     if (!fullName.trim()) {
-      setFeedbackMsg({ type: 'err', text: 'El nombre completo no puede estar vacío.' });
+      const errText = 'El nombre completo no puede estar vacío.';
+      setFeedbackMsg({ type: 'err', text: errText });
+      toast.error(errText);
       return;
     }
     if (isProfessorProfile && !canonicalFaculty) {
-      setFeedbackMsg({ type: 'err', text: 'Por favor selecciona la Facultad o Departamento al que perteneces.' });
+      const errText =
+        'Por favor selecciona la Facultad o Departamento al que perteneces.';
+      setFeedbackMsg({ type: 'err', text: errText });
+      toast.error(errText);
       return;
     }
 
@@ -417,7 +607,9 @@ export default function MiPerfilPage() {
           campus,
           staffLinkageType,
           adheredToPublications,
-          administrativeUnit: adheredToPublications ? 'Departamento de Publicaciones' : administrativeUnit,
+          administrativeUnit: adheredToPublications
+            ? 'Departamento de Publicaciones'
+            : administrativeUnit,
           editorialSpecialties,
           canonicalFaculty,
           academicProgram,
@@ -436,33 +628,39 @@ export default function MiPerfilPage() {
           notifyEmail,
         }),
       });
-      const json = await res.json();
+      const json = (await res.json()) as { error?: string };
       if (!res.ok) {
-        setFeedbackMsg({ type: 'err', text: json.error || 'No se pudieron guardar los cambios.' });
+        const errText = json.error || 'No se pudieron guardar los cambios.';
+        setFeedbackMsg({ type: 'err', text: errText });
+        toast.error(errText);
         return;
       }
 
       invalidateInstantClientCache('team-360:');
       invalidateInstantClientCache('docentes-360');
       await refreshProfile();
-      setFeedbackMsg({
-        type: 'ok',
-        text: 'Tu perfil institucional, datos de contacto y redes académicas se guardaron correctamente.',
-      });
+      const okText =
+        'Tu perfil institucional, datos de contacto y redes académicas se guardaron correctamente.';
+      setFeedbackMsg({ type: 'ok', text: okText });
+      toast.success(okText);
     } finally {
       setSavingProfile(false);
     }
   };
 
-  const handlePasswordUpdate = async (e: React.FormEvent) => {
+  const handlePasswordUpdate = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setFeedbackMsg(null);
     if (newPassword.length < 6) {
-      setFeedbackMsg({ type: 'err', text: 'La nueva contraseña debe tener mínimo 6 caracteres.' });
+      const errText = 'La nueva contraseña debe tener mínimo 6 caracteres.';
+      setFeedbackMsg({ type: 'err', text: errText });
+      toast.error(errText);
       return;
     }
     if (newPassword !== confirmPassword) {
-      setFeedbackMsg({ type: 'err', text: 'Las contraseñas ingresadas no coinciden.' });
+      const errText = 'Las contraseñas ingresadas no coinciden.';
+      setFeedbackMsg({ type: 'err', text: errText });
+      toast.error(errText);
       return;
     }
 
@@ -475,13 +673,23 @@ export default function MiPerfilPage() {
       });
       if (error) {
         setFeedbackMsg({ type: 'err', text: error.message });
+        toast.error(error.message);
         return;
       }
       setNewPassword('');
       setConfirmPassword('');
-      setFeedbackMsg({ type: 'ok', text: 'Tu contraseña se actualizó exitosamente.' });
+      const okText = 'Tu contraseña se actualizó exitosamente.';
+      setFeedbackMsg({ type: 'ok', text: okText });
+      toast.success(okText);
     } finally {
       setSavingPwd(false);
+    }
+  };
+
+  const handleDropZoneKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      fileInputRef.current?.click();
     }
   };
 
@@ -493,1220 +701,1124 @@ export default function MiPerfilPage() {
     .join('');
 
   const roleMatrix = profile?.role ? ACCESS_MATRIX[profile.role] || {} : {};
-  const enabledModules = Object.entries(roleMatrix).filter(([, lvl]) => lvl === 'full' || lvl === 'read');
+  const enabledModules = Object.entries(roleMatrix).filter(
+    ([, lvl]) => lvl === 'full' || lvl === 'read',
+  );
 
   return (
-    <div className="page-container">
-      {/* Banner Institucional */}
-      <div
-        style={{
-          background: 'linear-gradient(135deg, #04391B 0%, #09843B 52%, #0E7490 100%)',
-          borderRadius: '20px',
-          padding: '26px 30px',
-          color: 'white',
-          marginBottom: '22px',
-          boxShadow: '0 14px 32px -10px rgba(6, 78, 36, 0.35)',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '18px',
-        }}
-      >
-        <div>
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '7px',
-              background: 'rgba(255,255,255,0.16)',
-              padding: '4px 12px',
-              borderRadius: '999px',
-              fontSize: '11.5px',
-              fontWeight: 700,
-              letterSpacing: '0.4px',
-              marginBottom: '8px',
-              border: '1px solid rgba(255,255,255,0.24)',
-            }}
-          >
-            <User size={13} /> MI PERFIL INSTITUCIONAL · UNIVERSIDAD SIMÓN BOLÍVAR
-          </div>
-          <h1 style={{ margin: '0 0 6px', fontSize: '26px', fontWeight: 800 }}>
-            {isProfessorProfile
-              ? 'Mi Perfil Docente: Foto, Facultad, Líneas y Redes Académicas'
-              : 'Mi Perfil Institucional: Foto, Contacto y Adscripción Editorial'}
-          </h1>
-          <p style={{ margin: 0, fontSize: '13.5px', color: 'rgba(255,255,255,0.9)' }}>
-            {isProfessorProfile
-              ? 'Actualiza tu fotografía, confirma tu facultad, registra tus líneas de investigación y conecta tus redes científicas.'
-              : 'Personaliza tu fotografía, teléfono de contacto, adscripción al Departamento de Publicaciones y redes profesionales.'}
-          </p>
-        </div>
+    <MetrikPageShell>
+      <MetrikPageHeader
+        eyebrow="Mi Perfil Institucional · Universidad Simón Bolívar"
+        badgeText={roleBadgeLabel}
+        badgeTone="primary"
+        title={
+          isProfessorProfile
+            ? 'Mi Perfil Docente: Foto, Facultad, Líneas y Redes Académicas'
+            : 'Mi Perfil Institucional: Foto, Contacto y Adscripción Editorial'
+        }
+        description={
+          isProfessorProfile
+            ? 'Actualiza tu fotografía institucional, confirma tu facultad, registra tus líneas de investigación y conecta tus identificadores ORCID, Scopus y Google Scholar.'
+            : 'Personaliza tu fotografía institucional, teléfono de contacto, adscripción al Departamento de Publicaciones y redes profesionales.'
+        }
+        actions={
+          <>
+            <MetrikNativeShareButton
+              title={`${fullName || 'Perfil Institucional'} — Universidad Simón Bolívar`}
+              text={shareSignatureText}
+              label="Compartir firma académica"
+            />
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              leftIcon={<UserCheck className="size-4" aria-hidden="true" />}
+            >
+              <Link href="/mi-panel">Volver a Mi Panel 360°</Link>
+            </Button>
+          </>
+        }
+      />
 
-        <Link
-          href="/mi-panel"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '7px',
-            padding: '10px 16px',
-            borderRadius: '11px',
-            background: 'white',
-            color: '#065F46',
-            fontWeight: 800,
-            fontSize: '13px',
-            textDecoration: 'none',
-            boxShadow: '0 4px 14px rgba(0,0,0,0.12)',
-          }}
-        >
-          <UserCheck size={15} /> Volver a Mi Panel 360°
-        </Link>
-      </div>
-
-      {feedbackMsg && (
-        <div
-          style={{
-            marginBottom: '18px',
-            padding: '12px 16px',
-            borderRadius: '12px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '9px',
-            fontSize: '13px',
-            fontWeight: 700,
-            background: feedbackMsg.type === 'ok' ? '#ECFDF5' : '#FEF2F2',
-            border: `1px solid ${feedbackMsg.type === 'ok' ? '#6EE7B7' : '#FECACA'}`,
-            color: feedbackMsg.type === 'ok' ? '#065F46' : '#B91C1C',
-          }}
-        >
-          <CheckCircle2 size={17} />
-          <span>{feedbackMsg.text}</span>
-        </div>
-      )}
+      {feedbackMsg ? (
+        <Alert tone={feedbackMsg.type === 'ok' ? 'success' : 'danger'}>
+          <AlertTitle>
+            {feedbackMsg.type === 'ok' ? 'Actualización exitosa' : 'Revisa la información'}
+          </AlertTitle>
+          <AlertDescription>{feedbackMsg.text}</AlertDescription>
+        </Alert>
+      ) : null}
 
       {loadingData ? (
-        <div className="card" style={{ padding: '48px', textAlign: 'center', color: '#64748B' }}>
-          <RefreshCw size={26} color="#09843B" style={{ margin: '0 auto 10px' }} />
-          Cargando tu información institucional...
-        </div>
+        <MetrikLoadingState kpiCount={0} rows={6} />
       ) : (
-        <>
-          <style>{`
-            .perfil-layout-grid {
-              display: grid;
-              grid-template-columns: 330px minmax(0, 1fr);
-              gap: 22px;
-              align-items: start;
-            }
-            @media (max-width: 900px) {
-              .perfil-layout-grid {
-                grid-template-columns: 1fr;
-              }
-            }
-          `}</style>
-          <div className="perfil-layout-grid">
-          {/* COLUMNA IZQUIERDA: CREDENCIAL INSTITUCIONAL, FOTO Y COMPLETITUD */}
-          <div className="card" style={{ padding: '24px', borderTop: '4px solid #09843B' }}>
-            <div style={{ textAlign: 'center' }}>
-              <div
-                style={{
-                  position: 'relative',
-                  width: '124px',
-                  height: '124px',
-                  margin: '0 auto 14px',
-                }}
-              >
-                {avatarUrl ? (
-                  <img
-                    src={avatarUrl}
-                    alt={fullName || 'Foto de perfil'}
-                    style={{
-                      width: '124px',
-                      height: '124px',
-                      borderRadius: '28px',
-                      objectFit: 'cover',
-                      border: '3px solid #09843B',
-                      boxShadow: '0 10px 25px rgba(9, 132, 59, 0.22)',
-                    }}
-                  />
-                ) : (
-                  <div
-                    style={{
-                      width: '124px',
-                      height: '124px',
-                      borderRadius: '28px',
-                      background: 'linear-gradient(135deg, #04391B 0%, #09843B 65%, #0E7490 100%)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      color: 'white',
-                      fontSize: '38px',
-                      fontWeight: 900,
-                      boxShadow: '0 10px 25px rgba(9, 132, 59, 0.2)',
-                    }}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start min-w-0">
+          {/* COLUMNA IZQUIERDA (lg:col-span-4): AVATAR, ROL, COMPLETITUD Y CREDENCIAL */}
+          <Card className="lg:col-span-4 rounded-xl min-w-0">
+            <CardContent className="p-5 sm:p-6 space-y-5">
+              <div className="flex flex-col items-center text-center space-y-3">
+                <div className="relative size-28 sm:size-32">
+                  {avatarUrl ? (
+                    <img
+                      src={avatarUrl}
+                      alt={fullName || 'Foto de perfil'}
+                      className="size-28 sm:size-32 rounded-2xl object-cover border-2 border-primary shadow-sm"
+                    />
+                  ) : (
+                    <div className="size-28 sm:size-32 rounded-2xl bg-primary-soft text-primary border border-primary/30 flex items-center justify-center font-display text-3xl sm:text-4xl font-bold tracking-tight shadow-xs">
+                      {initials || 'US'}
+                    </div>
+                  )}
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    disabled={uploadingPhoto}
+                    onClick={() => fileInputRef.current?.click()}
+                    aria-label="Cambiar foto de perfil"
+                    className="absolute -right-1.5 -bottom-1.5 size-9 rounded-xl bg-surface border-border-strong shadow-sm"
                   >
-                    {initials || 'US'}
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  disabled={uploadingPhoto}
-                  onClick={() => fileInputRef.current?.click()}
-                  aria-label="Cambiar foto de perfil"
-                  style={{
-                    position: 'absolute',
-                    right: '-4px',
-                    bottom: '-4px',
-                    width: '38px',
-                    height: '38px',
-                    borderRadius: '12px',
-                    border: '2px solid white',
-                    background: '#09843B',
-                    color: 'white',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    cursor: 'pointer',
-                    boxShadow: '0 6px 14px rgba(15, 23, 42, 0.25)',
-                  }}
-                >
-                  <Camera size={17} />
-                </button>
-              </div>
-
-              <h2 style={{ margin: '0 0 4px', fontSize: '18.5px', fontWeight: 800, color: '#0F172A' }}>
-                {fullName || 'Usuario Institucional'}
-              </h2>
-              {jobTitle && (
-                <div style={{ fontSize: '12.5px', color: '#475569', fontWeight: 600, marginBottom: '8px' }}>
-                  {jobTitle}
+                    <Camera className="size-4 text-primary" aria-hidden="true" />
+                  </Button>
                 </div>
-              )}
-              <div
-                style={{
-                  display: 'inline-block',
-                  padding: '3px 11px',
-                  borderRadius: '999px',
-                  background: '#ECFDF5',
-                  color: '#065F46',
-                  fontSize: '11px',
-                  fontWeight: 800,
-                  marginBottom: '12px',
-                }}
-              >
-                {profile?.role ? ROLE_LABELS[profile.role] || profile.role : 'Perfil Activo'}
+
+                <div className="space-y-1 min-w-0 max-w-full">
+                  <h2 className="font-display text-lg font-bold text-fg break-words">
+                    {fullName || 'Usuario Institucional'}
+                  </h2>
+                  {jobTitle ? (
+                    <p className="text-xs font-medium text-fg-muted break-words">{jobTitle}</p>
+                  ) : null}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                  <Badge tone="primary" size="sm" dot>
+                    {roleBadgeLabel}
+                  </Badge>
+                  {mincienciasCategory ? (
+                    <Badge tone="info" size="sm">
+                      Minciencias: {mincienciasCategory}
+                    </Badge>
+                  ) : null}
+                </div>
               </div>
 
               {/* Barra de Completitud del Perfil */}
-              <div
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: '11px',
-                  background: '#F8FAFC',
-                  border: '1px solid #E2E8F0',
-                  marginBottom: '12px',
-                  textAlign: 'left',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', fontWeight: 800, marginBottom: '5px' }}>
-                  <span style={{ color: '#334155' }}>Completitud de tu perfil</span>
-                  <span style={{ color: completionPct >= 85 ? '#09843B' : '#2563EB' }}>{completionPct}%</span>
+              <div className="rounded-xl border border-border bg-bg/60 p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                  <span className="text-fg">Completitud de tu perfil</span>
+                  <span
+                    className={cn(
+                      'font-mono tabular-nums',
+                      completionPct >= 85 ? 'text-primary' : 'text-info',
+                    )}
+                  >
+                    {completionPct}%
+                  </span>
                 </div>
-                <div style={{ height: '6px', background: '#E2E8F0', borderRadius: '999px', overflow: 'hidden' }}>
-                  <div
-                    style={{
-                      width: `${completionPct}%`,
-                      height: '100%',
-                      background: completionPct >= 85 ? '#09843B' : '#2563EB',
-                      transition: 'width 0.25s ease',
-                    }}
+                <Progress
+                  value={completionPct}
+                  tone={completionPct >= 85 ? 'success' : 'primary'}
+                  aria-label="Porcentaje de completitud del perfil"
+                />
+              </div>
+
+              {/* Zona Drag & Drop accesible para fotografía */}
+              <div className="space-y-2 text-center">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void handleUploadAvatar(f);
+                    e.target.value = '';
+                  }}
+                />
+
+                <div
+                  role="button"
+                  tabIndex={0}
+                  aria-label="Subir o arrastrar fotografía institucional"
+                  onClick={() => fileInputRef.current?.click()}
+                  onKeyDown={handleDropZoneKeyDown}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragActive(true);
+                  }}
+                  onDragLeave={() => setDragActive(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragActive(false);
+                    const f = e.dataTransfer.files?.[0];
+                    if (f) void handleUploadAvatar(f);
+                  }}
+                  className={cn(
+                    'rounded-xl border border-dashed p-3.5 cursor-pointer transition-colors duration-fast',
+                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    dragActive
+                      ? 'border-primary bg-primary-soft/40'
+                      : 'border-border-strong bg-bg/60 hover:bg-surface-muted/60',
+                  )}
+                >
+                  <UploadCloud
+                    className="size-5 text-primary mx-auto mb-1.5"
+                    aria-hidden="true"
                   />
-                </div>
-              </div>
-
-              {/* Zona Drag & Drop para subir foto */}
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                style={{ display: 'none' }}
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) handleUploadAvatar(f);
-                  e.target.value = '';
-                }}
-              />
-
-              <div
-                onClick={() => fileInputRef.current?.click()}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragActive(true);
-                }}
-                onDragLeave={() => setDragActive(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDragActive(false);
-                  const f = e.dataTransfer.files?.[0];
-                  if (f) handleUploadAvatar(f);
-                }}
-                style={{
-                  padding: '13px 12px',
-                  borderRadius: '13px',
-                  border: `1.5px dashed ${dragActive ? '#09843B' : '#CBD5E1'}`,
-                  background: dragActive ? '#ECFDF5' : '#F8FAFC',
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease',
-                  marginBottom: '8px',
-                }}
-              >
-                <UploadCloud size={19} color="#09843B" style={{ margin: '0 auto 4px' }} />
-                <div style={{ fontSize: '12px', fontWeight: 800, color: '#0F172A' }}>
-                  {uploadingPhoto ? 'Subiendo y optimizando foto...' : 'Haz clic o arrastra tu foto aquí'}
-                </div>
-                <div style={{ fontSize: '10.5px', color: '#64748B', marginTop: '2px' }}>
-                  JPG, PNG o WEBP · Ajuste cuadrado automático
-                </div>
-              </div>
-
-              {avatarUrl && (
-                <button
-                  type="button"
-                  disabled={uploadingPhoto}
-                  onClick={handleRemoveAvatar}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    border: 'none',
-                    background: 'transparent',
-                    color: '#DC2626',
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    padding: '4px 8px',
-                  }}
-                >
-                  <Trash2 size={13} /> Quitar foto actual
-                </button>
-              )}
-            </div>
-
-            {/* Ficha resumen institucional en vivo */}
-            <div
-              style={{
-                marginTop: '16px',
-                paddingTop: '15px',
-                borderTop: '1px solid #E2E8F0',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '9px',
-                fontSize: '12px',
-              }}
-            >
-              {isStaffProfile && (
-                <div
-                  style={{
-                    padding: '7px 10px',
-                    borderRadius: '9px',
-                    background: adheredToPublications ? '#ECFDF5' : '#EFF6FF',
-                    border: `1px solid ${adheredToPublications ? '#A7F3D0' : '#BFDBFE'}`,
-                    color: adheredToPublications ? '#065F46' : '#1E40AF',
-                    fontWeight: 800,
-                    fontSize: '11.5px',
-                  }}
-                >
-                  {adheredToPublications
-                    ? '✓ Adscrito(a) al Departamento de Publicaciones'
-                    : `Unidad: ${administrativeUnit || 'Dependencia Aliada'}`}
-                </div>
-              )}
-
-              {!email.endsWith('@docentes.unisimon.local') && email && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#334155' }}>
-                  <Mail size={14} color="#09843B" />
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{email}</span>
-                </div>
-              )}
-              {phone && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#334155' }}>
-                  <Phone size={14} color="#09843B" />
-                  <span>
-                    <strong>{phone}</strong>
-                    {officeExtension ? ` · Ext. ${officeExtension}` : ''}
-                  </span>
-                </div>
-              )}
-              {docId && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#334155' }}>
-                  <ShieldCheck size={14} color="#0284C7" />
-                  <span>
-                    Documento: <strong>{docId}</strong>
-                  </span>
-                </div>
-              )}
-              {campus && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#334155' }}>
-                  <MapPin size={14} color="#EA580C" />
-                  <span>
-                    Sede: <strong>{campus}</strong>
-                  </span>
-                </div>
-              )}
-              {canonicalFaculty && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#334155' }}>
-                  <Building2 size={14} color="#7C3AED" />
-                  <span>
-                    Facultad: <strong>{canonicalFaculty}</strong>
-                  </span>
-                </div>
-              )}
-              {journalName && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#334155' }}>
-                  <BookOpen size={14} color="#09843B" />
-                  <span>
-                    Revista OJS: <strong>{journalName}</strong>
-                  </span>
-                </div>
-              )}
-              {researchGroup && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#334155' }}>
-                  <Globe size={14} color="#D97706" />
-                  <span>
-                    Grupo: <strong>{researchGroup}</strong>
-                    {mincienciasCategory ? ` (${mincienciasCategory})` : ''}
-                  </span>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* COLUMNA DERECHA: FORMULARIO ESTRUCTURADO POR PESTAÑAS */}
-          <div className="card" style={{ padding: '24px' }}>
-            <div
-              style={{
-                display: 'flex',
-                gap: '8px',
-                borderBottom: '1px solid #E2E8F0',
-                paddingBottom: '12px',
-                marginBottom: '20px',
-                flexWrap: 'wrap',
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => setActiveTab('datos')}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '7px',
-                  padding: '8px 14px',
-                  borderRadius: '10px',
-                  border: 'none',
-                  cursor: 'pointer',
-                  fontSize: '12.5px',
-                  fontWeight: 800,
-                  background: activeTab === 'datos' ? '#09843B' : '#F1F5F9',
-                  color: activeTab === 'datos' ? 'white' : '#475569',
-                }}
-              >
-                <User size={15} />
-                {isProfessorProfile
-                  ? '1. Contacto, Facultad y Líneas de Investigación'
-                  : '1. Contacto y Vinculación Administrativa'}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('redes')}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '7px',
-                  padding: '8px 14px',
-                  borderRadius: '10px',
-                  border: 'none',
-                  cursor: 'pointer',
-                  fontSize: '12.5px',
-                  fontWeight: 800,
-                  background: activeTab === 'redes' ? '#0284C7' : '#F1F5F9',
-                  color: activeTab === 'redes' ? 'white' : '#475569',
-                }}
-              >
-                <Globe size={15} /> 2. Redes Sociales Académicas e IDs
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('seguridad')}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '7px',
-                  padding: '8px 14px',
-                  borderRadius: '10px',
-                  border: 'none',
-                  cursor: 'pointer',
-                  fontSize: '12.5px',
-                  fontWeight: 800,
-                  background: activeTab === 'seguridad' ? '#0F172A' : '#F1F5F9',
-                  color: activeTab === 'seguridad' ? 'white' : '#475569',
-                }}
-              >
-                <KeyRound size={15} /> 3. Contraseña y Accesos
-              </button>
-            </div>
-
-            {activeTab === 'datos' && (
-              <form onSubmit={handleSaveProfile} style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-                {/* SECCIÓN A: DATOS BÁSICOS Y TELÉFONO DE CONTACTO */}
-                <div
-                  style={{
-                    padding: '16px 18px',
-                    borderRadius: '14px',
-                    background: '#F8FAFC',
-                    border: '1px solid #E2E8F0',
-                  }}
-                >
-                  <div style={{ fontSize: '13px', fontWeight: 800, color: '#0F172A', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '7px' }}>
-                    <Phone size={15} color="#09843B" /> Información Personal, Sede y Teléfono de Contacto
+                  <div className="text-xs font-semibold text-fg">
+                    {uploadingPhoto
+                      ? 'Subiendo y optimizando foto...'
+                      : 'Haz clic o arrastra tu foto aquí'}
                   </div>
+                  <div className="text-[11px] text-fg-muted mt-0.5">
+                    JPG, PNG o WEBP · Ajuste cuadrado WebP 480×480 automático
+                  </div>
+                </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '13px' }}>
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label">Nombre completo visible *</label>
-                      <input
-                        type="text"
-                        className="form-input"
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
-                        required
-                      />
+                {avatarUrl ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={uploadingPhoto}
+                    onClick={() => void handleRemoveAvatar()}
+                    leftIcon={<Trash2 className="size-3.5" aria-hidden="true" />}
+                    className="text-danger hover:text-danger"
+                  >
+                    Quitar foto actual
+                  </Button>
+                ) : null}
+              </div>
+
+              <Separator />
+
+              {/* Ficha resumen institucional en vivo */}
+              <div className="space-y-2.5 text-xs min-w-0">
+                {isStaffProfile ? (
+                  <Badge
+                    tone={adheredToPublications ? 'success' : 'info'}
+                    size="md"
+                    dot
+                    className="w-full justify-start py-1.5 whitespace-normal"
+                  >
+                    {adheredToPublications
+                      ? 'Adscrito(a) al Departamento de Publicaciones'
+                      : `Unidad: ${administrativeUnit || 'Dependencia Aliada'}`}
+                  </Badge>
+                ) : null}
+
+                {email && !email.endsWith('@docentes.unisimon.local') ? (
+                  <div className="flex items-center gap-2 text-fg min-w-0">
+                    <Mail className="size-3.5 text-primary shrink-0" aria-hidden="true" />
+                    <span className="truncate font-mono text-[11.5px]">{email}</span>
+                  </div>
+                ) : null}
+
+                {phone ? (
+                  <div className="flex items-center gap-2 text-fg min-w-0">
+                    <Phone className="size-3.5 text-primary shrink-0" aria-hidden="true" />
+                    <span className="font-mono text-[11.5px] tabular-nums break-words">
+                      <strong className="font-semibold">{phone}</strong>
+                      {officeExtension ? ` · Ext. ${officeExtension}` : ''}
+                    </span>
+                  </div>
+                ) : null}
+
+                {docId ? (
+                  <div className="flex items-center gap-2 text-fg min-w-0">
+                    <ShieldCheck className="size-3.5 text-info shrink-0" aria-hidden="true" />
+                    <span>
+                      Documento:{' '}
+                      <strong className="font-mono font-semibold tabular-nums">{docId}</strong>
+                    </span>
+                  </div>
+                ) : null}
+
+                {campus ? (
+                  <div className="flex items-center gap-2 text-fg min-w-0">
+                    <MapPin className="size-3.5 text-warning shrink-0" aria-hidden="true" />
+                    <span>
+                      Sede: <strong className="font-semibold">{campus}</strong>
+                    </span>
+                  </div>
+                ) : null}
+
+                {canonicalFaculty ? (
+                  <div className="flex items-start gap-2 text-fg min-w-0">
+                    <Building2
+                      className="size-3.5 text-info shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <span className="break-words">
+                      Facultad: <strong className="font-semibold">{canonicalFaculty}</strong>
+                    </span>
+                  </div>
+                ) : null}
+
+                {journalName ? (
+                  <div className="flex items-start gap-2 text-fg min-w-0">
+                    <BookOpen
+                      className="size-3.5 text-primary shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <span className="break-words">
+                      Revista OJS: <strong className="font-semibold">{journalName}</strong>
+                    </span>
+                  </div>
+                ) : null}
+
+                {researchGroup ? (
+                  <div className="flex items-start gap-2 text-fg min-w-0">
+                    <Globe
+                      className="size-3.5 text-warning shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <span className="break-words">
+                      Grupo: <strong className="font-semibold">{researchGroup}</strong>
+                      {mincienciasCategory ? ` (${mincienciasCategory})` : ''}
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* COLUMNA DERECHA (lg:col-span-8): PESTAÑAS DE DATOS, REDES Y SEGURIDAD */}
+          <Card className="lg:col-span-8 rounded-xl min-w-0">
+            <CardContent className="p-4 sm:p-6 min-w-0">
+              <Tabs
+                value={activeTab}
+                onValueChange={(next) => setActiveTab(next as ProfileTab)}
+                className="w-full min-w-0 space-y-5"
+              >
+                <MetrikScrollableTabsList>
+                  <TabsTrigger value="datos">
+                    <User className="size-4 mr-1.5" aria-hidden="true" />
+                    <span>
+                      {isProfessorProfile
+                        ? '1. Contacto, Facultad y Líneas'
+                        : '1. Contacto y Vinculación'}
+                    </span>
+                  </TabsTrigger>
+                  <TabsTrigger value="redes">
+                    <Globe className="size-4 mr-1.5" aria-hidden="true" />
+                    <span>2. Redes Académicas e IDs</span>
+                  </TabsTrigger>
+                  <TabsTrigger value="seguridad">
+                    <KeyRound className="size-4 mr-1.5" aria-hidden="true" />
+                    <span>3. Contraseña y Accesos</span>
+                  </TabsTrigger>
+                </MetrikScrollableTabsList>
+
+                {/* ===============================================================
+                 * PESTAÑA 1: DATOS DE CONTACTO, VINCULACIÓN Y LÍNEAS
+                 * =============================================================== */}
+                <TabsContent value="datos" className="min-w-0">
+                  <form onSubmit={handleSaveProfile} className="space-y-5 min-w-0">
+                    {/* SECCIÓN A: DATOS BÁSICOS Y TELÉFONO DE CONTACTO */}
+                    <div className="rounded-xl border border-border bg-bg/50 p-4 sm:p-5 space-y-4 min-w-0">
+                      <div className="flex items-center gap-2 font-display text-sm font-semibold text-fg">
+                        <Phone className="size-4 text-primary shrink-0" aria-hidden="true" />
+                        <span>Información Personal, Sede y Teléfono de Contacto</span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 min-w-0">
+                        <div className="space-y-1.5 min-w-0">
+                          <Label htmlFor="pf-fullname" required>
+                            Nombre completo visible
+                          </Label>
+                          <Input
+                            id="pf-fullname"
+                            value={fullName}
+                            onChange={(e) => setFullName(e.target.value)}
+                            required
+                          />
+                        </div>
+
+                        <div className="space-y-1.5 min-w-0">
+                          <Label htmlFor="pf-jobtitle">Cargo o título profesional</Label>
+                          <Input
+                            id="pf-jobtitle"
+                            value={jobTitle}
+                            onChange={(e) => setJobTitle(e.target.value)}
+                            placeholder={
+                              isProfessorProfile
+                                ? 'Ej. Profesor Investigador Senior / Doctor en...'
+                                : 'Ej. Coeditor(a) Revista Científica / Gestor(a) Editorial'
+                            }
+                          />
+                        </div>
+
+                        <div className="space-y-1.5 min-w-0">
+                          <Label htmlFor="pf-phone">Teléfono celular / WhatsApp</Label>
+                          <Input
+                            id="pf-phone"
+                            type="tel"
+                            value={phone}
+                            onChange={(e) => setPhone(e.target.value)}
+                            placeholder="Ej. +57 300 123 4567"
+                          />
+                        </div>
+
+                        <div className="space-y-1.5 min-w-0">
+                          <Label htmlFor="pf-campus">Sede institucional</Label>
+                          <Select value={campus} onValueChange={setCampus}>
+                            <SelectTrigger id="pf-campus" aria-label="Sede institucional">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="Barranquilla">Sede Barranquilla</SelectItem>
+                              <SelectItem value="Cúcuta">Sede Cúcuta</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        {isStaffProfile ? (
+                          <>
+                            <div className="space-y-1.5 min-w-0">
+                              <Label htmlFor="pf-extension">
+                                Extensión telefónica / Ubicación oficina
+                              </Label>
+                              <Input
+                                id="pf-extension"
+                                value={officeExtension}
+                                onChange={(e) => setOfficeExtension(e.target.value)}
+                                placeholder="Ej. Ext. 5412 · Sede 3 Publicaciones"
+                              />
+                            </div>
+
+                            <div className="space-y-1.5 min-w-0">
+                              <Label htmlFor="pf-hours" className="inline-flex items-center gap-1.5">
+                                <Clock className="size-3.5 text-fg-subtle" aria-hidden="true" />
+                                <span>Horario de atención editorial</span>
+                              </Label>
+                              <Input
+                                id="pf-hours"
+                                value={officeHours}
+                                onChange={(e) => setOfficeHours(e.target.value)}
+                                placeholder="Ej. Lun–Vie 8:00 a. m. – 5:30 p. m."
+                              />
+                            </div>
+                          </>
+                        ) : null}
+                      </div>
                     </div>
 
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label">Cargo o título profesional</label>
-                      <input
-                        type="text"
-                        className="form-input"
-                        value={jobTitle}
-                        onChange={(e) => setJobTitle(e.target.value)}
+                    {/* SECCIÓN B1: VINCULACIÓN ADMINISTRATIVA Y ADSCRIPCIÓN EDITORIAL */}
+                    {isStaffProfile ? (
+                      <div className="rounded-xl border border-primary/30 bg-primary-soft/20 p-4 sm:p-5 space-y-4 min-w-0">
+                        <div className="flex items-center gap-2 font-display text-sm font-semibold text-fg">
+                          <Briefcase className="size-4 text-primary shrink-0" aria-hidden="true" />
+                          <span>
+                            Vinculación Administrativa y Adscripción al Departamento de
+                            Publicaciones
+                          </span>
+                        </div>
+
+                        <div className="space-y-2 min-w-0">
+                          <Label>
+                            ¿Eres personal administrativo adscrito directamente al Departamento de
+                            Publicaciones?
+                          </Label>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+                            <button
+                              type="button"
+                              aria-pressed={adheredToPublications}
+                              onClick={() => {
+                                setAdheredToPublications(true);
+                                setStaffLinkageType('administrativo_publicaciones');
+                                setAdministrativeUnit('Departamento de Publicaciones');
+                              }}
+                              className={cn(
+                                'rounded-xl border p-3.5 text-left transition-colors duration-fast',
+                                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                                adheredToPublications
+                                  ? 'border-primary bg-surface shadow-xs'
+                                  : 'border-border bg-surface/70 hover:bg-surface',
+                              )}
+                            >
+                              <div className="flex items-center gap-2 text-xs font-semibold text-fg">
+                                <CheckCircle2
+                                  className={cn(
+                                    'size-4 shrink-0',
+                                    adheredToPublications ? 'text-primary' : 'text-fg-subtle',
+                                  )}
+                                  aria-hidden="true"
+                                />
+                                <span>Sí, adscrito(a) a Publicaciones</span>
+                              </div>
+                              <p className="text-[11px] text-fg-muted mt-1 leading-relaxed">
+                                Planta administrativa / editorial directa del Departamento de
+                                Publicaciones.
+                              </p>
+                            </button>
+
+                            <button
+                              type="button"
+                              aria-pressed={!adheredToPublications}
+                              onClick={() => {
+                                setAdheredToPublications(false);
+                                if (staffLinkageType === 'administrativo_publicaciones') {
+                                  setStaffLinkageType('administrativo_aliado');
+                                }
+                                if (administrativeUnit === 'Departamento de Publicaciones') {
+                                  setAdministrativeUnit('');
+                                }
+                              }}
+                              className={cn(
+                                'rounded-xl border p-3.5 text-left transition-colors duration-fast',
+                                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                                !adheredToPublications
+                                  ? 'border-info bg-surface shadow-xs'
+                                  : 'border-border bg-surface/70 hover:bg-surface',
+                              )}
+                            >
+                              <div className="flex items-center gap-2 text-xs font-semibold text-fg">
+                                <Building2
+                                  className={cn(
+                                    'size-4 shrink-0',
+                                    !adheredToPublications ? 'text-info' : 'text-fg-subtle',
+                                  )}
+                                  aria-hidden="true"
+                                />
+                                <span>Otra unidad / Facultad aliada</span>
+                              </div>
+                              <p className="text-[11px] text-fg-muted mt-1 leading-relaxed">
+                                Biblioteca, Metri-K / Vicerrectoría, Decanatura o Docente Editor(a)
+                                en Jefe.
+                              </p>
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 min-w-0">
+                          <div className="space-y-1.5 min-w-0">
+                            <Label htmlFor="pf-linkage">Modalidad de vinculación</Label>
+                            <Select
+                              value={staffLinkageType}
+                              onValueChange={(val) => {
+                                setStaffLinkageType(val);
+                                if (val === 'administrativo_publicaciones') {
+                                  setAdheredToPublications(true);
+                                  setAdministrativeUnit('Departamento de Publicaciones');
+                                }
+                              }}
+                            >
+                              <SelectTrigger
+                                id="pf-linkage"
+                                aria-label="Modalidad de vinculación"
+                                className="bg-surface"
+                              >
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="administrativo_publicaciones">
+                                  Administrativo(a) — Departamento de Publicaciones
+                                </SelectItem>
+                                <SelectItem value="administrativo_aliado">
+                                  Administrativo(a) — Unidad Institucional Aliada
+                                </SelectItem>
+                                <SelectItem value="docente_editor_revista">
+                                  Docente con Encargo Editorial (Editor/a en Jefe o Coeditor/a)
+                                </SelectItem>
+                                <SelectItem value="directivo_academico">
+                                  Directivo(a) Institucional / Decanatura
+                                </SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+
+                          {!adheredToPublications ? (
+                            <div className="space-y-1.5 min-w-0">
+                              <Label htmlFor="pf-admin-unit">
+                                Dependencia o Facultad de adscripción
+                              </Label>
+                              <Input
+                                id="pf-admin-unit"
+                                value={administrativeUnit}
+                                onChange={(e) => setAdministrativeUnit(e.target.value)}
+                                placeholder="Ej. Sistema de Bibliotecas / Vicerrectoría / Facultad..."
+                                className="bg-surface"
+                              />
+                            </div>
+                          ) : null}
+
+                          {!isProfessorProfile ? (
+                            <div className="space-y-1.5 min-w-0">
+                              <Label htmlFor="pf-staff-faculty">
+                                Facultad que acompañas editorialmente (si aplica)
+                              </Label>
+                              <Select
+                                value={canonicalFaculty || TRANSVERSAL_FACULTY_SENTINEL}
+                                onValueChange={(v) =>
+                                  setCanonicalFaculty(
+                                    v === TRANSVERSAL_FACULTY_SENTINEL ? '' : v,
+                                  )
+                                }
+                              >
+                                <SelectTrigger
+                                  id="pf-staff-faculty"
+                                  aria-label="Facultad que acompañas editorialmente"
+                                  className="bg-surface"
+                                >
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value={TRANSVERSAL_FACULTY_SENTINEL}>
+                                    Transversal / Todas las Facultades
+                                  </SelectItem>
+                                  {officialFaculties.map((f) => (
+                                    <SelectItem key={f} value={f}>
+                                      {f}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </div>
+                          ) : null}
+                        </div>
+
+                        <div className="space-y-2.5 min-w-0">
+                          <Label htmlFor="pf-custom-specialty">
+                            Procesos y líneas editoriales bajo tu gestión (selecciona las que
+                            apliquen)
+                          </Label>
+                          <div className="flex flex-wrap gap-2">
+                            {allSpecialtyOptions.map((sp) => {
+                              const selected = editorialSpecialties.some(
+                                (x) => x.toLowerCase() === sp.toLowerCase(),
+                              );
+                              return (
+                                <Button
+                                  key={sp}
+                                  type="button"
+                                  size="sm"
+                                  variant={selected ? 'secondary' : 'outline'}
+                                  aria-pressed={selected}
+                                  leftIcon={
+                                    selected ? (
+                                      <Check className="size-3.5" aria-hidden="true" />
+                                    ) : (
+                                      <Plus className="size-3.5" aria-hidden="true" />
+                                    )
+                                  }
+                                  onClick={() =>
+                                    toggleItemInList(
+                                      editorialSpecialties,
+                                      setEditorialSpecialties,
+                                      sp,
+                                    )
+                                  }
+                                  className={cn(
+                                    selected
+                                      ? 'border-primary bg-primary text-white hover:bg-primary-hover'
+                                      : 'bg-surface',
+                                  )}
+                                >
+                                  {sp}
+                                </Button>
+                              );
+                            })}
+                          </div>
+
+                          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+                            <Input
+                              id="pf-custom-specialty"
+                              value={customSpecialtyDraft}
+                              onChange={(e) => setCustomSpecialtyDraft(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  addCustomSpecialty();
+                                }
+                              }}
+                              placeholder="Agregar otra función o especialidad..."
+                              className="flex-1 min-w-0 bg-surface"
+                            />
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={addCustomSpecialty}
+                              leftIcon={<Plus className="size-4" aria-hidden="true" />}
+                              className="bg-surface shrink-0"
+                            >
+                              Agregar
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {/* SECCIÓN B2: FACULTAD Y LÍNEAS DE INVESTIGACIÓN (DOCENTES / EDITORES EN JEFE) */}
+                    {isProfessorProfile ? (
+                      <div className="rounded-xl border border-info/30 bg-info-soft/20 p-4 sm:p-5 space-y-4 min-w-0">
+                        <div className="flex items-center gap-2 font-display text-sm font-semibold text-fg">
+                          <Building2 className="size-4 text-info shrink-0" aria-hidden="true" />
+                          <span>Adscripción de Facultad, Grupo y Líneas de Investigación</span>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 min-w-0">
+                          <div className="space-y-1.5 min-w-0">
+                            <Label htmlFor="pf-prof-faculty" required>
+                              ¿A qué Facultad o Departamento perteneces?
+                            </Label>
+                            <Select
+                              value={canonicalFaculty || undefined}
+                              onValueChange={setCanonicalFaculty}
+                            >
+                              <SelectTrigger
+                                id="pf-prof-faculty"
+                                aria-label="Facultad o Departamento oficial"
+                                className="bg-surface"
+                              >
+                                <SelectValue placeholder="Selecciona tu Facultad oficial" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {officialFaculties.map((fac) => (
+                                  <SelectItem key={fac} value={fac}>
+                                    {fac}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+
+                          <div className="space-y-1.5 min-w-0">
+                            <Label htmlFor="pf-program">Programa académico / Posgrado</Label>
+                            <Input
+                              id="pf-program"
+                              value={academicProgram}
+                              onChange={(e) => setAcademicProgram(e.target.value)}
+                              placeholder="Ej. Ingeniería de Sistemas / Medicina..."
+                              className="bg-surface"
+                            />
+                          </div>
+
+                          <div className="space-y-1.5 min-w-0">
+                            <Label htmlFor="pf-group">Grupo de Investigación Minciencias</Label>
+                            <Input
+                              id="pf-group"
+                              value={researchGroup}
+                              onChange={(e) => setResearchGroup(e.target.value)}
+                              placeholder="Nombre de tu grupo de investigación..."
+                              className="bg-surface"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-2.5 min-w-0">
+                          <div>
+                            <Label
+                              htmlFor="pf-custom-line"
+                              className="inline-flex items-center gap-1.5"
+                            >
+                              <Sparkles className="size-3.5 text-info" aria-hidden="true" />
+                              <span>Líneas de investigación en las que te alineas</span>
+                            </Label>
+                            <p className="text-xs text-fg-muted mt-0.5">
+                              Selecciona una o varias líneas institucionales o escribe las líneas
+                              específicas de tu grupo de investigación:
+                            </p>
+                          </div>
+
+                          {researchLines.length > 0 ? (
+                            <div className="flex flex-wrap gap-2">
+                              {researchLines.map((line) => (
+                                <span
+                                  key={line}
+                                  className="inline-flex items-center gap-1.5 rounded-full border border-info/40 bg-surface px-3 py-1 text-xs font-semibold text-fg"
+                                >
+                                  <span className="break-words">{line}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setResearchLines(researchLines.filter((x) => x !== line))
+                                    }
+                                    aria-label={`Quitar ${line}`}
+                                    className="inline-flex size-4 items-center justify-center rounded-full text-fg-muted hover:bg-surface-muted hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  >
+                                    <X className="size-3" aria-hidden="true" />
+                                  </button>
+                                </span>
+                              ))}
+                            </div>
+                          ) : null}
+
+                          <div className="flex flex-wrap gap-1.5">
+                            {SUGGESTED_RESEARCH_LINES.filter(
+                              (s) =>
+                                !researchLines.some((r) => r.toLowerCase() === s.toLowerCase()),
+                            ).map((suggestion) => (
+                              <Button
+                                key={suggestion}
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                leftIcon={<Plus className="size-3" aria-hidden="true" />}
+                                onClick={() =>
+                                  toggleItemInList(researchLines, setResearchLines, suggestion)
+                                }
+                                className="bg-surface text-xs h-auto py-1.5 whitespace-normal text-left"
+                              >
+                                {suggestion}
+                              </Button>
+                            ))}
+                          </div>
+
+                          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+                            <Input
+                              id="pf-custom-line"
+                              value={customLineDraft}
+                              onChange={(e) => setCustomLineDraft(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  addCustomResearchLine();
+                                }
+                              }}
+                              placeholder="Escribe una línea de investigación específica y pulsa Agregar..."
+                              className="flex-1 min-w-0 bg-surface"
+                            />
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={addCustomResearchLine}
+                              leftIcon={<Plus className="size-4" aria-hidden="true" />}
+                              className="bg-surface shrink-0"
+                            >
+                              Agregar línea
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {/* SEMBLANZA Y NOTIFICACIONES */}
+                    <div className="space-y-1.5 min-w-0">
+                      <Label htmlFor="pf-bio">Perfil profesional / Semblanza breve</Label>
+                      <Textarea
+                        id="pf-bio"
+                        rows={3}
+                        value={bio}
+                        onChange={(e) => setBio(e.target.value)}
                         placeholder={
                           isProfessorProfile
-                            ? 'Ej. Profesor Investigador Senior / Doctor en...'
-                            : 'Ej. Coeditor(a) Revista Científica / Gestor(a) Editorial'
+                            ? 'Resumen de tu formación, intereses científicos, proyectos activos o experiencia académica...'
+                            : 'Resumen de tu experiencia editorial, funciones principales en el Departamento de Publicaciones y apoyo a investigadores...'
                         }
                       />
                     </div>
 
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label">Teléfono celular / WhatsApp *</label>
-                      <input
-                        type="tel"
-                        className="form-input"
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                        placeholder="Ej. +57 300 123 4567"
+                    <div className="rounded-xl border border-border bg-bg/60 p-3.5 sm:p-4 flex items-center justify-between gap-3">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <Bell
+                          className="size-4 text-primary shrink-0 mt-0.5"
+                          aria-hidden="true"
+                        />
+                        <div className="min-w-0">
+                          <Label htmlFor="pf-notify" className="cursor-pointer font-semibold">
+                            Recibir notificaciones automáticas por correo
+                          </Label>
+                          <p className="text-xs text-fg-muted mt-0.5">
+                            Alertas de trazabilidad de trámites, aprobaciones, firmas y alertas SLA.
+                          </p>
+                        </div>
+                      </div>
+                      <Switch
+                        id="pf-notify"
+                        checked={notifyEmail}
+                        onCheckedChange={setNotifyEmail}
+                        aria-label="Recibir notificaciones automáticas"
                       />
                     </div>
 
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label">Sede institucional</label>
-                      <select
-                        className="form-input"
-                        value={campus}
-                        onChange={(e) => setCampus(e.target.value)}
+                    <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5 pt-2 border-t border-border">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setActiveTab('redes')}
+                        rightIcon={<ArrowRight className="size-4" aria-hidden="true" />}
                       >
-                        <option value="Barranquilla">Sede Barranquilla</option>
-                        <option value="Cúcuta">Sede Cúcuta</option>
-                      </select>
+                        Ir a Redes Académicas
+                      </Button>
+                      <Button type="submit" variant="primary" loading={savingProfile}>
+                        Guardar mi perfil
+                      </Button>
                     </div>
+                  </form>
+                </TabsContent>
 
-                    {isStaffProfile && (
-                      <>
-                        <div className="form-group" style={{ marginBottom: 0 }}>
-                          <label className="form-label">Extensión telefónica / Ubicación oficina</label>
-                          <input
-                            type="text"
-                            className="form-input"
-                            value={officeExtension}
-                            onChange={(e) => setOfficeExtension(e.target.value)}
-                            placeholder="Ej. Ext. 5412 · Sede 3 Publicaciones"
-                          />
+                {/* ===============================================================
+                 * PESTAÑA 2: IDENTIFICADORES CIENTÍFICOS Y REDES SOCIALES ACADÉMICAS
+                 * =============================================================== */}
+                <TabsContent value="redes" className="min-w-0">
+                  <form onSubmit={handleSaveProfile} className="space-y-5 min-w-0">
+                    <div className="rounded-xl border border-border bg-bg/50 p-4 sm:p-5 space-y-4 min-w-0">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 font-display text-sm font-semibold text-fg">
+                          <Globe className="size-4 text-info shrink-0" aria-hidden="true" />
+                          <span>Identificadores Científicos y Redes Sociales Académicas</span>
                         </div>
-
-                        <div className="form-group" style={{ marginBottom: 0 }}>
-                          <label className="form-label">
-                            <Clock size={12} style={{ display: 'inline', marginRight: '4px' }} />
-                            Horario de atención editorial
-                          </label>
-                          <input
-                            type="text"
-                            className="form-input"
-                            value={officeHours}
-                            onChange={(e) => setOfficeHours(e.target.value)}
-                            placeholder="Ej. Lun–Vie 8:00 a. m. – 5:30 p. m."
-                          />
-                        </div>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                {/* SECCIÓN B1: VINCULACIÓN ADMINISTRATIVA Y ADSCRIPCIÓN AL DPTO. DE PUBLICACIONES (EQUIPO) */}
-                {isStaffProfile && (
-                  <div
-                    style={{
-                      padding: '16px 18px',
-                      borderRadius: '14px',
-                      background: '#ECFDF5',
-                      border: '1px solid #A7F3D0',
-                    }}
-                  >
-                    <div style={{ fontSize: '13px', fontWeight: 800, color: '#065F46', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '7px' }}>
-                      <Briefcase size={15} color="#09843B" /> Vinculación Administrativa y Adscripción al Departamento de Publicaciones
-                    </div>
-
-                    <div style={{ marginBottom: '12px' }}>
-                      <label className="form-label" style={{ color: '#064E3B', fontWeight: 800 }}>
-                        ¿Eres personal administrativo adscrito directamente al Departamento de Publicaciones?
-                      </label>
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px', marginTop: '6px' }}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAdheredToPublications(true);
-                            setStaffLinkageType('administrativo_publicaciones');
-                            setAdministrativeUnit('Departamento de Publicaciones');
-                          }}
-                          style={{
-                            padding: '11px 14px',
-                            borderRadius: '11px',
-                            border: adheredToPublications ? '2px solid #09843B' : '1px solid #CBD5E1',
-                            background: adheredToPublications ? '#FFFFFF' : 'rgba(255,255,255,0.65)',
-                            color: '#0F172A',
-                            textAlign: 'left',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          <div style={{ fontWeight: 800, fontSize: '12.5px', color: adheredToPublications ? '#09843B' : '#334155' }}>
-                            ✅ Sí, adscrito(a) a Publicaciones
-                          </div>
-                          <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>
-                            Planta administrativa / editorial directa del Departamento de Publicaciones.
-                          </div>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAdheredToPublications(false);
-                            if (staffLinkageType === 'administrativo_publicaciones') {
-                              setStaffLinkageType('administrativo_aliado');
-                            }
-                            if (administrativeUnit === 'Departamento de Publicaciones') {
-                              setAdministrativeUnit('');
-                            }
-                          }}
-                          style={{
-                            padding: '11px 14px',
-                            borderRadius: '11px',
-                            border: !adheredToPublications ? '2px solid #0284C7' : '1px solid #CBD5E1',
-                            background: !adheredToPublications ? '#FFFFFF' : 'rgba(255,255,255,0.65)',
-                            color: '#0F172A',
-                            textAlign: 'left',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          <div style={{ fontWeight: 800, fontSize: '12.5px', color: !adheredToPublications ? '#0284C7' : '#334155' }}>
-                            🏛️ Otra unidad / Facultad aliada
-                          </div>
-                          <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>
-                            Biblioteca, Metri-K / Vicerrectoría, Decanatura o Docente Editor(a) en Jefe.
-                          </div>
-                        </button>
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', marginBottom: '12px' }}>
-                      <div className="form-group" style={{ marginBottom: 0 }}>
-                        <label className="form-label">Modalidad de vinculación</label>
-                        <select
-                          className="form-input"
-                          value={staffLinkageType}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setStaffLinkageType(val);
-                            if (val === 'administrativo_publicaciones') {
-                              setAdheredToPublications(true);
-                              setAdministrativeUnit('Departamento de Publicaciones');
-                            }
-                          }}
-                        >
-                          <option value="administrativo_publicaciones">Administrativo(a) — Departamento de Publicaciones</option>
-                          <option value="administrativo_aliado">Administrativo(a) — Unidad Institucional Aliada</option>
-                          <option value="docente_editor_revista">Docente con Encargo Editorial (Editor/a en Jefe o Coeditor/a)</option>
-                          <option value="directivo_academico">Directivo(a) Institucional / Decanatura</option>
-                        </select>
+                        <p className="text-xs text-fg-muted leading-relaxed">
+                          Vincula tus perfiles académicos oficiales. Tu{' '}
+                          <strong className="text-fg">Scopus Author ID</strong> y{' '}
+                          <strong className="text-fg">ORCID</strong> se sincronizan automáticamente
+                          con tu historial en <strong className="text-fg">Mi Panel 360°</strong>.
+                        </p>
                       </div>
 
-                      {!adheredToPublications && (
-                        <div className="form-group" style={{ marginBottom: 0 }}>
-                          <label className="form-label">Dependencia o Facultad de adscripción</label>
-                          <input
-                            type="text"
-                            className="form-input"
-                            value={administrativeUnit}
-                            onChange={(e) => setAdministrativeUnit(e.target.value)}
-                            placeholder="Ej. Sistema de Bibliotecas / Vicerrectoría / Facultad..."
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 min-w-0">
+                        <div className="space-y-1.5 min-w-0">
+                          <Label htmlFor="pf-orcid">ORCID iD</Label>
+                          <Input
+                            id="pf-orcid"
+                            value={orcid}
+                            onChange={(e) => setOrcid(e.target.value)}
+                            placeholder="Ej. 0000-0002-1825-0097"
+                            className="font-mono"
                           />
                         </div>
-                      )}
 
-                      {!isProfessorProfile && (
-                        <div className="form-group" style={{ marginBottom: 0 }}>
-                          <label className="form-label">Facultad que acompañas editorialmente (si aplica)</label>
-                          <select
-                            className="form-input"
-                            value={canonicalFaculty}
-                            onChange={(e) => setCanonicalFaculty(e.target.value)}
-                          >
-                            <option value="">Transversal / Todas las Facultades</option>
-                            {officialFaculties.map((f) => (
-                              <option key={f} value={f}>
-                                {f}
-                              </option>
-                            ))}
-                          </select>
+                        <div className="space-y-1.5 min-w-0">
+                          <Label htmlFor="pf-scopus">Scopus Author ID (Elsevier)</Label>
+                          <Input
+                            id="pf-scopus"
+                            value={scopusAuthorId}
+                            onChange={(e) => setScopusAuthorId(e.target.value)}
+                            placeholder="Ej. 57210123456"
+                            className="font-mono tabular-nums"
+                          />
                         </div>
-                      )}
-                    </div>
 
-                    <div>
-                      <label className="form-label" style={{ color: '#064E3B' }}>
-                        Procesos y líneas editoriales bajo tu gestión (selecciona las que apliquen)
-                      </label>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '7px', marginTop: '6px' }}>
-                        {SUGGESTED_EDITORIAL_SPECIALTIES.map((sp) => {
-                          const selected = editorialSpecialties.some((x) => x.toLowerCase() === sp.toLowerCase());
-                          return (
-                            <button
-                              key={sp}
-                              type="button"
-                              onClick={() => toggleItemInList(editorialSpecialties, setEditorialSpecialties, sp)}
-                              style={{
-                                padding: '5px 11px',
-                                borderRadius: '999px',
-                                border: selected ? '1.5px solid #09843B' : '1px solid #CBD5E1',
-                                background: selected ? '#09843B' : '#FFFFFF',
-                                color: selected ? '#FFFFFF' : '#334155',
-                                fontSize: '11.5px',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                              }}
+                        <div className="space-y-1.5 min-w-0">
+                          <Label htmlFor="pf-wos">Web of Science ResearcherID</Label>
+                          <Input
+                            id="pf-wos"
+                            value={wosResearcherId}
+                            onChange={(e) => setWosResearcherId(e.target.value)}
+                            placeholder="Ej. A-1234-2024"
+                            className="font-mono"
+                          />
+                        </div>
+
+                        <div className="space-y-1.5 min-w-0">
+                          <Label htmlFor="pf-cvlac">Enlace CvLAC (Minciencias)</Label>
+                          <Input
+                            id="pf-cvlac"
+                            type="url"
+                            value={cvlacUrl}
+                            onChange={(e) => setCvlacUrl(e.target.value)}
+                            placeholder="https://scienti.minciencias.gov.co/cvlac/..."
+                          />
+                        </div>
+
+                        <div className="space-y-1.5 min-w-0">
+                          <Label htmlFor="pf-scholar">Perfil Google Scholar</Label>
+                          <Input
+                            id="pf-scholar"
+                            type="url"
+                            value={googleScholarUrl}
+                            onChange={(e) => setGoogleScholarUrl(e.target.value)}
+                            placeholder="https://scholar.google.com/citations?user=..."
+                          />
+                        </div>
+
+                        <div className="space-y-1.5 min-w-0">
+                          <Label htmlFor="pf-rg">Perfil ResearchGate</Label>
+                          <Input
+                            id="pf-rg"
+                            type="url"
+                            value={researchgateUrl}
+                            onChange={(e) => setResearchgateUrl(e.target.value)}
+                            placeholder="https://www.researchgate.net/profile/..."
+                          />
+                        </div>
+
+                        <div className="space-y-1.5 min-w-0">
+                          <Label htmlFor="pf-linkedin">LinkedIn Académico / Profesional</Label>
+                          <Input
+                            id="pf-linkedin"
+                            type="url"
+                            value={linkedinUrl}
+                            onChange={(e) => setLinkedinUrl(e.target.value)}
+                            placeholder="https://www.linkedin.com/in/..."
+                          />
+                        </div>
+
+                        <div className="space-y-1.5 min-w-0">
+                          <Label htmlFor="pf-academia">Academia.edu</Label>
+                          <Input
+                            id="pf-academia"
+                            type="url"
+                            value={academiaUrl}
+                            onChange={(e) => setAcademiaUrl(e.target.value)}
+                            placeholder="https://unisimon.academia.edu/..."
+                          />
+                        </div>
+
+                        <div className="space-y-1.5 min-w-0 sm:col-span-2">
+                          <Label htmlFor="pf-other-url">
+                            Mendeley / Zenodo / SSRN / Página Personal
+                          </Label>
+                          <Input
+                            id="pf-other-url"
+                            type="url"
+                            value={otherAcademicUrl}
+                            onChange={(e) => setOtherAcademicUrl(e.target.value)}
+                            placeholder="https://..."
+                          />
+                        </div>
+                      </div>
+
+                      {scopusAuthorId || orcid ? (
+                        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/70">
+                          {scopusAuthorId ? (
+                            <Button
+                              asChild
+                              variant="outline"
+                              size="sm"
+                              rightIcon={<ExternalLink className="size-3.5" aria-hidden="true" />}
                             >
-                              {selected ? '✓ ' : '+ '}
-                              {sp}
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      <div style={{ display: 'flex', gap: '8px', marginTop: '10px' }}>
-                        <input
-                          type="text"
-                          className="form-input"
-                          value={customSpecialtyDraft}
-                          onChange={(e) => setCustomSpecialtyDraft(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              addCustomSpecialty();
-                            }
-                          }}
-                          placeholder="Agregar otra función o especialidad..."
-                          style={{ background: 'white' }}
-                        />
-                        <button
-                          type="button"
-                          onClick={addCustomSpecialty}
-                          className="btn btn-secondary"
-                          style={{ whiteSpace: 'nowrap' }}
-                        >
-                          <Plus size={14} /> Agregar
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* SECCIÓN B2: FACULTAD Y LÍNEAS DE INVESTIGACIÓN (DOCENTES Y EDITORES EN JEFE) */}
-                {isProfessorProfile && (
-                  <div
-                    style={{
-                      padding: '16px 18px',
-                      borderRadius: '14px',
-                      background: '#EFF6FF',
-                      border: '1px solid #BFDBFE',
-                    }}
-                  >
-                    <div style={{ fontSize: '13px', fontWeight: 800, color: '#1E40AF', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '7px' }}>
-                      <Building2 size={15} color="#1D4ED8" /> Adscripción de Facultad, Grupo y Líneas de Investigación
-                    </div>
-
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', marginBottom: '14px' }}>
-                      <div className="form-group" style={{ marginBottom: 0 }}>
-                        <label className="form-label">¿A qué Facultad o Departamento perteneces? *</label>
-                        <select
-                          className="form-input"
-                          value={canonicalFaculty}
-                          onChange={(e) => setCanonicalFaculty(e.target.value)}
-                          required
-                          style={{ background: 'white' }}
-                        >
-                          <option value="">— Selecciona tu Facultad oficial —</option>
-                          {officialFaculties.map((fac) => (
-                            <option key={fac} value={fac}>
-                              {fac}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div className="form-group" style={{ marginBottom: 0 }}>
-                        <label className="form-label">Programa académico / Posgrado</label>
-                        <input
-                          type="text"
-                          className="form-input"
-                          value={academicProgram}
-                          onChange={(e) => setAcademicProgram(e.target.value)}
-                          placeholder="Ej. Ingeniería de Sistemas / Medicina / Derecho..."
-                          style={{ background: 'white' }}
-                        />
-                      </div>
-
-                      <div className="form-group" style={{ marginBottom: 0 }}>
-                        <label className="form-label">Grupo de Investigación Minciencias</label>
-                        <input
-                          type="text"
-                          className="form-input"
-                          value={researchGroup}
-                          onChange={(e) => setResearchGroup(e.target.value)}
-                          placeholder="Nombre de tu grupo de investigación..."
-                          style={{ background: 'white' }}
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="form-label" style={{ color: '#1E3A8A', fontWeight: 800 }}>
-                        <Sparkles size={13} style={{ display: 'inline', marginRight: '5px' }} />
-                        Líneas de investigación en las que te alineas
-                      </label>
-                      <p style={{ margin: '2px 0 8px', fontSize: '11.5px', color: '#475569' }}>
-                        Selecciona una o varias líneas institucionales o escribe las líneas específicas de tu grupo de investigación:
-                      </p>
-
-                      {researchLines.length > 0 && (
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' }}>
-                          {researchLines.map((line) => (
-                            <span
-                              key={line}
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '6px',
-                                padding: '5px 10px',
-                                borderRadius: '999px',
-                                background: '#1D4ED8',
-                                color: 'white',
-                                fontSize: '11.5px',
-                                fontWeight: 700,
-                              }}
-                            >
-                              {line}
-                              <button
-                                type="button"
-                                onClick={() => setResearchLines(researchLines.filter((x) => x !== line))}
-                                style={{
-                                  border: 'none',
-                                  background: 'rgba(255,255,255,0.2)',
-                                  color: 'white',
-                                  borderRadius: '50%',
-                                  width: '16px',
-                                  height: '16px',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  cursor: 'pointer',
-                                  padding: 0,
-                                }}
-                                aria-label={`Quitar ${line}`}
+                              <a
+                                href={`https://www.scopus.com/authid/detail.uri?authorId=${encodeURIComponent(scopusAuthorId)}`}
+                                target="_blank"
+                                rel="noreferrer"
                               >
-                                <X size={11} />
-                              </button>
-                            </span>
-                          ))}
+                                Abrir mi perfil en Scopus
+                              </a>
+                            </Button>
+                          ) : null}
+
+                          {orcid ? (
+                            <Button
+                              asChild
+                              variant="outline"
+                              size="sm"
+                              rightIcon={<ExternalLink className="size-3.5" aria-hidden="true" />}
+                            >
+                              <a
+                                href={
+                                  orcid.startsWith('http')
+                                    ? orcid
+                                    : `https://orcid.org/${encodeURIComponent(orcid)}`
+                                }
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                Abrir mi registro ORCID
+                              </a>
+                            </Button>
+                          ) : null}
                         </div>
-                      )}
-
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' }}>
-                        {SUGGESTED_RESEARCH_LINES.filter(
-                          (s) => !researchLines.some((r) => r.toLowerCase() === s.toLowerCase())
-                        ).map((suggestion) => (
-                          <button
-                            key={suggestion}
-                            type="button"
-                            onClick={() => toggleItemInList(researchLines, setResearchLines, suggestion)}
-                            style={{
-                              padding: '4px 10px',
-                              borderRadius: '999px',
-                              border: '1px solid #93C5FD',
-                              background: '#FFFFFF',
-                              color: '#1E40AF',
-                              fontSize: '11px',
-                              fontWeight: 600,
-                              cursor: 'pointer',
-                            }}
-                          >
-                            + {suggestion}
-                          </button>
-                        ))}
-                      </div>
-
-                      <div style={{ display: 'flex', gap: '8px' }}>
-                        <input
-                          type="text"
-                          className="form-input"
-                          value={customLineDraft}
-                          onChange={(e) => setCustomLineDraft(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              addCustomResearchLine();
-                            }
-                          }}
-                          placeholder="Escribe una línea de investigación específica y pulsa Agregar..."
-                          style={{ background: 'white' }}
-                        />
-                        <button
-                          type="button"
-                          onClick={addCustomResearchLine}
-                          className="btn btn-secondary"
-                          style={{ whiteSpace: 'nowrap' }}
-                        >
-                          <Plus size={14} /> Agregar línea
-                        </button>
-                      </div>
+                      ) : null}
                     </div>
-                  </div>
-                )}
 
-                {/* SEMBLANZA Y ALERTAS */}
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Perfil profesional / Semblanza breve</label>
-                  <textarea
-                    className="form-input"
-                    rows={3}
-                    value={bio}
-                    onChange={(e) => setBio(e.target.value)}
-                    placeholder={
-                      isProfessorProfile
-                        ? 'Resumen de tu formación, intereses científicos, proyectos activos o experiencia académica...'
-                        : 'Resumen de tu experiencia editorial, funciones principales en el Departamento de Publicaciones y apoyo a investigadores...'
-                    }
-                  />
-                </div>
+                    <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5 pt-2 border-t border-border">
+                      <MetrikNativeShareButton
+                        title={`${fullName || 'Firma Académica'} — Universidad Simón Bolívar`}
+                        text={shareSignatureText}
+                        label="Compartir identificadores"
+                      />
+                      <Button type="submit" variant="primary" loading={savingProfile}>
+                        Guardar redes e identificadores
+                      </Button>
+                    </div>
+                  </form>
+                </TabsContent>
 
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                    padding: '12px 14px',
-                    borderRadius: '10px',
-                    background: '#F8FAFC',
-                    border: '1px solid #E2E8F0',
-                    cursor: 'pointer',
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    color: '#1E293B',
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={notifyEmail}
-                    onChange={(e) => setNotifyEmail(e.target.checked)}
-                    style={{ width: '16px', height: '16px', accentColor: '#09843B' }}
-                  />
-                  <Bell size={16} color="#09843B" />
-                  <span>Recibir notificaciones automáticas de mis trámites, aprobaciones y SLA</span>
-                </label>
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('redes')}
-                    className="btn btn-secondary"
+                {/* ===============================================================
+                 * PESTAÑA 3: SEGURIDAD, CONTRASEÑA Y ACCESOS POR ROL
+                 * =============================================================== */}
+                <TabsContent value="seguridad" className="space-y-6 min-w-0">
+                  <form
+                    onSubmit={handlePasswordUpdate}
+                    className="rounded-xl border border-border bg-bg/50 p-4 sm:p-5 space-y-4 min-w-0"
                   >
-                    <Globe size={15} /> Ir a Redes Académicas →
-                  </button>
-                  <button type="submit" className="btn btn-primary" disabled={savingProfile}>
-                    {savingProfile ? 'Guardando cambios...' : 'Guardar mi perfil'}
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {activeTab === 'redes' && (
-              <form onSubmit={handleSaveProfile} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                <div
-                  style={{
-                    padding: '16px 18px',
-                    borderRadius: '14px',
-                    background: '#F0F9FF',
-                    border: '1px solid #BAE6FD',
-                  }}
-                >
-                  <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#0369A1', marginBottom: '4px' }}>
-                    🔬 Identificadores Científicos y Redes Sociales Académicas
-                  </div>
-                  <p style={{ margin: '0 0 14px', fontSize: '12px', color: '#475569' }}>
-                    Vincula tus perfiles académicos oficiales. Tu <strong>Scopus Author ID</strong> y <strong>ORCID</strong> se sincronizan automáticamente con tu historial en <strong>Mi Panel 360°</strong>.
-                  </p>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '13px' }}>
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label">ORCID iD</label>
-                      <input
-                        type="text"
-                        className="form-input"
-                        value={orcid}
-                        onChange={(e) => setOrcid(e.target.value)}
-                        placeholder="Ej. 0000-0002-1825-0097"
-                        style={{ background: 'white' }}
-                      />
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 font-display text-sm font-semibold text-fg">
+                        <KeyRound className="size-4 text-primary shrink-0" aria-hidden="true" />
+                        <span>Actualizar mi contraseña de acceso</span>
+                      </div>
+                      <p className="text-xs text-fg-muted leading-relaxed">
+                        Si ingresaste por primera vez con tu número de cédula, te recomendamos
+                        definir una clave personal segura.
+                      </p>
                     </div>
 
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label">Scopus Author ID (Elsevier)</label>
-                      <input
-                        type="text"
-                        className="form-input"
-                        value={scopusAuthorId}
-                        onChange={(e) => setScopusAuthorId(e.target.value)}
-                        placeholder="Ej. 57210123456"
-                        style={{ background: 'white' }}
-                      />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 min-w-0">
+                      <div className="space-y-1.5 min-w-0">
+                        <Label htmlFor="pf-new-password" required>
+                          Nueva contraseña
+                        </Label>
+                        <Input
+                          id="pf-new-password"
+                          type="password"
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          placeholder="Mínimo 6 caracteres"
+                          required
+                        />
+                      </div>
+
+                      <div className="space-y-1.5 min-w-0">
+                        <Label htmlFor="pf-confirm-password" required>
+                          Confirmar nueva contraseña
+                        </Label>
+                        <Input
+                          id="pf-confirm-password"
+                          type="password"
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          placeholder="Repite la contraseña"
+                          required
+                        />
+                      </div>
                     </div>
 
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label">Web of Science ResearcherID</label>
-                      <input
-                        type="text"
-                        className="form-input"
-                        value={wosResearcherId}
-                        onChange={(e) => setWosResearcherId(e.target.value)}
-                        placeholder="Ej. A-1234-2024"
-                        style={{ background: 'white' }}
-                      />
+                    <div className="flex justify-end">
+                      <Button type="submit" variant="primary" loading={savingPwd}>
+                        Actualizar contraseña
+                      </Button>
+                    </div>
+                  </form>
+
+                  <div className="rounded-xl border border-border bg-bg/50 p-4 sm:p-5 space-y-3 min-w-0">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 font-display text-sm font-semibold text-fg">
+                        <ShieldCheck className="size-4 text-primary shrink-0" aria-hidden="true" />
+                        <span>
+                          Módulos habilitados para tu rol institucional (
+                          <span className="font-mono tabular-nums">{enabledModules.length}</span>)
+                        </span>
+                      </div>
+                      <p className="text-xs text-fg-muted leading-relaxed">
+                        Estos permisos son administrados automáticamente según tu perfil en el
+                        Departamento de Publicaciones.
+                      </p>
                     </div>
 
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label">Enlace CvLAC (Minciencias)</label>
-                      <input
-                        type="url"
-                        className="form-input"
-                        value={cvlacUrl}
-                        onChange={(e) => setCvlacUrl(e.target.value)}
-                        placeholder="https://scienti.minciencias.gov.co/cvlac/..."
-                        style={{ background: 'white' }}
-                      />
-                    </div>
-
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label">Perfil Google Scholar</label>
-                      <input
-                        type="url"
-                        className="form-input"
-                        value={googleScholarUrl}
-                        onChange={(e) => setGoogleScholarUrl(e.target.value)}
-                        placeholder="https://scholar.google.com/citations?user=..."
-                        style={{ background: 'white' }}
-                      />
-                    </div>
-
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label">Perfil ResearchGate</label>
-                      <input
-                        type="url"
-                        className="form-input"
-                        value={researchgateUrl}
-                        onChange={(e) => setResearchgateUrl(e.target.value)}
-                        placeholder="https://www.researchgate.net/profile/..."
-                        style={{ background: 'white' }}
-                      />
-                    </div>
-
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label">LinkedIn Académico / Profesional</label>
-                      <input
-                        type="url"
-                        className="form-input"
-                        value={linkedinUrl}
-                        onChange={(e) => setLinkedinUrl(e.target.value)}
-                        placeholder="https://www.linkedin.com/in/..."
-                        style={{ background: 'white' }}
-                      />
-                    </div>
-
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label">Academia.edu</label>
-                      <input
-                        type="url"
-                        className="form-input"
-                        value={academiaUrl}
-                        onChange={(e) => setAcademiaUrl(e.target.value)}
-                        placeholder="https://unisimon.academia.edu/..."
-                        style={{ background: 'white' }}
-                      />
-                    </div>
-
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label">Mendeley / Zenodo / SSRN / Página Personal</label>
-                      <input
-                        type="url"
-                        className="form-input"
-                        value={otherAcademicUrl}
-                        onChange={(e) => setOtherAcademicUrl(e.target.value)}
-                        placeholder="https://..."
-                        style={{ background: 'white' }}
-                      />
-                    </div>
-                  </div>
-
-                  {(scopusAuthorId || orcid) && (
-                    <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', marginTop: '12px', fontSize: '12px' }}>
-                      {scopusAuthorId && (
-                        <a
-                          href={`https://www.scopus.com/authid/detail.uri?authorId=${encodeURIComponent(scopusAuthorId)}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          style={{ color: '#0284C7', fontWeight: 800, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                    <div className="flex flex-wrap gap-2">
+                      {enabledModules.map(([modKey, lvl]) => (
+                        <Badge
+                          key={modKey}
+                          tone={lvl === 'full' ? 'success' : 'info'}
+                          size="md"
+                          dot
                         >
-                          Abrir mi perfil en Scopus <ExternalLink size={12} />
-                        </a>
-                      )}
-                      {orcid && (
-                        <a
-                          href={orcid.startsWith('http') ? orcid : `https://orcid.org/${encodeURIComponent(orcid)}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          style={{ color: '#09843B', fontWeight: 800, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                        >
-                          Abrir mi registro ORCID <ExternalLink size={12} />
-                        </a>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                  <button type="submit" className="btn btn-primary" disabled={savingProfile}>
-                    {savingProfile ? 'Guardando redes...' : 'Guardar redes e identificadores'}
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {activeTab === 'seguridad' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
-                <form
-                  onSubmit={handlePasswordUpdate}
-                  style={{
-                    padding: '18px',
-                    borderRadius: '14px',
-                    background: '#F8FAFC',
-                    border: '1px solid #E2E8F0',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '14px',
-                  }}
-                >
-                  <div>
-                    <h3 style={{ margin: '0 0 4px', fontSize: '15.5px', fontWeight: 800, color: '#0F172A' }}>
-                      🔐 Actualizar mi contraseña de acceso
-                    </h3>
-                    <p style={{ margin: 0, fontSize: '12.5px', color: '#64748B' }}>
-                      Si ingresaste por primera vez con tu número de cédula, te recomendamos definir una clave personal.
-                    </p>
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px' }}>
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label">Nueva contraseña *</label>
-                      <input
-                        type="password"
-                        className="form-input"
-                        value={newPassword}
-                        onChange={(e) => setNewPassword(e.target.value)}
-                        placeholder="Mínimo 6 caracteres"
-                        required
-                      />
-                    </div>
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label">Confirmar nueva contraseña *</label>
-                      <input
-                        type="password"
-                        className="form-input"
-                        value={confirmPassword}
-                        onChange={(e) => setConfirmPassword(e.target.value)}
-                        placeholder="Repite la contraseña"
-                        required
-                      />
+                          {MODULE_FRIENDLY_NAMES[modKey] || modKey} ·{' '}
+                          {lvl === 'full' ? 'Gestión' : 'Consulta'}
+                        </Badge>
+                      ))}
                     </div>
                   </div>
-
-                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                    <button type="submit" className="btn btn-primary" disabled={savingPwd}>
-                      {savingPwd ? 'Actualizando...' : 'Actualizar contraseña'}
-                    </button>
-                  </div>
-                </form>
-
-                <div>
-                  <h3 style={{ margin: '0 0 8px', fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
-                    🛡️ Módulos habilitados para tu rol institucional ({enabledModules.length})
-                  </h3>
-                  <p style={{ margin: '0 0 12px', fontSize: '12px', color: '#64748B' }}>
-                    Estos permisos son administrados automáticamente según tu perfil en el Departamento de Publicaciones.
-                  </p>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                    {enabledModules.map(([modKey, lvl]) => (
-                      <span
-                        key={modKey}
-                        style={{
-                          padding: '5px 11px',
-                          borderRadius: '999px',
-                          fontSize: '11.5px',
-                          fontWeight: 700,
-                          background: lvl === 'full' ? '#ECFDF5' : '#EFF6FF',
-                          border: `1px solid ${lvl === 'full' ? '#A7F3D0' : '#BFDBFE'}`,
-                          color: lvl === 'full' ? '#065F46' : '#1E40AF',
-                        }}
-                      >
-                        {MODULE_FRIENDLY_NAMES[modKey] || modKey} · {lvl === 'full' ? 'Gestión' : 'Consulta'}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
+                </TabsContent>
+              </Tabs>
+            </CardContent>
+          </Card>
         </div>
-        </>
       )}
-    </div>
+    </MetrikPageShell>
   );
 }

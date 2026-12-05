@@ -1,21 +1,28 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { ArrowLeft, Check, Search, UserPlus, Users } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import Modal from '@/components/Modal';
-import { Search, UserPlus, Check, Users } from 'lucide-react';
-
-interface Props {
-  isOpen: boolean;
-  onClose: () => void;
-  onSaved: () => void;
-  targetType: 'book' | 'chapter';
-  targetId: string;
-  /** When targetType is 'chapter', pass the bookId to pre-load book authors */
-  bookId?: string;
-  /** Pre-loaded book authors for quick chapter assignment */
-  bookAuthors?: BookAuthor[];
-}
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  EmptyState,
+  Input,
+  Label,
+  MetrikResponsiveSheet,
+  MetrikSearchInput,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Spinner,
+  cn,
+  toast,
+} from '@/components/ui/metrik-patterns';
 
 interface Person {
   id: string;
@@ -33,70 +40,132 @@ export interface BookAuthor {
   institution: string | null;
 }
 
-export default function AuthorAssigner({ isOpen, onClose, onSaved, targetType, targetId, bookId, bookAuthors }: Props) {
+export interface AuthorAssignerProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onSaved: () => void;
+  targetType: 'book' | 'chapter';
+  targetId: string;
+  /** When targetType is 'chapter', pass the bookId to pre-load book authors */
+  bookId?: string;
+  /** Pre-loaded book authors for quick chapter assignment */
+  bookAuthors?: BookAuthor[];
+}
+
+const ROLE_OPTIONS = [
+  { value: 'autor', label: 'Autor' },
+  { value: 'compilador', label: 'Compilador' },
+  { value: 'editor', label: 'Editor' },
+  { value: 'par_evaluador', label: 'Par Evaluador' },
+  { value: 'coordinador', label: 'Coordinador' },
+] as const;
+
+interface AuthorAssignerContentProps {
+  targetType: 'book' | 'chapter';
+  targetId: string;
+  bookAuthors?: BookAuthor[];
+  onClose: () => void;
+  onSaved: () => void;
+}
+
+function AuthorAssignerContent({
+  targetType,
+  targetId,
+  bookAuthors,
+  onClose,
+  onSaved,
+}: AuthorAssignerContentProps) {
+  const hasBookAuthors = Boolean(bookAuthors && bookAuthors.length > 0);
+  const [mode, setMode] = useState<'book_authors' | 'search'>(() =>
+    targetType === 'chapter' && hasBookAuthors ? 'book_authors' : 'search',
+  );
   const [search, setSearch] = useState('');
   const [results, setResults] = useState<Person[]>([]);
   const [searching, setSearching] = useState(false);
-  const [role, setRole] = useState('autor');
+  const [role, setRole] = useState<string>('autor');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [mode, setMode] = useState<'book_authors' | 'search'>('book_authors');
 
-  // For chapter: track which book authors are selected
-  const [selectedBookAuthors, setSelectedBookAuthors] = useState<Set<string>>(new Set());
-  const [existingChapterAuthorIds, setExistingChapterAuthorIds] = useState<Set<string>>(new Set());
+  // Chapter mode: multi-select from book authors
+  const [selectedBookAuthors, setSelectedBookAuthors] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [existingChapterAuthorIds, setExistingChapterAuthorIds] = useState<
+    Set<string>
+  >(() => new Set());
 
-  // New person form
+  // New person form state
   const [showNewPerson, setShowNewPerson] = useState(false);
   const [newName, setNewName] = useState('');
   const [newCedula, setNewCedula] = useState('');
   const [newEmail, setNewEmail] = useState('');
-  const [newInstitution, setNewInstitution] = useState('Universidad Simón Bolívar');
+  const [newInstitution, setNewInstitution] = useState(
+    'Universidad Simón Bolívar',
+  );
 
-  // When opening for chapter, load existing chapter authors to disable already-assigned ones
+  // Load existing chapter authors asynchronously (zero sync setState in effect)
   useEffect(() => {
-    if (isOpen && targetType === 'chapter') {
-      setMode('book_authors');
-      loadExistingChapterAuthors();
-    } else {
-      setMode('search');
-    }
-    setSelectedBookAuthors(new Set());
-    setError('');
-  }, [isOpen, targetType, targetId]);
+    if (targetType !== 'chapter') return;
+    let cancelled = false;
+    const timerId = window.setTimeout(() => {
+      async function loadExisting() {
+        const supabase = createClient();
+        const { data } = await supabase
+          .from('chapter_authors')
+          .select('person_id')
+          .eq('chapter_id', targetId);
+        if (cancelled) return;
+        const rows = (data as Array<{ person_id: string }> | null) || [];
+        setExistingChapterAuthorIds(new Set(rows.map((a) => a.person_id)));
+      }
+      void loadExisting();
+    }, 0);
 
-  const loadExistingChapterAuthors = async () => {
-    const supabase = createClient();
-    const { data } = await supabase
-      .from('chapter_authors')
-      .select('person_id')
-      .eq('chapter_id', targetId);
-    setExistingChapterAuthorIds(new Set((data || []).map((a: any) => a.person_id)));
-  };
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timerId);
+    };
+  }, [targetType, targetId]);
 
-  // Search for people (used in both modes)
+  // Debounced people lookup (zero sync setState in effect)
   useEffect(() => {
-    if (mode !== 'search') return;
-    if (search.length >= 2) {
-      const timer = setTimeout(async () => {
+    const trimmed = search.trim();
+    if (mode !== 'search' || showNewPerson || trimmed.length < 2) return;
+
+    let cancelled = false;
+    const timerId = window.setTimeout(() => {
+      async function runLookup() {
         setSearching(true);
         const supabase = createClient();
         const { data } = await supabase
           .from('people')
           .select('id, full_name, cedula, institution, email')
-          .or(`full_name.ilike.%${search}%,cedula.ilike.%${search}%`)
+          .or(`full_name.ilike.%${trimmed}%,cedula.ilike.%${trimmed}%`)
           .limit(10);
-        setResults(data || []);
+        if (cancelled) return;
+        setResults((data as Person[] | null) || []);
         setSearching(false);
-      }, 300);
-      return () => clearTimeout(timer);
-    } else {
+      }
+      void runLookup();
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timerId);
+    };
+  }, [search, mode, showNewPerson]);
+
+  const handleSearchChange = (nextVal: string) => {
+    setSearch(nextVal);
+    if (error) setError('');
+    if (nextVal.trim().length < 2) {
       setResults([]);
+      setSearching(false);
     }
-  }, [search, mode]);
+  };
 
   const toggleBookAuthor = (personId: string) => {
-    setSelectedBookAuthors(prev => {
+    setSelectedBookAuthors((prev) => {
       const next = new Set(prev);
       if (next.has(personId)) next.delete(personId);
       else next.add(personId);
@@ -111,13 +180,17 @@ export default function AuthorAssigner({ isOpen, onClose, onSaved, targetType, t
     const supabase = createClient();
 
     for (const personId of selectedBookAuthors) {
-      const bookAuthor = bookAuthors?.find(a => a.person_id === personId);
+      const bookAuthor = bookAuthors?.find((a) => a.person_id === personId);
       const { error: err } = await supabase.from('chapter_authors').insert({
         chapter_id: targetId,
         person_id: personId,
         role: bookAuthor?.role || role,
       });
-      if (err && !err.message.includes('duplicate') && !err.message.includes('unique')) {
+      if (
+        err &&
+        !err.message.includes('duplicate') &&
+        !err.message.includes('unique')
+      ) {
         setError(err.message);
         setSaving(false);
         return;
@@ -125,13 +198,14 @@ export default function AuthorAssigner({ isOpen, onClose, onSaved, targetType, t
     }
 
     setSaving(false);
-    setSelectedBookAuthors(new Set());
+    toast.success('Autores vinculados al capítulo correctamente.');
     onSaved();
     onClose();
   };
 
   const assignPerson = async (personId: string) => {
-    setSaving(true); setError('');
+    setSaving(true);
+    setError('');
     const supabase = createClient();
     const table = targetType === 'book' ? 'book_authors' : 'chapter_authors';
     const idField = targetType === 'book' ? 'book_id' : 'chapter_id';
@@ -143,130 +217,172 @@ export default function AuthorAssigner({ isOpen, onClose, onSaved, targetType, t
     });
 
     if (err) {
-      if (err.message.includes('duplicate') || err.message.includes('unique')) {
-        setError('Esta persona ya está asignada');
+      if (
+        err.message.includes('duplicate') ||
+        err.message.includes('unique')
+      ) {
+        setError('Esta persona ya se encuentra asignada en este registro.');
       } else {
         setError(err.message);
       }
-      setSaving(false); return;
+      setSaving(false);
+      return;
     }
 
-    // Update author count on book
     if (targetType === 'book') {
-      const { count } = await supabase.from('book_authors').select('id', { count: 'exact', head: true }).eq('book_id', targetId);
-      await supabase.from('books').update({ num_authors: count }).eq('id', targetId);
+      const { count } = await supabase
+        .from('book_authors')
+        .select('id', { count: 'exact', head: true })
+        .eq('book_id', targetId);
+      await supabase
+        .from('books')
+        .update({ num_authors: count })
+        .eq('id', targetId);
     }
 
-    setSaving(false); setSearch(''); setResults([]);
-    onSaved(); onClose();
+    setSaving(false);
+    toast.success(
+      targetType === 'book'
+        ? 'Autor asignado al libro correctamente.'
+        : 'Autor asignado al capítulo correctamente.',
+    );
+    onSaved();
+    onClose();
   };
 
-  const createAndAssign = async () => {
-    if (!newName.trim()) { setError('El nombre es obligatorio'); return; }
-    setSaving(true); setError('');
+  const handleCreateAndAssign = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!newName.trim()) {
+      setError('El nombre completo es obligatorio.');
+      return;
+    }
+
+    setSaving(true);
+    setError('');
     const supabase = createClient();
 
-    // Check if cedula exists
-    if (newCedula) {
-      const { data: existing } = await supabase.from('people').select('id, full_name').eq('cedula', newCedula).maybeSingle();
+    const trimmedCedula = newCedula.trim();
+    if (trimmedCedula) {
+      const { data: existing } = await supabase
+        .from('people')
+        .select('id, full_name')
+        .eq('cedula', trimmedCedula)
+        .maybeSingle();
       if (existing) {
-        setError(`Ya existe "${existing.full_name}" con la cédula ${newCedula}. Búscala en la lista.`);
-        setSaving(false); return;
+        setError(
+          `Ya existe "${existing.full_name}" con la cédula ${trimmedCedula}. Búscala directamente en el directorio.`,
+        );
+        setSaving(false);
+        return;
       }
     }
 
-    const { data: newPerson, error: err } = await supabase.from('people').insert({
-      full_name: newName.trim(),
-      cedula: newCedula || null,
-      email: newEmail || null,
-      institution: newInstitution || null,
-    }).select('id').single();
+    const { data: newPerson, error: err } = await supabase
+      .from('people')
+      .insert({
+        full_name: newName.trim(),
+        cedula: trimmedCedula || null,
+        email: newEmail.trim() || null,
+        institution: newInstitution.trim() || null,
+      })
+      .select('id')
+      .single();
 
-    if (err) { setError(err.message); setSaving(false); return; }
+    if (err) {
+      setError(err.message);
+      setSaving(false);
+      return;
+    }
+
     if (newPerson) {
       await assignPerson(newPerson.id);
     }
-    setShowNewPerson(false);
-    setNewName(''); setNewCedula(''); setNewEmail('');
   };
 
-  const isChapterMode = targetType === 'chapter' && mode === 'book_authors' && bookAuthors && bookAuthors.length > 0;
-  const availableBookAuthors = (bookAuthors || []).filter(a => !existingChapterAuthorIds.has(a.person_id));
+  const isChapterMode =
+    targetType === 'chapter' && mode === 'book_authors' && hasBookAuthors;
+  const availableBookAuthors = (bookAuthors || []).filter(
+    (a) => !existingChapterAuthorIds.has(a.person_id),
+  );
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} 
-      title={targetType === 'chapter' && mode === 'book_authors' ? 'Asignar autores al capítulo' : `Agregar ${role === 'par_evaluador' ? 'Par Evaluador' : 'Autor'}`} 
-      size="md"
-      footer={
-        showNewPerson ? <>
-          <button className="btn btn-secondary" onClick={() => setShowNewPerson(false)}>Volver</button>
-          <button className="btn btn-primary" onClick={createAndAssign} disabled={saving}>
-            {saving ? 'Creando...' : 'Crear y Asignar'}
-          </button>
-        </> : isChapterMode ? <>
-          <button className="btn btn-ghost btn-sm" onClick={() => setMode('search')}>
-            <Search size={14} /> Buscar otra persona
-          </button>
-          <button className="btn btn-primary" onClick={assignSelectedBookAuthors} disabled={saving || selectedBookAuthors.size === 0}>
-            {saving ? 'Asignando...' : `Asignar ${selectedBookAuthors.size > 0 ? `(${selectedBookAuthors.size})` : ''}`}
-          </button>
-        </> : undefined
-      }
-    >
-      {error && <div style={{ background: '#FFEBEE', color: '#C62828', padding: '10px 14px', borderRadius: 'var(--radius-md)', marginBottom: '16px', fontSize: '13px' }}>{error}</div>}
+    <div className="space-y-4 min-w-0">
+      {error ? (
+        <Alert tone="danger">
+          <AlertTitle>Atención en la asignación</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
 
-      {/* ===================== CHAPTER MODE: Show book authors as checkboxes ===================== */}
-      {isChapterMode && !showNewPerson && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <div style={{
-            padding: '10px 14px', borderRadius: '10px',
-            background: '#E3F2FD', border: '1px solid #90CAF920',
-            fontSize: '12px', color: '#1565C0', fontWeight: 500,
-            display: 'flex', alignItems: 'center', gap: '8px',
-          }}>
-            <Users size={14} />
-            Selecciona los autores del libro que participan en este capítulo
-          </div>
+      {/* ─── MODO 1: Selección rápida de autores del libro para el capítulo ─── */}
+      {isChapterMode && !showNewPerson ? (
+        <div className="space-y-4 min-w-0">
+          <Alert tone="info" icon={<Users className="size-4" aria-hidden="true" />}>
+            <AlertTitle>Autores registrados en el libro</AlertTitle>
+            <AlertDescription>
+              Selecciona uno o varios autores de la obra para vincularlos directamente a este capítulo.
+            </AlertDescription>
+          </Alert>
 
           {availableBookAuthors.length === 0 ? (
-            <div style={{ padding: '20px', textAlign: 'center', color: '#888' }}>
-              <p style={{ fontSize: '13px', fontWeight: 600, marginBottom: '8px' }}>Todos los autores del libro ya están asignados</p>
-              <button className="btn btn-ghost btn-sm" onClick={() => setMode('search')}>
-                <Search size={14} /> Buscar otra persona
-              </button>
-            </div>
+            <EmptyState
+              icon={<Users aria-hidden="true" />}
+              title="Todos los autores del libro ya están asignados"
+              description="Puedes buscar en el directorio general o registrar un autor externo adicional."
+              action={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<Search aria-hidden="true" />}
+                  onClick={() => setMode('search')}
+                >
+                  Buscar otra persona
+                </Button>
+              }
+            />
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '320px', overflow: 'auto' }}>
-              {availableBookAuthors.map(author => {
+            <div className="space-y-2 max-h-80 overflow-y-auto pr-1 min-w-0">
+              {availableBookAuthors.map((author) => {
                 const isSelected = selectedBookAuthors.has(author.person_id);
                 return (
                   <button
                     key={author.person_id}
+                    type="button"
+                    aria-pressed={isSelected}
                     onClick={() => toggleBookAuthor(author.person_id)}
-                    style={{
-                      display: 'flex', alignItems: 'center', gap: '12px',
-                      padding: '12px 14px', borderRadius: '10px', textAlign: 'left',
-                      border: isSelected ? '2px solid var(--primary)' : '1px solid var(--gray-200)',
-                      background: isSelected ? '#E8F5E910' : 'white',
-                      cursor: 'pointer', transition: 'all 0.15s',
-                    }}
+                    className={cn(
+                      'w-full flex items-center gap-3 rounded-xl border p-3 text-left transition-colors duration-fast min-w-0',
+                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      isSelected
+                        ? 'border-primary bg-primary-soft/35'
+                        : 'border-border bg-surface hover:bg-surface-muted/60',
+                    )}
                   >
-                    <div style={{
-                      width: '28px', height: '28px', borderRadius: '8px', flexShrink: 0,
-                      background: isSelected ? 'var(--primary)' : 'var(--gray-100)',
-                      display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      transition: 'all 0.15s',
-                    }}>
-                      {isSelected && <Check size={14} color="white" />}
-                    </div>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ fontWeight: 600, fontSize: '14px', color: '#333' }}>
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        'inline-flex size-6 shrink-0 items-center justify-center rounded-md border transition-colors duration-fast',
+                        isSelected
+                          ? 'border-primary bg-primary text-white'
+                          : 'border-border-strong bg-surface-muted text-transparent',
+                      )}
+                    >
+                      <Check className="size-3.5" aria-hidden="true" />
+                    </span>
+
+                    <div className="flex-1 min-w-0">
+                      <div className="font-sans text-sm font-semibold text-fg truncate">
                         {author.full_name}
                       </div>
-                      <div style={{ fontSize: '12px', color: 'var(--gray-500)', marginTop: '2px' }}>
-                        {author.cedula ? `CC: ${author.cedula}` : ''}
-                        {author.role ? ` · ${author.role}` : ''}
-                        {author.institution ? ` · ${author.institution}` : ''}
+                      <div className="text-xs text-fg-muted mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
+                        {author.cedula ? (
+                          <span className="font-mono">CC: {author.cedula}</span>
+                        ) : null}
+                        {author.role ? <span>{author.role}</span> : null}
+                        {author.institution ? (
+                          <span className="truncate">{author.institution}</span>
+                        ) : null}
                       </div>
                     </div>
                   </button>
@@ -275,115 +391,351 @@ export default function AuthorAssigner({ isOpen, onClose, onSaved, targetType, t
             </div>
           )}
 
-          {/* Show already assigned */}
-          {existingChapterAuthorIds.size > 0 && (
-            <div style={{ fontSize: '11px', color: '#888', padding: '4px 0' }}>
-              ✓ {existingChapterAuthorIds.size} autor(es) ya asignados a este capítulo
+          {existingChapterAuthorIds.size > 0 ? (
+            <div className="text-xs text-fg-muted tabular-nums">
+              {existingChapterAuthorIds.size} autor(es) del libro ya figuran asignados en este capítulo.
             </div>
-          )}
-        </div>
-      )}
+          ) : null}
 
-      {/* ===================== SEARCH MODE (original behavior) ===================== */}
-      {(mode === 'search' || targetType === 'book') && !showNewPerson && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          {targetType === 'chapter' && (
-            <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setMode('book_authors')}>
-              ← Volver a autores del libro
-            </button>
-          )}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-border">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              leftIcon={<Search aria-hidden="true" />}
+              onClick={() => setMode('search')}
+              disabled={saving}
+            >
+              Buscar otra persona
+            </Button>
 
-          <div className="form-group">
-            <label className="form-label">Rol</label>
-            <select className="form-select" value={role} onChange={e => setRole(e.target.value)}>
-              <option value="autor">Autor</option>
-              <option value="compilador">Compilador</option>
-              <option value="editor">Editor</option>
-              <option value="par_evaluador">Par Evaluador</option>
-              <option value="coordinador">Coordinador</option>
-            </select>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onClose}
+                disabled={saving}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                loading={saving}
+                disabled={selectedBookAuthors.size === 0}
+                onClick={() => {
+                  void assignSelectedBookAuthors();
+                }}
+              >
+                {selectedBookAuthors.size > 0
+                  ? `Asignar (${selectedBookAuthors.size})`
+                  : 'Asignar seleccionados'}
+              </Button>
+            </div>
           </div>
+        </div>
+      ) : null}
 
-          <div className="form-group">
-            <label className="form-label">Buscar persona por nombre o cédula</label>
-            <div className="search-bar" style={{ maxWidth: '100%' }}>
-              <Search size={18} className="search-icon" />
-              <input
-                type="text"
-                placeholder="Escribe nombre o cédula..."
+      {/* ─── MODO 2: Búsqueda en directorio de investigadores ─── */}
+      {!isChapterMode && !showNewPerson ? (
+        <div className="space-y-4 min-w-0">
+          {targetType === 'chapter' && hasBookAuthors ? (
+            <div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                leftIcon={<ArrowLeft aria-hidden="true" />}
+                onClick={() => setMode('book_authors')}
+              >
+                Volver a autores del libro
+              </Button>
+            </div>
+          ) : null}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+            <div className="sm:col-span-2 space-y-1.5 min-w-0">
+              <Label htmlFor="author-role-select">Rol editorial</Label>
+              <Select value={role} onValueChange={setRole} disabled={saving}>
+                <SelectTrigger id="author-role-select">
+                  <SelectValue placeholder="Selecciona rol" />
+                </SelectTrigger>
+                <SelectContent>
+                  {ROLE_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="sm:col-span-2 space-y-1.5 min-w-0">
+              <Label htmlFor="author-person-search">
+                Buscar persona por nombre o cédula
+              </Label>
+              <MetrikSearchInput
                 value={search}
-                onChange={e => setSearch(e.target.value)}
+                onChange={handleSearchChange}
+                placeholder="Escribe al menos 2 caracteres (nombre o documento)..."
+                ariaLabel="Buscar persona por nombre o cédula"
               />
             </div>
           </div>
 
-          {searching && <p style={{ fontSize: '13px', color: 'var(--gray-400)' }}>Buscando...</p>}
+          {searching ? (
+            <div className="flex items-center gap-2 text-xs text-fg-muted py-2">
+              <Spinner size="sm" />
+              <span>Consultando directorio de personas...</span>
+            </div>
+          ) : null}
 
-          {results.length > 0 && (
-            <div style={{ maxHeight: '200px', overflowY: 'auto' }}>
-              {results.map(p => (
-                <div key={p.id} style={{
-                  display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                  padding: '10px 14px', borderRadius: 'var(--radius-md)',
-                  border: '1px solid var(--gray-200)', marginBottom: '6px',
-                  cursor: 'pointer', transition: 'all 0.15s',
-                }}
-                  onClick={() => assignPerson(p.id)}
-                  onMouseEnter={e => (e.currentTarget.style.background = 'var(--gray-50)')}
-                  onMouseLeave={e => (e.currentTarget.style.background = '')}
+          {results.length > 0 ? (
+            <div className="space-y-2 max-h-64 overflow-y-auto pr-1 min-w-0">
+              {results.map((p) => (
+                <div
+                  key={p.id}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface px-3.5 py-2.5 hover:bg-surface-muted/60 transition-colors duration-fast min-w-0"
                 >
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: '14px' }}>{p.full_name}</div>
-                    <div style={{ fontSize: '12px', color: 'var(--gray-500)' }}>
-                      {p.cedula ? `CC: ${p.cedula}` : ''} {p.institution ? `· ${p.institution}` : ''}
+                  <div className="min-w-0">
+                    <div className="font-sans text-sm font-semibold text-fg truncate">
+                      {p.full_name}
+                    </div>
+                    <div className="text-xs text-fg-muted flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
+                      {p.cedula ? (
+                        <span className="font-mono">CC: {p.cedula}</span>
+                      ) : null}
+                      {p.institution ? (
+                        <span className="truncate">{p.institution}</span>
+                      ) : null}
                     </div>
                   </div>
-                  <span className="badge badge-success">Asignar</span>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    loading={saving}
+                    onClick={() => {
+                      void assignPerson(p.id);
+                    }}
+                    className="shrink-0"
+                  >
+                    Asignar
+                  </Button>
                 </div>
               ))}
             </div>
-          )}
+          ) : null}
 
-          {search.length >= 2 && results.length === 0 && !searching && (
-            <div style={{ textAlign: 'center', padding: '16px', background: 'var(--gray-50)', borderRadius: 'var(--radius-md)' }}>
-              <p style={{ fontSize: '13px', color: 'var(--gray-500)', marginBottom: '12px' }}>
-                No se encontraron resultados para &quot;{search}&quot;
+          {search.trim().length >= 2 && results.length === 0 && !searching ? (
+            <div className="rounded-xl border border-border bg-surface-muted/50 p-4 text-center space-y-2.5">
+              <p className="text-xs sm:text-sm text-fg-muted">
+                No se encontraron personas registradas para{' '}
+                <strong className="font-semibold text-fg">
+                  &ldquo;{search.trim()}&rdquo;
+                </strong>
+                .
               </p>
-              <button className="btn btn-primary btn-sm" onClick={() => { setShowNewPerson(true); setNewName(search); }}>
-                <UserPlus size={14} /> Crear nueva persona
-              </button>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                leftIcon={<UserPlus aria-hidden="true" />}
+                onClick={() => {
+                  setNewName(search.trim());
+                  setShowNewPerson(true);
+                }}
+              >
+                Crear nueva persona
+              </Button>
             </div>
-          )}
+          ) : null}
 
-          <div style={{ textAlign: 'center' }}>
-            <button className="btn btn-ghost btn-sm" onClick={() => setShowNewPerson(true)}>
-              <UserPlus size={14} /> Registrar persona nueva
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-border">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              leftIcon={<UserPlus aria-hidden="true" />}
+              onClick={() => setShowNewPerson(true)}
+              disabled={saving}
+            >
+              Registrar persona nueva
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onClose}
+              disabled={saving}
+            >
+              Cerrar
+            </Button>
           </div>
         </div>
-      )}
+      ) : null}
 
-      {/* ===================== NEW PERSON FORM ===================== */}
-      {showNewPerson && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-          <div className="form-group" style={{ gridColumn: '1 / -1' }}>
-            <label className="form-label">Nombre completo *</label>
-            <input className="form-input" value={newName} onChange={e => setNewName(e.target.value)} />
+      {/* ─── MODO 3: Formulario de alta rápida de persona nueva ─── */}
+      {showNewPerson ? (
+        <form
+          onSubmit={handleCreateAndAssign}
+          className="space-y-4 min-w-0"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <Badge tone="info" size="sm">
+              Nuevo registro en directorio
+            </Badge>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              leftIcon={<ArrowLeft aria-hidden="true" />}
+              onClick={() => {
+                setShowNewPerson(false);
+                setError('');
+              }}
+              disabled={saving}
+            >
+              Volver a búsqueda
+            </Button>
           </div>
-          <div className="form-group">
-            <label className="form-label">Cédula</label>
-            <input className="form-input" value={newCedula} onChange={e => setNewCedula(e.target.value)} placeholder="1234567890" />
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+            <div className="sm:col-span-2 space-y-1.5 min-w-0">
+              <Label htmlFor="new-person-name" required>
+                Nombre completo
+              </Label>
+              <Input
+                id="new-person-name"
+                value={newName}
+                onChange={(e) => {
+                  if (error) setError('');
+                  setNewName(e.target.value);
+                }}
+                placeholder="Nombres y apellidos completos"
+                disabled={saving}
+              />
+            </div>
+
+            <div className="space-y-1.5 min-w-0">
+              <Label htmlFor="new-person-cedula">Cédula / Documento</Label>
+              <Input
+                id="new-person-cedula"
+                value={newCedula}
+                onChange={(e) => setNewCedula(e.target.value)}
+                placeholder="Ej. 1140812345"
+                className="font-mono tabular-nums"
+                disabled={saving}
+              />
+            </div>
+
+            <div className="space-y-1.5 min-w-0">
+              <Label htmlFor="new-person-email">Correo institucional</Label>
+              <Input
+                id="new-person-email"
+                type="email"
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                placeholder="investigador@unisimon.edu.co"
+                disabled={saving}
+              />
+            </div>
+
+            <div className="space-y-1.5 min-w-0">
+              <Label htmlFor="new-person-institution">Institución</Label>
+              <Input
+                id="new-person-institution"
+                value={newInstitution}
+                onChange={(e) => setNewInstitution(e.target.value)}
+                placeholder="Universidad Simón Bolívar"
+                disabled={saving}
+              />
+            </div>
+
+            <div className="space-y-1.5 min-w-0">
+              <Label htmlFor="new-person-role">Rol editorial</Label>
+              <Select value={role} onValueChange={setRole} disabled={saving}>
+                <SelectTrigger id="new-person-role">
+                  <SelectValue placeholder="Selecciona rol" />
+                </SelectTrigger>
+                <SelectContent>
+                  {ROLE_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
-          <div className="form-group">
-            <label className="form-label">Email</label>
-            <input className="form-input" type="email" value={newEmail} onChange={e => setNewEmail(e.target.value)} />
+
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-border">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setShowNewPerson(false)}
+              disabled={saving}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              loading={saving}
+            >
+              Crear y asignar
+            </Button>
           </div>
-          <div className="form-group" style={{ gridColumn: '1 / -1' }}>
-            <label className="form-label">Institución</label>
-            <input className="form-input" value={newInstitution} onChange={e => setNewInstitution(e.target.value)} />
-          </div>
-        </div>
-      )}
-    </Modal>
+        </form>
+      ) : null}
+    </div>
+  );
+}
+
+export default function AuthorAssigner({
+  isOpen,
+  onClose,
+  onSaved,
+  targetType,
+  targetId,
+  bookAuthors,
+}: AuthorAssignerProps) {
+  const sheetTitle =
+    targetType === 'chapter'
+      ? 'Asignar autores al capítulo'
+      : 'Agregar autor o colaborador';
+
+  const sheetDescription =
+    targetType === 'chapter'
+      ? 'Vincula investigadores de la obra o del directorio institucional al capítulo seleccionado.'
+      : 'Busca por nombre o documento en el directorio institucional, o crea un nuevo registro.';
+
+  return (
+    <MetrikResponsiveSheet
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      eyebrow="Autoría y Créditos · Ediciones Unisimón"
+      title={sheetTitle}
+      description={sheetDescription}
+      desktopClassName="sm:max-w-xl metrik-scope"
+    >
+      {isOpen ? (
+        <AuthorAssignerContent
+          key={`${targetType}-${targetId}`}
+          targetType={targetType}
+          targetId={targetId}
+          bookAuthors={bookAuthors}
+          onClose={onClose}
+          onSaved={onSaved}
+        />
+      ) : null}
+    </MetrikResponsiveSheet>
   );
 }

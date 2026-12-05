@@ -1,17 +1,20 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
-  ShieldCheck,
-  ShieldAlert,
   AlertTriangle,
-  ExternalLink,
-  CheckCircle2,
-  XCircle,
   BookOpen,
+  CheckCircle2,
+  Compass,
+  ExternalLink,
+  FileCheck2,
   Printer,
   RotateCcw,
   Save,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  XCircle,
 } from 'lucide-react';
 import {
   PREDATORY_QUESTIONS,
@@ -21,8 +24,68 @@ import {
   evaluateJournalSuitability,
   type QuartileType,
 } from '@/lib/articlesTypesAndConstants';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  Checkbox,
+  Input,
+  Label,
+  MetrikKpiStrip,
+  MetrikNativeShareButton,
+  MetrikSectionCard,
+  Progress,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Separator,
+  cn,
+  type MetrikBadgeTone,
+  type MetrikKpiItem,
+} from '@/components/ui/metrik-patterns';
 
-interface Props {
+interface ScimagoCategoryItem {
+  name: string;
+  quartile: string;
+}
+
+interface LiveJournalLookupResult {
+  found?: boolean;
+  title?: string;
+  publisher?: string;
+  issnOnline?: string;
+  issnPrint?: string;
+  quartile?: string;
+  inScopus?: boolean;
+  scopusActive?: boolean;
+  inDoaj?: boolean;
+  openAccessDiamond?: boolean;
+  scopusDiscontinuedWarning?: string | null;
+  scimagoQuartile?: string | null;
+  scimagoYear?: number | string | null;
+  scimagoUrl?: string | null;
+  scopusUrl?: string | null;
+  coverageYears?: string | null;
+  citeScoreCurrent?: number | string | null;
+  citeScoreCurrentYear?: number | string | null;
+  citeScoreTracker?: number | string | null;
+  citeScoreTrackerYear?: number | string | null;
+  sjr?: number | string | null;
+  snip?: number | string | null;
+  totalDocsYear?: number | null;
+  totalDocs3Years?: number | null;
+  volumeInflationAlert?: boolean;
+  hIndex?: number | null;
+  scimagoCategories?: ScimagoCategoryItem[];
+}
+
+export interface Props {
   initialJournalName?: string;
   initialPublisher?: string;
   initialIssn?: string;
@@ -40,6 +103,14 @@ interface Props {
   compact?: boolean;
 }
 
+function resolveTagTone(tag: string): MetrikBadgeTone {
+  const lower = tag.toLowerCase();
+  if (lower.includes('lista blanca')) return 'success';
+  if (lower.includes('lista negra') || lower.includes('clonación')) return 'danger';
+  if (lower.includes('acceso abierto') || lower.includes('vía verde')) return 'primary';
+  return 'info';
+}
+
 export default function JournalPredatoryChecker({
   initialJournalName = '',
   initialPublisher = '',
@@ -55,13 +126,24 @@ export default function JournalPredatoryChecker({
   const [issn, setIssn] = useState(initialIssn);
   const [quartile, setQuartile] = useState<QuartileType>(initialQuartile);
   const [answers, setAnswers] = useState<Record<string, 'SI' | 'NO'>>(initialAnswers);
-  const [responsibilityAccepted, setResponsibilityAccepted] = useState(initialResponsibilityAccepted);
+  const [responsibilityAccepted, setResponsibilityAccepted] = useState(
+    initialResponsibilityAccepted,
+  );
   const [showProtocolGuide, setShowProtocolGuide] = useState(!compact);
   const [saving, setSaving] = useState(false);
-  const [liveLookupQuery, setLiveLookupQuery] = useState(initialIssn || initialJournalName || '');
+
+  const [liveLookupQuery, setLiveLookupQuery] = useState(
+    initialIssn || initialJournalName || '',
+  );
   const [liveLookupBusy, setLiveLookupBusy] = useState(false);
-  const [liveJournalInfo, setLiveJournalInfo] = useState<any | null>(null);
+  const [liveJournalInfo, setLiveJournalInfo] =
+    useState<LiveJournalLookupResult | null>(null);
   const [liveLookupError, setLiveLookupError] = useState<string | null>(null);
+
+  const totalQuestions = PREDATORY_QUESTIONS.length;
+  const answeredCount = Object.keys(answers).length;
+  const completionPct =
+    totalQuestions > 0 ? Math.round((answeredCount / totalQuestions) * 100) : 0;
 
   const handleLiveScopusCheck = async () => {
     const q = (liveLookupQuery || issn || journalName).trim();
@@ -69,24 +151,37 @@ export default function JournalPredatoryChecker({
     setLiveLookupBusy(true);
     setLiveLookupError(null);
     try {
-      const res = await fetch(`/api/live-sync?action=lookup-journal&query=${encodeURIComponent(q)}`);
-      const data = await res.json();
+      const res = await fetch(
+        `/api/live-sync?action=lookup-journal&query=${encodeURIComponent(q)}`,
+      );
+      const data = (await res.json()) as LiveJournalLookupResult;
       if (!res.ok || !data.found) {
         setLiveJournalInfo(null);
-        setLiveLookupError('No se encontraron registros en Scopus, DOAJ ni OpenAlex para ese ISSN o título. Revise ortografía o verifique posible revista no indexada.');
+        setLiveLookupError(
+          'No se encontraron registros en Scopus, DOAJ ni OpenAlex para ese ISSN o título. Revise la ortografía o verifique posible revista no indexada.',
+        );
         return;
       }
       setLiveJournalInfo(data);
       if (data.title) setJournalName(data.title);
       if (data.publisher) setPublisher(data.publisher);
-      if (data.issnOnline || data.issnPrint) setIssn(data.issnOnline || data.issnPrint);
+      if (data.issnOnline || data.issnPrint) {
+        setIssn(data.issnOnline || data.issnPrint || '');
+      }
       if (data.quartile) setQuartile(data.quartile as QuartileType);
 
-      // Auto-populate Q6 (Active in Whitelists: Scopus / DOAJ) & Q11 (Volume Inflation in SCImago)
+      // Autocompletar Q6 (Activa en Listas Blancas: Scopus / DOAJ) y Q11 (Inflación de Volumen SCImago)
       setAnswers((prev) => ({
         ...prev,
-        Q6: data.scopusActive || data.inDoaj ? 'SI' : data.inScopus && !data.scopusActive ? 'NO' : prev.Q6,
-        ...(data.totalDocsYear != null ? { Q11: data.volumeInflationAlert ? 'SI' : 'NO' } : {}),
+        Q6:
+          data.scopusActive || data.inDoaj
+            ? 'SI'
+            : data.inScopus && !data.scopusActive
+              ? 'NO'
+              : prev.Q6,
+        ...(data.totalDocsYear != null
+          ? { Q11: data.volumeInflationAlert ? 'SI' : 'NO' }
+          : {}),
       }));
     } catch {
       setLiveLookupError('Error de conexión al consultar Elsevier Scopus / DOAJ.');
@@ -95,10 +190,9 @@ export default function JournalPredatoryChecker({
     }
   };
 
-  const answeredCount = Object.keys(answers).length;
   const evaluation = useMemo(
     () => evaluateJournalSuitability(answers, publisher, quartile),
-    [answers, publisher, quartile]
+    [answers, publisher, quartile],
   );
 
   const groupedQuestions = useMemo(() => {
@@ -111,46 +205,133 @@ export default function JournalPredatoryChecker({
     return Array.from(map.entries());
   }, []);
 
-  const verdictStyle = useMemo(() => {
-    if (answeredCount < 15) {
+  const verdictMeta = useMemo(() => {
+    if (answeredCount < totalQuestions) {
       return {
-        bg: '#F8FAFC',
-        border: '#CBD5E1',
-        color: '#334155',
-        title: `En diligenciamiento (${answeredCount}/15 preguntas respondidas)`,
-        desc: 'Responda las 15 preguntas dicotómicas del protocolo institucional para obtener el dictamen definitivo de idoneidad editorial.',
-        icon: <BookOpen size={26} color="#475569" />,
+        tone: 'info' as const,
+        shortLabel: 'En diligenciamiento',
+        badgeTone: 'info' as MetrikBadgeTone,
+        title: `En diligenciamiento (${answeredCount}/${totalQuestions} criterios respondidos)`,
+        desc: `Responda las ${totalQuestions} preguntas dicotómicas del protocolo institucional para emitir el dictamen definitivo de idoneidad editorial.`,
+        icon: <BookOpen className="size-5 text-info" aria-hidden="true" />,
       };
     }
     if (evaluation.verdict === 'IDONEA') {
       return {
-        bg: '#ECFDF5',
-        border: '#10B981',
-        color: '#065F46',
-        title: '🟢 REVISTA IDÓNEA — Apta para Postulación',
-        desc: 'La revista supera los filtros críticos de autenticidad web, indexación activa, transparencia editorial y Ciencia Abierta.',
-        icon: <ShieldCheck size={28} color="#059669" />,
+        tone: 'success' as const,
+        shortLabel: 'Revista Idónea',
+        badgeTone: 'success' as MetrikBadgeTone,
+        title: 'REVISTA IDÓNEA — Apta para Postulación Científica',
+        desc: 'La revista supera los filtros críticos de autenticidad web, cobertura activa en listas blancas, transparencia editorial y Ciencia Abierta.',
+        icon: <ShieldCheck className="size-5 text-success" aria-hidden="true" />,
       };
     }
     if (evaluation.verdict === 'SEGUNDA_VERIFICACION') {
       return {
-        bg: '#FFFBEB',
-        border: '#F59E0B',
-        color: '#92400E',
-        title: '🟡 REQUIERE SEGUNDA VERIFICACIÓN — Consultar con Publicaciones',
-        desc: 'No presenta banderas rojas críticas de clonación o listas negras, pero registra alertas preventivas que deben ser validadas con el Profesional de Publicaciones asignado a su Facultad.',
-        icon: <AlertTriangle size={28} color="#D97706" />,
+        tone: 'warning' as const,
+        shortLabel: '2ª Verificación',
+        badgeTone: 'warning' as MetrikBadgeTone,
+        title: 'REQUIERE SEGUNDA VERIFICACIÓN — Consultar con Publicaciones',
+        desc: 'No presenta banderas rojas críticas de clonación o listas negras, pero registra alertas preventivas que deben validarse con el Profesional de Publicaciones asignado a su Facultad.',
+        icon: <AlertTriangle className="size-5 text-warning" aria-hidden="true" />,
       };
     }
     return {
-      bg: '#FEF2F2',
-      border: '#EF4444',
-      color: '#991B1B',
-      title: '🔴 REVISTA NO IDÓNEA — Alto Riesgo Depredador o Clonación',
-      desc: 'Presenta fallos críticos de indexación, listas negras, métricas falsas o múltiples banderas rojas editoriales. Se recomienda NO postular ni comprometer recursos institucionales.',
-      icon: <ShieldAlert size={28} color="#DC2626" />,
+      tone: 'danger' as const,
+      shortLabel: 'No Idónea',
+      badgeTone: 'danger' as MetrikBadgeTone,
+      title: 'REVISTA NO IDÓNEA — Alto Riesgo Depredador o Clonación',
+      desc: 'Presenta fallos críticos de indexación, listas negras, métricas apócrifas o múltiples alertas editoriales. Se recomienda NO postular ni comprometer recursos institucionales.',
+      icon: <ShieldAlert className="size-5 text-danger" aria-hidden="true" />,
     };
-  }, [answeredCount, evaluation]);
+  }, [answeredCount, evaluation.verdict, totalQuestions]);
+
+  const kpiItems = useMemo<MetrikKpiItem[]>(
+    () => [
+      {
+        id: 'progress',
+        label: 'Criterios Evaluados',
+        value: `${answeredCount} / ${totalQuestions}`,
+        hint: `${completionPct}% del protocolo completado`,
+        icon: <FileCheck2 aria-hidden="true" />,
+      },
+      {
+        id: 'favorable',
+        label: 'Respuestas Favorables',
+        value: `${evaluation.favorableCount} / ${totalQuestions}`,
+        hint: 'Alineadas al estándar institucional',
+        icon: <CheckCircle2 aria-hidden="true" />,
+      },
+      {
+        id: 'warnings',
+        label: 'Alertas Preventivas',
+        value: evaluation.warnings.length.toLocaleString('es-CO'),
+        hint:
+          evaluation.criticalFailures.length > 0
+            ? `${evaluation.criticalFailures.length} fallo(s) crítico(s) detectado(s)`
+            : 'Sin fallos críticos registrados',
+        icon: <AlertTriangle aria-hidden="true" />,
+      },
+      {
+        id: 'verdict',
+        label: 'Dictamen Editorial',
+        value: verdictMeta.shortLabel,
+        hint: journalName ? `${journalName} (${quartile})` : `Cuartil objetivo ${quartile}`,
+        badge: {
+          text: quartile,
+          tone:
+            quartile === 'Q1'
+              ? 'success'
+              : quartile === 'Q2'
+                ? 'info'
+                : 'neutral',
+        },
+      },
+    ],
+    [
+      answeredCount,
+      completionPct,
+      evaluation.criticalFailures.length,
+      evaluation.favorableCount,
+      evaluation.warnings.length,
+      journalName,
+      quartile,
+      totalQuestions,
+      verdictMeta.shortLabel,
+    ],
+  );
+
+  const shareVerdictText = useMemo(() => {
+    const statusLine =
+      answeredCount < totalQuestions
+        ? `En diligenciamiento (${answeredCount}/${totalQuestions})`
+        : verdictMeta.title;
+    const alertsSummary = [
+      ...evaluation.criticalFailures.map((f) => `- [CRÍTICO] ${f}`),
+      ...evaluation.warnings.map((w) => `- [ALERTA] ${w}`),
+    ];
+    return [
+      'Dictamen Institucional de Idoneidad de Revista — Unisimón',
+      `Revista: ${journalName || 'Por especificar'}${issn ? ` (ISSN ${issn})` : ''}`,
+      `Editorial: ${publisher || 'Por especificar'} · Cuartil: ${quartile}`,
+      `Resultado: ${statusLine}`,
+      `Criterios favorables: ${evaluation.favorableCount}/${totalQuestions} · Cláusula aceptada: ${responsibilityAccepted ? 'Sí' : 'Pendiente'}`,
+      ...(alertsSummary.length > 0 ? ['Observaciones:', ...alertsSummary] : []),
+      'Generado desde PubManager — Universidad Simón Bolívar',
+    ].join('\n');
+  }, [
+    answeredCount,
+    evaluation.criticalFailures,
+    evaluation.favorableCount,
+    evaluation.warnings,
+    issn,
+    journalName,
+    publisher,
+    quartile,
+    responsibilityAccepted,
+    totalQuestions,
+    verdictMeta.title,
+  ]);
 
   const handleSave = async () => {
     if (!onSaveResult) return;
@@ -170,392 +351,467 @@ export default function JournalPredatoryChecker({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      {/* Enlaces rápidos de Triangulación Oficial */}
-      <div
-        style={{
-          background: 'white',
-          borderRadius: '16px',
-          border: '1px solid #E2E8F0',
-          padding: '18px 20px',
-          boxShadow: '0 2px 8px rgba(15, 23, 42, 0.04)',
-        }}
+    <div className="metrik-scope w-full max-w-full min-w-0 space-y-4 sm:space-y-5">
+      {/* 1. Buscador Automático SCImago / DOAJ / Scopus + Datos de la Revista */}
+      <MetrikSectionCard
+        eyebrow="CONSULTA AUTOMÁTICA EN TIEMPO REAL"
+        title="Autoverificación en Elsevier Scopus, SCImago y DOAJ"
+        description="Ingrese el ISSN (ej. 0959-6526) o el nombre exacto de la revista para verificar cobertura activa, CiteScore, SJR, cuartil oficial y registro DOAJ."
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
-          <div>
-            <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
-              🔍 Fuentes Oficiales para Triangulación de Reputación Editorial
-            </h3>
-            <p style={{ margin: '2px 0 0', fontSize: '12.5px', color: '#64748B' }}>
-              Abra la fuente primaria antes de marcar las respuestas (nunca valide una revista únicamente por su propio sitio web).
-            </p>
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 min-w-0">
+          <div className="flex-1 min-w-0">
+            <Label htmlFor="predatory-live-lookup" className="sr-only">
+              ISSN o título exacto de la revista
+            </Label>
+            <Input
+              id="predatory-live-lookup"
+              value={liveLookupQuery}
+              onChange={(e) => setLiveLookupQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleLiveScopusCheck();
+                }
+              }}
+              placeholder="ISSN (ej. 2045-2322) o título exacto de la revista..."
+            />
           </div>
-          <button
+          <Button
             type="button"
-            onClick={() => setShowProtocolGuide((v) => !v)}
-            style={{
-              padding: '6px 12px',
-              borderRadius: '8px',
-              border: '1px solid #CBD5E1',
-              background: '#F8FAFC',
-              fontSize: '12px',
-              fontWeight: 700,
-              color: '#334155',
-              cursor: 'pointer',
-            }}
+            variant="primary"
+            size="sm"
+            loading={liveLookupBusy}
+            leftIcon={<Search aria-hidden="true" />}
+            onClick={handleLiveScopusCheck}
+            className="shrink-0 min-h-9"
           >
-            {showProtocolGuide ? 'Ocultar Ruta de 6 Pasos' : 'Ver Ruta Oficial de 6 Pasos'}
-          </button>
+            Autoverificar ISSN / Revista
+          </Button>
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+        {liveLookupError ? (
+          <Alert tone="danger" className="mt-3">
+            <AlertTitle>Revista no localizada en bases primarias</AlertTitle>
+            <AlertDescription>{liveLookupError}</AlertDescription>
+          </Alert>
+        ) : null}
+
+        {liveJournalInfo ? (
+          <Alert
+            tone={
+              liveJournalInfo.scopusDiscontinuedWarning
+                ? 'danger'
+                : liveJournalInfo.scopusActive
+                  ? 'success'
+                  : 'warning'
+            }
+            className="mt-3"
+          >
+            <div className="space-y-2.5 min-w-0">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                  <AlertTitle className="font-display text-sm sm:text-base font-semibold text-fg mb-0">
+                    {liveJournalInfo.title}
+                  </AlertTitle>
+                  <Badge
+                    tone={
+                      liveJournalInfo.scopusActive
+                        ? 'success'
+                        : liveJournalInfo.inScopus
+                          ? 'danger'
+                          : 'neutral'
+                    }
+                    size="sm"
+                  >
+                    {liveJournalInfo.scopusActive
+                      ? `SCOPUS ACTIVA · ${
+                          liveJournalInfo.scimagoQuartile
+                            ? `SCImago ${liveJournalInfo.scimagoQuartile}`
+                            : `CiteScore ${liveJournalInfo.quartile || 'S/C'}`
+                        }`
+                      : liveJournalInfo.inScopus
+                        ? 'DESCONTINUADA EN SCOPUS'
+                        : 'NO INDEXADA EN SCOPUS'}
+                  </Badge>
+                  {liveJournalInfo.openAccessDiamond ? (
+                    <Badge tone="primary" size="sm">
+                      Diamante ($0 APC)
+                    </Badge>
+                  ) : null}
+                  {liveJournalInfo.inDoaj ? (
+                    <Badge tone="info" size="sm">
+                      DOAJ Activa
+                    </Badge>
+                  ) : null}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {liveJournalInfo.scimagoUrl ? (
+                    <Button
+                      asChild
+                      variant="outline"
+                      size="sm"
+                      rightIcon={<ExternalLink aria-hidden="true" />}
+                      className="bg-surface"
+                    >
+                      <a
+                        href={liveJournalInfo.scimagoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Ficha SCImago
+                      </a>
+                    </Button>
+                  ) : null}
+                  {liveJournalInfo.scopusUrl ? (
+                    <Button
+                      asChild
+                      variant="outline"
+                      size="sm"
+                      rightIcon={<ExternalLink aria-hidden="true" />}
+                      className="bg-surface"
+                    >
+                      <a
+                        href={liveJournalInfo.scopusUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Ficha Scopus
+                      </a>
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+
+              {liveJournalInfo.scopusDiscontinuedWarning ? (
+                <div className="text-xs font-semibold text-danger">
+                  {liveJournalInfo.scopusDiscontinuedWarning}
+                </div>
+              ) : null}
+
+              <AlertDescription>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg tabular-nums">
+                  {liveJournalInfo.publisher ? (
+                    <span>
+                      <strong>Editorial:</strong> {liveJournalInfo.publisher}
+                    </span>
+                  ) : null}
+                  {liveJournalInfo.scimagoQuartile ? (
+                    <span>
+                      <strong>Cuartil SCImago ({liveJournalInfo.scimagoYear}):</strong>{' '}
+                      {liveJournalInfo.scimagoQuartile}
+                    </span>
+                  ) : null}
+                  {liveJournalInfo.coverageYears ? (
+                    <span>
+                      <strong>Cobertura Scopus:</strong> {liveJournalInfo.coverageYears}
+                    </span>
+                  ) : null}
+                  {liveJournalInfo.citeScoreCurrent != null ? (
+                    <span>
+                      <strong>CiteScore ({liveJournalInfo.citeScoreCurrentYear}):</strong>{' '}
+                      {liveJournalInfo.citeScoreCurrent}
+                    </span>
+                  ) : null}
+                  {liveJournalInfo.citeScoreTracker != null ? (
+                    <span>
+                      <strong>Tracker ({liveJournalInfo.citeScoreTrackerYear}):</strong>{' '}
+                      {liveJournalInfo.citeScoreTracker}
+                    </span>
+                  ) : null}
+                  {liveJournalInfo.sjr != null ? (
+                    <span>
+                      <strong>SJR:</strong> {liveJournalInfo.sjr}
+                    </span>
+                  ) : null}
+                  {liveJournalInfo.snip != null ? (
+                    <span>
+                      <strong>SNIP:</strong> {liveJournalInfo.snip}
+                    </span>
+                  ) : null}
+                  {liveJournalInfo.totalDocsYear != null ? (
+                    <span>
+                      <strong>Docs SCImago ({liveJournalInfo.scimagoYear} / 3 años):</strong>{' '}
+                      {liveJournalInfo.totalDocsYear} / {liveJournalInfo.totalDocs3Years}
+                    </span>
+                  ) : null}
+                  {liveJournalInfo.hIndex != null ? (
+                    <span>
+                      <strong>H-Index:</strong> {liveJournalInfo.hIndex}
+                    </span>
+                  ) : null}
+                </div>
+              </AlertDescription>
+
+              {Array.isArray(liveJournalInfo.scimagoCategories) &&
+              liveJournalInfo.scimagoCategories.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {liveJournalInfo.scimagoCategories.map((c) => (
+                    <Badge
+                      key={`${c.name}-${c.quartile}`}
+                      tone="neutral"
+                      size="sm"
+                      className="bg-surface"
+                    >
+                      {c.name}: <strong className="ml-1 font-mono">{c.quartile}</strong>
+                    </Badge>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          </Alert>
+        ) : null}
+
+        <Separator className="my-4" />
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 min-w-0">
+          <div className="space-y-1.5 min-w-0">
+            <Label htmlFor="predatory-journal-name" className="text-xs">
+              Nombre de la Revista Evaluada
+            </Label>
+            <Input
+              id="predatory-journal-name"
+              value={journalName}
+              onChange={(e) => setJournalName(e.target.value)}
+              placeholder="Ej: Journal of Cleaner Production"
+            />
+          </div>
+
+          <div className="space-y-1.5 min-w-0">
+            <Label htmlFor="predatory-publisher" className="text-xs">
+              Editorial (Publisher)
+            </Label>
+            <Input
+              id="predatory-publisher"
+              value={publisher}
+              onChange={(e) => setPublisher(e.target.value)}
+              placeholder="Ej: Elsevier, Springer, MDPI..."
+            />
+          </div>
+
+          <div className="space-y-1.5 min-w-0">
+            <Label htmlFor="predatory-issn" className="text-xs">
+              ISSN / e-ISSN
+            </Label>
+            <Input
+              id="predatory-issn"
+              value={issn}
+              onChange={(e) => setIssn(e.target.value)}
+              placeholder="Ej: 0959-6526"
+              className="font-mono"
+            />
+          </div>
+
+          <div className="space-y-1.5 min-w-0">
+            <Label htmlFor="predatory-quartile-select" className="text-xs">
+              Cuartil Verificado (SJR / JCR)
+            </Label>
+            <Select
+              value={quartile}
+              onValueChange={(v) => setQuartile(v as QuartileType)}
+            >
+              <SelectTrigger id="predatory-quartile-select" className="w-full">
+                <SelectValue placeholder="Seleccione cuartil" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="Q1">Q1</SelectItem>
+                <SelectItem value="Q2">Q2</SelectItem>
+                <SelectItem value="Q3">Q3</SelectItem>
+                <SelectItem value="Q4">Q4</SelectItem>
+                <SelectItem value="S/C">Sin cuartil / Publindex</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+      </MetrikSectionCard>
+
+      {/* 2. Fuentes Oficiales de Triangulación y Ruta de 6 Pasos */}
+      <MetrikSectionCard
+        eyebrow="TRIANGULACIÓN DE REPUTACIÓN EDITORIAL"
+        title="Fuentes Primarias Oficiales de Verificación"
+        description="Abra la fuente primaria independiente antes de marcar las respuestas; nunca valide una revista únicamente desde su propio sitio web."
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            leftIcon={<Compass aria-hidden="true" />}
+            onClick={() => setShowProtocolGuide((v) => !v)}
+          >
+            {showProtocolGuide
+              ? 'Ocultar Ruta de 6 Pasos'
+              : 'Ver Ruta Oficial de 6 Pasos'}
+          </Button>
+        }
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 min-w-0">
           {TRIANGULATION_LINKS.map((link) => (
             <a
               key={link.url}
               href={link.url}
               target="_blank"
               rel="noopener noreferrer"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '7px 12px',
-                borderRadius: '10px',
-                background: '#F1F5F9',
-                border: '1px solid #E2E8F0',
-                fontSize: '12px',
-                fontWeight: 700,
-                color: '#0F172A',
-                textDecoration: 'none',
-              }}
+              className={cn(
+                'group flex items-center justify-between gap-2 rounded-lg border border-border bg-bg/60 px-3 py-2.5 min-w-0',
+                'transition-colors duration-fast hover:bg-surface-muted/80 hover:border-border-strong',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              )}
             >
-              <span>{link.label}</span>
-              <span style={{ fontSize: '10px', padding: '2px 6px', borderRadius: '99px', background: '#E2E8F0', color: '#475569' }}>
-                {link.tag}
-              </span>
-              <ExternalLink size={12} color="#09843B" />
+              <div className="min-w-0 space-y-1">
+                <div className="text-xs font-semibold text-fg truncate group-hover:text-primary transition-colors duration-fast">
+                  {link.label}
+                </div>
+                <Badge tone={resolveTagTone(link.tag)} size="sm">
+                  {link.tag}
+                </Badge>
+              </div>
+              <ExternalLink
+                className="size-3.5 shrink-0 text-fg-subtle group-hover:text-primary transition-colors duration-fast"
+                aria-hidden="true"
+              />
             </a>
           ))}
         </div>
 
-        {showProtocolGuide && (
-          <div
-            style={{
-              marginTop: '14px',
-              paddingTop: '14px',
-              borderTop: '1px dashed #CBD5E1',
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-              gap: '10px',
-            }}
-          >
+        {showProtocolGuide ? (
+          <div className="mt-4 pt-4 border-t border-border grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 min-w-0">
             {VERIFICATION_ROUTE_STEPS.map((s) => (
               <div
                 key={s.step}
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: '10px',
-                  background: '#F8FAFC',
-                  border: '1px solid #E2E8F0',
-                }}
+                className="rounded-lg border border-border bg-bg/50 p-3 space-y-1 min-w-0"
               >
-                <div style={{ fontSize: '12px', fontWeight: 800, color: '#09843B', marginBottom: '3px' }}>
-                  Paso {s.step}: {s.title}
+                <div className="font-mono text-[11px] uppercase tracking-wider font-semibold text-primary">
+                  Paso {s.step} · {s.title}
                 </div>
-                <div style={{ fontSize: '11.5px', color: '#475569', lineHeight: 1.45 }}>{s.desc}</div>
+                <p className="text-xs text-fg-muted leading-relaxed">{s.desc}</p>
               </div>
             ))}
           </div>
-        )}
-      </div>
+        ) : null}
+      </MetrikSectionCard>
 
-      {/* Consulta Automática en Vivo (API Oficial Elsevier Scopus + DOAJ + OpenAlex) */}
-      <div
-        style={{
-          background: 'linear-gradient(135deg, #FFF7ED 0%, #FFFFFF 100%)',
-          borderRadius: '16px',
-          border: '1px solid #FDBA74',
-          padding: '18px 20px',
-          boxShadow: '0 2px 10px rgba(234, 88, 12, 0.06)',
-        }}
-      >
-        <div style={{ fontSize: '14px', fontWeight: 800, color: '#9A3412', marginBottom: '4px' }}>
-          🔬 Consulta Automática en Tiempo Real — API Oficial Elsevier Scopus + DOAJ + OpenAlex
-        </div>
-        <p style={{ margin: '0 0 10px', fontSize: '12px', color: '#7C2D12' }}>
-          Ingrese el ISSN (recomendado, ej. 0959-6526 o 0124-0137) o el nombre exacto de la revista para verificar automáticamente cobertura activa en Scopus, CiteScore, SJR, cuartil oficial y registro DOAJ.
-        </p>
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          <input
-            value={liveLookupQuery}
-            onChange={(e) => setLiveLookupQuery(e.target.value)}
-            placeholder="ISSN (ej. 2045-2322) o título exacto de la revista..."
-            style={{ flex: 1, minWidth: '240px', padding: '9px 12px', borderRadius: '10px', border: '1px solid #FDBA74', fontSize: '13px', background: 'white' }}
-          />
-          <button
-            type="button"
-            disabled={liveLookupBusy}
-            onClick={handleLiveScopusCheck}
-            style={{
-              padding: '9px 16px',
-              borderRadius: '10px',
-              border: 'none',
-              background: '#EA580C',
-              color: 'white',
-              fontSize: '13px',
-              fontWeight: 800,
-              cursor: 'pointer',
-            }}
-          >
-            {liveLookupBusy ? 'Verificando en Scopus...' : 'Verificar en Scopus + DOAJ'}
-          </button>
-        </div>
+      {/* 3. Resumen en Vivo del Protocolo */}
+      <MetrikKpiStrip items={kpiItems} columns={4} />
 
-        {liveLookupError && (
-          <div style={{ marginTop: '10px', padding: '10px 12px', borderRadius: '10px', background: '#FEF2F2', border: '1px solid #FECACA', color: '#991B1B', fontSize: '12px', fontWeight: 700 }}>
-            ⚠️ {liveLookupError}
-          </div>
-        )}
+      <Card className="w-full max-w-full min-w-0 rounded-xl bg-surface px-4 py-3 sm:px-5">
+        <div className="flex items-center justify-between gap-2 text-xs mb-2 tabular-nums">
+          <span className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+            AVANCE DEL PROTOCOLO ANTI-DEPREDADORAS
+          </span>
+          <span className="font-mono font-semibold text-fg">
+            {answeredCount} / {totalQuestions} ({completionPct}%)
+          </span>
+        </div>
+        <Progress
+          value={completionPct}
+          tone={
+            evaluation.criticalFailures.length > 0
+              ? 'danger'
+              : answeredCount === totalQuestions
+                ? 'success'
+                : 'primary'
+          }
+        />
+      </Card>
 
-        {liveJournalInfo && (
-          <div
-            style={{
-              marginTop: '12px',
-              padding: '12px 14px',
-              borderRadius: '12px',
-              background: liveJournalInfo.scopusDiscontinuedWarning ? '#FEF2F2' : '#ECFDF5',
-              border: `1px solid ${liveJournalInfo.scopusDiscontinuedWarning ? '#EF4444' : '#10B981'}`,
-              fontSize: '12.5px',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '6px' }}>
-              <div style={{ fontWeight: 800, color: '#0F172A', fontSize: '14px' }}>
-                {liveJournalInfo.title}{' '}
-                <span style={{ fontSize: '11px', padding: '2px 8px', borderRadius: '99px', background: liveJournalInfo.scopusActive ? '#059669' : '#64748B', color: 'white', marginLeft: '6px' }}>
-                  {liveJournalInfo.scopusActive
-                    ? `SCOPUS ACTIVA · ${liveJournalInfo.scimagoQuartile ? `SCImago ${liveJournalInfo.scimagoQuartile}` : `CiteScore ${liveJournalInfo.quartile}`}`
-                    : liveJournalInfo.inScopus
-                    ? 'DESCONTINUADA EN SCOPUS'
-                    : 'NO INDEXADA EN SCOPUS'}
-                </span>
-                {liveJournalInfo.openAccessDiamond && (
-                  <span style={{ fontSize: '11px', padding: '2px 8px', borderRadius: '99px', background: '#7C3AED', color: 'white', marginLeft: '6px' }}>
-                    💎 Diamante ($0 APC)
-                  </span>
-                )}
-                {liveJournalInfo.inDoaj && (
-                  <span style={{ fontSize: '11px', padding: '2px 8px', borderRadius: '99px', background: '#0284C7', color: 'white', marginLeft: '6px' }}>
-                    ✓ DOAJ
-                  </span>
-                )}
-              </div>
-              <div style={{ display: 'flex', gap: '10px' }}>
-                {liveJournalInfo.scimagoUrl && (
-                  <a href={liveJournalInfo.scimagoUrl} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 800, color: '#C2410C', fontSize: '12px' }}>
-                    Ficha SCImago ↗
-                  </a>
-                )}
-                {liveJournalInfo.scopusUrl && (
-                  <a href={liveJournalInfo.scopusUrl} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 800, color: '#0369A1', fontSize: '12px' }}>
-                    Ficha Scopus ↗
-                  </a>
-                )}
-              </div>
-            </div>
-            {liveJournalInfo.scopusDiscontinuedWarning && (
-              <div style={{ color: '#B91C1C', fontWeight: 800, marginBottom: '6px' }}>{liveJournalInfo.scopusDiscontinuedWarning}</div>
-            )}
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px', color: '#334155' }}>
-              <span><strong>Editorial:</strong> {liveJournalInfo.publisher}</span>
-              {liveJournalInfo.scimagoQuartile && (
-                <span><strong>Cuartil Oficial SCImago ({liveJournalInfo.scimagoYear}):</strong> {liveJournalInfo.scimagoQuartile}</span>
-              )}
-              {liveJournalInfo.coverageYears && <span><strong>Cobertura Scopus:</strong> {liveJournalInfo.coverageYears}</span>}
-              {liveJournalInfo.citeScoreCurrent != null && (
-                <span><strong>CiteScore ({liveJournalInfo.citeScoreCurrentYear}):</strong> {liveJournalInfo.citeScoreCurrent}</span>
-              )}
-              {liveJournalInfo.citeScoreTracker != null && (
-                <span><strong>Tracker ({liveJournalInfo.citeScoreTrackerYear}):</strong> {liveJournalInfo.citeScoreTracker}</span>
-              )}
-              {liveJournalInfo.sjr != null && <span><strong>SJR:</strong> {liveJournalInfo.sjr}</span>}
-              {liveJournalInfo.snip != null && <span><strong>SNIP:</strong> {liveJournalInfo.snip}</span>}
-              {liveJournalInfo.totalDocsYear != null && (
-                <span><strong>Docs SCImago ({liveJournalInfo.scimagoYear} / 3 años):</strong> {liveJournalInfo.totalDocsYear} / {liveJournalInfo.totalDocs3Years}</span>
-              )}
-              {liveJournalInfo.hIndex != null && <span><strong>H-Index:</strong> {liveJournalInfo.hIndex}</span>}
-            </div>
-            {Array.isArray(liveJournalInfo.scimagoCategories) && liveJournalInfo.scimagoCategories.length > 0 && (
-              <div style={{ marginTop: '8px', display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                {liveJournalInfo.scimagoCategories.map((c: any) => (
-                  <span key={`${c.name}-${c.quartile}`} style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '6px', background: 'rgba(15,23,42,0.06)', color: '#1E293B' }}>
-                    {c.name}: <strong>{c.quartile}</strong>
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Datos de la revista evaluada */}
-      <div
-        style={{
-          background: 'white',
-          borderRadius: '16px',
-          border: '1px solid #E2E8F0',
-          padding: '18px 20px',
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-          gap: '12px',
-        }}
-      >
-        <div>
-          <label style={{ fontSize: '12px', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>
-            Nombre de la Revista Evaluada
-          </label>
-          <input
-            value={journalName}
-            onChange={(e) => setJournalName(e.target.value)}
-            placeholder="Ej: Journal of Cleaner Production"
-            style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '13px' }}
-          />
-        </div>
-        <div>
-          <label style={{ fontSize: '12px', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>
-            Editorial (Publisher)
-          </label>
-          <input
-            value={publisher}
-            onChange={(e) => setPublisher(e.target.value)}
-            placeholder="Ej: Elsevier, Springer, MDPI..."
-            style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '13px' }}
-          />
-        </div>
-        <div>
-          <label style={{ fontSize: '12px', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>
-            ISSN / e-ISSN
-          </label>
-          <input
-            value={issn}
-            onChange={(e) => setIssn(e.target.value)}
-            placeholder="Ej: 0959-6526"
-            style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '13px' }}
-          />
-        </div>
-        <div>
-          <label style={{ fontSize: '12px', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>
-            Cuartil Verificado (SJR / JCR)
-          </label>
-          <select
-            value={quartile}
-            onChange={(e) => setQuartile(e.target.value as QuartileType)}
-            style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '13px' }}
-          >
-            <option value="Q1">Q1</option>
-            <option value="Q2">Q2</option>
-            <option value="Q3">Q3</option>
-            <option value="Q4">Q4</option>
-            <option value="S/C">Sin cuartil / Publindex</option>
-          </select>
-        </div>
-      </div>
-
-      {/* Las 15 preguntas oficiales agrupadas por dimensión */}
+      {/* 4. Cuestionario Institucional Agrupado por Dimensión */}
       {groupedQuestions.map(([category, items]) => (
-        <div
+        <MetrikSectionCard
           key={category}
-          style={{
-            background: 'white',
-            borderRadius: '16px',
-            border: '1px solid #E2E8F0',
-            padding: '18px 20px',
-          }}
+          eyebrow="CRITERIOS DE AUDITORÍA EDITORIAL"
+          title={category}
         >
-          <h4 style={{ margin: '0 0 12px', fontSize: '14px', fontWeight: 800, color: '#0F172A' }}>{category}</h4>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          <div className="space-y-2.5">
             {items.map((q) => {
               const current = answers[q.id];
               const isFavorable = current ? current === q.idealAnswer : null;
               return (
                 <div
                   key={q.id}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: '14px',
-                    padding: '12px 14px',
-                    borderRadius: '12px',
-                    background:
-                      isFavorable === null
-                        ? '#F8FAFC'
-                        : isFavorable
-                          ? '#F0FDF4'
-                          : q.criticalIfWrong
-                            ? '#FEF2F2'
-                            : '#FFFBEB',
-                    border: `1px solid ${
-                      isFavorable === null
-                        ? '#E2E8F0'
-                        : isFavorable
-                          ? '#BBF7D0'
-                          : q.criticalIfWrong
-                            ? '#FECACA'
-                            : '#FDE68A'
-                    }`,
-                  }}
+                  className={cn(
+                    'flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 rounded-lg border px-3.5 py-3 transition-colors duration-fast min-w-0',
+                    isFavorable === null
+                      ? 'border-border bg-bg/50'
+                      : isFavorable
+                        ? 'border-success/40 bg-success-soft/35'
+                        : q.criticalIfWrong
+                          ? 'border-danger/45 bg-danger-soft/35'
+                          : 'border-warning/45 bg-warning-soft/40',
+                  )}
                 >
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: '13px', fontWeight: 600, color: '#1E293B', lineHeight: 1.45 }}>
-                      <strong style={{ color: '#09843B' }}>{q.number}.</strong> {q.question}
-                      {q.criticalIfWrong && (
-                        <span
-                          style={{
-                            marginLeft: '8px',
-                            fontSize: '10.5px',
-                            padding: '2px 6px',
-                            borderRadius: '99px',
-                            background: '#FEE2E2',
-                            color: '#991B1B',
-                            fontWeight: 700,
-                          }}
-                        >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="text-xs sm:text-sm text-fg leading-relaxed">
+                      <span className="font-mono font-bold text-primary mr-1.5 tabular-nums">
+                        {q.number}.
+                      </span>
+                      <span className="font-medium">{q.question}</span>
+                      {q.criticalIfWrong ? (
+                        <Badge tone="danger" size="sm" className="ml-2 align-middle">
                           Criterio Crítico
-                        </span>
-                      )}
+                        </Badge>
+                      ) : null}
                     </div>
-                    {isFavorable === false && (
-                      <div style={{ marginTop: '4px', fontSize: '11.5px', fontWeight: 600, color: q.criticalIfWrong ? '#B91C1C' : '#B45309' }}>
-                        ⚠️ {q.warningLabel}
+
+                    {isFavorable === false ? (
+                      <div
+                        className={cn(
+                          'flex items-start gap-1.5 text-xs font-medium pt-0.5',
+                          q.criticalIfWrong ? 'text-danger' : 'text-fg',
+                        )}
+                      >
+                        <AlertTriangle
+                          className={cn(
+                            'size-3.5 shrink-0 mt-0.5',
+                            q.criticalIfWrong ? 'text-danger' : 'text-warning',
+                          )}
+                          aria-hidden="true"
+                        />
+                        <span>{q.warningLabel}</span>
                       </div>
-                    )}
+                    ) : null}
                   </div>
 
-                  <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+                  <div
+                    role="group"
+                    aria-label={`Respuesta criterio ${q.number}`}
+                    className="w-full sm:w-auto grid grid-cols-2 sm:flex items-center gap-2 shrink-0"
+                  >
                     {(['SI', 'NO'] as const).map((opt) => {
                       const selected = current === opt;
+                      const optIsIdeal = opt === q.idealAnswer;
                       return (
                         <button
                           key={opt}
                           type="button"
-                          onClick={() => setAnswers((prev) => ({ ...prev, [q.id]: opt }))}
-                          style={{
-                            minWidth: '54px',
-                            padding: '7px 12px',
-                            borderRadius: '8px',
-                            border: selected ? '2px solid #0F172A' : '1px solid #CBD5E1',
-                            background: selected
-                              ? opt === q.idealAnswer
-                                ? '#059669'
-                                : '#DC2626'
-                              : 'white',
-                            color: selected ? 'white' : '#334155',
-                            fontWeight: 800,
-                            fontSize: '12px',
-                            cursor: 'pointer',
-                          }}
+                          aria-pressed={selected}
+                          onClick={() =>
+                            setAnswers((prev) => ({ ...prev, [q.id]: opt }))
+                          }
+                          className={cn(
+                            'min-h-9 px-3.5 py-1.5 rounded-md border font-mono text-xs font-semibold transition-colors duration-fast',
+                            'inline-flex items-center justify-center gap-1.5 sm:min-w-[70px]',
+                            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                            selected
+                              ? optIsIdeal
+                                ? 'border-success bg-success text-primary-fg'
+                                : 'border-danger bg-danger text-accent-fg'
+                              : 'border-border-strong bg-surface text-fg hover:bg-surface-muted',
+                          )}
                         >
-                          {opt === 'SI' ? 'SÍ' : 'NO'}
+                          {selected ? (
+                            optIsIdeal ? (
+                              <CheckCircle2
+                                className="size-3.5 shrink-0"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <XCircle
+                                className="size-3.5 shrink-0"
+                                aria-hidden="true"
+                              />
+                            )
+                          ) : null}
+                          <span>{opt === 'SI' ? 'SÍ' : 'NO'}</span>
                         </button>
                       );
                     })}
@@ -564,152 +820,151 @@ export default function JournalPredatoryChecker({
               );
             })}
           </div>
-        </div>
+        </MetrikSectionCard>
       ))}
 
-      {/* Cláusula Oficial de Responsabilidad de 5 puntos */}
-      <div
-        style={{
-          background: '#F8FAFC',
-          borderRadius: '16px',
-          border: '1px solid #CBD5E1',
-          padding: '18px 20px',
-        }}
+      {/* 5. Cláusula Oficial de Responsabilidad Institucional */}
+      <MetrikSectionCard
+        eyebrow="DECLARACIÓN DEL INVESTIGADOR(A)"
+        title="Cláusula Institucional de Responsabilidad sobre Selección de Revista"
       >
-        <h4 style={{ margin: '0 0 10px', fontSize: '14px', fontWeight: 800, color: '#0F172A' }}>
-          📜 Cláusula Institucional de Responsabilidad sobre Selección de Revista
-        </h4>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px' }}>
+        <div className="space-y-2 mb-4">
           {RESPONSIBILITY_CLAUSE_POINTS.map((pt, i) => (
-            <div key={i} style={{ fontSize: '12px', color: '#475569', lineHeight: 1.5 }}>
+            <p key={i} className="text-xs text-fg-muted leading-relaxed">
               {pt}
-            </div>
+            </p>
           ))}
         </div>
-        <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', fontSize: '13px', fontWeight: 700, color: '#0F172A' }}>
-          <input
-            type="checkbox"
+
+        <div className="flex items-start gap-3 rounded-lg border border-border bg-bg/60 p-3">
+          <Checkbox
+            id="predatory-responsibility-checkbox"
             checked={responsibilityAccepted}
-            onChange={(e) => setResponsibilityAccepted(e.target.checked)}
-            style={{ width: '17px', height: '17px', accentColor: '#09843B' }}
+            onCheckedChange={(checked) =>
+              setResponsibilityAccepted(checked === true)
+            }
+            className="mt-0.5"
           />
-          Acepto y certifico el cumplimiento de los 5 puntos de la Cláusula de Responsabilidad Institucional.
-        </label>
-      </div>
-
-      {/* Semáforo Dictamen en Vivo */}
-      <div
-        style={{
-          background: verdictStyle.bg,
-          border: `2px solid ${verdictStyle.border}`,
-          borderRadius: '16px',
-          padding: '20px 22px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '14px' }}>
-          <div style={{ flexShrink: 0, marginTop: '2px' }}>{verdictStyle.icon}</div>
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: '16px', fontWeight: 800, color: verdictStyle.color }}>{verdictStyle.title}</div>
-            <p style={{ margin: '4px 0 10px', fontSize: '13px', color: verdictStyle.color, opacity: 0.92, lineHeight: 1.5 }}>
-              {verdictStyle.desc}
-            </p>
-
-            {evaluation.criticalFailures.length > 0 && (
-              <div style={{ marginBottom: '8px' }}>
-                {evaluation.criticalFailures.map((f, i) => (
-                  <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, color: '#991B1B', marginBottom: '3px' }}>
-                    <XCircle size={14} /> {f}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {evaluation.warnings.length > 0 && (
-              <div>
-                {evaluation.warnings.map((w, i) => (
-                  <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 600, color: '#92400E', marginBottom: '3px' }}>
-                    <AlertTriangle size={14} /> {w}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginTop: '14px' }}>
-              {onSaveResult && (
-                <button
-                  type="button"
-                  disabled={saving || answeredCount < 15 || !responsibilityAccepted}
-                  onClick={handleSave}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    padding: '10px 18px',
-                    borderRadius: '10px',
-                    border: 'none',
-                    background: answeredCount < 15 || !responsibilityAccepted ? '#94A3B8' : '#09843B',
-                    color: 'white',
-                    fontSize: '13px',
-                    fontWeight: 800,
-                    cursor: answeredCount < 15 || !responsibilityAccepted ? 'not-allowed' : 'pointer',
-                  }}
-                >
-                  <Save size={15} />
-                  {saving ? 'Guardando evaluación...' : 'Guardar Verificación en el Expediente'}
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => window.print()}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '9px 14px',
-                  borderRadius: '10px',
-                  border: '1px solid #CBD5E1',
-                  background: 'white',
-                  color: '#334155',
-                  fontSize: '12.5px',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                <Printer size={14} /> Imprimir / Guardar PDF
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setAnswers({});
-                  setResponsibilityAccepted(false);
-                }}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '9px 14px',
-                  borderRadius: '10px',
-                  border: '1px solid #CBD5E1',
-                  background: 'white',
-                  color: '#64748B',
-                  fontSize: '12.5px',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                <RotateCcw size={14} /> Reiniciar respuestas
-              </button>
-            </div>
-            {onSaveResult && (answeredCount < 15 || !responsibilityAccepted) && (
-              <div style={{ marginTop: '8px', fontSize: '11.5px', color: '#64748B' }}>
-                * Para adjuntar al expediente debe responder las 15 preguntas ({answeredCount}/15) y marcar la Cláusula de Responsabilidad.
-              </div>
-            )}
-          </div>
+          <Label
+            htmlFor="predatory-responsibility-checkbox"
+            className="cursor-pointer text-xs sm:text-sm font-semibold text-fg leading-snug"
+          >
+            Acepto y certifico el cumplimiento de los 5 puntos de la Cláusula de
+            Responsabilidad Institucional.
+          </Label>
         </div>
-      </div>
+      </MetrikSectionCard>
+
+      {/* 6. Dictamen Institucional en Vivo y Acciones */}
+      <Card className="w-full max-w-full min-w-0 rounded-xl bg-surface">
+        <CardContent className="p-4 sm:p-5 space-y-4">
+          <Alert tone={verdictMeta.tone} icon={verdictMeta.icon}>
+            <div className="space-y-2 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <AlertTitle className="font-display text-sm sm:text-base font-bold text-fg mb-0">
+                  {verdictMeta.title}
+                </AlertTitle>
+                <Badge tone={verdictMeta.badgeTone} size="sm">
+                  {verdictMeta.shortLabel}
+                </Badge>
+              </div>
+              <AlertDescription className="text-xs sm:text-sm leading-relaxed">
+                {verdictMeta.desc}
+              </AlertDescription>
+
+              {evaluation.criticalFailures.length > 0 ? (
+                <div className="space-y-1.5 pt-1">
+                  {evaluation.criticalFailures.map((f, i) => (
+                    <div
+                      key={i}
+                      className="flex items-start gap-2 text-xs font-semibold text-danger"
+                    >
+                      <XCircle
+                        className="size-4 shrink-0 mt-0.5"
+                        aria-hidden="true"
+                      />
+                      <span>{f}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+
+              {evaluation.warnings.length > 0 ? (
+                <div className="space-y-1.5 pt-1">
+                  {evaluation.warnings.map((w, i) => (
+                    <div
+                      key={i}
+                      className="flex items-start gap-2 text-xs font-medium text-fg"
+                    >
+                      <AlertTriangle
+                        className="size-4 shrink-0 mt-0.5 text-warning"
+                        aria-hidden="true"
+                      />
+                      <span>{w}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          </Alert>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {onSaveResult ? (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                loading={saving}
+                disabled={
+                  saving || answeredCount < totalQuestions || !responsibilityAccepted
+                }
+                leftIcon={<Save aria-hidden="true" />}
+                onClick={handleSave}
+              >
+                Guardar Dictamen en Expediente
+              </Button>
+            ) : null}
+
+            <MetrikNativeShareButton
+              title={`Dictamen Editorial · ${journalName || 'Revista Científica'}`}
+              text={shareVerdictText}
+              label="Compartir Dictamen"
+            />
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              leftIcon={<Printer aria-hidden="true" />}
+              onClick={() => window.print()}
+            >
+              Imprimir / PDF
+            </Button>
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              leftIcon={<RotateCcw aria-hidden="true" />}
+              onClick={() => {
+                setAnswers({});
+                setResponsibilityAccepted(false);
+              }}
+            >
+              Reiniciar
+            </Button>
+          </div>
+
+          {onSaveResult &&
+          (answeredCount < totalQuestions || !responsibilityAccepted) ? (
+            <p className="text-xs text-fg-muted tabular-nums">
+              * Para adjuntar el dictamen al expediente debe responder las{' '}
+              {totalQuestions} preguntas ({answeredCount}/{totalQuestions}) y marcar la
+              Cláusula de Responsabilidad Institucional.
+            </p>
+          ) : null}
+        </CardContent>
+      </Card>
     </div>
   );
 }

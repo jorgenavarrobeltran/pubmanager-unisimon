@@ -2,9 +2,7 @@
 
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import * as XLSX from 'xlsx';
 import {
-  Search,
   Download,
   UserPlus,
   RefreshCw,
@@ -16,7 +14,49 @@ import {
   Plus,
   BookOpen,
   FileWarning,
+  Users,
+  Inbox,
+  Building2,
+  Database,
+  SlidersHorizontal,
 } from 'lucide-react';
+import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
+import {
+  Alert,
+  AlertDescription,
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  MetrikActiveFilterBar,
+  MetrikChipFilterBar,
+  type MetrikChipFilterItem,
+  MetrikErrorState,
+  MetrikKpiStrip,
+  type MetrikKpiItem,
+  MetrikLoadingState,
+  MetrikPageHeader,
+  MetrikResponsiveSheet,
+  MetrikScrollableTabsList,
+  MetrikSectionCard,
+  MetrikSegmentedBar,
+  type MetrikSegmentItem,
+  Separator,
+  Tabs,
+  TabsContent,
+  TabsTrigger,
+  toast,
+  type MetrikBadgeTone,
+} from '@/components/ui/metrik-patterns';
 
 interface AuditItem {
   bookId: string;
@@ -49,6 +89,16 @@ interface AuditItem {
   roleDiffCount: number;
 }
 
+interface AuditCounts {
+  totalCrossedBooks: number;
+  exact: number;
+  zeroInDb: number;
+  missingInDb: number;
+  extraInDb: number;
+  mixedDiff: number;
+  [key: string]: number;
+}
+
 interface PendingWork {
   workKey: string;
   title: string;
@@ -79,103 +129,177 @@ type StatusFilter =
   | 'exact'
   | 'all';
 
-const STATUS_BADGE: Record<AuditItem['status'], { label: string; bg: string; color: string }> = {
-  exact: { label: 'Coincide 100%', bg: '#ECFDF5', color: '#065F46' },
-  zero_in_db: { label: 'Sin autores en PubManager (0)', bg: '#FEF2F2', color: '#991B1B' },
-  missing_in_db: { label: 'Autor/Editor de menos en PubManager', bg: '#FFFBEB', color: '#92400E' },
-  extra_in_db: { label: 'Autor de más / Duplicado en PubManager', bg: '#FFF7ED', color: '#C2410C' },
-  mixed_diff: { label: 'Diferencia cruzada (faltan y sobran)', bg: '#FEF2F2', color: '#B91C1C' },
-  role_diff: { label: 'Rol distinto (Autor vs Editor/Compilador)', bg: '#F3E8FF', color: '#6B21A8' },
+type EraFilter = 'recent' | 'historical' | 'all';
+type KindFilter = 'all' | 'books_only' | 'cartillas_only';
+
+const STATUS_META: Record<
+  AuditItem['status'],
+  { label: string; shortLabel: string; tone: MetrikBadgeTone }
+> = {
+  exact: {
+    label: 'Coincide 100%',
+    shortLabel: 'Exacto 100%',
+    tone: 'success',
+  },
+  zero_in_db: {
+    label: 'Sin autores en PubManager (0)',
+    shortLabel: '0 autores en DB',
+    tone: 'danger',
+  },
+  missing_in_db: {
+    label: 'Autor/Editor de menos en PubManager',
+    shortLabel: 'Falta en DB',
+    tone: 'warning',
+  },
+  extra_in_db: {
+    label: 'Autor de más / Duplicado en PubManager',
+    shortLabel: 'Sobra / Duplicado',
+    tone: 'accent',
+  },
+  mixed_diff: {
+    label: 'Diferencia cruzada (faltan y sobran)',
+    shortLabel: 'Diferencia cruzada',
+    tone: 'danger',
+  },
+  role_diff: {
+    label: 'Rol distinto (Autor vs Editor/Compilador)',
+    shortLabel: 'Rol distinto',
+    tone: 'info',
+  },
 };
+
+const FILTER_LABELS: Record<StatusFilter, string> = {
+  all_diffs: 'Con diferencias',
+  zero_in_db: 'Sin autores en DB',
+  missing: 'Faltan en DB',
+  extra: 'Sobran / Duplicados',
+  role_diff: 'Rol distinto',
+  exact: 'Exactos',
+  all: 'Todos los libros cruzados',
+};
+
+export interface CamlibroCollaboratorsAuditProps {
+  canEdit: boolean;
+  onChanged?: () => void;
+}
 
 export default function CamlibroCollaboratorsAudit({
   canEdit,
   onChanged,
-}: {
-  canEdit: boolean;
-  onChanged?: () => void;
-}) {
+}: CamlibroCollaboratorsAuditProps) {
   const [subView, setSubView] = useState<'collaborators' | 'pending_works'>('collaborators');
-  const [audit, setAudit] = useState<{ counts: any; items: AuditItem[]; camlibroUpdatedAt: string | null } | null>(null);
+  const [audit, setAudit] = useState<{
+    counts: AuditCounts;
+    items: AuditItem[];
+    camlibroUpdatedAt: string | null;
+  } | null>(null);
   const [pendingData, setPendingData] = useState<{
     totalPending: number;
     recent2020PlusCount: number;
     works: PendingWork[];
   } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [exportingExcel, setExportingExcel] = useState(false);
 
   // Collaborators view state
   const [filter, setFilter] = useState<StatusFilter>('all_diffs');
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
+  const [activeAuditBookId, setActiveAuditBookId] = useState<string | null>(null);
+  const [unlinkTarget, setUnlinkTarget] = useState<{
+    bookId: string;
+    linkId: string;
+    personLabel: string;
+  } | null>(null);
 
   // Pending works (on-demand import) view state
-  const [eraFilter, setEraFilter] = useState<'recent' | 'historical' | 'all'>('recent');
-  const [kindFilter, setKindFilter] = useState<'all' | 'books_only' | 'cartillas_only'>('all');
-  const [pendingSearch, setPendingSearch] = useState('');
+  const [eraFilter, setEraFilter] = useState<EraFilter>('recent');
+  const [kindFilter, setKindFilter] = useState<KindFilter>('all');
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
 
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [banner, setBanner] = useState<string | null>(null);
+  const [banner, setBanner] = useState<{
+    tone: 'success' | 'warning' | 'danger';
+    message: string;
+  } | null>(null);
 
-  const PAGE_SIZE = 20;
-
-  const loadAll = useCallback(async () => {
-    setLoading(true);
+  const loadAll = useCallback(async (isManualRefresh = false) => {
+    if (isManualRefresh) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
+    setError(null);
     try {
       const [auditRes, pendingRes] = await Promise.all([
         fetch('/api/live-sync?action=camlibro-collaborators-audit', { cache: 'no-store' }),
         fetch('/api/live-sync?action=camlibro-pending-works', { cache: 'no-store' }),
       ]);
-      if (auditRes.ok) setAudit(await auditRes.json());
-      if (pendingRes.ok) setPendingData(await pendingRes.json());
+      if (!auditRes.ok) {
+        setError('No se pudo cargar la auditoría de la Cámara Colombiana del Libro.');
+        return;
+      }
+      setAudit(await auditRes.json());
+      if (pendingRes.ok) {
+        setPendingData(await pendingRes.json());
+      }
+    } catch {
+      setError('Error de red al consultar datos oficiales de la Cámara Colombiana del Libro.');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
   useEffect(() => {
-    loadAll();
+    const id = window.setTimeout(() => {
+      void loadAll(false);
+    }, 0);
+    return () => window.clearTimeout(id);
   }, [loadAll]);
 
-  const handleReconcile = async (
-    bookId: string,
-    mode: 'add_missing' | 'sync_roles' | 'remove_link',
-    linkId?: string,
-    personLabel?: string
-  ) => {
-    if (mode === 'remove_link' && !window.confirm(`¿Quitar a "${personLabel}" de los autores principales de este libro?`)) {
-      return;
-    }
-    try {
-      const key = `${bookId}_${mode}_${linkId || ''}`;
-      setBusyKey(key);
-      setBanner(null);
-      const res = await fetch('/api/live-sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'reconcile-camlibro-book', bookId, mode, linkId }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        if (mode === 'add_missing') {
-          setBanner(`✅ Se agregaron ${data.addedCount} autor(es)/editor(es) faltantes según la Cámara Colombiana del Libro.`);
-        } else if (mode === 'sync_roles') {
-          setBanner(`✅ Se actualizaron ${data.updatedRoles} rol(es) editoriales (Compilador / Editor / Autor) según la Cámara del Libro.`);
+  const handleReconcile = useCallback(
+    async (
+      bookId: string,
+      mode: 'add_missing' | 'sync_roles' | 'remove_link',
+      linkId?: string,
+    ) => {
+      try {
+        const key = `${bookId}_${mode}_${linkId || ''}`;
+        setBusyKey(key);
+        setBanner(null);
+        const res = await fetch('/api/live-sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'reconcile-camlibro-book', bookId, mode, linkId }),
+        });
+        const data = await res.json();
+        if (res.ok) {
+          const msg =
+            mode === 'add_missing'
+              ? `Se agregaron ${data.addedCount} autor(es)/editor(es) faltantes según la Cámara Colombiana del Libro.`
+              : mode === 'sync_roles'
+                ? `Se actualizaron ${data.updatedRoles} rol(es) editoriales (Compilador / Editor / Autor) según la Cámara del Libro.`
+                : 'Autor sobrante o duplicado desvinculado del libro.';
+          setBanner({ tone: 'success', message: msg });
+          toast.success(msg);
+          await loadAll(true);
+          onChanged?.();
         } else {
-          setBanner(`✅ Autor sobrante/duplicado desvinculado del libro.`);
+          const errMsg = `Error al conciliar: ${data.error || 'Intente nuevamente'}`;
+          setBanner({ tone: 'warning', message: errMsg });
+          toast.error(errMsg);
         }
-        await loadAll();
-        if (onChanged) onChanged();
-      } else {
-        setBanner(`⚠️ Error al conciliar: ${data.error || 'Intente nuevamente'}`);
+      } catch {
+        const errMsg = 'Error de red ejecutando la conciliación.';
+        setBanner({ tone: 'danger', message: errMsg });
+        toast.error(errMsg);
+      } finally {
+        setBusyKey(null);
       }
-    } catch {
-      setBanner('⚠️ Error de red ejecutando la conciliación.');
-    } finally {
-      setBusyKey(null);
-    }
-  };
+    },
+    [loadAll, onChanged],
+  );
 
   const handleBulkAddAllMissing = async () => {
     try {
@@ -188,772 +312,1177 @@ export default function CamlibroCollaboratorsAudit({
       });
       const data = await res.json();
       if (res.ok) {
-        setBanner(
-          `✅ Conciliación masiva completada: ${data.authorLinksInserted} vínculos de autor/editor agregados en ${data.booksUpdated} libros (${data.newPeopleCreated} nuevas fichas creadas en Directorio).`
-        );
-        await loadAll();
-        if (onChanged) onChanged();
+        const msg = `Conciliación masiva completada: ${data.authorLinksInserted} vínculos de autor/editor agregados en ${data.booksUpdated} libros (${data.newPeopleCreated} nuevas fichas creadas en Directorio).`;
+        setBanner({ tone: 'success', message: msg });
+        toast.success(msg);
+        await loadAll(true);
+        onChanged?.();
       } else {
-        setBanner(`⚠️ Error en conciliación masiva: ${data.error || 'Intente nuevamente'}`);
+        const errMsg = `Error en conciliación masiva: ${data.error || 'Intente nuevamente'}`;
+        setBanner({ tone: 'warning', message: errMsg });
+        toast.error(errMsg);
       }
     } catch {
-      setBanner('⚠️ Error de red ejecutando la conciliación masiva.');
+      const errMsg = 'Error de red ejecutando la conciliación masiva.';
+      setBanner({ tone: 'danger', message: errMsg });
+      toast.error(errMsg);
     } finally {
       setBusyKey(null);
     }
   };
 
-  const handleImportWorks = async (keysToImport: string[]) => {
-    if (keysToImport.length === 0) return;
-    try {
-      setBusyKey('import_works');
-      setBanner(null);
-      const res = await fetch('/api/live-sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'import-selected-camlibro-works', workKeys: keysToImport }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setBanner(
-          `✅ Se incluyeron ${data.importedBooks} obra(s) seleccionada(s) en PubManager junto con ${data.linkedCollaborators} vínculo(s) de autores/compiladores.`
-        );
-        setSelectedKeys((prev) => {
-          const next = new Set(prev);
-          keysToImport.forEach((k) => next.delete(k));
-          return next;
+  const handleImportWorks = useCallback(
+    async (keysToImport: string[]) => {
+      if (keysToImport.length === 0) return;
+      try {
+        setBusyKey('import_works');
+        setBanner(null);
+        const res = await fetch('/api/live-sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'import-selected-camlibro-works',
+            workKeys: keysToImport,
+          }),
         });
-        await loadAll();
-        if (onChanged) onChanged();
-      } else {
-        setBanner(`⚠️ Error al incluir obras seleccionadas: ${data.error || 'Intente nuevamente'}`);
+        const data = await res.json();
+        if (res.ok) {
+          const msg = `Se incluyeron ${data.importedBooks} obra(s) seleccionada(s) en PubManager junto con ${data.linkedCollaborators} vínculo(s) de autores/compiladores.`;
+          setBanner({ tone: 'success', message: msg });
+          toast.success(msg);
+          setSelectedKeys((prev) => {
+            const next = new Set(prev);
+            for (const k of keysToImport) {
+              next.delete(k);
+            }
+            return next;
+          });
+          await loadAll(true);
+          onChanged?.();
+        } else {
+          const errMsg = `Error al incluir obras seleccionadas: ${data.error || 'Intente nuevamente'}`;
+          setBanner({ tone: 'warning', message: errMsg });
+          toast.error(errMsg);
+        }
+      } catch {
+        const errMsg = 'Error de red al incluir las obras seleccionadas.';
+        setBanner({ tone: 'danger', message: errMsg });
+        toast.error(errMsg);
+      } finally {
+        setBusyKey(null);
       }
-    } catch {
-      setBanner('⚠️ Error de red al incluir las obras seleccionadas.');
-    } finally {
-      setBusyKey(null);
-    }
-  };
+    },
+    [loadAll, onChanged],
+  );
 
-  const toggleSelectWork = (key: string) => {
+  const toggleSelectWork = useCallback((key: string) => {
     setSelectedKeys((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
       else next.add(key);
       return next;
     });
-  };
+  }, []);
 
-  const filteredItems = useMemo(() => {
-    if (!audit?.items) return [];
-    const q = search.trim().toLowerCase();
-    return audit.items.filter((item) => {
-      if (filter === 'all_diffs' && item.status === 'exact') return false;
-      if (filter === 'missing' && item.status !== 'missing_in_db' && item.status !== 'mixed_diff') return false;
-      if (filter === 'zero_in_db' && item.status !== 'zero_in_db') return false;
-      if (filter === 'extra' && item.status !== 'extra_in_db' && item.status !== 'mixed_diff') return false;
-      if (filter === 'role_diff' && item.roleDiffCount === 0) return false;
-      if (filter === 'exact' && item.status !== 'exact') return false;
+  // Single-pass audit aggregation + filtered items
+  const { roleDiffBooksCount, filteredItems } = useMemo(() => {
+    const items = audit?.items ?? [];
+    let roleDiffTotal = 0;
+    const matched: AuditItem[] = [];
 
-      if (q) {
-        const inTitle = item.title.toLowerCase().includes(q);
-        const inIsbn =
-          (item.isbnDigital || '').toLowerCase().includes(q) || (item.isbnPrint || '').toLowerCase().includes(q);
-        const inCam = item.camCollaborators.some((c) => c.fullName.toLowerCase().includes(q));
-        const inDb = item.dbAuthors.some((d) => d.fullName.toLowerCase().includes(q));
-        if (!inTitle && !inIsbn && !inCam && !inDb) return false;
+    for (const item of items) {
+      if (item.roleDiffCount > 0) {
+        roleDiffTotal += 1;
       }
-      return true;
-    });
-  }, [audit, filter, search]);
 
-  const filteredPendingWorks = useMemo(() => {
-    if (!pendingData?.works) return [];
-    const q = pendingSearch.trim().toLowerCase();
-    return pendingData.works.filter((w) => {
-      if (eraFilter === 'recent' && w.year < 2020) return false;
-      if (eraFilter === 'historical' && w.year >= 2020) return false;
-      if (kindFilter === 'books_only' && w.likelyCartilla) return false;
-      if (kindFilter === 'cartillas_only' && !w.likelyCartilla) return false;
-      if (q) {
-        const inTitle = w.title.toLowerCase().includes(q) || (w.subtitle || '').toLowerCase().includes(q);
-        const inIsbn =
-          (w.isbnDigital || '').toLowerCase().includes(q) || (w.isbnPrint || '').toLowerCase().includes(q);
-        const inCol = w.collaborators.some((c) => c.fullName.toLowerCase().includes(q));
-        if (!inTitle && !inIsbn && !inCol) return false;
-      }
-      return true;
-    });
-  }, [pendingData, eraFilter, kindFilter, pendingSearch]);
+      if (filter === 'all_diffs' && item.status === 'exact') continue;
+      if (filter === 'missing' && item.status !== 'missing_in_db' && item.status !== 'mixed_diff') continue;
+      if (filter === 'zero_in_db' && item.status !== 'zero_in_db') continue;
+      if (filter === 'extra' && item.status !== 'extra_in_db' && item.status !== 'mixed_diff') continue;
+      if (filter === 'role_diff' && item.roleDiffCount === 0) continue;
+      if (filter === 'exact' && item.status !== 'exact') continue;
 
-  useEffect(() => {
-    setPage(1);
-  }, [filter, search]);
+      matched.push(item);
+    }
 
-  const totalPages = Math.ceil(filteredItems.length / PAGE_SIZE);
-  const paginated = filteredItems.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+    return { roleDiffBooksCount: roleDiffTotal, filteredItems: matched };
+  }, [audit, filter]);
 
-  const exportAuditExcel = () => {
+  const { filteredPendingWorks, kindCounts } = useMemo(() => {
+    const works = pendingData?.works ?? [];
+    let booksCount = 0;
+    let cartillasCount = 0;
+    const filtered: PendingWork[] = [];
+
+    for (const w of works) {
+      if (eraFilter === 'recent' && w.year < 2020) continue;
+      if (eraFilter === 'historical' && w.year >= 2020) continue;
+
+      if (w.likelyCartilla) cartillasCount += 1;
+      else booksCount += 1;
+
+      if (kindFilter === 'books_only' && w.likelyCartilla) continue;
+      if (kindFilter === 'cartillas_only' && !w.likelyCartilla) continue;
+
+      filtered.push(w);
+    }
+
+    return {
+      filteredPendingWorks: filtered,
+      kindCounts: {
+        all: booksCount + cartillasCount,
+        books: booksCount,
+        cartillas: cartillasCount,
+      },
+    };
+  }, [pendingData, eraFilter, kindFilter]);
+
+  const activeAuditItem = useMemo(() => {
+    if (!activeAuditBookId || !audit?.items) return null;
+    return audit.items.find((it) => it.bookId === activeAuditBookId) ?? null;
+  }, [activeAuditBookId, audit]);
+
+  const exportAuditExcel = async () => {
     if (!audit?.items) return;
-    const rows = audit.items.map((it, idx) => ({
-      'N°': idx + 1,
-      'Estado Auditoría': STATUS_BADGE[it.status].label,
-      'Año': it.year || '',
-      'Título del Libro': it.title,
-      'ISBN Digital': it.isbnDigital || '',
-      'ISBN Impreso': it.isbnPrint || '',
-      'Total Cámara del Libro': it.camCollaborators.length,
-      'Total PubManager (Libro)': it.dbAuthors.length,
-      'Autores en Capítulos': it.chapterAuthorsCount,
-      'Faltan en PubManager (Autor de menos)': it.camCollaborators
-        .filter((c) => c.state === 'missing')
-        .map((c) => `${c.fullName} (${c.mappedRole})`)
-        .join('; '),
-      'Están solo en Capítulos (Obra compilada)': it.camCollaborators
-        .filter((c) => c.state === 'in_chapter_only')
-        .map((c) => `${c.fullName} (${c.mappedRole})`)
-        .join('; '),
-      'Sobran o Duplicados en PubManager (Autor de más)': it.dbAuthors
-        .filter((d) => d.state === 'extra' || d.state === 'duplicate_in_db')
-        .map((d) => `${d.fullName} (${d.role}${d.state === 'duplicate_in_db' ? ' - DUPLICADO' : ''})`)
-        .join('; '),
-      'Diferencias de Rol Editorial': it.dbAuthors
-        .filter((d) => d.state === 'role_diff')
-        .map((d) => `${d.fullName}: PubManager="${d.role}" vs Cámara="${d.expectedRole}"`)
-        .join('; '),
-      'Lista Completa Cámara del Libro': it.camCollaborators.map((c) => `${c.fullName} (${c.camRole})`).join('; '),
-      'Lista Completa PubManager': it.dbAuthors.map((d) => `${d.fullName} (${d.role})`).join('; '),
-    }));
+    setExportingExcel(true);
+    try {
+      const XLSX = await import('xlsx');
+      const rows = audit.items.map((it, idx) => ({
+        'N°': idx + 1,
+        'Estado Auditoría': STATUS_META[it.status].label,
+        'Año': it.year || '',
+        'Título del Libro': it.title,
+        'ISBN Digital': it.isbnDigital || '',
+        'ISBN Impreso': it.isbnPrint || '',
+        'Total Cámara del Libro': it.camCollaborators.length,
+        'Total PubManager (Libro)': it.dbAuthors.length,
+        'Autores en Capítulos': it.chapterAuthorsCount,
+        'Faltan en PubManager (Autor de menos)': it.camCollaborators
+          .filter((col) => col.state === 'missing')
+          .map((col) => `${col.fullName} (${col.mappedRole})`)
+          .join('; '),
+        'Están solo en Capítulos (Obra compilada)': it.camCollaborators
+          .filter((col) => col.state === 'in_chapter_only')
+          .map((col) => `${col.fullName} (${col.mappedRole})`)
+          .join('; '),
+        'Sobran o Duplicados en PubManager (Autor de más)': it.dbAuthors
+          .filter((d) => d.state === 'extra' || d.state === 'duplicate_in_db')
+          .map((d) => `${d.fullName} (${d.role}${d.state === 'duplicate_in_db' ? ' - DUPLICADO' : ''})`)
+          .join('; '),
+        'Diferencias de Rol Editorial': it.dbAuthors
+          .filter((d) => d.state === 'role_diff')
+          .map((d) => `${d.fullName}: PubManager="${d.role}" vs Cámara="${d.expectedRole}"`)
+          .join('; '),
+        'Lista Completa Cámara del Libro': it.camCollaborators
+          .map((col) => `${col.fullName} (${col.camRole})`)
+          .join('; '),
+        'Lista Completa PubManager': it.dbAuthors
+          .map((d) => `${d.fullName} (${d.role})`)
+          .join('; '),
+      }));
 
-    const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.json_to_sheet(rows);
-    XLSX.utils.book_append_sheet(wb, ws, 'Auditoría Autores ISBN');
-    XLSX.writeFile(wb, `Auditoria_Autores_CamaraLibro_vs_PubManager_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.json_to_sheet(rows);
+      XLSX.utils.book_append_sheet(wb, ws, 'Auditoría Autores ISBN');
+      XLSX.writeFile(
+        wb,
+        `Auditoria_Autores_CamaraLibro_vs_PubManager_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      );
+      toast.success('Reporte Excel de auditoría ISBN descargado.');
+    } finally {
+      setExportingExcel(false);
+    }
   };
+
+  const searchCollaboratorRow = useCallback((item: AuditItem, q: string) => {
+    if (item.title.toLowerCase().includes(q)) return true;
+    if ((item.isbnDigital || '').toLowerCase().includes(q)) return true;
+    if ((item.isbnPrint || '').toLowerCase().includes(q)) return true;
+    if (item.camCollaborators.some((c) => c.fullName.toLowerCase().includes(q))) return true;
+    if (item.dbAuthors.some((d) => d.fullName.toLowerCase().includes(q))) return true;
+    return false;
+  }, []);
+
+  const searchPendingRow = useCallback((w: PendingWork, q: string) => {
+    if (w.title.toLowerCase().includes(q)) return true;
+    if ((w.subtitle || '').toLowerCase().includes(q)) return true;
+    if ((w.isbnDigital || '').toLowerCase().includes(q)) return true;
+    if ((w.isbnPrint || '').toLowerCase().includes(q)) return true;
+    if (w.collaborators.some((c) => c.fullName.toLowerCase().includes(q))) return true;
+    return false;
+  }, []);
+
+  const collaboratorColumns = useMemo<ColumnDef<AuditItem>[]>(
+    () => [
+      {
+        id: 'anio',
+        header: 'Año',
+        accessorFn: (row) => row.year ?? 0,
+        cell: ({ row }) => (
+          <span className="font-mono text-xs font-semibold tabular-nums text-fg-muted">
+            {row.original.year ?? '—'}
+          </span>
+        ),
+      },
+      {
+        id: 'obra',
+        header: 'Obra e ISBN',
+        accessorFn: (row) => row.title,
+        cell: ({ row }) => {
+          const item = row.original;
+          const st = STATUS_META[item.status];
+          return (
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge tone={st.tone} size="sm" dot>
+                  {st.shortLabel}
+                </Badge>
+                {item.numChapters > 0 ? (
+                  <Badge tone="info" size="sm">
+                    {item.numChapters} cap. · {item.chapterAuthorsCount} aut.
+                  </Badge>
+                ) : null}
+              </div>
+              <div className="font-semibold text-sm text-fg break-words">{item.title}</div>
+              <div className="font-mono text-[11px] text-fg-muted break-all">
+                {item.isbnDigital ? `Digital: ${item.isbnDigital}` : ''}
+                {item.isbnDigital && item.isbnPrint ? ' · ' : ''}
+                {item.isbnPrint ? `Impreso: ${item.isbnPrint}` : ''}
+                {!item.isbnDigital && !item.isbnPrint ? 'Sin ISBN registrado' : ''}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'camlibro',
+        header: 'Cámara del Libro',
+        accessorFn: (row) => row.camCollaborators.length,
+        cell: ({ row }) => {
+          const item = row.original;
+          const preview = item.camCollaborators.slice(0, 3);
+          const remaining = item.camCollaborators.length - preview.length;
+          return (
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="font-mono font-semibold tabular-nums text-fg">
+                  {item.camCollaborators.length} reg.
+                </span>
+                {item.missingCompletelyCount > 0 ? (
+                  <Badge tone="danger" size="sm">
+                    {item.missingCompletelyCount} falta(n)
+                  </Badge>
+                ) : null}
+                {item.inChaptersOnlyCount > 0 ? (
+                  <Badge tone="info" size="sm">
+                    {item.inChaptersOnlyCount} en cap.
+                  </Badge>
+                ) : null}
+              </div>
+              <div className="text-xs text-fg-muted line-clamp-2">
+                {preview.map((c) => `${c.fullName} (${c.mappedRole})`).join(', ')}
+                {remaining > 0 ? ` +${remaining}` : ''}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'pubmanager',
+        header: 'PubManager (Libro)',
+        accessorFn: (row) => row.dbAuthors.length,
+        cell: ({ row }) => {
+          const item = row.original;
+          const extraCount = item.dbAuthors.filter(
+            (d) => d.state === 'extra' || d.state === 'duplicate_in_db',
+          ).length;
+          const preview = item.dbAuthors.slice(0, 3);
+          const remaining = item.dbAuthors.length - preview.length;
+          return (
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="font-mono font-semibold tabular-nums text-fg">
+                  {item.dbAuthors.length} vinc.
+                </span>
+                {extraCount > 0 ? (
+                  <Badge tone="warning" size="sm">
+                    {extraCount} de más/dup.
+                  </Badge>
+                ) : null}
+                {item.roleDiffCount > 0 ? (
+                  <Badge tone="info" size="sm">
+                    {item.roleDiffCount} rol distinto
+                  </Badge>
+                ) : null}
+              </div>
+              {item.dbAuthors.length === 0 ? (
+                <div className="text-xs text-danger font-medium">Sin autores vinculados</div>
+              ) : (
+                <div className="text-xs text-fg-muted line-clamp-2">
+                  {preview.map((d) => `${d.fullName} (${d.role})`).join(', ')}
+                  {remaining > 0 ? ` +${remaining}` : ''}
+                </div>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'acciones',
+        header: 'Conciliación',
+        cell: ({ row }) => {
+          const item = row.original;
+          const addBusy = busyKey === `${item.bookId}_add_missing_`;
+          const syncBusy = busyKey === `${item.bookId}_sync_roles_`;
+          return (
+            <div
+              data-stack-full="true"
+              className="w-full flex flex-wrap items-center justify-end gap-1.5"
+            >
+              {canEdit && item.missingCompletelyCount > 0 ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  loading={addBusy}
+                  disabled={busyKey !== null}
+                  leftIcon={<UserPlus aria-hidden="true" />}
+                  onClick={() => void handleReconcile(item.bookId, 'add_missing')}
+                >
+                  +{item.missingCompletelyCount} faltante(s)
+                </Button>
+              ) : null}
+              {canEdit && item.roleDiffCount > 0 ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  loading={syncBusy}
+                  disabled={busyKey !== null}
+                  leftIcon={<Tag aria-hidden="true" />}
+                  onClick={() => void handleReconcile(item.bookId, 'sync_roles')}
+                >
+                  Igualar {item.roleDiffCount} rol(es)
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                leftIcon={<SlidersHorizontal aria-hidden="true" />}
+                onClick={() => setActiveAuditBookId(item.bookId)}
+              >
+                Detalle
+              </Button>
+              <Button
+                asChild
+                size="sm"
+                variant="ghost"
+                rightIcon={<ExternalLink aria-hidden="true" />}
+              >
+                <Link href={`/books/${item.bookId}`}>Ficha</Link>
+              </Button>
+            </div>
+          );
+        },
+      },
+    ],
+    [busyKey, canEdit, handleReconcile],
+  );
+
+  const pendingColumns = useMemo<ColumnDef<PendingWork>[]>(() => {
+    const cols: ColumnDef<PendingWork>[] = [];
+
+    if (canEdit) {
+      cols.push({
+        id: 'seleccion',
+        header: 'Selección',
+        cell: ({ row }) => {
+          const w = row.original;
+          const isSelected = selectedKeys.has(w.workKey);
+          return (
+            <Checkbox
+              checked={isSelected}
+              onCheckedChange={() => toggleSelectWork(w.workKey)}
+              aria-label={`Seleccionar obra ${w.title}`}
+            />
+          );
+        },
+      });
+    }
+
+    cols.push(
+      {
+        id: 'anio',
+        header: 'Año',
+        accessorFn: (row) => row.year || 0,
+        cell: ({ row }) => (
+          <span className="font-mono text-xs font-semibold tabular-nums text-fg-muted">
+            {row.original.year || 'S/F'}
+          </span>
+        ),
+      },
+      {
+        id: 'perfil',
+        header: 'Perfil Editorial',
+        accessorFn: (row) => (row.likelyCartilla ? 1 : 0),
+        cell: ({ row }) => {
+          const w = row.original;
+          return (
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {w.likelyCartilla ? (
+                  <Badge tone="warning" size="sm">
+                    <FileWarning className="size-3 mr-1" aria-hidden="true" />
+                    Posible Cartilla / Guía
+                  </Badge>
+                ) : (
+                  <Badge tone="success" size="sm">
+                    <BookOpen className="size-3 mr-1" aria-hidden="true" />
+                    Libro{w.pageCount ? ` (${w.pageCount} págs.)` : ' (Digital)'}
+                  </Badge>
+                )}
+                {w.pageCount && w.likelyCartilla ? (
+                  <Badge tone="neutral" size="sm" className="tabular-nums">
+                    {w.pageCount} págs.
+                  </Badge>
+                ) : null}
+                {w.coeditor ? (
+                  <Badge tone="info" size="sm">
+                    Coedición: {w.coeditor}
+                  </Badge>
+                ) : null}
+              </div>
+              {w.likelyCartilla && w.cartillaReasons.length > 0 ? (
+                <div className="text-[11px] text-fg-muted">
+                  {w.cartillaReasons.join(' · ')}
+                </div>
+              ) : null}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'obra',
+        header: 'Obra e ISBN',
+        accessorFn: (row) => row.title,
+        cell: ({ row }) => {
+          const w = row.original;
+          return (
+            <div className="min-w-0 space-y-1">
+              <div className="font-semibold text-sm text-fg break-words">{w.title}</div>
+              {w.subtitle ? (
+                <div className="text-xs italic text-fg-muted break-words">{w.subtitle}</div>
+              ) : null}
+              <div className="font-mono text-[11px] text-fg-muted break-all">
+                {w.isbnDigital ? `ISBN Digital: ${w.isbnDigital}` : ''}
+                {w.isbnDigital && w.isbnPrint ? ' · ' : ''}
+                {w.isbnPrint ? `ISBN Impreso: ${w.isbnPrint}` : ''}
+                {w.requestDate ? ` · Solicitud: ${w.requestDate}` : ''}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'colaboradores',
+        header: 'Colaboradores',
+        accessorFn: (row) => row.collaborators.length,
+        cell: ({ row }) => {
+          const w = row.original;
+          if (w.collaborators.length === 0) {
+            return <span className="text-xs text-fg-subtle">Sin colaboradores listados</span>;
+          }
+          const preview = w.collaborators.slice(0, 4);
+          const extra = w.collaborators.length - preview.length;
+          return (
+            <div className="min-w-0 space-y-0.5">
+              <div className="font-mono text-xs font-semibold tabular-nums text-fg">
+                {w.collaborators.length} registrado(s)
+              </div>
+              <div className="text-xs text-fg-muted line-clamp-2">
+                {preview.map((col) => `${col.fullName} (${col.mappedRole})`).join(', ')}
+                {extra > 0 ? ` y ${extra} más` : ''}
+              </div>
+            </div>
+          );
+        },
+      },
+    );
+
+    if (canEdit) {
+      cols.push({
+        id: 'accion',
+        header: 'Incorporación',
+        cell: ({ row }) => {
+          const w = row.original;
+          return (
+            <div data-stack-full="true" className="w-full flex justify-end">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busyKey !== null}
+                leftIcon={<Plus aria-hidden="true" />}
+                onClick={() => void handleImportWorks([w.workKey])}
+              >
+                Incluir en PubManager
+              </Button>
+            </div>
+          );
+        },
+      });
+    }
+
+    return cols;
+  }, [busyKey, canEdit, handleImportWorks, selectedKeys, toggleSelectWork]);
 
   if (loading) {
     return (
-      <div style={{ padding: '48px', textAlign: 'center', color: 'var(--gray-500)' }}>
-        Consultando datos oficiales de la Cámara Colombiana del Libro...
+      <div className="metrik-scope w-full max-w-full min-w-0">
+        <MetrikLoadingState kpiCount={4} rows={6} />
       </div>
     );
   }
 
-  if (!audit) {
+  if (error || !audit) {
     return (
-      <div className="card">
-        <div className="card-body">No se pudo cargar la auditoría de la Cámara del Libro.</div>
+      <div className="metrik-scope w-full max-w-full min-w-0">
+        <MetrikErrorState
+          title="No fue posible cargar la auditoría de la Cámara Colombiana del Libro"
+          message={error || 'No se recibieron datos del motor de sincronización ISBN.'}
+          onRetry={() => void loadAll(true)}
+        />
       </div>
     );
   }
 
   const c = audit.counts;
   const totalDiffs = c.totalCrossedBooks - c.exact;
+  const totalMissingBooks = c.missingInDb + c.mixedDiff + c.zeroInDb;
+  const totalExtraBooks = c.extraInDb + c.mixedDiff;
+  const exactPct =
+    c.totalCrossedBooks > 0 ? Math.round((c.exact / c.totalCrossedBooks) * 100) : 0;
+
+  const collaboratorKpis: MetrikKpiItem[] = [
+    {
+      id: 'crossed',
+      label: 'Libros Cruzados (ISBN)',
+      value: c.totalCrossedBooks.toLocaleString('es-CO'),
+      hint: `${c.exact.toLocaleString('es-CO')} coinciden al 100%`,
+      badge: { text: `${exactPct}% exactos`, tone: exactPct >= 80 ? 'success' : 'info' },
+      icon: <BookOpen />,
+      active: filter === 'all',
+      onClick: () => setFilter(filter === 'all' ? 'all_diffs' : 'all'),
+    },
+    {
+      id: 'missing',
+      label: 'Autor / Editor de menos',
+      value: totalMissingBooks.toLocaleString('es-CO'),
+      hint: `${c.zeroInDb.toLocaleString('es-CO')} libros tienen 0 autores en DB`,
+      badge:
+        totalMissingBooks > 0
+          ? { text: 'Por agregar', tone: 'warning' }
+          : { text: 'Al día', tone: 'success' },
+      icon: <UserPlus />,
+      active: filter === 'missing' || filter === 'zero_in_db',
+      onClick: () => setFilter(filter === 'missing' ? 'all_diffs' : 'missing'),
+    },
+    {
+      id: 'extra',
+      label: 'Autor de más / Duplicado',
+      value: totalExtraBooks.toLocaleString('es-CO'),
+      hint: 'En PubManager pero no en Cámara',
+      badge:
+        totalExtraBooks > 0
+          ? { text: 'Por depurar', tone: 'danger' }
+          : { text: 'Sin excesos', tone: 'success' },
+      icon: <AlertTriangle />,
+      active: filter === 'extra',
+      onClick: () => setFilter(filter === 'extra' ? 'all_diffs' : 'extra'),
+    },
+    {
+      id: 'role_diff',
+      label: 'Diferencia de Rol',
+      value: roleDiffBooksCount.toLocaleString('es-CO'),
+      hint: 'Autor vs. Compilador / Editor',
+      badge:
+        roleDiffBooksCount > 0
+          ? { text: 'Roles', tone: 'info' }
+          : { text: 'Alineados', tone: 'success' },
+      icon: <Tag />,
+      active: filter === 'role_diff',
+      onClick: () => setFilter(filter === 'role_diff' ? 'all_diffs' : 'role_diff'),
+    },
+  ];
+
+  const auditSegments: MetrikSegmentItem[] = [
+    {
+      id: 'exact',
+      label: 'Coincidencia exacta',
+      value: c.exact,
+      tone: 'success',
+      detail: `${c.exact} (${exactPct}%)`,
+    },
+    {
+      id: 'missing_zero',
+      label: 'Faltantes / 0 en DB',
+      value: c.missingInDb + c.zeroInDb,
+      tone: 'warning',
+      detail: `${c.missingInDb + c.zeroInDb}`,
+    },
+    {
+      id: 'extra_mixed',
+      label: 'Sobran / Mixtos',
+      value: c.extraInDb + c.mixedDiff,
+      tone: 'danger',
+      detail: `${c.extraInDb + c.mixedDiff}`,
+    },
+    {
+      id: 'roles',
+      label: 'Rol distinto',
+      value: Math.max(
+        0,
+        c.totalCrossedBooks -
+          c.exact -
+          (c.missingInDb + c.zeroInDb) -
+          (c.extraInDb + c.mixedDiff),
+      ),
+      tone: 'info',
+    },
+  ];
+
+  const statusChips: MetrikChipFilterItem<StatusFilter>[] = [
+    { value: 'all_diffs', label: 'Con diferencias', count: totalDiffs },
+    { value: 'zero_in_db', label: 'Sin autores en DB', count: c.zeroInDb },
+    { value: 'missing', label: 'Faltan en DB', count: c.missingInDb + c.mixedDiff },
+    { value: 'extra', label: 'Sobran / Duplicados', count: totalExtraBooks },
+    { value: 'role_diff', label: 'Rol distinto', count: roleDiffBooksCount },
+    { value: 'exact', label: 'Exactos', count: c.exact },
+    { value: 'all', label: 'Todos', count: c.totalCrossedBooks },
+  ];
+
+  const historicalPendingCount = Math.max(
+    0,
+    (pendingData?.totalPending ?? 0) - (pendingData?.recent2020PlusCount ?? 0),
+  );
+
+  const eraChips: MetrikChipFilterItem<EraFilter>[] = [
+    { value: 'recent', label: '2020 – 2026', count: pendingData?.recent2020PlusCount ?? 0 },
+    { value: 'historical', label: 'Históricos 2001 – 2019', count: historicalPendingCount },
+    { value: 'all', label: 'Todos los años', count: pendingData?.totalPending ?? 0 },
+  ];
+
+  const kindChips: MetrikChipFilterItem<KindFilter>[] = [
+    { value: 'all', label: 'Todos los formatos', count: kindCounts.all },
+    { value: 'books_only', label: 'Solo perfil Libro', count: kindCounts.books },
+    { value: 'cartillas_only', label: 'Posibles Cartillas / Ondas', count: kindCounts.cartillas },
+  ];
+
+  const allVisiblePendingSelected =
+    filteredPendingWorks.length > 0 &&
+    filteredPendingWorks.every((w) => selectedKeys.has(w.workKey));
+
+  const toggleSelectAllVisiblePending = () => {
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      if (allVisiblePendingSelected) {
+        for (const w of filteredPendingWorks) next.delete(w.workKey);
+      } else {
+        for (const w of filteredPendingWorks) next.add(w.workKey);
+      }
+      return next;
+    });
+  };
 
   return (
-    <div>
-      {/* Selector superior entre las dos herramientas de Cámara del Libro */}
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '18px', flexWrap: 'wrap' }}>
-        <button
-          type="button"
-          className={`btn ${subView === 'collaborators' ? 'btn-primary' : 'btn-secondary'}`}
-          onClick={() => setSubView('collaborators')}
-        >
-          👥 Cruce de Autores / Editores ({c.totalCrossedBooks} libros)
-        </button>
-        <button
-          type="button"
-          className={`btn ${subView === 'pending_works' ? 'btn-primary' : 'btn-secondary'}`}
-          onClick={() => setSubView('pending_works')}
-        >
-          📥 ISBNs en Cámara no incluidos aún ({pendingData?.recent2020PlusCount || 0} de 2020–2026)
-        </button>
-      </div>
-
-      {banner && (
-        <div
-          style={{
-            marginBottom: '16px',
-            padding: '12px 16px',
-            borderRadius: '12px',
-            background: banner.startsWith('✅') ? '#ECFDF5' : '#FFFBEB',
-            border: `1px solid ${banner.startsWith('✅') ? '#A7F3D0' : '#FDE68A'}`,
-            color: banner.startsWith('✅') ? '#065F46' : '#92400E',
-            fontSize: '13px',
-            fontWeight: 700,
-          }}
-        >
-          {banner}
-        </div>
-      )}
-
-      {/* ===================== VISTA 2: BANDEJA BAJO DEMANDA DE ISBNs NO INCLUIDOS ===================== */}
-      {subView === 'pending_works' && (
-        <div>
-          <div
-            style={{
-              marginBottom: '16px',
-              padding: '14px 18px',
-              borderRadius: '12px',
-              background: '#F8FAFC',
-              border: '1px solid var(--gray-200)',
-              fontSize: '13px',
-              color: 'var(--gray-700)',
-            }}
-          >
-            <strong>Importación 100% manual bajo tu criterio:</strong> Aquí aparecen las obras registradas en{' '}
-            <code>Libros ISBN.csv</code> que aún no están en la tabla <code>books</code>. El sistema marca con alerta
-            ámbar las que parecen <strong>Cartillas / Folletos / Guías Ondas</strong> (por tener menos de 49 páginas,
-            tipo <em>Folleto/Cuaderno</em> o público escolar) para que solo incluyas los libros que tú decidas.
-          </div>
-
-          <div className="card mb-6">
-            <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${eraFilter === 'recent' ? 'btn-primary' : 'btn-secondary'}`}
-                    onClick={() => setEraFilter('recent')}
-                  >
-                    📅 2020 – 2026 ({pendingData?.recent2020PlusCount || 0})
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${eraFilter === 'historical' ? 'btn-primary' : 'btn-secondary'}`}
-                    onClick={() => setEraFilter('historical')}
-                  >
-                    🏛️ Históricos 2001 – 2019 ({(pendingData?.totalPending || 0) - (pendingData?.recent2020PlusCount || 0)})
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${eraFilter === 'all' ? 'btn-primary' : 'btn-secondary'}`}
-                    onClick={() => setEraFilter('all')}
-                  >
-                    Todos ({pendingData?.totalPending || 0})
-                  </button>
-                  <span style={{ borderLeft: '1px solid var(--gray-200)', margin: '0 4px' }} />
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${kindFilter === 'all' ? 'btn-primary' : 'btn-secondary'}`}
-                    onClick={() => setKindFilter('all')}
-                  >
-                    Todos los formatos
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${kindFilter === 'books_only' ? 'btn-primary' : 'btn-secondary'}`}
-                    onClick={() => setKindFilter('books_only')}
-                  >
-                    📗 Solo perfil Libro
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${kindFilter === 'cartillas_only' ? 'btn-primary' : 'btn-secondary'}`}
-                    onClick={() => setKindFilter('cartillas_only')}
-                  >
-                    ⚠️ Posibles Cartillas / Ondas
-                  </button>
-                </div>
-
-                {canEdit && selectedKeys.size > 0 && (
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    disabled={busyKey !== null}
-                    onClick={() => handleImportWorks(Array.from(selectedKeys))}
-                  >
-                    <Plus size={14} />{' '}
-                    {busyKey === 'import_works'
-                      ? 'Incluyendo obras...'
-                      : `Incluir ${selectedKeys.size} seleccionada(s) en PubManager`}
-                  </button>
-                )}
-              </div>
-
-              <div className="search-bar" style={{ maxWidth: '480px' }}>
-                <Search size={17} className="search-icon" />
-                <input
-                  type="text"
-                  placeholder="Buscar por ISBN (ej. 978-628-7852-15-0), título o autor..."
-                  value={pendingSearch}
-                  onChange={(e) => setPendingSearch(e.target.value)}
-                />
-              </div>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            {filteredPendingWorks.length === 0 ? (
-              <div className="card">
-                <div className="card-body" style={{ textAlign: 'center', color: 'var(--gray-500)', padding: '32px' }}>
-                  No hay obras pendientes para este filtro.
-                </div>
-              </div>
-            ) : (
-              filteredPendingWorks.map((w) => {
-                const isSelected = selectedKeys.has(w.workKey);
-                return (
-                  <div
-                    key={w.workKey}
-                    className="card"
-                    style={{
-                      borderLeft: `4px solid ${w.likelyCartilla ? '#D97706' : 'var(--primary)'}`,
-                      background: isSelected ? '#F0FDF4' : 'white',
-                    }}
-                  >
-                    <div className="card-body" style={{ padding: '15px 18px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '14px', flexWrap: 'wrap' }}>
-                        <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-start', flex: 1, minWidth: '280px' }}>
-                          {canEdit && (
-                            <input
-                              type="checkbox"
-                              checked={isSelected}
-                              onChange={() => toggleSelectWork(w.workKey)}
-                              style={{ width: '17px', height: '17px', marginTop: '4px', cursor: 'pointer' }}
-                            />
-                          )}
-                          <div>
-                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center', marginBottom: '4px' }}>
-                              <span className="badge badge-neutral">{w.year || 'S/F'}</span>
-                              {w.likelyCartilla ? (
-                                <span
-                                  className="badge"
-                                  style={{ background: '#FEF3C7', color: '#92400E', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                                >
-                                  <FileWarning size={12} /> Posible Cartilla / Guía ({w.cartillaReasons.join(' · ')})
-                                </span>
-                              ) : (
-                                <span
-                                  className="badge"
-                                  style={{ background: '#ECFDF5', color: '#065F46', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                                >
-                                  <BookOpen size={12} /> Libro{w.pageCount ? ` (${w.pageCount} págs.)` : ' (Edición digital)'}
-                                </span>
-                              )}
-                              {w.pageCount && w.likelyCartilla && (
-                                <span className="badge badge-neutral">{w.pageCount} págs.</span>
-                              )}
-                              {w.coeditor && (
-                                <span className="badge badge-info">Coedición: {w.coeditor}</span>
-                              )}
-                            </div>
-
-                            <h4 style={{ margin: '2px 0', fontSize: '15px', fontWeight: 700, color: 'var(--gray-900)' }}>
-                              {w.title}
-                            </h4>
-                            {w.subtitle && (
-                              <div style={{ fontSize: '12.5px', color: 'var(--gray-600)', fontStyle: 'italic' }}>
-                                {w.subtitle}
-                              </div>
-                            )}
-                            <div style={{ fontFamily: 'monospace', fontSize: '12px', color: 'var(--gray-600)', marginTop: '4px' }}>
-                              {w.isbnDigital ? `ISBN Digital: ${w.isbnDigital}` : ''}
-                              {w.isbnDigital && w.isbnPrint ? ' · ' : ''}
-                              {w.isbnPrint ? `ISBN Impreso: ${w.isbnPrint}` : ''}
-                              {w.requestDate ? ` · Solicitud: ${w.requestDate}` : ''}
-                            </div>
-                            {w.collaborators.length > 0 && (
-                              <div style={{ fontSize: '12px', color: 'var(--gray-600)', marginTop: '6px' }}>
-                                <strong>Colaboradores ({w.collaborators.length}):</strong>{' '}
-                                {w.collaborators
-                                  .slice(0, 6)
-                                  .map((col) => `${col.fullName} (${col.mappedRole})`)
-                                  .join(', ')}
-                                {w.collaborators.length > 6 ? ` y ${w.collaborators.length - 6} más` : ''}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-
-                        {canEdit && (
-                          <button
-                            type="button"
-                            className="btn btn-primary btn-sm"
-                            disabled={busyKey !== null}
-                            onClick={() => handleImportWorks([w.workKey])}
-                          >
-                            <Plus size={14} /> Incluir en PubManager
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ===================== VISTA 1: CRUCE DE AUTORES / EDITORES ===================== */}
-      {subView === 'collaborators' && (
-        <>
-          <div className="stats-grid mb-6">
-            <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => setFilter('all')}>
-              <div className="stat-info">
-                <h4>Libros Cruzados (ISBN)</h4>
-                <div className="stat-value">{c.totalCrossedBooks}</div>
-                <div className="stat-subtitle">{c.exact} coinciden al 100%</div>
-              </div>
-            </div>
-            <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => setFilter('missing')}>
-              <div className="stat-info">
-                <h4>Autor / Editor de menos</h4>
-                <div className="stat-value" style={{ color: '#B45309' }}>
-                  {c.missingInDb + c.mixedDiff + c.zeroInDb}
-                </div>
-                <div className="stat-subtitle">{c.zeroInDb} libros tienen 0 autores en DB</div>
-              </div>
-            </div>
-            <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => setFilter('extra')}>
-              <div className="stat-info">
-                <h4>Autor de más / Duplicado</h4>
-                <div className="stat-value" style={{ color: '#C2410C' }}>
-                  {c.extraInDb + c.mixedDiff}
-                </div>
-                <div className="stat-subtitle">En PubManager pero no en Cámara</div>
-              </div>
-            </div>
-            <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => setFilter('role_diff')}>
-              <div className="stat-info">
-                <h4>Diferencia de Rol</h4>
-                <div className="stat-value" style={{ color: '#6B21A8' }}>
-                  {audit.items.filter((i) => i.roleDiffCount > 0).length}
-                </div>
-                <div className="stat-subtitle">Autor vs. Compilador / Editor</div>
-              </div>
-            </div>
-          </div>
-
-          <div className="card mb-6">
-            <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
-                  {[
-                    { key: 'all_diffs' as const, label: `⚠️ Con diferencias (${totalDiffs})` },
-                    { key: 'zero_in_db' as const, label: `🚨 Sin autores en DB (${c.zeroInDb})` },
-                    { key: 'missing' as const, label: `➖ Faltan en DB (${c.missingInDb + c.mixedDiff})` },
-                    { key: 'extra' as const, label: `➕ Sobran / Duplicados (${c.extraInDb + c.mixedDiff})` },
-                    { key: 'role_diff' as const, label: `🏷️ Rol distinto (${audit.items.filter((i) => i.roleDiffCount > 0).length})` },
-                    { key: 'exact' as const, label: `✅ Exactos (${c.exact})` },
-                  ].map((btn) => (
-                    <button
-                      key={btn.key}
-                      type="button"
-                      className={`btn btn-sm ${filter === btn.key ? 'btn-primary' : 'btn-secondary'}`}
-                      onClick={() => setFilter(btn.key)}
-                    >
-                      {btn.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
-                  {canEdit && c.missingInDb + c.mixedDiff + c.zeroInDb > 0 && (
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      disabled={busyKey !== null}
-                      onClick={handleBulkAddAllMissing}
-                    >
-                      <UserPlus size={14} />{' '}
-                      {busyKey === 'bulk_add_all'
-                        ? 'Agregando todos los faltantes...'
-                        : '+ Agregar todos los faltantes'}
-                    </button>
-                  )}
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={loadAll}>
-                    <RefreshCw size={14} /> Recalcular cruce
-                  </button>
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={exportAuditExcel}>
-                    <Download size={14} /> Exportar Auditoría Excel
-                  </button>
-                </div>
-              </div>
-
-              <div className="search-bar" style={{ maxWidth: '480px' }}>
-                <Search size={17} className="search-icon" />
-                <input
-                  type="text"
-                  placeholder="Buscar por título, ISBN o nombre de autor/editor..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-              </div>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            {paginated.map((item) => {
-              const st = STATUS_BADGE[item.status];
-              return (
-                <div key={item.bookId} className="card" style={{ borderLeft: `4px solid ${st.color}` }}>
-                  <div className="card-body" style={{ padding: '16px 20px' }}>
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'flex-start',
-                        gap: '12px',
-                        flexWrap: 'wrap',
-                        marginBottom: '12px',
-                      }}
-                    >
-                      <div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                          <span
-                            className="badge"
-                            style={{ background: st.bg, color: st.color, fontWeight: 700, fontSize: '11.5px' }}
-                          >
-                            {item.status === 'exact' ? <CheckCircle2 size={12} /> : <AlertTriangle size={12} />}{' '}
-                            {st.label}
-                          </span>
-                          {item.year && <span className="badge badge-neutral">{item.year}</span>}
-                          {item.numChapters > 0 && (
-                            <span className="badge badge-info">
-                              {item.numChapters} cap. ({item.chapterAuthorsCount} autores en capítulos)
-                            </span>
-                          )}
-                        </div>
-                        <h4 style={{ margin: '6px 0 2px', fontSize: '15px', fontWeight: 700, color: 'var(--gray-800)' }}>
-                          {item.title}
-                        </h4>
-                        <div style={{ fontFamily: 'monospace', fontSize: '11.5px', color: 'var(--gray-500)' }}>
-                          {item.isbnDigital ? `Digital: ${item.isbnDigital}` : ''}
-                          {item.isbnPrint ? ` · Impreso: ${item.isbnPrint}` : ''}
-                        </div>
-                      </div>
-
-                      <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
-                        {canEdit && item.missingCompletelyCount > 0 && (
-                          <button
-                            type="button"
-                            className="btn btn-primary btn-sm"
-                            disabled={busyKey !== null}
-                            onClick={() => handleReconcile(item.bookId, 'add_missing')}
-                          >
-                            <UserPlus size={13} />{' '}
-                            {busyKey === `${item.bookId}_add_missing_`
-                              ? 'Agregando...'
-                              : `+ Agregar ${item.missingCompletelyCount} faltante(s)`}
-                          </button>
-                        )}
-                        {canEdit && item.roleDiffCount > 0 && (
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            disabled={busyKey !== null}
-                            onClick={() => handleReconcile(item.bookId, 'sync_roles')}
-                          >
-                            <Tag size={13} />{' '}
-                            {busyKey === `${item.bookId}_sync_roles_`
-                              ? 'Actualizando...'
-                              : `Igualar ${item.roleDiffCount} rol(es)`}
-                          </button>
-                        )}
-                        <Link href={`/books/${item.bookId}`} className="btn btn-secondary btn-sm">
-                          Ver ficha <ExternalLink size={13} />
-                        </Link>
-                      </div>
-                    </div>
-
-                    <div
-                      style={{
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-                        gap: '16px',
-                        background: 'var(--gray-50)',
-                        padding: '12px 14px',
-                        borderRadius: '10px',
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--gray-700)', marginBottom: '8px' }}>
-                          🏛️ Cámara Colombiana del Libro ({item.camCollaborators.length})
-                        </div>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                          {item.camCollaborators.map((col, idx) => {
-                            const bg =
-                              col.state === 'missing'
-                                ? '#FEE2E2'
-                                : col.state === 'in_chapter_only'
-                                  ? '#E0F2FE'
-                                  : '#FFFFFF';
-                            const border =
-                              col.state === 'missing'
-                                ? '#FCA5A5'
-                                : col.state === 'in_chapter_only'
-                                  ? '#7DD3FC'
-                                  : 'var(--gray-200)';
-                            const color =
-                              col.state === 'missing'
-                                ? '#991B1B'
-                                : col.state === 'in_chapter_only'
-                                  ? '#0369A1'
-                                  : 'var(--gray-800)';
-                            return (
-                              <span
-                                key={idx}
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '4px',
-                                  padding: '4px 8px',
-                                  borderRadius: '6px',
-                                  fontSize: '12px',
-                                  background: bg,
-                                  border: `1px solid ${border}`,
-                                  color,
-                                  fontWeight: col.state === 'missing' ? 700 : 500,
-                                }}
-                              >
-                                {col.fullName}{' '}
-                                <strong style={{ fontSize: '10.5px', opacity: 0.85 }}>({col.mappedRole})</strong>
-                                {col.state === 'missing' && (
-                                  <span style={{ fontSize: '10px', background: '#991B1B', color: 'white', padding: '1px 4px', borderRadius: '4px' }}>
-                                    FALTA
-                                  </span>
-                                )}
-                                {col.state === 'in_chapter_only' && (
-                                  <span style={{ fontSize: '10px', background: '#0284C7', color: 'white', padding: '1px 4px', borderRadius: '4px' }}>
-                                    EN CAPÍTULO
-                                  </span>
-                                )}
-                              </span>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      <div>
-                        <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--gray-700)', marginBottom: '8px' }}>
-                          💻 PubManager — Nivel Libro ({item.dbAuthors.length})
-                        </div>
-                        {item.dbAuthors.length === 0 ? (
-                          <div style={{ fontSize: '12px', color: '#991B1B', fontStyle: 'italic' }}>
-                            Ningún autor/editor vinculado a nivel de libro en PubManager.
-                          </div>
-                        ) : (
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                            {item.dbAuthors.map((d) => {
-                              const isExtra = d.state === 'extra' || d.state === 'duplicate_in_db';
-                              const isRoleDiff = d.state === 'role_diff';
-                              const isDualValid = d.state === 'dual_role_valid';
-                              const bg = isExtra
-                                ? '#FFEDD5'
-                                : isRoleDiff
-                                  ? '#F3E8FF'
-                                  : isDualValid
-                                    ? '#ECFDF5'
-                                    : '#FFFFFF';
-                              const border = isExtra
-                                ? '#FDBA74'
-                                : isRoleDiff
-                                  ? '#D8B4FE'
-                                  : isDualValid
-                                    ? '#6EE7B7'
-                                    : 'var(--gray-200)';
-                              const color = isExtra
-                                ? '#9A3412'
-                                : isRoleDiff
-                                  ? '#6B21A8'
-                                  : isDualValid
-                                    ? '#065F46'
-                                    : 'var(--gray-800)';
-                              return (
-                                <span
-                                  key={d.linkId}
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '5px',
-                                    padding: '4px 8px',
-                                    borderRadius: '6px',
-                                    fontSize: '12px',
-                                    background: bg,
-                                    border: `1px solid ${border}`,
-                                    color,
-                                    fontWeight: isExtra || isRoleDiff || isDualValid ? 700 : 500,
-                                  }}
-                                >
-                                  {d.fullName}{' '}
-                                  <strong style={{ fontSize: '10.5px', opacity: 0.85 }}>
-                                    ({d.role}
-                                    {isRoleDiff ? ` → Cámara: ${d.expectedRole}` : ''})
-                                  </strong>
-                                  {isDualValid && (
-                                    <span style={{ fontSize: '10px', background: '#059669', color: 'white', padding: '1px 4px', borderRadius: '4px' }}>
-                                      DOBLE ROL
-                                    </span>
-                                  )}
-                                  {d.state === 'duplicate_in_db' && (
-                                    <span style={{ fontSize: '10px', background: '#C2410C', color: 'white', padding: '1px 4px', borderRadius: '4px' }}>
-                                      MISMO ROL x2
-                                    </span>
-                                  )}
-                                  {d.state === 'extra' && (
-                                    <span style={{ fontSize: '10px', background: '#EA580C', color: 'white', padding: '1px 4px', borderRadius: '4px' }}>
-                                      DE MÁS
-                                    </span>
-                                  )}
-                                  {canEdit && isExtra && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleReconcile(item.bookId, 'remove_link', d.linkId, d.fullName)}
-                                      disabled={busyKey !== null}
-                                      title="Quitar este registro sobrante/duplicado del libro"
-                                      style={{
-                                        border: 'none',
-                                        background: 'transparent',
-                                        cursor: 'pointer',
-                                        padding: '0 2px',
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        color: '#B91C1C',
-                                      }}
-                                    >
-                                      <Trash2 size={12} />
-                                    </button>
-                                  )}
-                                </span>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {totalPages > 1 && (
-            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '12px', marginTop: '20px' }}>
-              <button
+    <div className="metrik-scope w-full max-w-full min-w-0 space-y-4 sm:space-y-5">
+      <MetrikPageHeader
+        eyebrow="Auditoría Oficial ISBN · Cámara Colombiana del Libro"
+        badgeText={
+          audit.camlibroUpdatedAt
+            ? `Corte ${String(audit.camlibroUpdatedAt).slice(0, 10)}`
+            : `${c.totalCrossedBooks} obras cruzadas`
+        }
+        badgeTone={totalDiffs === 0 ? 'success' : 'warning'}
+        title="Conciliación de Autores, Roles Editoriales e ISBNs Pendientes"
+        description="Contrasta el registro oficial de camlibro.com.co frente al catálogo de PubManager para alinear coautorías, roles editoriales e incorporar obras faltantes bajo criterio curatorial."
+        actions={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              loading={refreshing}
+              leftIcon={<RefreshCw aria-hidden="true" />}
+              onClick={() => void loadAll(true)}
+            >
+              Recalcular cruce
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              loading={exportingExcel}
+              leftIcon={<Download aria-hidden="true" />}
+              onClick={() => void exportAuditExcel()}
+            >
+              Exportar Auditoría (.xlsx)
+            </Button>
+            {canEdit && totalMissingBooks > 0 ? (
+              <Button
                 type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => p - 1)}
+                variant="primary"
+                size="sm"
+                loading={busyKey === 'bulk_add_all'}
+                disabled={busyKey !== null}
+                leftIcon={<UserPlus aria-hidden="true" />}
+                onClick={() => void handleBulkAddAllMissing()}
               >
-                Anterior
-              </button>
-              <span style={{ fontSize: '13px', color: 'var(--gray-600)' }}>
-                Página <strong>{page}</strong> de <strong>{totalPages}</strong> ({filteredItems.length} libros)
+                Agregar faltantes ({totalMissingBooks})
+              </Button>
+            ) : null}
+          </>
+        }
+      />
+
+      {banner ? (
+        <Alert tone={banner.tone}>
+          <AlertTitle>Resultado de conciliación</AlertTitle>
+          <AlertDescription>{banner.message}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      <Tabs
+        value={subView}
+        onValueChange={(v) => setSubView(v as 'collaborators' | 'pending_works')}
+        className="w-full min-w-0"
+      >
+        <MetrikScrollableTabsList>
+          <TabsTrigger value="collaborators" className="gap-1.5">
+            <Users className="size-4" aria-hidden="true" />
+            <span>Cruce de Autores / Editores</span>
+            <span className="font-mono text-xs tabular-nums text-fg-subtle">
+              ({c.totalCrossedBooks})
+            </span>
+          </TabsTrigger>
+          <TabsTrigger value="pending_works" className="gap-1.5">
+            <Inbox className="size-4" aria-hidden="true" />
+            <span>ISBNs en Cámara no incluidos</span>
+            <span className="font-mono text-xs tabular-nums text-fg-subtle">
+              ({pendingData?.recent2020PlusCount ?? 0} de 2020–2026)
+            </span>
+          </TabsTrigger>
+        </MetrikScrollableTabsList>
+
+        {/* ===================== VISTA 1: CRUCE DE AUTORES / EDITORES ===================== */}
+        <TabsContent value="collaborators" className="mt-4 space-y-4 min-w-0">
+          <MetrikKpiStrip columns={4} items={collaboratorKpis} />
+
+          <Card className="w-full max-w-full min-w-0 rounded-xl p-4 sm:p-5 space-y-4">
+            <div className="space-y-2 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+                  Alineación Editorial Cámara del Libro vs. PubManager
+                </span>
+                <span className="font-mono text-xs font-semibold tabular-nums text-fg">
+                  {c.exact.toLocaleString('es-CO')} / {c.totalCrossedBooks.toLocaleString('es-CO')}{' '}
+                  exactos ({exactPct}%)
+                </span>
+              </div>
+              <MetrikSegmentedBar
+                segments={auditSegments}
+                ariaLabel="Distribución de estados de auditoría ISBN"
+              />
+            </div>
+
+            <Separator />
+
+            <MetrikChipFilterBar
+              items={statusChips}
+              value={filter}
+              onChange={setFilter}
+              ariaLabel="Filtrar libros por estado de conciliación"
+            />
+          </Card>
+
+          <MetrikActiveFilterBar
+            visible={filter !== 'all_diffs'}
+            summary={
+              <span>
+                Filtro activo: <strong>{FILTER_LABELS[filter]}</strong> ({filteredItems.length}{' '}
+                obras)
               </span>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={page >= totalPages}
-                onClick={() => setPage((p) => p + 1)}
+            }
+            onReset={() => setFilter('all_diffs')}
+            resetLabel="Volver a diferencias"
+          />
+
+          <MetrikSectionCard
+            eyebrow="Matriz de Conciliación"
+            title={`Libros Auditados (${filteredItems.length.toLocaleString('es-CO')})`}
+            description="Usa los botones rápidos para agregar coautores faltantes o igualar roles editoriales, o abre Detalle para auditar colaborador por colaborador."
+          >
+            <MetrikDataTable
+              columns={collaboratorColumns}
+              data={filteredItems}
+              resetKey={filter}
+              pageSize={20}
+              stackOnMobile
+              searchFn={searchCollaboratorRow}
+              searchPlaceholder="Buscar por título, ISBN o nombre de autor/editor..."
+              searchAriaLabel="Buscar libros en auditoría Cámara del Libro"
+              emptyTitle="Sin libros en este estado de auditoría"
+              emptyDescription="No existen diferencias para el filtro seleccionado o puedes restablecer los filtros."
+              onClearFilters={filter !== 'all_diffs' ? () => setFilter('all_diffs') : undefined}
+            />
+          </MetrikSectionCard>
+        </TabsContent>
+
+        {/* ===================== VISTA 2: BANDEJA BAJO DEMANDA DE ISBNs NO INCLUIDOS ===================== */}
+        <TabsContent value="pending_works" className="mt-4 space-y-4 min-w-0">
+          <Alert tone="info">
+            <AlertTitle>Importación manual bajo criterio curatorial</AlertTitle>
+            <AlertDescription>
+              Aquí aparecen las obras registradas en el archivo oficial de la Cámara Colombiana del
+              Libro que aún no están en el catálogo de PubManager. Se identifican preventivamente
+              las que perfilan como <strong>Cartillas, Folletos o Guías Ondas</strong> (menos de 49
+              páginas, formato folleto/cuaderno o público escolar) para incorporar únicamente libros
+              académicos y científicos pertinentes.
+            </AlertDescription>
+          </Alert>
+
+          <Card className="w-full max-w-full min-w-0 rounded-xl p-4 sm:p-5 space-y-3">
+            <MetrikChipFilterBar
+              items={eraChips}
+              value={eraFilter}
+              onChange={setEraFilter}
+              ariaLabel="Filtrar obras pendientes por periodo"
+            />
+            <Separator />
+            <MetrikChipFilterBar
+              items={kindChips}
+              value={kindFilter}
+              onChange={setKindFilter}
+              ariaLabel="Filtrar obras pendientes por formato editorial"
+            />
+          </Card>
+
+          <MetrikActiveFilterBar
+            visible={eraFilter !== 'recent' || kindFilter !== 'all'}
+            summary={
+              <span>
+                Mostrando <strong>{filteredPendingWorks.length.toLocaleString('es-CO')}</strong>{' '}
+                obras pendientes según el periodo y perfil seleccionados.
+              </span>
+            }
+            onReset={() => {
+              setEraFilter('recent');
+              setKindFilter('all');
+            }}
+          />
+
+          <MetrikSectionCard
+            eyebrow="Bandeja Curatorial ISBN"
+            title={`Obras Pendientes de Incorporación (${filteredPendingWorks.length.toLocaleString('es-CO')})`}
+            description="Selecciona una o varias obras para crearlas en el catálogo junto con sus vínculos de autoría y compilación."
+          >
+            <MetrikDataTable
+              columns={pendingColumns}
+              data={filteredPendingWorks}
+              resetKey={`${eraFilter}::${kindFilter}`}
+              pageSize={20}
+              stackOnMobile
+              searchFn={searchPendingRow}
+              searchPlaceholder="Buscar por ISBN, título, subtítulo o autor..."
+              searchAriaLabel="Buscar ISBNs pendientes de incorporar"
+              emptyTitle="No hay obras pendientes para este filtro"
+              emptyDescription="Prueba cambiando el rango temporal o el filtro de perfil editorial."
+              onClearFilters={
+                eraFilter !== 'recent' || kindFilter !== 'all'
+                  ? () => {
+                      setEraFilter('recent');
+                      setKindFilter('all');
+                    }
+                  : undefined
+              }
+              toolbarActions={
+                canEdit ? (
+                  <>
+                    {filteredPendingWorks.length > 0 ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={toggleSelectAllVisiblePending}
+                      >
+                        {allVisiblePendingSelected
+                          ? 'Deseleccionar visibles'
+                          : 'Seleccionar visibles'}
+                      </Button>
+                    ) : null}
+                    {selectedKeys.size > 0 ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="primary"
+                        loading={busyKey === 'import_works'}
+                        disabled={busyKey !== null}
+                        leftIcon={<Plus aria-hidden="true" />}
+                        onClick={() => void handleImportWorks(Array.from(selectedKeys))}
+                      >
+                        Incluir {selectedKeys.size} seleccionada(s)
+                      </Button>
+                    ) : null}
+                  </>
+                ) : undefined
+              }
+            />
+          </MetrikSectionCard>
+        </TabsContent>
+      </Tabs>
+
+      {/* ===================== SHEET DE CONCILIACIÓN DETALLADA POR OBRA ===================== */}
+      <MetrikResponsiveSheet
+        open={Boolean(activeAuditItem)}
+        onOpenChange={(open) => {
+          if (!open) setActiveAuditBookId(null);
+        }}
+        eyebrow="Auditoría Detallada de Colaboradores"
+        title={activeAuditItem?.title ?? 'Detalle del libro'}
+        description={
+          activeAuditItem
+            ? `${activeAuditItem.year ? `Año ${activeAuditItem.year} · ` : ''}${STATUS_META[activeAuditItem.status].label}`
+            : undefined
+        }
+        desktopClassName="sm:max-w-xl"
+        footer={
+          activeAuditItem ? (
+            <div className="w-full flex flex-wrap items-center justify-end gap-2">
+              {canEdit && activeAuditItem.missingCompletelyCount > 0 ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="primary"
+                  loading={busyKey === `${activeAuditItem.bookId}_add_missing_`}
+                  disabled={busyKey !== null}
+                  leftIcon={<UserPlus aria-hidden="true" />}
+                  onClick={() => void handleReconcile(activeAuditItem.bookId, 'add_missing')}
+                >
+                  Agregar {activeAuditItem.missingCompletelyCount} faltante(s)
+                </Button>
+              ) : null}
+              {canEdit && activeAuditItem.roleDiffCount > 0 ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  loading={busyKey === `${activeAuditItem.bookId}_sync_roles_`}
+                  disabled={busyKey !== null}
+                  leftIcon={<Tag aria-hidden="true" />}
+                  onClick={() => void handleReconcile(activeAuditItem.bookId, 'sync_roles')}
+                >
+                  Igualar {activeAuditItem.roleDiffCount} rol(es)
+                </Button>
+              ) : null}
+              <Button
+                asChild
+                size="sm"
+                variant="outline"
+                rightIcon={<ExternalLink aria-hidden="true" />}
               >
-                Siguiente
-              </button>
+                <Link href={`/books/${activeAuditItem.bookId}`}>Abrir ficha del libro</Link>
+              </Button>
             </div>
-          )}
-        </>
-      )}
+          ) : undefined
+        }
+      >
+        {activeAuditItem ? (
+          <div className="space-y-4 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone={STATUS_META[activeAuditItem.status].tone} dot>
+                {activeAuditItem.status === 'exact' ? (
+                  <CheckCircle2 className="size-3.5 mr-1" aria-hidden="true" />
+                ) : (
+                  <AlertTriangle className="size-3.5 mr-1" aria-hidden="true" />
+                )}
+                {STATUS_META[activeAuditItem.status].label}
+              </Badge>
+              {activeAuditItem.numChapters > 0 ? (
+                <Badge tone="info" className="tabular-nums">
+                  {activeAuditItem.numChapters} cap. ({activeAuditItem.chapterAuthorsCount} autores
+                  en capítulos)
+                </Badge>
+              ) : null}
+            </div>
+
+            <div className="rounded-lg border border-border bg-surface-muted/50 px-3.5 py-2.5 font-mono text-xs text-fg-muted break-all">
+              {activeAuditItem.isbnDigital ? `ISBN Digital: ${activeAuditItem.isbnDigital}` : ''}
+              {activeAuditItem.isbnDigital && activeAuditItem.isbnPrint ? ' · ' : ''}
+              {activeAuditItem.isbnPrint ? `ISBN Impreso: ${activeAuditItem.isbnPrint}` : ''}
+              {!activeAuditItem.isbnDigital && !activeAuditItem.isbnPrint
+                ? 'Sin ISBN registrado'
+                : ''}
+            </div>
+
+            {/* Bloque Cámara Colombiana del Libro */}
+            <div className="rounded-xl border border-border bg-surface p-3.5 space-y-2.5 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-fg">
+                  <Building2 className="size-4 text-info shrink-0" aria-hidden="true" />
+                  <span>Cámara Colombiana del Libro</span>
+                </div>
+                <Badge tone="neutral" size="sm" className="tabular-nums">
+                  {activeAuditItem.camCollaborators.length}
+                </Badge>
+              </div>
+
+              <div className="space-y-1.5">
+                {activeAuditItem.camCollaborators.map((col, idx) => (
+                  <div
+                    key={`${col.fullName}_${idx}`}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-bg px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-medium text-fg break-words">{col.fullName}</span>{' '}
+                      <span className="text-fg-muted">({col.mappedRole})</span>
+                    </div>
+                    {col.state === 'missing' ? (
+                      <Badge tone="danger" size="sm">
+                        FALTA EN DB
+                      </Badge>
+                    ) : col.state === 'in_chapter_only' ? (
+                      <Badge tone="info" size="sm">
+                        EN CAPÍTULO
+                      </Badge>
+                    ) : (
+                      <Badge tone="success" size="sm">
+                        COINCIDE
+                      </Badge>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Bloque PubManager Nivel Libro */}
+            <div className="rounded-xl border border-border bg-surface p-3.5 space-y-2.5 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold text-fg">
+                  <Database className="size-4 text-primary shrink-0" aria-hidden="true" />
+                  <span>PubManager — Nivel Libro</span>
+                </div>
+                <Badge tone="neutral" size="sm" className="tabular-nums">
+                  {activeAuditItem.dbAuthors.length}
+                </Badge>
+              </div>
+
+              {activeAuditItem.dbAuthors.length === 0 ? (
+                <Alert tone="danger">
+                  <AlertDescription>
+                    Ningún autor o editor vinculado a nivel de libro en PubManager.
+                  </AlertDescription>
+                </Alert>
+              ) : (
+                <div className="space-y-1.5">
+                  {activeAuditItem.dbAuthors.map((d) => {
+                    const isExtra = d.state === 'extra' || d.state === 'duplicate_in_db';
+                    const isRoleDiff = d.state === 'role_diff';
+                    const isDualValid = d.state === 'dual_role_valid';
+                    return (
+                      <div
+                        key={d.linkId}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-bg px-3 py-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <span className="font-medium text-fg break-words">{d.fullName}</span>{' '}
+                          <span className="text-fg-muted">
+                            ({d.role}
+                            {isRoleDiff ? ` → Cámara: ${d.expectedRole}` : ''})
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {isDualValid ? (
+                            <Badge tone="success" size="sm">
+                              DOBLE ROL
+                            </Badge>
+                          ) : null}
+                          {d.state === 'duplicate_in_db' ? (
+                            <Badge tone="danger" size="sm">
+                              MISMO ROL x2
+                            </Badge>
+                          ) : null}
+                          {d.state === 'extra' ? (
+                            <Badge tone="warning" size="sm">
+                              DE MÁS
+                            </Badge>
+                          ) : null}
+                          {isRoleDiff ? (
+                            <Badge tone="info" size="sm">
+                              ROL DISTINTO
+                            </Badge>
+                          ) : null}
+                          {canEdit && isExtra ? (
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              disabled={busyKey !== null}
+                              aria-label={`Desvincular a ${d.fullName} del libro`}
+                              onClick={() =>
+                                setUnlinkTarget({
+                                  bookId: activeAuditItem.bookId,
+                                  linkId: d.linkId,
+                                  personLabel: d.fullName,
+                                })
+                              }
+                            >
+                              <Trash2 className="size-3.5 text-danger" aria-hidden="true" />
+                            </Button>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : null}
+      </MetrikResponsiveSheet>
+
+      {/* Confirmación accesible para desvincular autor sobrante/duplicado */}
+      <AlertDialog
+        open={Boolean(unlinkTarget)}
+        onOpenChange={(open) => {
+          if (!open) setUnlinkTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Desvincular colaborador sobrante o duplicado</AlertDialogTitle>
+            <AlertDialogDescription>
+              {unlinkTarget
+                ? `¿Confirmas desvincular a "${unlinkTarget.personLabel}" de los autores principales de este libro? Esta acción no elimina su ficha en el Directorio.`
+                : ''}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (!unlinkTarget) return;
+                const target = unlinkTarget;
+                setUnlinkTarget(null);
+                void handleReconcile(target.bookId, 'remove_link', target.linkId);
+              }}
+            >
+              Confirmar desvinculación
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

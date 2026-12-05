@@ -1,33 +1,190 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  AlertTriangle,
+  Award,
+  BookOpen,
+  Building2,
+  Calendar,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Eye,
+  Flag,
+  LayoutGrid,
+  Library,
+  List,
+  MessageSquare,
+  Pencil,
+  Plus,
+  Send,
+  Tag,
+  Trash2,
+  User,
+  type LucideIcon,
+} from 'lucide-react';
+import { Avatar, AvatarFallback, AvatarImage } from '@juanarenas31/metrik-ui';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
 import {
-  Plus, X, Calendar, User, Flag, MessageSquare, Send, Trash2,
-  LayoutGrid, List, ChevronRight, Clock, CheckCircle2, AlertTriangle, ClipboardList,
-} from 'lucide-react';
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  Input,
+  Label,
+  MetrikActiveFilterBar,
+  MetrikChipFilterBar,
+  MetrikErrorState,
+  MetrikKpiStrip,
+  MetrikLoadingState,
+  MetrikNativeShareButton,
+  MetrikPageHeader,
+  MetrikPageShell,
+  MetrikResponsiveSheet,
+  MetrikSectionCard,
+  MetrikSegmentedBar,
+  MetrikShareViewButton,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Spinner,
+  Textarea,
+  cn,
+  toast,
+  type MetrikBadgeTone,
+  type MetrikChipFilterItem,
+  type MetrikKpiItem,
+  type MetrikSegmentItem,
+  type MetrikSegmentTone,
+} from '@/components/ui/metrik-patterns';
+import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
 
-// ─── Constants ───
-const STATUS_COLS = [
-  { key: 'pendiente', label: 'Pendiente', color: '#78909C', bg: '#ECEFF1', icon: Clock },
-  { key: 'en_progreso', label: 'En Progreso', color: '#1565C0', bg: '#E3F2FD', icon: ChevronRight },
-  { key: 'revision', label: 'Revisión', color: '#F57C00', bg: '#FFF3E0', icon: AlertTriangle },
-  { key: 'completada', label: 'Completada', color: '#2E7D32', bg: '#E8F5E9', icon: CheckCircle2 },
+/* ─── Tipos y constantes ─────────────────────────────────────────────────── */
+
+type TaskStatusKey = 'pendiente' | 'en_progreso' | 'revision' | 'completada';
+type StatusFilterValue = 'all' | TaskStatusKey | 'activas' | 'vencidas';
+type PriorityKey = 'alta' | 'media' | 'baja';
+type PriorityFilterValue = 'all' | PriorityKey;
+type CategoryKey = 'revista' | 'libro' | 'certificado' | 'administrativo' | 'otro';
+type CategoryFilterValue = 'all' | CategoryKey;
+type ViewMode = 'kanban' | 'list';
+
+const ALLOWED_VIEWS: readonly ViewMode[] = ['kanban', 'list'];
+const ALLOWED_STATUS_FILTERS: readonly StatusFilterValue[] = [
+  'all',
+  'pendiente',
+  'en_progreso',
+  'revision',
+  'completada',
+  'activas',
+  'vencidas',
+];
+const ALLOWED_PRIORITY_FILTERS: readonly PriorityFilterValue[] = [
+  'all',
+  'alta',
+  'media',
+  'baja',
+];
+const ALLOWED_CATEGORY_FILTERS: readonly CategoryFilterValue[] = [
+  'all',
+  'revista',
+  'libro',
+  'certificado',
+  'administrativo',
+  'otro',
 ];
 
-const PRIORITY_OPTIONS = [
-  { value: 'alta', label: '🔴 Alta', color: '#E53935' },
-  { value: 'media', label: '🟡 Media', color: '#F9A825' },
-  { value: 'baja', label: '🟢 Baja', color: '#43A047' },
+const UNASSIGNED_SELECT_VALUE = '__unassigned__';
+const NO_JOURNAL_SELECT_VALUE = '__none__';
+
+interface StatusColumnConfig {
+  key: TaskStatusKey;
+  label: string;
+  order: number;
+  badgeTone: MetrikBadgeTone;
+  segmentTone: MetrikSegmentTone;
+  headerSurfaceClass: string;
+  icon: LucideIcon;
+}
+
+const STATUS_COLS: readonly StatusColumnConfig[] = [
+  {
+    key: 'pendiente',
+    label: 'Pendiente',
+    order: 0,
+    badgeTone: 'neutral',
+    segmentTone: 'neutral',
+    headerSurfaceClass: 'bg-surface border-border text-fg-muted',
+    icon: Clock,
+  },
+  {
+    key: 'en_progreso',
+    label: 'En Progreso',
+    order: 1,
+    badgeTone: 'info',
+    segmentTone: 'info',
+    headerSurfaceClass: 'bg-info-soft/70 border-info/25 text-info',
+    icon: ChevronRight,
+  },
+  {
+    key: 'revision',
+    label: 'Revisión',
+    order: 2,
+    badgeTone: 'warning',
+    segmentTone: 'warning',
+    headerSurfaceClass: 'bg-warning-soft/80 border-warning/30 text-warning',
+    icon: AlertTriangle,
+  },
+  {
+    key: 'completada',
+    label: 'Completada',
+    order: 3,
+    badgeTone: 'success',
+    segmentTone: 'success',
+    headerSurfaceClass: 'bg-success-soft/80 border-success/30 text-success',
+    icon: CheckCircle2,
+  },
 ];
 
-const CATEGORY_OPTIONS = [
-  { value: 'revista', label: '📰 Revista' },
-  { value: 'libro', label: '📚 Libro' },
-  { value: 'certificado', label: '📜 Certificado' },
-  { value: 'administrativo', label: '🏢 Administrativo' },
-  { value: 'otro', label: '📌 Otro' },
+interface PriorityOptionConfig {
+  value: PriorityKey;
+  label: string;
+  weight: number;
+  badgeTone: MetrikBadgeTone;
+}
+
+const PRIORITY_OPTIONS: readonly PriorityOptionConfig[] = [
+  { value: 'alta', label: 'Alta', weight: 3, badgeTone: 'danger' },
+  { value: 'media', label: 'Media', weight: 2, badgeTone: 'warning' },
+  { value: 'baja', label: 'Baja', weight: 1, badgeTone: 'success' },
+];
+
+interface CategoryOptionConfig {
+  value: CategoryKey;
+  label: string;
+  icon: LucideIcon;
+}
+
+const CATEGORY_OPTIONS: readonly CategoryOptionConfig[] = [
+  { value: 'revista', label: 'Revista', icon: BookOpen },
+  { value: 'libro', label: 'Libro', icon: Library },
+  { value: 'certificado', label: 'Certificado', icon: Award },
+  { value: 'administrativo', label: 'Administrativo', icon: Building2 },
+  { value: 'otro', label: 'Otro', icon: Tag },
 ];
 
 interface Task {
@@ -46,846 +203,1776 @@ interface Task {
   updated_at: string;
 }
 
-interface UserProfile { id: string; full_name: string | null; email: string; avatar_url: string | null; role: string; }
-interface Journal { id: string; name: string; }
-interface Comment { id: string; task_id: string; user_id: string; content: string; created_at: string; }
+interface TaskMutationPayload {
+  title?: string;
+  description?: string | null;
+  status: string;
+  priority?: string;
+  category?: string;
+  assigned_to?: string | null;
+  journal_id?: string | null;
+  due_date?: string | null;
+  completed_at?: string;
+  created_by?: string | null;
+  updated_at: string;
+}
+
+interface UserProfileRow {
+  id: string;
+  full_name: string | null;
+  email: string;
+  avatar_url: string | null;
+  role: string;
+}
+
+interface JournalRow {
+  id: string;
+  name: string;
+}
+
+interface TaskCommentRow {
+  id: string;
+  task_id: string;
+  user_id: string;
+  content: string;
+  created_at: string;
+}
+
+function parseLocalDay(dateStr: string): Date {
+  return /^\d{4}-\d{2}-\d{2}$/.test(dateStr)
+    ? new Date(`${dateStr}T12:00:00`)
+    : new Date(dateStr);
+}
+
+function checkIsOverdue(task: Task, nowMs: number): boolean {
+  if (!nowMs || !task.due_date || task.status === 'completada') return false;
+  const endOfDueDay = /^\d{4}-\d{2}-\d{2}$/.test(task.due_date)
+    ? new Date(`${task.due_date}T23:59:59`)
+    : new Date(task.due_date);
+  return endOfDueDay.getTime() < nowMs;
+}
+
+function getStatusCol(status: string): StatusColumnConfig {
+  return STATUS_COLS.find((s) => s.key === status) ?? STATUS_COLS[0];
+}
+
+function getPriorityConfig(priority: string): PriorityOptionConfig {
+  return PRIORITY_OPTIONS.find((p) => p.value === priority) ?? PRIORITY_OPTIONS[1];
+}
+
+function getCategoryConfig(category: string): CategoryOptionConfig {
+  return CATEGORY_OPTIONS.find((c) => c.value === category) ?? CATEGORY_OPTIONS[4];
+}
+
+/* ─── Componente Principal ───────────────────────────────────────────────── */
 
 export default function PlannerPage() {
-  const { profile, hasAccess, isReadOnly: checkReadOnly } = useAuth();
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [users, setUsers] = useState<UserProfile[]>([]);
-  const [journals, setJournals] = useState<Journal[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
-
-  // Filters
-  const [filterUser, setFilterUser] = useState('');
-  const [filterPriority, setFilterPriority] = useState('');
-  const [filterCategory, setFilterCategory] = useState('');
-
-  // Modal
-  const [showModal, setShowModal] = useState(false);
-  const [editTask, setEditTask] = useState<Task | null>(null);
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [status, setStatus] = useState('pendiente');
-  const [priority, setPriority] = useState('media');
-  const [category, setCategory] = useState('otro');
-  const [assignedTo, setAssignedTo] = useState('');
-  const [journalId, setJournalId] = useState('');
-  const [dueDate, setDueDate] = useState('');
-  const [saving, setSaving] = useState(false);
-
-  // Detail panel
-  const [selectedTask, setSelectedTask] = useState<Task | null>(null);
-  const [comments, setComments] = useState<Comment[]>([]);
-  const [newComment, setNewComment] = useState('');
-  const [loadingComments, setLoadingComments] = useState(false);
-
+  const { profile, isReadOnly: checkReadOnly } = useAuth();
   const isReadOnly = checkReadOnly('planner');
 
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [users, setUsers] = useState<UserProfileRow[]>([]);
+  const [journals, setJournals] = useState<JournalRow[]>([]);
+  const [referenceNowMs, setReferenceNowMs] = useState<number>(0);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Estado sincronizado en URL
+  const [viewMode, setViewMode] = useState<ViewMode>(() =>
+    readInitialUrlParam('vista', 'kanban', ALLOWED_VIEWS),
+  );
+  const [filterStatus, setFilterStatus] = useState<StatusFilterValue>(() =>
+    readInitialUrlParam('estado', 'all', ALLOWED_STATUS_FILTERS),
+  );
+  const [filterUser, setFilterUser] = useState<string>(() =>
+    readInitialUrlParam('integrante', 'all'),
+  );
+  const [filterPriority, setFilterPriority] = useState<PriorityFilterValue>(() =>
+    readInitialUrlParam('prioridad', 'all', ALLOWED_PRIORITY_FILTERS),
+  );
+  const [filterCategory, setFilterCategory] = useState<CategoryFilterValue>(() =>
+    readInitialUrlParam('categoria', 'all', ALLOWED_CATEGORY_FILTERS),
+  );
+
+  // Sheet Crear / Editar tarea
+  const [showModal, setShowModal] = useState<boolean>(false);
+  const [editTask, setEditTask] = useState<Task | null>(null);
+  const [title, setTitle] = useState<string>('');
+  const [description, setDescription] = useState<string>('');
+  const [status, setStatus] = useState<TaskStatusKey>('pendiente');
+  const [priority, setPriority] = useState<PriorityKey>('media');
+  const [category, setCategory] = useState<CategoryKey>('otro');
+  const [assignedTo, setAssignedTo] = useState<string>(UNASSIGNED_SELECT_VALUE);
+  const [journalId, setJournalId] = useState<string>(NO_JOURNAL_SELECT_VALUE);
+  const [dueDate, setDueDate] = useState<string>('');
+  const [saving, setSaving] = useState<boolean>(false);
+
+  // Sheet Detalle y Comentarios
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [comments, setComments] = useState<TaskCommentRow[]>([]);
+  const [newComment, setNewComment] = useState<string>('');
+  const [loadingComments, setLoadingComments] = useState<boolean>(false);
+  const [sendingComment, setSendingComment] = useState<boolean>(false);
+
+  // AlertDialog Eliminación
+  const [deleteTarget, setDeleteTarget] = useState<Task | null>(null);
+  const [deleting, setDeleting] = useState<boolean>(false);
+
+  const syncPlannerUrl = useCallback(
+    (next: {
+      vista?: ViewMode;
+      estado?: StatusFilterValue;
+      integrante?: string;
+      prioridad?: PriorityFilterValue;
+      categoria?: CategoryFilterValue;
+    }) => {
+      syncParamsToUrl(
+        {
+          vista: next.vista ?? viewMode,
+          estado: next.estado ?? filterStatus,
+          integrante: next.integrante ?? filterUser,
+          prioridad: next.prioridad ?? filterPriority,
+          categoria: next.categoria ?? filterCategory,
+        },
+        {
+          vista: 'kanban',
+          estado: 'all',
+          integrante: 'all',
+          prioridad: 'all',
+          categoria: 'all',
+        },
+      );
+    },
+    [viewMode, filterStatus, filterUser, filterPriority, filterCategory],
+  );
+
   const loadData = useCallback(async () => {
-    const supabase = createClient();
-    const [tRes, uRes, jRes] = await Promise.all([
-      supabase.from('tasks').select('*').order('created_at', { ascending: false }),
-      supabase.from('user_profiles').select('id, full_name, email, avatar_url, role').eq('active', true),
-      supabase.from('journals').select('id, name').order('name'),
-    ]);
-    setTasks(tRes.data || []);
-    setUsers(uRes.data || []);
-    setJournals(jRes.data || []);
-    setLoading(false);
+    setErrorMessage(null);
+    try {
+      const supabase = createClient();
+      const [tRes, uRes, jRes] = await Promise.all([
+        supabase.from('tasks').select('*').order('created_at', { ascending: false }),
+        supabase
+          .from('user_profiles')
+          .select('id, full_name, email, avatar_url, role')
+          .eq('active', true),
+        supabase.from('journals').select('id, name').order('name'),
+      ]);
+
+      if (tRes.error) throw tRes.error;
+      if (uRes.error) throw uRes.error;
+      if (jRes.error) throw jRes.error;
+
+      setTasks((tRes.data as Task[] | null) ?? []);
+      setUsers((uRes.data as UserProfileRow[] | null) ?? []);
+      setJournals((jRes.data as JournalRow[] | null) ?? []);
+      setReferenceNowMs(Date.now());
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'No fue posible cargar las actividades del planificador editorial.';
+      setErrorMessage(msg);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  useEffect(() => { loadData(); }, [loadData]);
+  useEffect(() => {
+    const timerId = window.setTimeout(() => {
+      void loadData();
+    }, 0);
+    return () => window.clearTimeout(timerId);
+  }, [loadData]);
 
-  // ─── Filtered Tasks (scoped by role) ───
-  const filteredTasks = tasks.filter(t => {
-    if (profile && profile.role !== 'admin' && profile.role !== 'editor_libros') {
-      const isMine = t.assigned_to === profile.id || t.created_by === profile.id;
-      const isMyJournal = Boolean(profile.journal_id && t.journal_id === profile.journal_id);
-      if (profile.role === 'editor_jefe' || profile.role === 'editor_revista') {
-        if (!isMine && !isMyJournal) return false;
-      } else {
-        // coord_proyectos, asistente, etc. see their own tasks
-        if (!isMine) return false;
-      }
+  /* ─── Mapas de consulta rápida O(1) ────────────────────────────────────── */
+
+  const usersById = useMemo(() => {
+    const map = new Map<string, UserProfileRow>();
+    for (const u of users) {
+      map.set(u.id, u);
     }
-    if (filterUser && t.assigned_to !== filterUser) return false;
-    if (filterPriority && t.priority !== filterPriority) return false;
-    if (filterCategory && t.category !== filterCategory) return false;
-    return true;
-  });
+    return map;
+  }, [users]);
 
-  // ─── Modal handlers ───
+  const journalsById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const j of journals) {
+      map.set(j.id, j.name);
+    }
+    return map;
+  }, [journals]);
+
+  const getUserName = useCallback(
+    (id: string | null): string => {
+      if (!id) return 'Sin asignar';
+      const u = usersById.get(id);
+      return u?.full_name || u?.email || 'Desconocido';
+    },
+    [usersById],
+  );
+
+  /* ─── Visibilidad RBAC por rol + revista ───────────────────────────────── */
+
+  const roleScopedTasks = useMemo(() => {
+    return tasks.filter((t) => {
+      if (profile && profile.role !== 'admin' && profile.role !== 'editor_libros') {
+        const isMine = t.assigned_to === profile.id || t.created_by === profile.id;
+        const isMyJournal = Boolean(
+          profile.journal_id && t.journal_id === profile.journal_id,
+        );
+        if (profile.role === 'editor_jefe' || profile.role === 'editor_revista') {
+          if (!isMine && !isMyJournal) return false;
+        } else if (!isMine) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [tasks, profile]);
+
+  /* ─── Filtrado interactivo + métricas en una sola pasada ───────────────── */
+
+  const {
+    filteredTasks,
+    categoryCounts,
+    pendingCount,
+    inProgressCount,
+    reviewCount,
+    completedCount,
+    overdueCount,
+  } = useMemo(() => {
+    const catMap: Record<CategoryKey, number> = {
+      revista: 0,
+      libro: 0,
+      certificado: 0,
+      administrativo: 0,
+      otro: 0,
+    };
+
+    const result: Task[] = [];
+    let pending = 0;
+    let inProgress = 0;
+    let review = 0;
+    let completed = 0;
+    let overdue = 0;
+
+    for (const t of roleScopedTasks) {
+      if (filterUser !== 'all' && t.assigned_to !== filterUser) continue;
+      if (filterPriority !== 'all' && t.priority !== filterPriority) continue;
+
+      const catKey = (
+        ALLOWED_CATEGORY_FILTERS.includes(t.category as CategoryFilterValue) &&
+        t.category !== 'all'
+          ? t.category
+          : 'otro'
+      ) as CategoryKey;
+      catMap[catKey] += 1;
+
+      if (filterCategory !== 'all' && t.category !== filterCategory) continue;
+
+      const taskOverdue = checkIsOverdue(t, referenceNowMs);
+      if (filterStatus !== 'all') {
+        if (filterStatus === 'activas') {
+          if (t.status !== 'en_progreso' && t.status !== 'revision') continue;
+        } else if (filterStatus === 'vencidas') {
+          if (!taskOverdue) continue;
+        } else if (t.status !== filterStatus) {
+          continue;
+        }
+      }
+
+      result.push(t);
+      if (t.status === 'pendiente') pending += 1;
+      else if (t.status === 'en_progreso') inProgress += 1;
+      else if (t.status === 'revision') review += 1;
+      else if (t.status === 'completada') completed += 1;
+
+      if (taskOverdue) overdue += 1;
+    }
+
+    return {
+      filteredTasks: result,
+      categoryCounts: catMap,
+      pendingCount: pending,
+      inProgressCount: inProgress,
+      reviewCount: review,
+      completedCount: completed,
+      overdueCount: overdue,
+    };
+  }, [roleScopedTasks, filterUser, filterPriority, filterCategory, filterStatus, referenceNowMs]);
+
+  const tasksByStatus = useMemo(() => {
+    const buckets: Record<TaskStatusKey, Task[]> = {
+      pendiente: [],
+      en_progreso: [],
+      revision: [],
+      completada: [],
+    };
+    for (const t of filteredTasks) {
+      const key = (
+        t.status === 'en_progreso' ||
+        t.status === 'revision' ||
+        t.status === 'completada'
+          ? t.status
+          : 'pendiente'
+      ) as TaskStatusKey;
+      buckets[key].push(t);
+    }
+    return buckets;
+  }, [filteredTasks]);
+
+  const selectedTask = useMemo(
+    () =>
+      selectedTaskId ? (tasks.find((t) => t.id === selectedTaskId) ?? null) : null,
+    [tasks, selectedTaskId],
+  );
+
+  /* ─── Handlers de filtros y vistas ─────────────────────────────────────── */
+
+  const handleViewChange = (next: ViewMode) => {
+    setViewMode(next);
+    syncPlannerUrl({ vista: next });
+  };
+
+  const handleStatusToggle = useCallback(
+    (target: StatusFilterValue) => {
+      const next: StatusFilterValue =
+        target === 'all' ? 'all' : filterStatus === target ? 'all' : target;
+      setFilterStatus(next);
+      syncPlannerUrl({ estado: next });
+    },
+    [filterStatus, syncPlannerUrl],
+  );
+
+  const handleStatusSelectChange = (value: string) => {
+    const next = (
+      ALLOWED_STATUS_FILTERS.includes(value as StatusFilterValue) ? value : 'all'
+    ) as StatusFilterValue;
+    setFilterStatus(next);
+    syncPlannerUrl({ estado: next });
+  };
+
+  const handleUserChange = (value: string) => {
+    setFilterUser(value);
+    syncPlannerUrl({ integrante: value });
+  };
+
+  const handlePriorityChange = (value: string) => {
+    const next = (
+      ALLOWED_PRIORITY_FILTERS.includes(value as PriorityFilterValue) ? value : 'all'
+    ) as PriorityFilterValue;
+    setFilterPriority(next);
+    syncPlannerUrl({ prioridad: next });
+  };
+
+  const handleCategoryChange = (next: CategoryFilterValue) => {
+    setFilterCategory(next);
+    syncPlannerUrl({ categoria: next });
+  };
+
+  const resetAllFilters = useCallback(() => {
+    setFilterStatus('all');
+    setFilterUser('all');
+    setFilterPriority('all');
+    setFilterCategory('all');
+    syncPlannerUrl({
+      estado: 'all',
+      integrante: 'all',
+      prioridad: 'all',
+      categoria: 'all',
+    });
+  }, [syncPlannerUrl]);
+
+  const hasPlannerFilters =
+    filterStatus !== 'all' ||
+    filterUser !== 'all' ||
+    filterPriority !== 'all' ||
+    filterCategory !== 'all';
+
+  /* ─── CRUD de tareas y comentarios ─────────────────────────────────────── */
+
+  const loadComments = useCallback(async (taskId: string) => {
+    setLoadingComments(true);
+    try {
+      const supabase = createClient();
+      const { data, error } = await supabase
+        .from('task_comments')
+        .select('*')
+        .eq('task_id', taskId)
+        .order('created_at');
+      if (error) throw error;
+      setComments((data as TaskCommentRow[] | null) ?? []);
+    } catch {
+      toast.error('No se pudieron cargar los comentarios de la tarea.');
+    } finally {
+      setLoadingComments(false);
+    }
+  }, []);
+
+  const openDetail = useCallback(
+    (task: Task) => {
+      setSelectedTaskId(task.id);
+      setNewComment('');
+      void loadComments(task.id);
+    },
+    [loadComments],
+  );
+
   const openNew = () => {
     setEditTask(null);
-    setTitle(''); setDescription(''); setStatus('pendiente'); setPriority('media');
-    setCategory('otro'); setAssignedTo(''); setJournalId(''); setDueDate('');
+    setTitle('');
+    setDescription('');
+    setStatus('pendiente');
+    setPriority('media');
+    setCategory('otro');
+    setAssignedTo(UNASSIGNED_SELECT_VALUE);
+    setJournalId(NO_JOURNAL_SELECT_VALUE);
+    setDueDate('');
     setShowModal(true);
   };
 
-  const openEdit = (t: Task) => {
-    setEditTask(t);
-    setTitle(t.title); setDescription(t.description || ''); setStatus(t.status);
-    setPriority(t.priority); setCategory(t.category); setAssignedTo(t.assigned_to || '');
-    setJournalId(t.journal_id || ''); setDueDate(t.due_date || '');
+  const openEdit = (task: Task) => {
+    setEditTask(task);
+    setTitle(task.title);
+    setDescription(task.description ?? '');
+    setStatus(
+      task.status === 'en_progreso' ||
+        task.status === 'revision' ||
+        task.status === 'completada'
+        ? task.status
+        : 'pendiente',
+    );
+    setPriority(
+      task.priority === 'alta' || task.priority === 'baja' ? task.priority : 'media',
+    );
+    setCategory(
+      task.category === 'revista' ||
+        task.category === 'libro' ||
+        task.category === 'certificado' ||
+        task.category === 'administrativo'
+        ? task.category
+        : 'otro',
+    );
+    setAssignedTo(task.assigned_to || UNASSIGNED_SELECT_VALUE);
+    setJournalId(task.journal_id || NO_JOURNAL_SELECT_VALUE);
+    setDueDate(task.due_date ?? '');
     setShowModal(true);
   };
 
   const handleSave = async () => {
     if (!title.trim()) return;
     setSaving(true);
-    const supabase = createClient();
-    const payload: any = {
-      title: title.trim(),
-      description: description.trim() || null,
-      status,
-      priority,
-      category,
-      assigned_to: assignedTo || null,
-      journal_id: journalId || null,
-      due_date: dueDate || null,
-      updated_at: new Date().toISOString(),
-    };
+    try {
+      const supabase = createClient();
+      const resolvedAssigned =
+        assignedTo === UNASSIGNED_SELECT_VALUE ? null : assignedTo;
+      const resolvedJournal =
+        category === 'revista' && journalId !== NO_JOURNAL_SELECT_VALUE
+          ? journalId
+          : null;
 
-    if (status === 'completada' && (!editTask || editTask.status !== 'completada')) {
-      payload.completed_at = new Date().toISOString();
+      const payload: TaskMutationPayload = {
+        title: title.trim(),
+        description: description.trim() || null,
+        status,
+        priority,
+        category,
+        assigned_to: resolvedAssigned,
+        journal_id: resolvedJournal,
+        due_date: dueDate || null,
+        updated_at: new Date().toISOString(),
+      };
+
+      if (status === 'completada' && (!editTask || editTask.status !== 'completada')) {
+        payload.completed_at = new Date().toISOString();
+      }
+
+      if (editTask) {
+        const { error } = await supabase
+          .from('tasks')
+          .update(payload)
+          .eq('id', editTask.id);
+        if (error) throw error;
+        toast.success('Actividad actualizada correctamente.');
+      } else {
+        payload.created_by = profile?.id ?? null;
+        const { error } = await supabase.from('tasks').insert(payload);
+        if (error) throw error;
+        toast.success('Nueva actividad creada en el tablero.');
+      }
+
+      setShowModal(false);
+      await loadData();
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : 'No fue posible guardar la actividad.';
+      toast.error(msg);
+    } finally {
+      setSaving(false);
     }
+  };
 
-    if (editTask) {
-      await supabase.from('tasks').update(payload).eq('id', editTask.id);
-    } else {
-      payload.created_by = profile?.id || null;
-      await supabase.from('tasks').insert(payload);
+  const moveTask = useCallback(async (taskId: string, newStatus: TaskStatusKey) => {
+    try {
+      const supabase = createClient();
+      const nowIso = new Date().toISOString();
+      const update: TaskMutationPayload = {
+        status: newStatus,
+        updated_at: nowIso,
+      };
+      if (newStatus === 'completada') {
+        update.completed_at = nowIso;
+      }
+      const { error } = await supabase.from('tasks').update(update).eq('id', taskId);
+      if (error) throw error;
+
+      setTasks((prev) =>
+        prev.map((t) => (t.id === taskId ? { ...t, ...update } : t)),
+      );
+      const col = getStatusCol(newStatus);
+      toast.success(`Estado actualizado a ${col.label}.`);
+    } catch {
+      toast.error('No se pudo mover la actividad de estado.');
     }
+  }, []);
 
-    setSaving(false);
-    setShowModal(false);
-    loadData();
-  };
+  const confirmDeleteTask = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase
+        .from('tasks')
+        .delete()
+        .eq('id', deleteTarget.id);
+      if (error) throw error;
 
-  const moveTask = async (taskId: string, newStatus: string) => {
-    const supabase = createClient();
-    const update: any = { status: newStatus, updated_at: new Date().toISOString() };
-    if (newStatus === 'completada') update.completed_at = new Date().toISOString();
-    await supabase.from('tasks').update(update).eq('id', taskId);
-    setTasks(prev => prev.map(t => t.id === taskId ? { ...t, ...update } : t));
-    if (selectedTask?.id === taskId) setSelectedTask(prev => prev ? { ...prev, ...update } : null);
-  };
-
-  const deleteTask = async (taskId: string) => {
-    if (!confirm('¿Eliminar esta tarea permanentemente?')) return;
-    const supabase = createClient();
-    await supabase.from('tasks').delete().eq('id', taskId);
-    setSelectedTask(null);
-    loadData();
-  };
-
-  // ─── Comments ───
-  const loadComments = async (taskId: string) => {
-    setLoadingComments(true);
-    const supabase = createClient();
-    const { data } = await supabase.from('task_comments').select('*').eq('task_id', taskId).order('created_at');
-    setComments(data || []);
-    setLoadingComments(false);
+      if (selectedTaskId === deleteTarget.id) {
+        setSelectedTaskId(null);
+      }
+      setDeleteTarget(null);
+      toast.success('Actividad eliminada permanentemente.');
+      await loadData();
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : 'No se pudo eliminar la actividad.';
+      toast.error(msg);
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const addComment = async () => {
     if (!newComment.trim() || !selectedTask) return;
-    const supabase = createClient();
-    await supabase.from('task_comments').insert({
-      task_id: selectedTask.id,
-      user_id: profile?.id,
-      content: newComment.trim(),
-    });
-    setNewComment('');
-    loadComments(selectedTask.id);
+    setSendingComment(true);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.from('task_comments').insert({
+        task_id: selectedTask.id,
+        user_id: profile?.id,
+        content: newComment.trim(),
+      });
+      if (error) throw error;
+      setNewComment('');
+      await loadComments(selectedTask.id);
+      toast.success('Comentario registrado.');
+    } catch {
+      toast.error('No fue posible publicar el comentario.');
+    } finally {
+      setSendingComment(false);
+    }
   };
 
-  const openDetail = (t: Task) => {
-    setSelectedTask(t);
-    loadComments(t.id);
-  };
+  /* ─── Indicadores KPI y barra segmentada ───────────────────────────────── */
 
-  // ─── Helpers ───
-  const getUserName = (id: string | null) => {
-    if (!id) return 'Sin asignar';
-    const u = users.find(u => u.id === id);
-    return u?.full_name || u?.email || 'Desconocido';
-  };
+  const completionPct =
+    filteredTasks.length > 0
+      ? Math.round((completedCount / filteredTasks.length) * 100)
+      : 0;
 
-  const getUserAvatar = (id: string | null) => users.find(u => u.id === id);
-
-  const parseLocalDay = (d: string) =>
-    /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(`${d}T12:00:00`) : new Date(d);
-
-  const isOverdue = (t: Task) => {
-    if (!t.due_date || t.status === 'completada') return false;
-    const endOfDueDay = /^\d{4}-\d{2}-\d{2}$/.test(t.due_date)
-      ? new Date(`${t.due_date}T23:59:59`)
-      : new Date(t.due_date);
-    return endOfDueDay < new Date();
-  };
-
-  const getStatusCol = (status: string) => STATUS_COLS.find(s => s.key === status) || STATUS_COLS[0];
-
-  if (loading) return (
-    <div className="page-container" style={{ display: 'flex', justifyContent: 'center', padding: '100px' }}>
-      <div className="spinner" />
-    </div>
+  const kpiItems = useMemo<MetrikKpiItem[]>(
+    () => [
+      {
+        id: 'total',
+        label: hasPlannerFilters ? 'Actividades Filtradas' : 'Total Actividades',
+        value: filteredTasks.length.toLocaleString('es-CO'),
+        hint: hasPlannerFilters
+          ? `de ${roleScopedTasks.length} asignadas · ${pendingCount} pend.`
+          : `${pendingCount} pendientes por iniciar`,
+        icon: <LayoutGrid aria-hidden="true" />,
+        active: filterStatus === 'all' && !hasPlannerFilters,
+        onClick: () => handleStatusToggle('all'),
+      },
+      {
+        id: 'activas',
+        label: 'En Progreso y Revisión',
+        value: (inProgressCount + reviewCount).toLocaleString('es-CO'),
+        hint: `${inProgressCount} en ejecución · ${reviewCount} en revisión`,
+        badge: { text: 'Activas', tone: 'info' },
+        active: filterStatus === 'activas',
+        onClick: () => handleStatusToggle('activas'),
+      },
+      {
+        id: 'completadas',
+        label: 'Completadas',
+        value: completedCount.toLocaleString('es-CO'),
+        hint: `${completionPct}% de avance sobre la vista`,
+        badge: { text: `${completionPct}%`, tone: 'success' },
+        active: filterStatus === 'completada',
+        onClick: () => handleStatusToggle('completada'),
+      },
+      {
+        id: 'vencidas',
+        label: 'Alertas de Vencimiento',
+        value: overdueCount.toLocaleString('es-CO'),
+        hint:
+          overdueCount > 0 ? 'Requieren atención prioritaria' : 'Cronograma al día',
+        badge:
+          overdueCount > 0
+            ? { text: 'Atención', tone: 'danger' }
+            : { text: 'Al día', tone: 'primary' },
+        active: filterStatus === 'vencidas',
+        onClick: () => handleStatusToggle('vencidas'),
+      },
+    ],
+    [
+      hasPlannerFilters,
+      filteredTasks.length,
+      roleScopedTasks.length,
+      pendingCount,
+      inProgressCount,
+      reviewCount,
+      completedCount,
+      completionPct,
+      overdueCount,
+      filterStatus,
+      handleStatusToggle,
+    ],
   );
 
-  const hasPlannerFilters = Boolean(filterUser || filterPriority || filterCategory);
-  const overdueCount = filteredTasks.filter(t => isOverdue(t)).length;
-  const pendingCount = filteredTasks.filter(t => t.status === 'pendiente').length;
-  const inProgressCount = filteredTasks.filter(t => t.status === 'en_progreso').length;
-  const reviewCount = filteredTasks.filter(t => t.status === 'revision').length;
-  const completedCount = filteredTasks.filter(t => t.status === 'completada').length;
+  const statusSegments = useMemo<MetrikSegmentItem[]>(
+    () => [
+      {
+        id: 'pendiente',
+        label: 'Pendiente',
+        value: pendingCount,
+        tone: 'neutral',
+        detail: `${pendingCount}`,
+      },
+      {
+        id: 'en_progreso',
+        label: 'En Progreso',
+        value: inProgressCount,
+        tone: 'info',
+        detail: `${inProgressCount}`,
+      },
+      {
+        id: 'revision',
+        label: 'Revisión',
+        value: reviewCount,
+        tone: 'warning',
+        detail: `${reviewCount}`,
+      },
+      {
+        id: 'completada',
+        label: 'Completada',
+        value: completedCount,
+        tone: 'success',
+        detail: `${completedCount}`,
+      },
+    ],
+    [pendingCount, inProgressCount, reviewCount, completedCount],
+  );
+
+  const categoryChipItems = useMemo<MetrikChipFilterItem<CategoryFilterValue>[]>(() => {
+    const totalForChips = Object.values(categoryCounts).reduce((a, b) => a + b, 0);
+    return [
+      { value: 'all', label: 'Todas', count: totalForChips },
+      ...CATEGORY_OPTIONS.map((c) => {
+        const Icon = c.icon;
+        return {
+          value: c.value as CategoryFilterValue,
+          label: c.label,
+          count: categoryCounts[c.value],
+          icon: <Icon aria-hidden="true" />,
+        };
+      }),
+    ];
+  }, [categoryCounts]);
+
+  /* ─── Columnas para Lista Operativa (<MetrikDataTable />) ──────────────── */
+
+  const tableColumns = useMemo<ColumnDef<Task>[]>(() => {
+    return [
+      {
+        id: 'tarea',
+        header: 'Actividad',
+        accessorFn: (row) => row.title,
+        cell: ({ row }) => {
+          const t = row.original;
+          const journalName = t.journal_id ? journalsById.get(t.journal_id) : null;
+          return (
+            <div className="min-w-0 space-y-0.5">
+              <button
+                type="button"
+                onClick={() => openDetail(t)}
+                className="text-left font-medium text-fg hover:text-primary transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm break-words"
+              >
+                {t.title}
+              </button>
+              {journalName ? (
+                <div className="font-mono text-[11px] text-fg-subtle truncate">
+                  {journalName}
+                </div>
+              ) : null}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'estado',
+        header: 'Estado',
+        accessorFn: (row) => getStatusCol(row.status).order,
+        cell: ({ row }) => {
+          const sc = getStatusCol(row.original.status);
+          return (
+            <Badge tone={sc.badgeTone} size="sm" dot>
+              {sc.label}
+            </Badge>
+          );
+        },
+      },
+      {
+        id: 'prioridad',
+        header: 'Prioridad',
+        accessorFn: (row) => getPriorityConfig(row.priority).weight,
+        cell: ({ row }) => {
+          const pr = getPriorityConfig(row.original.priority);
+          return (
+            <Badge tone={pr.badgeTone} size="sm">
+              {pr.label}
+            </Badge>
+          );
+        },
+      },
+      {
+        id: 'responsable',
+        header: 'Responsable',
+        accessorFn: (row) => getUserName(row.assigned_to),
+        cell: ({ row }) => {
+          const assigned = row.original.assigned_to
+            ? usersById.get(row.original.assigned_to)
+            : undefined;
+          const label = getUserName(row.original.assigned_to);
+          return (
+            <div className="inline-flex items-center gap-2 min-w-0">
+              <Avatar size="sm">
+                {assigned?.avatar_url ? (
+                  <AvatarImage src={assigned.avatar_url} alt="" />
+                ) : null}
+                <AvatarFallback>
+                  {(assigned?.full_name || assigned?.email || '?')[0]}
+                </AvatarFallback>
+              </Avatar>
+              <span className="text-sm text-fg truncate">{label}</span>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'vencimiento',
+        header: 'Fecha límite',
+        accessorFn: (row) =>
+          row.due_date ? parseLocalDay(row.due_date).getTime() : Number.MAX_SAFE_INTEGER,
+        cell: ({ row }) => {
+          const t = row.original;
+          if (!t.due_date) {
+            return <span className="text-xs text-fg-subtle">Sin fecha</span>;
+          }
+          const overdue = checkIsOverdue(t, referenceNowMs);
+          const formatted = parseLocalDay(t.due_date).toLocaleDateString('es-CO');
+          return (
+            <div className="inline-flex flex-wrap items-center gap-1.5 tabular-nums sm:whitespace-nowrap">
+              <span
+                className={cn(
+                  'font-mono text-xs',
+                  overdue ? 'font-semibold text-danger' : 'text-fg-muted',
+                )}
+              >
+                {formatted}
+              </span>
+              {overdue ? (
+                <Badge tone="danger" size="sm">
+                  Vencida
+                </Badge>
+              ) : null}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'categoria',
+        header: 'Categoría',
+        accessorFn: (row) => getCategoryConfig(row.category).label,
+        cell: ({ row }) => {
+          const cat = getCategoryConfig(row.original.category);
+          const Icon = cat.icon;
+          return (
+            <span className="inline-flex items-center gap-1.5 text-xs text-fg-muted">
+              <Icon className="size-3.5 text-fg-subtle shrink-0" aria-hidden="true" />
+              <span>{cat.label}</span>
+            </span>
+          );
+        },
+      },
+      {
+        id: 'acciones',
+        header: 'Acciones',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div data-stack-full="true" className="flex flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              leftIcon={<Eye aria-hidden="true" />}
+              onClick={() => openDetail(row.original)}
+            >
+              Detalle
+            </Button>
+          </div>
+        ),
+      },
+    ];
+  }, [journalsById, usersById, getUserName, openDetail, referenceNowMs]);
+
+  const searchTaskFn = useCallback(
+    (task: Task, q: string): boolean => {
+      if (task.title.toLowerCase().includes(q)) return true;
+      if (task.description && task.description.toLowerCase().includes(q)) return true;
+      if (getUserName(task.assigned_to).toLowerCase().includes(q)) return true;
+      if (getCategoryConfig(task.category).label.toLowerCase().includes(q)) return true;
+      const jName = task.journal_id ? journalsById.get(task.journal_id) : undefined;
+      if (jName && jName.toLowerCase().includes(q)) return true;
+      return false;
+    },
+    [getUserName, journalsById],
+  );
+
+  /* ─── Resúmenes para filtros activos y compartir ───────────────────────── */
+
+  const activeFilterLabels = useMemo(() => {
+    const parts: string[] = [];
+    if (filterStatus !== 'all') {
+      if (filterStatus === 'activas') parts.push('Estado: En progreso y revisión');
+      else if (filterStatus === 'vencidas') parts.push('Estado: Con fecha vencida');
+      else parts.push(`Estado: ${getStatusCol(filterStatus).label}`);
+    }
+    if (filterCategory !== 'all') {
+      parts.push(`Categoría: ${getCategoryConfig(filterCategory).label}`);
+    }
+    if (filterPriority !== 'all') {
+      parts.push(`Prioridad: ${getPriorityConfig(filterPriority).label}`);
+    }
+    if (filterUser !== 'all') {
+      parts.push(`Responsable: ${getUserName(filterUser)}`);
+    }
+    return parts;
+  }, [filterStatus, filterCategory, filterPriority, filterUser, getUserName]);
+
+  const shareSummary = `Planificador Editorial Unisimón: ${filteredTasks.length} actividades (${completedCount} completadas, ${inProgressCount + reviewCount} en curso/revisión, ${overdueCount} vencidas).`;
+  const tableResetKey = `${filterStatus}|${filterUser}|${filterPriority}|${filterCategory}`;
+
+  if (loading && tasks.length === 0) {
+    return (
+      <MetrikPageShell>
+        <MetrikLoadingState kpiCount={4} rows={5} />
+      </MetrikPageShell>
+    );
+  }
 
   return (
-    <div className="page-container">
-      {/* ─── BANNER HERO INSTITUCIONAL ESMERALDA UNISIMÓN ─── */}
-      <div
-        style={{
-          background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
-          borderRadius: '20px',
-          padding: '28px 32px',
-          color: 'white',
-          marginBottom: '22px',
-          boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '24px',
-          position: 'relative',
-          overflow: 'hidden',
-        }}
-      >
-        <div style={{ position: 'absolute', right: '-35px', top: '-40px', opacity: 0.09, pointerEvents: 'none' }}>
-          <ClipboardList size={265} />
-        </div>
-
-        <div style={{ zIndex: 1, maxWidth: '650px' }}>
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              background: 'rgba(255,255,255,0.16)',
-              backdropFilter: 'blur(8px)',
-              padding: '5px 14px',
-              borderRadius: '30px',
-              fontSize: '11.5px',
-              fontWeight: 700,
-              letterSpacing: '0.5px',
-              marginBottom: '12px',
-              border: '1px solid rgba(255,255,255,0.26)',
-            }}
-          >
-            <ClipboardList size={14} /> GESTIÓN OPERATIVA Y CRONOGRAMAS · TABLERO COLABORATIVO
-          </div>
-          <h1 style={{ fontSize: '29px', fontWeight: 800, margin: '0 0 8px 0', lineHeight: 1.2, letterSpacing: '-0.4px' }}>
-            Planificador de Actividades Editoriales
-          </h1>
-          <p style={{ fontSize: '13.5px', color: 'rgba(255,255,255,0.9)', margin: 0, lineHeight: 1.55 }}>
-            Tablero Kanban y lista operativa para asignar, priorizar y dar seguimiento a entregables de revistas OJS, libros del Sello Editorial y tareas transversales del equipo.
-          </p>
-        </div>
-
-        {/* Tarjeta Resumen Operativo */}
-        <div
-          style={{
-            zIndex: 1,
-            background: 'rgba(255, 255, 255, 0.14)',
-            backdropFilter: 'blur(12px)',
-            border: '1px solid rgba(255, 255, 255, 0.28)',
-            borderRadius: '16px',
-            padding: '16px 20px',
-            minWidth: '295px',
-          }}
-        >
-          <div style={{ fontSize: '10.5px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.8px', color: '#A7F3D0', marginBottom: '6px' }}>
-            ESTADO DEL CRONOGRAMA
-          </div>
-          <div style={{ fontSize: '15px', fontWeight: 800, color: '#FFFFFF' }}>
-            {completedCount} de {filteredTasks.length} tareas completadas
-          </div>
-          <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.86)', marginTop: '3px' }}>
-            {inProgressCount} en curso · {reviewCount} en revisión
-          </div>
-          <div style={{ fontSize: '11px', color: overdueCount > 0 ? '#FDE68A' : 'rgba(255,255,255,0.75)', marginTop: '8px', paddingTop: '8px', borderTop: '1px solid rgba(255,255,255,0.18)', fontWeight: 700 }}>
-            {overdueCount > 0 ? `⚠️ ${overdueCount} actividades con fecha vencida` : '✓ Sin actividades vencidas'}
-          </div>
-        </div>
-      </div>
-
-      {/* ─── PESTAÑAS SEGMENTADAS (KANBAN / LISTA) + FILTROS + NUEVA TAREA ─── */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '14px', marginBottom: '18px' }}>
-        <div style={{ display: 'flex', background: 'var(--gray-100)', padding: '4px', borderRadius: '12px', gap: '4px' }}>
-          {[
-            { id: 'kanban' as const, label: 'Tablero Kanban', icon: LayoutGrid },
-            { id: 'list' as const, label: `Lista Detallada (${filteredTasks.length})`, icon: List },
-          ].map((v) => {
-            const Icon = v.icon;
-            const active = viewMode === v.id;
-            return (
-              <button
-                key={v.id}
+    <MetrikPageShell>
+      <MetrikPageHeader
+        eyebrow="GESTIÓN OPERATIVA Y CRONOGRAMAS"
+        badgeText={isReadOnly ? 'Solo lectura' : 'Tablero colaborativo'}
+        badgeTone={isReadOnly ? 'neutral' : 'primary'}
+        title="Planificador de Actividades Editoriales"
+        description="Tablero Kanban y lista operativa para asignar, priorizar y dar seguimiento a entregables de revistas OJS, libros del Sello Editorial y tareas transversales."
+        actions={
+          <>
+            <div
+              role="group"
+              aria-label="Selector de vista del planificador"
+              className="inline-flex items-center rounded-lg border border-border bg-surface-muted p-0.5 gap-0.5"
+            >
+              <Button
                 type="button"
-                onClick={() => setViewMode(v.id)}
-                style={{
-                  padding: '8.5px 16px',
-                  borderRadius: '9px',
-                  border: 'none',
-                  cursor: 'pointer',
-                  fontSize: '13px',
-                  fontWeight: active ? 700 : 600,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '7px',
-                  background: active ? 'white' : 'transparent',
-                  color: active ? '#09843B' : 'var(--gray-600)',
-                  boxShadow: active ? '0 2px 8px rgba(0,0,0,0.08)' : 'none',
-                  transition: 'all 0.15s ease',
-                }}
+                size="sm"
+                variant={viewMode === 'kanban' ? 'secondary' : 'ghost'}
+                leftIcon={<LayoutGrid aria-hidden="true" />}
+                aria-pressed={viewMode === 'kanban'}
+                onClick={() => handleViewChange('kanban')}
+                className={cn(
+                  viewMode === 'kanban' && 'bg-surface shadow-xs text-fg',
+                )}
               >
-                <Icon size={15} /> {v.label}
-              </button>
+                Kanban
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={viewMode === 'list' ? 'secondary' : 'ghost'}
+                leftIcon={<List aria-hidden="true" />}
+                aria-pressed={viewMode === 'list'}
+                onClick={() => handleViewChange('list')}
+                className={cn(
+                  viewMode === 'list' && 'bg-surface shadow-xs text-fg',
+                )}
+              >
+                <span>Lista</span>
+                <span className="font-mono text-[11px] tabular-nums text-fg-subtle ml-1">
+                  ({filteredTasks.length})
+                </span>
+              </Button>
+            </div>
+
+            <MetrikShareViewButton
+              title="Planificador Editorial — PubManager Unisimón"
+              summaryText={shareSummary}
+            />
+
+            {!isReadOnly ? (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                leftIcon={<Plus aria-hidden="true" />}
+                onClick={openNew}
+              >
+                Nueva Tarea
+              </Button>
+            ) : null}
+          </>
+        }
+      />
+
+      {errorMessage ? (
+        <MetrikErrorState message={errorMessage} onRetry={() => void loadData()} />
+      ) : null}
+
+      <MetrikKpiStrip columns={4} items={kpiItems} />
+
+      {/* Barra proporcional por los 4 estados + filtros operativos */}
+      <Card className="w-full max-w-full min-w-0 rounded-xl">
+        <CardContent className="p-4 sm:px-5 sm:py-4 space-y-4">
+          {filteredTasks.length > 0 ? (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+                  Conciliación por etapa operativa
+                </span>
+                <span className="font-mono text-xs tabular-nums text-fg-muted">
+                  {completedCount} / {filteredTasks.length} completadas ({completionPct}%)
+                </span>
+              </div>
+              <MetrikSegmentedBar
+                segments={statusSegments}
+                ariaLabel="Distribución proporcional de tareas por estado"
+              />
+            </div>
+          ) : null}
+
+          <div className="space-y-3">
+            <MetrikChipFilterBar
+              items={categoryChipItems}
+              value={filterCategory}
+              onChange={handleCategoryChange}
+              ariaLabel="Filtrar tareas por categoría"
+            />
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="min-w-0 space-y-1">
+                <Label
+                  htmlFor="planner-filter-user"
+                  className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle"
+                >
+                  Integrante
+                </Label>
+                <Select value={filterUser} onValueChange={handleUserChange}>
+                  <SelectTrigger id="planner-filter-user" aria-label="Filtrar por integrante">
+                    <SelectValue placeholder="Todos los integrantes" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Todos los integrantes</SelectItem>
+                    {users.map((u) => (
+                      <SelectItem key={u.id} value={u.id}>
+                        {u.full_name || u.email}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="min-w-0 space-y-1">
+                <Label
+                  htmlFor="planner-filter-priority"
+                  className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle"
+                >
+                  Prioridad
+                </Label>
+                <Select value={filterPriority} onValueChange={handlePriorityChange}>
+                  <SelectTrigger id="planner-filter-priority" aria-label="Filtrar por prioridad">
+                    <SelectValue placeholder="Todas las prioridades" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Todas las prioridades</SelectItem>
+                    {PRIORITY_OPTIONS.map((p) => (
+                      <SelectItem key={p.value} value={p.value}>
+                        {p.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="min-w-0 space-y-1">
+                <Label
+                  htmlFor="planner-filter-status"
+                  className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle"
+                >
+                  Estado de flujo
+                </Label>
+                <Select value={filterStatus} onValueChange={handleStatusSelectChange}>
+                  <SelectTrigger id="planner-filter-status" aria-label="Filtrar por estado">
+                    <SelectValue placeholder="Todos los estados" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Todos los estados</SelectItem>
+                    {STATUS_COLS.map((s) => (
+                      <SelectItem key={s.key} value={s.key}>
+                        {s.label}
+                      </SelectItem>
+                    ))}
+                    <SelectItem value="activas">En progreso y revisión</SelectItem>
+                    <SelectItem value="vencidas">Con fecha vencida</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <MetrikActiveFilterBar
+        visible={hasPlannerFilters}
+        summary={
+          <span>
+            Mostrando <strong className="tabular-nums">{filteredTasks.length}</strong> de{' '}
+            <strong className="tabular-nums">{roleScopedTasks.length}</strong> actividades ·{' '}
+            {activeFilterLabels.join(' · ')}
+          </span>
+        }
+        onReset={resetAllFilters}
+      />
+
+      {/* ─── VISTA KANBAN RESPONSIVE O VISTA LISTA OPERATIVA ─── */}
+      {viewMode === 'kanban' ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 w-full max-w-full min-w-0">
+          {STATUS_COLS.map((col) => {
+            const colTasks = tasksByStatus[col.key];
+            const ColIcon = col.icon;
+            return (
+              <section
+                key={col.key}
+                aria-label={`Columna ${col.label}`}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const taskId = e.dataTransfer.getData('taskId');
+                  if (taskId && !isReadOnly) {
+                    void moveTask(taskId, col.key);
+                  }
+                }}
+                className="flex flex-col gap-2.5 min-w-0 rounded-xl border border-border bg-surface-muted/45 p-3 xl:min-h-[420px]"
+              >
+                <div
+                  className={cn(
+                    'flex items-center justify-between gap-2 rounded-lg border px-3 py-2',
+                    col.headerSurfaceClass,
+                  )}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <ColIcon className="size-4 shrink-0" aria-hidden="true" />
+                    <h2 className="font-display text-sm font-semibold truncate">
+                      {col.label}
+                    </h2>
+                  </div>
+                  <Badge tone={col.badgeTone} size="sm" className="tabular-nums shrink-0">
+                    {colTasks.length}
+                  </Badge>
+                </div>
+
+                <div className="flex flex-col gap-2.5 min-w-0">
+                  {colTasks.length > 0 ? (
+                    colTasks.map((task) => (
+                      <TaskKanbanCard
+                        key={task.id}
+                        task={task}
+                        assignedUser={
+                          task.assigned_to ? usersById.get(task.assigned_to) : undefined
+                        }
+                        journalName={
+                          task.journal_id ? journalsById.get(task.journal_id) : undefined
+                        }
+                        isOverdue={checkIsOverdue(task, referenceNowMs)}
+                        isSelected={selectedTaskId === task.id}
+                        onSelect={() => openDetail(task)}
+                        onMove={!isReadOnly ? moveTask : undefined}
+                      />
+                    ))
+                  ) : (
+                    <div className="rounded-lg border border-dashed border-border bg-surface/50 px-3 py-6 text-center text-xs text-fg-subtle">
+                      Sin actividades en {col.label.toLowerCase()}
+                    </div>
+                  )}
+                </div>
+              </section>
             );
           })}
         </div>
+      ) : (
+        <MetrikSectionCard
+          eyebrow="LISTA OPERATIVA"
+          title="Seguimiento detallado de actividades"
+          description="Filtra, ordena por prioridad o vencimiento y pulsa cualquier fila para consultar o comentar."
+        >
+          <MetrikDataTable
+            columns={tableColumns}
+            data={filteredTasks}
+            resetKey={tableResetKey}
+            searchFn={searchTaskFn}
+            searchPlaceholder="Buscar por título, descripción, integrante o revista..."
+            searchAriaLabel="Buscar actividades editoriales"
+            stackOnMobile
+            pageSize={20}
+            onClearFilters={hasPlannerFilters ? resetAllFilters : undefined}
+            emptyTitle="No se encontraron actividades"
+            emptyDescription="Ajusta los filtros activos o registra una nueva tarea en el cronograma."
+          />
+        </MetrikSectionCard>
+      )}
 
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-          <select value={filterUser} onChange={e => setFilterUser(e.target.value)}
-            style={{ padding: '8px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '12.5px', fontWeight: 600, background: 'white', color: '#334155' }}>
-            <option value="">Todos los integrantes</option>
-            {users.map(u => <option key={u.id} value={u.id}>{u.full_name || u.email}</option>)}
-          </select>
-          <select value={filterPriority} onChange={e => setFilterPriority(e.target.value)}
-            style={{ padding: '8px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '12.5px', fontWeight: 600, background: 'white', color: '#334155' }}>
-            <option value="">Todas las prioridades</option>
-            {PRIORITY_OPTIONS.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
-          </select>
-          <select value={filterCategory} onChange={e => setFilterCategory(e.target.value)}
-            style={{ padding: '8px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', fontSize: '12.5px', fontWeight: 600, background: 'white', color: '#334155' }}>
-            <option value="">Todas las categorías</option>
-            {CATEGORY_OPTIONS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
-          </select>
-          {(filterUser || filterPriority || filterCategory) && (
-            <button onClick={() => { setFilterUser(''); setFilterPriority(''); setFilterCategory(''); }}
-              style={{ padding: '7px 12px', fontSize: '12px', fontWeight: 800, border: '1px solid #FECACA', background: '#FEF2F2', borderRadius: '999px', cursor: 'pointer', color: '#B91C1C' }}>
-              ✕ Limpiar
-            </button>
-          )}
-          {!isReadOnly && (
-            <button
+      {/* ─── SHEET RESPONSIVE: DETALLE Y COMENTARIOS DE TAREA ─── */}
+      <MetrikResponsiveSheet
+        open={selectedTask !== null}
+        onOpenChange={(open) => {
+          if (!open) setSelectedTaskId(null);
+        }}
+        eyebrow="DETALLE DE ACTIVIDAD"
+        title={selectedTask?.title ?? 'Actividad editorial'}
+        description={
+          selectedTask
+            ? `${getCategoryConfig(selectedTask.category).label}${
+                selectedTask.journal_id && journalsById.get(selectedTask.journal_id)
+                  ? ` · ${journalsById.get(selectedTask.journal_id)}`
+                  : ''
+              }`
+            : undefined
+        }
+        desktopClassName="sm:max-w-xl"
+      >
+        {selectedTask ? (
+          <div className="space-y-5">
+            {/* Acciones rápidas superiores */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge tone={getStatusCol(selectedTask.status).badgeTone} size="md" dot>
+                  {getStatusCol(selectedTask.status).label}
+                </Badge>
+                <Badge tone={getPriorityConfig(selectedTask.priority).badgeTone} size="md">
+                  Prioridad {getPriorityConfig(selectedTask.priority).label}
+                </Badge>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <MetrikNativeShareButton
+                  title={`Actividad: ${selectedTask.title}`}
+                  text={`Actividad editorial: ${selectedTask.title} (${getStatusCol(selectedTask.status).label} · Prioridad ${getPriorityConfig(selectedTask.priority).label} · Responsable: ${getUserName(selectedTask.assigned_to)}).`}
+                  size="sm"
+                  variant="outline"
+                />
+                {!isReadOnly ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      leftIcon={<Pencil aria-hidden="true" />}
+                      onClick={() => openEdit(selectedTask)}
+                    >
+                      Editar
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="danger"
+                      size="sm"
+                      leftIcon={<Trash2 aria-hidden="true" />}
+                      onClick={() => setDeleteTarget(selectedTask)}
+                    >
+                      Eliminar
+                    </Button>
+                  </>
+                ) : null}
+              </div>
+            </div>
+
+            {selectedTask.description ? (
+              <div className="rounded-lg border border-border bg-surface-muted/40 p-3.5 text-sm text-fg leading-relaxed whitespace-pre-wrap break-words">
+                {selectedTask.description}
+              </div>
+            ) : null}
+
+            {/* Cambio rápido de estado */}
+            {!isReadOnly ? (
+              <div className="space-y-1.5">
+                <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                  Mover a etapa
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {STATUS_COLS.map((col) => {
+                    const active = selectedTask.status === col.key;
+                    const Icon = col.icon;
+                    return (
+                      <Button
+                        key={col.key}
+                        type="button"
+                        size="sm"
+                        variant={active ? 'secondary' : 'outline'}
+                        leftIcon={<Icon aria-hidden="true" />}
+                        aria-pressed={active}
+                        onClick={() => {
+                          if (!active) void moveTask(selectedTask.id, col.key);
+                        }}
+                        className={cn(
+                          'justify-start',
+                          active && 'border-primary bg-primary-soft text-teal-800',
+                        )}
+                      >
+                        <span className="truncate">{col.label}</span>
+                      </Button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+
+            {/* Ficha de metadatos */}
+            <div className="rounded-xl border border-border bg-surface p-3.5 space-y-2.5">
+              <DetailMetaRow
+                icon={<User aria-hidden="true" />}
+                label="Asignado a"
+                value={getUserName(selectedTask.assigned_to)}
+              />
+              <DetailMetaRow
+                icon={<Flag aria-hidden="true" />}
+                label="Prioridad"
+                value={getPriorityConfig(selectedTask.priority).label}
+              />
+              <DetailMetaRow
+                icon={<Calendar aria-hidden="true" />}
+                label="Fecha límite"
+                value={
+                  selectedTask.due_date
+                    ? parseLocalDay(selectedTask.due_date).toLocaleDateString('es-CO')
+                    : 'Sin fecha definida'
+                }
+                emphasizeDanger={checkIsOverdue(selectedTask, referenceNowMs)}
+              />
+              <DetailMetaRow
+                icon={<Tag aria-hidden="true" />}
+                label="Categoría"
+                value={getCategoryConfig(selectedTask.category).label}
+              />
+              {selectedTask.journal_id && journalsById.get(selectedTask.journal_id) ? (
+                <DetailMetaRow
+                  icon={<BookOpen aria-hidden="true" />}
+                  label="Revista OJS"
+                  value={journalsById.get(selectedTask.journal_id) ?? ''}
+                />
+              ) : null}
+              {selectedTask.created_by ? (
+                <DetailMetaRow
+                  icon={<User aria-hidden="true" />}
+                  label="Creado por"
+                  value={getUserName(selectedTask.created_by)}
+                />
+              ) : null}
+            </div>
+
+            {/* Hilo de comentarios */}
+            <div className="border-t border-border pt-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-display text-sm font-semibold text-fg inline-flex items-center gap-2">
+                  <MessageSquare className="size-4 text-fg-subtle" aria-hidden="true" />
+                  <span>Comentarios</span>
+                </h3>
+                <Badge tone="neutral" size="sm" className="tabular-nums">
+                  {comments.length}
+                </Badge>
+              </div>
+
+              <div className="space-y-2">
+                {loadingComments ? (
+                  <div className="flex items-center gap-2 py-4 text-xs text-fg-muted">
+                    <Spinner size="sm" />
+                    <span>Cargando comentarios...</span>
+                  </div>
+                ) : comments.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-border bg-surface-muted/30 px-3 py-4 text-center text-xs text-fg-subtle">
+                    Sin comentarios registrados todavía.
+                  </p>
+                ) : (
+                  comments.map((c) => {
+                    const commenter = usersById.get(c.user_id);
+                    return (
+                      <div
+                        key={c.id}
+                        className="rounded-lg border border-border bg-surface-muted/40 px-3 py-2.5 space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-fg truncate">
+                            {commenter?.full_name || commenter?.email || 'Integrante'}
+                          </span>
+                          <span className="font-mono text-[11px] text-fg-subtle tabular-nums shrink-0">
+                            {new Date(c.created_at).toLocaleDateString('es-CO')}
+                          </span>
+                        </div>
+                        <p className="text-xs sm:text-sm text-fg-muted leading-snug break-words">
+                          {c.content}
+                        </p>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {!isReadOnly ? (
+                <div className="flex items-center gap-2 pt-1">
+                  <Input
+                    value={newComment}
+                    onChange={(e) => setNewComment(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        void addComment();
+                      }
+                    }}
+                    placeholder="Escribe un comentario operativo..."
+                    aria-label="Nuevo comentario para la actividad"
+                    disabled={sendingComment}
+                  />
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="md"
+                    loading={sendingComment}
+                    disabled={sendingComment || !newComment.trim()}
+                    leftIcon={<Send aria-hidden="true" />}
+                    onClick={() => void addComment()}
+                    className="shrink-0"
+                  >
+                    Enviar
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+      </MetrikResponsiveSheet>
+
+      {/* ─── SHEET RESPONSIVE: CREAR / EDITAR TAREA ─── */}
+      <MetrikResponsiveSheet
+        open={showModal}
+        onOpenChange={setShowModal}
+        eyebrow={editTask ? 'EDICIÓN DE ACTIVIDAD' : 'NUEVA ACTIVIDAD EDITORIAL'}
+        title={editTask ? 'Editar tarea' : 'Registrar nueva tarea'}
+        description="Asigna responsable, prioridad, categoría y fecha compromiso para seguimiento del equipo."
+        desktopClassName="sm:max-w-lg"
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 w-full">
+            <Button
               type="button"
-              onClick={openNew}
-              style={{
-                display: 'inline-flex', alignItems: 'center', gap: '6px',
-                padding: '9px 15px', borderRadius: '10px', border: 'none',
-                background: '#09843B', color: 'white', fontSize: '13px', fontWeight: 700,
-                cursor: 'pointer', boxShadow: '0 4px 12px rgba(9,132,59,0.22)',
-              }}
+              variant="outline"
+              onClick={() => setShowModal(false)}
+              disabled={saving}
             >
-              <Plus size={16} /> Nueva Tarea
-            </button>
-          )}
-        </div>
-      </div>
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              loading={saving}
+              disabled={saving || !title.trim()}
+              onClick={() => void handleSave()}
+            >
+              {editTask ? 'Guardar cambios' : 'Crear tarea'}
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="task-title" required>
+              Título de la actividad
+            </Label>
+            <Input
+              id="task-title"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Ej. Corrección de estilo fascículo Vol. 28 N.º 2"
+            />
+          </div>
 
-      {/* ─── FRANJA EJECUTIVA DE 4 KPIs DEL PLANIFICADOR ─── */}
-      <div
-        style={{
-          background: 'white',
-          borderRadius: '18px',
-          border: '1px solid var(--gray-200)',
-          padding: '20px 24px',
-          marginBottom: '20px',
-          boxShadow: '0 4px 20px rgba(0,0,0,0.035)',
+          <div className="space-y-1.5">
+            <Label htmlFor="task-description">Descripción e instrucciones</Label>
+            <Textarea
+              id="task-description"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Detalles técnicos, entregables esperados o enlaces de referencia..."
+              rows={3}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="task-status">Estado</Label>
+              <Select
+                value={status}
+                onValueChange={(v) => setStatus(v as TaskStatusKey)}
+              >
+                <SelectTrigger id="task-status">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="z-toast">
+                  {STATUS_COLS.map((s) => (
+                    <SelectItem key={s.key} value={s.key}>
+                      {s.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="task-priority">Prioridad</Label>
+              <Select
+                value={priority}
+                onValueChange={(v) => setPriority(v as PriorityKey)}
+              >
+                <SelectTrigger id="task-priority">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="z-toast">
+                  {PRIORITY_OPTIONS.map((p) => (
+                    <SelectItem key={p.value} value={p.value}>
+                      {p.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="task-assigned">Asignar a</Label>
+              <Select value={assignedTo} onValueChange={setAssignedTo}>
+                <SelectTrigger id="task-assigned">
+                  <SelectValue placeholder="Sin asignar" />
+                </SelectTrigger>
+                <SelectContent className="z-toast">
+                  <SelectItem value={UNASSIGNED_SELECT_VALUE}>Sin asignar</SelectItem>
+                  {users.map((u) => (
+                    <SelectItem key={u.id} value={u.id}>
+                      {u.full_name || u.email}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="task-category">Categoría</Label>
+              <Select
+                value={category}
+                onValueChange={(v) => setCategory(v as CategoryKey)}
+              >
+                <SelectTrigger id="task-category">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="z-toast">
+                  {CATEGORY_OPTIONS.map((c) => (
+                    <SelectItem key={c.value} value={c.value}>
+                      {c.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="task-due-date">Fecha límite</Label>
+              <Input
+                id="task-due-date"
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+              />
+            </div>
+
+            {category === 'revista' ? (
+              <div className="space-y-1.5">
+                <Label htmlFor="task-journal">Revista asociada</Label>
+                <Select value={journalId} onValueChange={setJournalId}>
+                  <SelectTrigger id="task-journal">
+                    <SelectValue placeholder="Seleccionar revista..." />
+                  </SelectTrigger>
+                  <SelectContent className="z-toast">
+                    <SelectItem value={NO_JOURNAL_SELECT_VALUE}>
+                      Sin revista específica
+                    </SelectItem>
+                    {journals.map((j) => (
+                      <SelectItem key={j.id} value={j.id}>
+                        {j.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </MetrikResponsiveSheet>
+
+      {/* ─── ALERT DIALOG: CONFIRMACIÓN DE BORRADO ─── */}
+      <AlertDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setDeleteTarget(null);
         }}
       >
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}>
-          <div style={{ padding: '14px 16px', background: '#F8FAFC', borderRadius: '12px', borderLeft: '4px solid #0F172A' }}>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-              {hasPlannerFilters ? 'Actividades Filtradas' : 'Total Actividades'}
-            </div>
-            <div style={{ fontSize: '26px', fontWeight: 900, color: '#0F172A', marginTop: '4px', lineHeight: 1.1 }}>
-              {filteredTasks.length}
-            </div>
-            <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '5px', fontWeight: 600 }}>
-              {hasPlannerFilters ? `de ${tasks.length} totales · ${pendingCount} pend.` : `${pendingCount} pendientes por iniciar`}
-            </div>
-          </div>
-
-          <div style={{ padding: '14px 16px', background: '#ECFEFF', borderRadius: '12px', borderLeft: '4px solid #0891B2' }}>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: '#0E7490', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-              En Progreso & Revisión
-            </div>
-            <div style={{ fontSize: '26px', fontWeight: 900, color: '#0E7490', marginTop: '4px', lineHeight: 1.1 }}>
-              {inProgressCount + reviewCount}
-            </div>
-            <div style={{ fontSize: '11.5px', color: '#155E75', marginTop: '5px', fontWeight: 600 }}>
-              {inProgressCount} en ejecución · {reviewCount} en revisión
-            </div>
-          </div>
-
-          <div style={{ padding: '14px 16px', background: '#F0FDF4', borderRadius: '12px', borderLeft: '4px solid #09843B' }}>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: '#166534', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-              Completadas
-            </div>
-            <div style={{ fontSize: '26px', fontWeight: 900, color: '#09843B', marginTop: '4px', lineHeight: 1.1 }}>
-              {completedCount}
-            </div>
-            <div style={{ fontSize: '11.5px', color: '#166534', marginTop: '5px', fontWeight: 600 }}>
-              {filteredTasks.length > 0 ? Math.round((completedCount / filteredTasks.length) * 100) : 0}% de avance
-            </div>
-          </div>
-
-          <div style={{ padding: '14px 16px', background: overdueCount > 0 ? '#FEF2F2' : '#EEF2FF', borderRadius: '12px', borderLeft: `4px solid ${overdueCount > 0 ? '#DC2626' : '#4F46E5'}` }}>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: overdueCount > 0 ? '#991B1B' : '#3730A3', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-              Alertas de Vencimiento
-            </div>
-            <div style={{ fontSize: '26px', fontWeight: 900, color: overdueCount > 0 ? '#DC2626' : '#4338CA', marginTop: '4px', lineHeight: 1.1 }}>
-              {overdueCount}
-            </div>
-            <div style={{ fontSize: '11.5px', color: overdueCount > 0 ? '#991B1B' : '#4338CA', marginTop: '5px', fontWeight: 600 }}>
-              {overdueCount > 0 ? 'Requieren atención prioritaria' : 'Cronograma al día'}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div>
-
-      {/* Content */}
-      <div style={{ display: 'flex', gap: '20px' }}>
-        {/* Main area */}
-        <div style={{ flex: 1, minWidth: 0 }}>
-          {viewMode === 'kanban' ? (
-            /* ─── KANBAN VIEW ─── */
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px' }}>
-              {STATUS_COLS.map(col => {
-                const colTasks = filteredTasks.filter(t => t.status === col.key);
-                const Icon = col.icon;
-                return (
-                  <div key={col.key} style={{
-                    background: 'var(--gray-50)', borderRadius: 'var(--radius-lg)',
-                    padding: '12px', minHeight: '400px',
-                  }}
-                  onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    const taskId = e.dataTransfer.getData('taskId');
-                    if (taskId && !isReadOnly) { moveTask(taskId, col.key); }
-                  }}
-                  >
-                    <div style={{
-                      display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px',
-                      padding: '6px 10px', borderRadius: 'var(--radius-md)', background: col.bg,
-                    }}>
-                      <Icon size={14} color={col.color} />
-                      <span style={{ fontSize: '13px', fontWeight: 600, color: col.color }}>{col.label}</span>
-                      <span style={{
-                        marginLeft: 'auto', fontSize: '11px', fontWeight: 700,
-                        background: `${col.color}22`, color: col.color,
-                        padding: '1px 7px', borderRadius: '10px',
-                      }}>{colTasks.length}</span>
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                      {colTasks.map(task => (
-                        <TaskCard
-                          key={task.id}
-                          task={task}
-                          users={users}
-                          isOverdue={isOverdue(task)}
-                          isSelected={selectedTask?.id === task.id}
-                          onClick={() => openDetail(task)}
-                          onMove={!isReadOnly ? moveTask : undefined}
-                          statusCols={STATUS_COLS}
-                        />
-                      ))}
-                      {colTasks.length === 0 && (
-                        <div style={{
-                          padding: '24px', textAlign: 'center', color: 'var(--gray-400)',
-                          fontSize: '12px', fontStyle: 'italic',
-                        }}>
-                          Sin tareas
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            /* ─── LIST VIEW ─── */
-            <div className="card">
-              <div className="table-container">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Tarea</th>
-                      <th>Estado</th>
-                      <th>Prioridad</th>
-                      <th>Asignado</th>
-                      <th>Fecha Límite</th>
-                      <th>Categoría</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredTasks.map(t => {
-                      const sc = getStatusCol(t.status);
-                      const pr = PRIORITY_OPTIONS.find(p => p.value === t.priority);
-                      return (
-                        <tr key={t.id} onClick={() => openDetail(t)}
-                          style={{
-                            cursor: 'pointer',
-                            background: selectedTask?.id === t.id ? 'var(--gray-50)' : undefined,
-                          }}>
-                          <td>
-                            <span style={{ fontWeight: 600, fontSize: '13px' }}>{t.title}</span>
-                          </td>
-                          <td>
-                            <span style={{
-                              fontSize: '11px', fontWeight: 600, padding: '3px 10px', borderRadius: '12px',
-                              background: sc.bg, color: sc.color,
-                            }}>{sc.label}</span>
-                          </td>
-                          <td>
-                            <span style={{ fontSize: '12px' }}>{pr?.label}</span>
-                          </td>
-                          <td style={{ fontSize: '13px' }}>{getUserName(t.assigned_to)}</td>
-                          <td style={{
-                            fontSize: '12px',
-                            color: isOverdue(t) ? '#E53935' : 'var(--gray-500)',
-                            fontWeight: isOverdue(t) ? 600 : 400,
-                          }}>
-                            {t.due_date ? parseLocalDay(t.due_date).toLocaleDateString('es-CO') : '—'}
-                          </td>
-                          <td style={{ fontSize: '12px' }}>
-                            {CATEGORY_OPTIONS.find(c => c.value === t.category)?.label}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Detail Panel */}
-        {selectedTask && (
-          <div style={{
-            width: '340px', flexShrink: 0,
-            background: 'white', borderRadius: 'var(--radius-lg)',
-            border: '1px solid var(--gray-100)', padding: '20px',
-            maxHeight: 'calc(100vh - 180px)', overflowY: 'auto',
-            boxShadow: 'var(--shadow-md)',
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-              <h3 style={{ fontSize: '15px', fontWeight: 700, margin: 0 }}>Detalle</h3>
-              <div style={{ display: 'flex', gap: '4px' }}>
-                {!isReadOnly && (
-                  <>
-                    <button className="btn btn-ghost btn-icon" title="Editar" onClick={() => openEdit(selectedTask)}>
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                    </button>
-                    <button className="btn btn-ghost btn-icon" title="Eliminar" onClick={() => deleteTask(selectedTask.id)}>
-                      <Trash2 size={14} color="#E53935" />
-                    </button>
-                  </>
-                )}
-                <button className="btn btn-ghost btn-icon" onClick={() => setSelectedTask(null)}>
-                  <X size={14} />
-                </button>
-              </div>
-            </div>
-
-            <h4 style={{ fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>{selectedTask.title}</h4>
-            {selectedTask.description && (
-              <p style={{ fontSize: '13px', color: 'var(--gray-600)', lineHeight: 1.5, marginBottom: '16px' }}>
-                {selectedTask.description}
-              </p>
-            )}
-
-            {/* Status quick-move buttons */}
-            {!isReadOnly && (
-              <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginBottom: '16px' }}>
-                {STATUS_COLS.map(col => (
-                  <button key={col.key}
-                    onClick={() => moveTask(selectedTask.id, col.key)}
-                    style={{
-                      fontSize: '11px', padding: '4px 10px', borderRadius: '12px', border: 'none', cursor: 'pointer',
-                      background: selectedTask.status === col.key ? col.color : col.bg,
-                      color: selectedTask.status === col.key ? 'white' : col.color,
-                      fontWeight: 600, transition: 'all 0.15s',
-                    }}>
-                    {col.label}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {/* Meta info */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '20px' }}>
-              <DetailRow icon={<User size={13} />} label="Asignado" value={getUserName(selectedTask.assigned_to)} />
-              <DetailRow icon={<Flag size={13} />} label="Prioridad"
-                value={PRIORITY_OPTIONS.find(p => p.value === selectedTask.priority)?.label || ''} />
-              <DetailRow icon={<Calendar size={13} />} label="Fecha límite"
-                value={selectedTask.due_date ? parseLocalDay(selectedTask.due_date).toLocaleDateString('es-CO') : 'Sin fecha'}
-                valueColor={isOverdue(selectedTask) ? '#E53935' : undefined} />
-              <DetailRow icon={<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/></svg>}
-                label="Categoría" value={CATEGORY_OPTIONS.find(c => c.value === selectedTask.category)?.label || ''} />
-              {selectedTask.created_by && (
-                <DetailRow icon={<User size={13} />} label="Creado por" value={getUserName(selectedTask.created_by)} />
-              )}
-            </div>
-
-            {/* Comments */}
-            <div style={{ borderTop: '1px solid var(--gray-100)', paddingTop: '16px' }}>
-              <h5 style={{ fontSize: '12px', fontWeight: 600, color: 'var(--gray-500)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <MessageSquare size={13} /> Comentarios ({comments.length})
-              </h5>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '12px' }}>
-                {loadingComments ? (
-                  <p style={{ fontSize: '12px', color: 'var(--gray-400)' }}>Cargando...</p>
-                ) : comments.length === 0 ? (
-                  <p style={{ fontSize: '12px', color: 'var(--gray-400)', fontStyle: 'italic' }}>Sin comentarios aún</p>
-                ) : comments.map(c => {
-                  const commenter = getUserAvatar(c.user_id);
-                  return (
-                    <div key={c.id} style={{
-                      padding: '8px 10px', background: 'var(--gray-50)',
-                      borderRadius: 'var(--radius-md)', fontSize: '12px',
-                    }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                        <span style={{ fontWeight: 600, color: 'var(--gray-700)' }}>
-                          {commenter?.full_name || 'Usuario'}
-                        </span>
-                        <span style={{ color: 'var(--gray-400)', fontSize: '10px' }}>
-                          {new Date(c.created_at).toLocaleDateString('es-CO')}
-                        </span>
-                      </div>
-                      <p style={{ margin: 0, color: 'var(--gray-600)', lineHeight: 1.4 }}>{c.content}</p>
-                    </div>
-                  );
-                })}
-              </div>
-              {!isReadOnly && (
-                <div style={{ display: 'flex', gap: '6px' }}>
-                  <input
-                    value={newComment} onChange={e => setNewComment(e.target.value)}
-                    onKeyDown={e => e.key === 'Enter' && addComment()}
-                    placeholder="Escribe un comentario..."
-                    style={{
-                      flex: 1, padding: '8px 10px', fontSize: '12px',
-                      borderRadius: 'var(--radius-md)', border: '1px solid var(--gray-200)',
-                    }}
-                  />
-                  <button onClick={addComment}
-                    style={{
-                      padding: '8px', borderRadius: 'var(--radius-md)', border: 'none',
-                      background: 'var(--primary)', color: 'white', cursor: 'pointer',
-                    }}>
-                    <Send size={14} />
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* ─── Create/Edit Modal ─── */}
-      {showModal && (
-        <div className="modal-overlay" onClick={() => setShowModal(false)}>
-          <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: '520px' }}>
-            <div className="modal-header">
-              <h3>{editTask ? 'Editar Tarea' : 'Nueva Tarea'}</h3>
-              <button className="btn btn-ghost btn-icon" onClick={() => setShowModal(false)}><X size={18} /></button>
-            </div>
-            <div className="modal-body">
-              <div className="form-group">
-                <label>Título *</label>
-                <input value={title} onChange={e => setTitle(e.target.value)} placeholder="¿Qué se necesita hacer?" />
-              </div>
-              <div className="form-group">
-                <label>Descripción</label>
-                <textarea value={description} onChange={e => setDescription(e.target.value)}
-                  placeholder="Detalles, instrucciones..."
-                  rows={3} style={{ resize: 'vertical' }} />
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                <div className="form-group">
-                  <label>Estado</label>
-                  <select value={status} onChange={e => setStatus(e.target.value)}>
-                    {STATUS_COLS.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label>Prioridad</label>
-                  <select value={priority} onChange={e => setPriority(e.target.value)}>
-                    {PRIORITY_OPTIONS.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
-                  </select>
-                </div>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                <div className="form-group">
-                  <label>Asignar a</label>
-                  <select value={assignedTo} onChange={e => setAssignedTo(e.target.value)}>
-                    <option value="">Sin asignar</option>
-                    {users.map(u => <option key={u.id} value={u.id}>{u.full_name || u.email}</option>)}
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label>Categoría</label>
-                  <select value={category} onChange={e => setCategory(e.target.value)}>
-                    {CATEGORY_OPTIONS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
-                  </select>
-                </div>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                <div className="form-group">
-                  <label>Fecha límite</label>
-                  <input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} />
-                </div>
-                {(category === 'revista') && (
-                  <div className="form-group">
-                    <label>Revista</label>
-                    <select value={journalId} onChange={e => setJournalId(e.target.value)}>
-                      <option value="">Seleccionar...</option>
-                      {journals.map(j => <option key={j.id} value={j.id}>{j.name}</option>)}
-                    </select>
-                  </div>
-                )}
-              </div>
-            </div>
-            <div className="modal-footer">
-              <button className="btn btn-ghost" onClick={() => setShowModal(false)}>Cancelar</button>
-              <button className="btn btn-primary" onClick={handleSave} disabled={saving || !title.trim()}>
-                {saving ? 'Guardando...' : editTask ? 'Actualizar' : 'Crear Tarea'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-      </div>
-    </div>
+        <AlertDialogContent className="w-[92vw] max-w-md z-toast">
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Eliminar actividad permanentemente?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Se eliminará la tarea{' '}
+              <strong className="text-fg">{deleteTarget?.title}</strong> junto con su
+              historial de seguimiento. Esta acción no se puede deshacer.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deleting}
+              onClick={(e) => {
+                e.preventDefault();
+                void confirmDeleteTask();
+              }}
+              className="bg-danger text-white hover:bg-coral-700"
+            >
+              {deleting ? 'Eliminando...' : 'Eliminar tarea'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </MetrikPageShell>
   );
 }
 
-// ─── Sub-components ───
+/* ─── Subcomponentes Tipados ─────────────────────────────────────────────── */
 
-function TaskCard({ task, users, isOverdue, isSelected, onClick, onMove, statusCols }: {
+interface TaskKanbanCardProps {
   task: Task;
-  users: UserProfile[];
+  assignedUser?: UserProfileRow;
+  journalName?: string;
   isOverdue: boolean;
   isSelected: boolean;
-  onClick: () => void;
-  onMove?: (id: string, status: string) => void;
-  statusCols: typeof STATUS_COLS;
-}) {
-  const assigned = users.find(u => u.id === task.assigned_to);
-  const pr = PRIORITY_OPTIONS.find(p => p.value === task.priority);
-  const currentIdx = statusCols.findIndex(s => s.key === task.status);
+  onSelect: () => void;
+  onMove?: (taskId: string, newStatus: TaskStatusKey) => Promise<void>;
+}
+
+function TaskKanbanCard({
+  task,
+  assignedUser,
+  journalName,
+  isOverdue,
+  isSelected,
+  onSelect,
+  onMove,
+}: TaskKanbanCardProps) {
+  const pr = getPriorityConfig(task.priority);
+  const cat = getCategoryConfig(task.category);
+  const CatIcon = cat.icon;
+  const currentIdx = STATUS_COLS.findIndex((s) => s.key === task.status);
+  const prevCol = currentIdx > 0 ? STATUS_COLS[currentIdx - 1] : null;
+  const nextCol =
+    currentIdx >= 0 && currentIdx < STATUS_COLS.length - 1
+      ? STATUS_COLS[currentIdx + 1]
+      : null;
 
   return (
-    <div
-      draggable={!!onMove}
+    <Card
+      draggable={Boolean(onMove)}
       onDragStart={(e) => {
         if (!onMove) return;
         e.dataTransfer.setData('taskId', task.id);
         e.dataTransfer.effectAllowed = 'move';
       }}
-      onClick={onClick}
-      style={{
-        background: 'white', borderRadius: 'var(--radius-md)', padding: '12px',
-        cursor: onMove ? 'grab' : 'pointer', transition: 'all 0.15s',
-        border: isSelected ? '2px solid var(--primary)' : '1px solid var(--gray-100)',
-        boxShadow: isSelected ? '0 0 0 3px var(--primary-light)' : 'var(--shadow-sm)',
-      }}
-    >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '6px' }}>
-        <span style={{ fontSize: '13px', fontWeight: 600, lineHeight: 1.3, flex: 1, marginRight: '8px' }}>
-          {task.title}
-        </span>
-        <span style={{
-          width: '8px', height: '8px', borderRadius: '50%', flexShrink: 0,
-          background: pr?.color || '#ccc', marginTop: '4px',
-        }} title={pr?.label} />
-      </div>
-
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          {assigned?.avatar_url ? (
-            <img src={assigned.avatar_url} alt="" style={{ width: '20px', height: '20px', borderRadius: '50%', objectFit: 'cover' }} />
-          ) : (
-            <div style={{
-              width: '20px', height: '20px', borderRadius: '50%', background: 'var(--gray-100)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: '9px', fontWeight: 700, color: 'var(--gray-500)',
-            }}>
-              {(assigned?.full_name || '?')[0]}
-            </div>
-          )}
-          <span style={{ fontSize: '11px', color: 'var(--gray-500)' }}>
-            {assigned?.full_name?.split(' ')[0] || 'Sin asignar'}
-          </span>
-        </div>
-
-        {task.due_date && (
-          <span style={{
-            fontSize: '10px', padding: '2px 6px', borderRadius: '8px',
-            background: isOverdue ? '#FFEBEE' : 'var(--gray-50)',
-            color: isOverdue ? '#E53935' : 'var(--gray-500)',
-            fontWeight: isOverdue ? 600 : 400,
-          }}>
-            {(/^\d{4}-\d{2}-\d{2}$/.test(task.due_date) ? new Date(`${task.due_date}T12:00:00`) : new Date(task.due_date)).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' })}
-          </span>
-        )}
-      </div>
-
-      {/* Quick move arrows */}
-      {onMove && (
-        <div style={{
-          display: 'flex', justifyContent: 'flex-end', gap: '4px', marginTop: '8px',
-          borderTop: '1px solid var(--gray-50)', paddingTop: '6px',
-        }}>
-          {currentIdx > 0 && (
-            <button onClick={e => { e.stopPropagation(); onMove(task.id, statusCols[currentIdx - 1].key); }}
-              style={{
-                padding: '2px 8px', fontSize: '10px', borderRadius: '6px',
-                border: '1px solid var(--gray-200)', background: 'white', cursor: 'pointer',
-                color: 'var(--gray-600)',
-              }}>← {statusCols[currentIdx - 1].label}</button>
-          )}
-          {currentIdx < statusCols.length - 1 && (
-            <button onClick={e => { e.stopPropagation(); onMove(task.id, statusCols[currentIdx + 1].key); }}
-              style={{
-                padding: '2px 8px', fontSize: '10px', borderRadius: '6px',
-                border: '1px solid var(--gray-200)', background: 'white', cursor: 'pointer',
-                color: 'var(--gray-600)',
-              }}>{statusCols[currentIdx + 1].label} →</button>
-          )}
-        </div>
+      className={cn(
+        'w-full min-w-0 rounded-xl border bg-surface p-3 transition-colors duration-fast shadow-xs',
+        onMove ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
+        isSelected
+          ? 'border-primary ring-2 ring-primary/25'
+          : 'border-border hover:border-border-strong',
       )}
-    </div>
+    >
+      <div className="space-y-2.5">
+        <div className="flex items-start justify-between gap-2">
+          <button
+            type="button"
+            onClick={onSelect}
+            className="text-left font-sans text-sm font-semibold text-fg leading-snug hover:text-primary transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm flex-1 min-w-0 break-words"
+          >
+            {task.title}
+          </button>
+          <Badge tone={pr.badgeTone} size="sm" className="shrink-0">
+            {pr.label}
+          </Badge>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-fg-muted">
+          <span className="inline-flex items-center gap-1">
+            <CatIcon className="size-3 text-fg-subtle shrink-0" aria-hidden="true" />
+            <span>{cat.label}</span>
+          </span>
+          {journalName ? (
+            <span className="font-mono text-[10.5px] text-fg-subtle truncate max-w-full">
+              · {journalName}
+            </span>
+          ) : null}
+        </div>
+
+        <div className="flex items-center justify-between gap-2 pt-0.5">
+          <button
+            type="button"
+            onClick={onSelect}
+            className="inline-flex items-center gap-1.5 min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+          >
+            <Avatar size="sm">
+              {assignedUser?.avatar_url ? (
+                <AvatarImage src={assignedUser.avatar_url} alt="" />
+              ) : null}
+              <AvatarFallback>
+                {(assignedUser?.full_name || assignedUser?.email || '?')[0]}
+              </AvatarFallback>
+            </Avatar>
+            <span className="text-xs text-fg-muted truncate">
+              {assignedUser?.full_name?.split(' ')[0] ||
+                assignedUser?.email ||
+                'Sin asignar'}
+            </span>
+          </button>
+
+          {task.due_date ? (
+            <Badge
+              tone={isOverdue ? 'danger' : 'neutral'}
+              size="sm"
+              className="font-mono tabular-nums shrink-0"
+            >
+              {parseLocalDay(task.due_date).toLocaleDateString('es-CO', {
+                day: 'numeric',
+                month: 'short',
+              })}
+            </Badge>
+          ) : null}
+        </div>
+
+        {onMove && (prevCol || nextCol) ? (
+          <div className="flex items-center justify-between gap-1.5 border-t border-border pt-2">
+            {prevCol ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                leftIcon={<ChevronLeft aria-hidden="true" />}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void onMove(task.id, prevCol.key);
+                }}
+                className="h-7 px-2 text-[11px] text-fg-muted"
+              >
+                {prevCol.label}
+              </Button>
+            ) : (
+              <span />
+            )}
+            {nextCol ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                rightIcon={<ChevronRight aria-hidden="true" />}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void onMove(task.id, nextCol.key);
+                }}
+                className="h-7 px-2 text-[11px] text-fg-muted ml-auto"
+              >
+                {nextCol.label}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </Card>
   );
 }
 
-function DetailRow({ icon, label, value, valueColor }: {
-  icon: React.ReactNode; label: string; value: string; valueColor?: string;
-}) {
+interface DetailMetaRowProps {
+  icon: ReactNode;
+  label: string;
+  value: string;
+  emphasizeDanger?: boolean;
+}
+
+function DetailMetaRow({
+  icon,
+  label,
+  value,
+  emphasizeDanger = false,
+}: DetailMetaRowProps) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}>
-      <span style={{ color: 'var(--gray-400)', display: 'flex' }}>{icon}</span>
-      <span style={{ color: 'var(--gray-500)', minWidth: '70px' }}>{label}</span>
-      <span style={{ fontWeight: 500, color: valueColor || 'var(--gray-800)' }}>{value}</span>
+    <div className="flex items-center justify-between gap-3 text-xs">
+      <div className="inline-flex items-center gap-2 text-fg-muted shrink-0">
+        <span className="text-fg-subtle [&>svg]:size-3.5">{icon}</span>
+        <span>{label}</span>
+      </div>
+      <span
+        className={cn(
+          'font-medium text-right break-words tabular-nums',
+          emphasizeDanger ? 'text-danger font-semibold' : 'text-fg',
+        )}
+      >
+        {value}
+      </span>
     </div>
   );
 }

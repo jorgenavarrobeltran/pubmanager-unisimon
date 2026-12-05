@@ -1,9 +1,35 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  BarChart3,
+  ExternalLink,
+  GraduationCap,
+  Minus,
+  TrendingDown,
+  TrendingUp,
+} from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import {
+  MetrikDataTable,
+  type ColumnDef,
+} from '@/components/ui/metrik-data-table';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  EmptyState,
+  MetrikActiveFilterBar,
+  MetrikChipFilterBar,
+  MetrikLoadingState,
+  MetrikSectionCard,
+  cn,
+  type MetrikBadgeTone,
+} from '@/components/ui/metrik-patterns';
 
 interface MetricRow {
+  id: string;
   journal_id: string;
   journal_name: string;
   year: number;
@@ -13,369 +39,744 @@ interface MetricRow {
   h_index: number | null;
 }
 
-const METRIC_DEFS = [
-  { key: 'sjr' as const, label: 'SJR', color: '#1565C0', description: 'SCImago Journal Rank' },
-  { key: 'cite_score' as const, label: 'CiteScore', color: '#43A047', description: 'Scopus CiteScore' },
-  { key: 'impact_factor' as const, label: 'Impact Factor', color: '#F57C00', description: 'Factor de Impacto' },
-  { key: 'h_index' as const, label: 'H-Index', color: '#7B1FA2', description: 'Índice H' },
-];
+interface ScholarJournalRow {
+  journalId: string;
+  journalName: string;
+  hIndexTotal: number;
+  hIndexRecent: number;
+  i10Total: number;
+  citationsTotal: number;
+  citationsRecent: number;
+  sinceLabel?: string;
+  scholarUrl?: string;
+}
+
+interface RawMetricQueryRow {
+  journal_id: string;
+  year: number | string;
+  sjr: number | string | null;
+  cite_score: number | string | null;
+  impact_factor: number | string | null;
+  h_index: number | string | null;
+  journals?: { name?: string } | Array<{ name?: string }> | null;
+}
+
+interface RawScholarEntry {
+  journalId?: string;
+  journalName?: string;
+  hIndexTotal?: number;
+  hIndexRecent?: number;
+  i10Total?: number;
+  citationsTotal?: number;
+  citationsRecent?: number;
+  sinceLabel?: string;
+  scholarUrl?: string;
+}
+
+type MetricKey = 'sjr' | 'cite_score' | 'impact_factor' | 'h_index';
+
+interface MetricDefinition {
+  key: MetricKey;
+  label: string;
+  description: string;
+  strokeToken: string;
+  fillToken: string;
+  valueClass: string;
+  dotClass: string;
+  badgeTone: MetrikBadgeTone;
+}
+
+const METRIC_DEFS: readonly MetricDefinition[] = [
+  {
+    key: 'sjr',
+    label: 'SJR',
+    description: 'SCImago Journal Rank',
+    strokeToken: 'var(--metrik-teal-500)',
+    fillToken: 'var(--metrik-teal-100)',
+    valueClass: 'text-primary',
+    dotClass: 'bg-primary',
+    badgeTone: 'primary',
+  },
+  {
+    key: 'cite_score',
+    label: 'CiteScore',
+    description: 'Scopus CiteScore',
+    strokeToken: 'var(--metrik-blue-500)',
+    fillToken: 'var(--metrik-blue-100)',
+    valueClass: 'text-info',
+    dotClass: 'bg-info',
+    badgeTone: 'info',
+  },
+  {
+    key: 'impact_factor',
+    label: 'Factor de Impacto',
+    description: 'Journal Impact Factor',
+    strokeToken: 'var(--metrik-amber-500)',
+    fillToken: 'var(--metrik-warning-soft)',
+    valueClass: 'text-warning',
+    dotClass: 'bg-warning',
+    badgeTone: 'warning',
+  },
+  {
+    key: 'h_index',
+    label: 'Índice H',
+    description: 'Índice H citacional',
+    strokeToken: 'var(--metrik-coral-500)',
+    fillToken: 'var(--metrik-coral-100)',
+    valueClass: 'text-accent',
+    dotClass: 'bg-accent',
+    badgeTone: 'accent',
+  },
+] as const;
+
+interface SparklineValue {
+  year: number;
+  val: number;
+}
+
+interface SparklineProps {
+  values: SparklineValue[];
+  minYear: number;
+  maxYear: number;
+  max: number;
+  strokeToken?: string;
+  fillToken?: string;
+}
+
+function Sparkline({
+  values,
+  minYear,
+  maxYear,
+  max,
+  strokeToken = 'var(--metrik-teal-500)',
+  fillToken = 'var(--metrik-teal-100)',
+}: SparklineProps) {
+  if (values.length === 0) {
+    return <span className="font-mono text-xs text-fg-subtle">—</span>;
+  }
+
+  const w = 140;
+  const h = 38;
+  const padX = 5;
+  const padY = 5;
+  const safeMax = max > 0 ? max : 1;
+  const yearRange = maxYear - minYear || 1;
+
+  const points = values.map((v) => ({
+    x:
+      values.length === 1 && maxYear === minYear
+        ? w / 2
+        : padX + ((v.year - minYear) / yearRange) * (w - 2 * padX),
+    y: padY + (1 - Math.min(v.val / safeMax, 1)) * (h - 2 * padY),
+    val: v.val,
+    year: v.year,
+  }));
+
+  const linePath = points
+    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+    .join(' ');
+  const areaPath =
+    points.length > 1
+      ? `${linePath} L ${points[points.length - 1].x.toFixed(1)} ${h} L ${points[0].x.toFixed(1)} ${h} Z`
+      : '';
+
+  return (
+    <svg
+      viewBox={`0 0 ${w} ${h}`}
+      role="img"
+      aria-label="Tendencia histórica del indicador"
+      className="block w-full max-w-[160px] h-10 overflow-visible"
+    >
+      {areaPath ? (
+        <path d={areaPath} fill={fillToken} fillOpacity={0.65} />
+      ) : null}
+      {points.length > 1 ? (
+        <path
+          d={linePath}
+          fill="none"
+          stroke={strokeToken}
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ) : null}
+      {points.map((p) => (
+        <g key={p.year}>
+          <circle
+            cx={p.x}
+            cy={p.y}
+            r={3}
+            fill="var(--metrik-surface)"
+            stroke={strokeToken}
+            strokeWidth={2}
+          />
+          <title>{`${p.year}: ${p.val}`}</title>
+        </g>
+      ))}
+    </svg>
+  );
+}
 
 export default function MetricsTimeline() {
   const [data, setData] = useState<MetricRow[]>([]);
-  const [scholarList, setScholarList] = useState<any[]>([]);
+  const [scholarList, setScholarList] = useState<ScholarJournalRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [selectedJournalId, setSelectedJournalId] = useState<string>('all');
 
   useEffect(() => {
-    async function load() {
-      const supabase = createClient();
-      const [metricsRes, gsRes] = await Promise.all([
-        supabase
-          .from('journal_metrics')
-          .select('journal_id, year, sjr, cite_score, impact_factor, h_index, journals!inner(name)')
-          .order('year', { ascending: true }),
-        fetch('/api/live-sync?action=google-scholar-metrics', { cache: 'no-store' })
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null),
-      ]);
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const supabase = createClient();
+          const [metricsRes, gsRes] = await Promise.all([
+            supabase
+              .from('journal_metrics')
+              .select(
+                'journal_id, year, sjr, cite_score, impact_factor, h_index, journals!inner(name)',
+              )
+              .order('year', { ascending: true }),
+            fetch('/api/live-sync?action=google-scholar-metrics', {
+              cache: 'no-store',
+            })
+              .then((r) => (r.ok ? r.json() : null))
+              .catch(() => null),
+          ]);
 
-      const raw = metricsRes.data || [];
-      // Merge duplicate rows per (journal_id, year) across sources
-      const mergedMap = new Map<string, MetricRow>();
-      for (const r of raw as any[]) {
-        const key = `${r.journal_id}_${r.year}`;
-        const prev = mergedMap.get(key);
-        const sjrVal = r.sjr != null ? parseFloat(r.sjr) : null;
-        const csVal = r.cite_score != null ? parseFloat(r.cite_score) : null;
-        const ifVal = r.impact_factor != null ? parseFloat(r.impact_factor) : null;
-        const hVal = r.h_index != null ? Number(r.h_index) : null;
-        if (!prev) {
-          mergedMap.set(key, {
-            journal_id: r.journal_id,
-            journal_name: r.journals?.name || '?',
-            year: r.year,
-            sjr: sjrVal,
-            cite_score: csVal,
-            impact_factor: ifVal,
-            h_index: hVal,
-          });
-        } else {
-          mergedMap.set(key, {
-            ...prev,
-            sjr: prev.sjr ?? sjrVal,
-            cite_score: prev.cite_score ?? csVal,
-            impact_factor: prev.impact_factor ?? ifVal,
-            h_index: Math.max(prev.h_index ?? 0, hVal ?? 0) || null,
-          });
+          if (!active) return;
+
+          const raw = (metricsRes.data || []) as unknown as RawMetricQueryRow[];
+          const mergedMap = new Map<string, MetricRow>();
+
+          for (const r of raw) {
+            const key = `${r.journal_id}_${r.year}`;
+            const prev = mergedMap.get(key);
+            const sjrVal = r.sjr != null ? Number.parseFloat(String(r.sjr)) : null;
+            const csVal =
+              r.cite_score != null ? Number.parseFloat(String(r.cite_score)) : null;
+            const ifVal =
+              r.impact_factor != null
+                ? Number.parseFloat(String(r.impact_factor))
+                : null;
+            const hVal = r.h_index != null ? Number(r.h_index) : null;
+            const jRel = Array.isArray(r.journals) ? r.journals[0] : r.journals;
+
+            if (!prev) {
+              mergedMap.set(key, {
+                id: key,
+                journal_id: r.journal_id,
+                journal_name: jRel?.name || 'Revista',
+                year: Number(r.year),
+                sjr: sjrVal,
+                cite_score: csVal,
+                impact_factor: ifVal,
+                h_index: hVal,
+              });
+            } else {
+              mergedMap.set(key, {
+                ...prev,
+                sjr: prev.sjr ?? sjrVal,
+                cite_score: prev.cite_score ?? csVal,
+                impact_factor: prev.impact_factor ?? ifVal,
+                h_index: Math.max(prev.h_index ?? 0, hVal ?? 0) || null,
+              });
+            }
+          }
+
+          setData(
+            Array.from(mergedMap.values()).sort(
+              (a, b) =>
+                b.year - a.year || a.journal_name.localeCompare(b.journal_name),
+            ),
+          );
+
+          if (gsRes?.journals) {
+            const parsedScholar = Object.values(
+              gsRes.journals as Record<string, RawScholarEntry>,
+            )
+              .map((gs): ScholarJournalRow => ({
+                journalId: String(gs.journalId || gs.journalName || ''),
+                journalName: String(gs.journalName || 'Revista'),
+                hIndexTotal: Number(gs.hIndexTotal || 0),
+                hIndexRecent: Number(gs.hIndexRecent || 0),
+                i10Total: Number(gs.i10Total || 0),
+                citationsTotal: Number(gs.citationsTotal || 0),
+                citationsRecent: Number(gs.citationsRecent || 0),
+                sinceLabel: gs.sinceLabel ? String(gs.sinceLabel) : undefined,
+                scholarUrl: gs.scholarUrl ? String(gs.scholarUrl) : undefined,
+              }))
+              .sort((a, b) => b.hIndexTotal - a.hIndexTotal);
+            setScholarList(parsedScholar);
+          }
+        } finally {
+          if (active) setLoading(false);
         }
-      }
+      })();
+    }, 0);
 
-      setData(Array.from(mergedMap.values()).sort((a, b) => a.year - b.year));
-      if (gsRes?.journals) {
-        setScholarList(
-          Object.values(gsRes.journals).sort((a: any, b: any) => (b.hIndexTotal || 0) - (a.hIndexTotal || 0))
-        );
-      }
-      setLoading(false);
-    }
-    load();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
   }, []);
 
-  if (loading) return <p style={{ padding: '20px', color: 'var(--gray-400)', fontSize: '13px' }}>Cargando métricas...</p>;
-  if (data.length === 0) return (
-    <div style={{ padding: '40px', textAlign: 'center' }}>
-      <div style={{ fontSize: '48px', marginBottom: '12px' }}>📊</div>
-      <h3 style={{ color: 'var(--gray-600)' }}>Sin métricas registradas</h3>
-      <p style={{ color: 'var(--gray-400)', fontSize: '13px', marginTop: '4px' }}>
-        Agrega métricas (SJR, CiteScore, H-Index) desde el detalle de cada revista.
-      </p>
-    </div>
+  const {
+    journalsList,
+    minYear,
+    maxYear,
+    maxByKey,
+  } = useMemo(() => {
+    const journalMap = new Map<string, { id: string; name: string; rows: MetricRow[] }>();
+    let minY = Number.POSITIVE_INFINITY;
+    let maxY = Number.NEGATIVE_INFINITY;
+    let mSjr = 0.01;
+    let mCs = 0.01;
+    let mIf = 0.01;
+    let mH = 1;
+
+    for (const d of data) {
+      if (d.year < minY) minY = d.year;
+      if (d.year > maxY) maxY = d.year;
+      if ((d.sjr ?? 0) > mSjr) mSjr = d.sjr as number;
+      if ((d.cite_score ?? 0) > mCs) mCs = d.cite_score as number;
+      if ((d.impact_factor ?? 0) > mIf) mIf = d.impact_factor as number;
+      if ((d.h_index ?? 0) > mH) mH = d.h_index as number;
+
+      let group = journalMap.get(d.journal_id);
+      if (!group) {
+        group = { id: d.journal_id, name: d.journal_name, rows: [] };
+        journalMap.set(d.journal_id, group);
+      }
+      group.rows.push(d);
+    }
+
+    const sortedGroups = Array.from(journalMap.values())
+      .map((g) => ({
+        ...g,
+        rows: [...g.rows].sort((a, b) => a.year - b.year),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    return {
+      journalsList: sortedGroups,
+      minYear: Number.isFinite(minY) ? minY : 2020,
+      maxYear: Number.isFinite(maxY) ? maxY : 2026,
+      maxByKey: {
+        sjr: mSjr,
+        cite_score: mCs,
+        impact_factor: mIf,
+        h_index: mH,
+      } satisfies Record<MetricKey, number>,
+    };
+  }, [data]);
+
+  const chipItems = useMemo(
+    () => [
+      { value: 'all', label: 'Todas las revistas', count: journalsList.length },
+      ...journalsList.map((j) => ({
+        value: j.id,
+        label: j.name,
+        count: j.rows.length,
+      })),
+    ],
+    [journalsList],
   );
 
-  // Group by journal
-  const journalMap = new Map<string, { name: string; rows: MetricRow[] }>();
-  data.forEach(d => {
-    if (!journalMap.has(d.journal_id)) {
-      journalMap.set(d.journal_id, { name: d.journal_name, rows: [] });
-    }
-    journalMap.get(d.journal_id)!.rows.push(d);
-  });
-  const journals = [...journalMap.entries()].sort(([, a], [, b]) => a.name.localeCompare(b.name));
+  const visibleJournals = useMemo(
+    () =>
+      selectedJournalId === 'all'
+        ? journalsList
+        : journalsList.filter((j) => j.id === selectedJournalId),
+    [journalsList, selectedJournalId],
+  );
 
-  // Get all years
-  const years = [...new Set(data.map(d => d.year))].sort();
+  const visibleAnnualRows = useMemo(
+    () =>
+      selectedJournalId === 'all'
+        ? data
+        : data.filter((r) => r.journal_id === selectedJournalId),
+    [data, selectedJournalId],
+  );
 
-  // Compute global maxes for sparkline scaling
-  const maxSjr = Math.max(...data.map(d => d.sjr || 0), 0.01);
-  const maxCs = Math.max(...data.map(d => d.cite_score || 0), 0.01);
-  const maxIf = Math.max(...data.map(d => d.impact_factor || 0), 0.01);
-  const maxH = Math.max(...data.map(d => d.h_index || 0), 1);
+  const sinceWindowLabel = scholarList[0]?.sinceLabel || 'Últimos 5 años';
 
-  const getMax = (key: string) => {
-    switch (key) {
-      case 'sjr': return maxSjr;
-      case 'cite_score': return maxCs;
-      case 'impact_factor': return maxIf;
-      case 'h_index': return maxH;
-      default: return 1;
-    }
-  };
+  const scholarColumns = useMemo<ColumnDef<ScholarJournalRow>[]>(
+    () => [
+      {
+        id: 'revista',
+        header: 'Revista',
+        accessorFn: (r) => r.journalName,
+        cell: ({ row }) => (
+          <span className="font-semibold text-fg">{row.original.journalName}</span>
+        ),
+      },
+      {
+        id: 'indice_h',
+        header: 'Índice h (Total)',
+        accessorFn: (r) => r.hIndexTotal,
+        cell: ({ row }) => (
+          <div className="text-right font-mono font-bold text-primary tabular-nums">
+            {row.original.hIndexTotal}
+          </div>
+        ),
+      },
+      {
+        id: 'indice_h5',
+        header: `Índice h5 (${sinceWindowLabel})`,
+        accessorFn: (r) => r.hIndexRecent,
+        cell: ({ row }) => (
+          <div className="text-right font-mono font-semibold text-info tabular-nums">
+            {row.original.hIndexRecent}
+          </div>
+        ),
+      },
+      {
+        id: 'indice_i10',
+        header: 'Índice i10 (Total)',
+        accessorFn: (r) => r.i10Total,
+        cell: ({ row }) => (
+          <div className="text-right font-mono tabular-nums text-fg">
+            {row.original.i10Total.toLocaleString('es-CO')}
+          </div>
+        ),
+      },
+      {
+        id: 'citas_totales',
+        header: 'Citas totales',
+        accessorFn: (r) => r.citationsTotal,
+        cell: ({ row }) => (
+          <div className="text-right font-mono font-semibold tabular-nums text-fg">
+            {row.original.citationsTotal.toLocaleString('es-CO')}
+          </div>
+        ),
+      },
+      {
+        id: 'citas_recientes',
+        header: `Citas (${sinceWindowLabel})`,
+        accessorFn: (r) => r.citationsRecent,
+        cell: ({ row }) => (
+          <div className="text-right font-mono tabular-nums text-fg-muted">
+            {row.original.citationsRecent.toLocaleString('es-CO')}
+          </div>
+        ),
+      },
+      {
+        id: 'perfil',
+        header: 'Perfil oficial',
+        accessorFn: (r) => r.scholarUrl || '',
+        enableSorting: false,
+        cell: ({ row }) =>
+          row.original.scholarUrl ? (
+            <div className="flex justify-end sm:justify-center">
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                rightIcon={<ExternalLink aria-hidden="true" />}
+              >
+                <a
+                  href={row.original.scholarUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Scholar
+                </a>
+              </Button>
+            </div>
+          ) : (
+            <span className="text-xs text-fg-subtle">—</span>
+          ),
+      },
+    ],
+    [sinceWindowLabel],
+  );
 
-  // Mini sparkline as inline SVG
-  const Sparkline = ({ values, color, max }: { values: { year: number; val: number }[]; color: string; max: number }) => {
-    if (values.length === 0) return <span style={{ color: 'var(--gray-300)', fontSize: '12px' }}>—</span>;
+  const annualColumns = useMemo<ColumnDef<MetricRow>[]>(
+    () => [
+      {
+        id: 'revista',
+        header: 'Revista',
+        accessorFn: (r) => r.journal_name,
+        cell: ({ row }) => (
+          <span className="font-semibold text-fg">{row.original.journal_name}</span>
+        ),
+      },
+      {
+        id: 'anio',
+        header: 'Año',
+        accessorFn: (r) => r.year,
+        cell: ({ row }) => (
+          <span className="font-mono font-semibold tabular-nums text-fg">
+            {row.original.year}
+          </span>
+        ),
+      },
+      {
+        id: 'sjr',
+        header: 'SJR',
+        accessorFn: (r) => r.sjr ?? -1,
+        cell: ({ row }) => (
+          <div className="text-right font-mono tabular-nums">
+            {row.original.sjr != null ? (
+              <span className="font-semibold text-primary">
+                {row.original.sjr.toFixed(3)}
+              </span>
+            ) : (
+              <span className="text-fg-subtle">—</span>
+            )}
+          </div>
+        ),
+      },
+      {
+        id: 'citescore',
+        header: 'CiteScore',
+        accessorFn: (r) => r.cite_score ?? -1,
+        cell: ({ row }) => (
+          <div className="text-right font-mono tabular-nums">
+            {row.original.cite_score != null ? (
+              <span className="font-semibold text-info">
+                {row.original.cite_score.toFixed(3)}
+              </span>
+            ) : (
+              <span className="text-fg-subtle">—</span>
+            )}
+          </div>
+        ),
+      },
+      {
+        id: 'factor_impacto',
+        header: 'Factor de Impacto',
+        accessorFn: (r) => r.impact_factor ?? -1,
+        cell: ({ row }) => (
+          <div className="text-right font-mono tabular-nums">
+            {row.original.impact_factor != null ? (
+              <span className="font-semibold text-fg">
+                {row.original.impact_factor.toFixed(3)}
+              </span>
+            ) : (
+              <span className="text-fg-subtle">—</span>
+            )}
+          </div>
+        ),
+      },
+      {
+        id: 'indice_h',
+        header: 'Índice H',
+        accessorFn: (r) => r.h_index ?? -1,
+        cell: ({ row }) => (
+          <div className="text-right font-mono tabular-nums">
+            {row.original.h_index != null ? (
+              <span className="font-bold text-fg">{row.original.h_index}</span>
+            ) : (
+              <span className="text-fg-subtle">—</span>
+            )}
+          </div>
+        ),
+      },
+    ],
+    [],
+  );
 
-    const w = 120;
-    const h = 36;
-    const padX = 4;
-    const padY = 4;
+  if (loading) {
+    return <MetrikLoadingState kpiCount={4} rows={5} />;
+  }
 
-    const minYear = years[0];
-    const maxYear = years[years.length - 1];
-    const yearRange = maxYear - minYear || 1;
-
-    const points = values.map(v => ({
-      x: padX + ((v.year - minYear) / yearRange) * (w - 2 * padX),
-      y: padY + (1 - v.val / max) * (h - 2 * padY),
-      val: v.val,
-      year: v.year,
-    }));
-
-    const linePath = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
-    const areaPath = linePath + ` L ${points[points.length - 1].x.toFixed(1)} ${h} L ${points[0].x.toFixed(1)} ${h} Z`;
-
+  if (data.length === 0 && scholarList.length === 0) {
     return (
-      <svg width={w} height={h} style={{ display: 'block' }}>
-        {/* Area fill */}
-        <path d={areaPath} fill={color} opacity={0.1} />
-        {/* Line */}
-        <path d={linePath} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
-        {/* Points */}
-        {points.map((p, i) => (
-          <g key={i}>
-            <circle cx={p.x} cy={p.y} r={3.5} fill="white" stroke={color} strokeWidth={2} />
-            <title>{p.year}: {p.val}</title>
-          </g>
-        ))}
-      </svg>
+      <EmptyState
+        icon={<BarChart3 aria-hidden="true" />}
+        title="Sin métricas registradas"
+        description="Registra series anuales SJR, CiteScore o Índice H desde el detalle de cada revista científica."
+      />
     );
-  };
+  }
+
+  const selectedJournalName =
+    selectedJournalId === 'all'
+      ? null
+      : journalsList.find((j) => j.id === selectedJournalId)?.name ?? null;
 
   return (
-    <div>
-      {scholarList.length > 0 && (
-        <div
-          style={{
-            marginBottom: '28px',
-            padding: '16px 20px',
-            borderRadius: '12px',
-            background: '#F8FAFF',
-            border: '1px solid #D2E3FC',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
-            <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 800, color: '#1967D2' }}>
-              🎓 Consolidado Institucional Google Scholar — Índice h, h5 ({scholarList[0]?.sinceLabel || 'Desde 2021'}) e i10
-            </h4>
-            <span style={{ fontSize: '11.5px', color: 'var(--gray-500)' }}>
-              Sincronizado con los 5 perfiles oficiales de Google Scholar Citations
+    <div className="space-y-6 min-w-0">
+      {scholarList.length > 0 ? (
+        <MetrikSectionCard
+          eyebrow="GOOGLE SCHOLAR CITATIONS"
+          title={
+            <span className="inline-flex items-center gap-2">
+              <GraduationCap className="size-4 text-info shrink-0" aria-hidden="true" />
+              <span>
+                Consolidado Institucional Google Scholar — Índice h, h5 ({sinceWindowLabel}) e i10
+              </span>
             </span>
-          </div>
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', background: 'white', borderRadius: '8px' }}>
-              <thead>
-                <tr style={{ borderBottom: '2px solid #D2E3FC', color: 'var(--gray-600)', fontSize: '11.5px' }}>
-                  <th style={{ padding: '8px 12px', textAlign: 'left' }}>Revista</th>
-                  <th style={{ padding: '8px 12px', textAlign: 'right', color: '#1967D2' }}>Índice h (Total)</th>
-                  <th style={{ padding: '8px 12px', textAlign: 'right', color: '#1967D2' }}>Índice h5 ({scholarList[0]?.sinceLabel || '5 años'})</th>
-                  <th style={{ padding: '8px 12px', textAlign: 'right' }}>Índice i10 (Total)</th>
-                  <th style={{ padding: '8px 12px', textAlign: 'right' }}>Citas Totales</th>
-                  <th style={{ padding: '8px 12px', textAlign: 'right' }}>Citas ({scholarList[0]?.sinceLabel || '5 años'})</th>
-                  <th style={{ padding: '8px 12px', textAlign: 'center' }}>Perfil</th>
-                </tr>
-              </thead>
-              <tbody>
-                {scholarList.map((gs: any) => (
-                  <tr key={gs.journalId} style={{ borderBottom: '1px solid var(--gray-100)' }}>
-                    <td style={{ padding: '9px 12px', fontWeight: 700, color: 'var(--gray-800)' }}>{gs.journalName}</td>
-                    <td style={{ padding: '9px 12px', textAlign: 'right', fontFamily: 'monospace', fontWeight: 800, fontSize: '15px', color: '#1967D2' }}>
-                      {gs.hIndexTotal}
-                    </td>
-                    <td style={{ padding: '9px 12px', textAlign: 'right', fontFamily: 'monospace', fontWeight: 700, color: '#1967D2' }}>
-                      {gs.hIndexRecent}
-                    </td>
-                    <td style={{ padding: '9px 12px', textAlign: 'right', fontFamily: 'monospace', fontWeight: 600 }}>
-                      {Number(gs.i10Total).toLocaleString('es-CO')}
-                    </td>
-                    <td style={{ padding: '9px 12px', textAlign: 'right', fontFamily: 'monospace', fontWeight: 600 }}>
-                      {Number(gs.citationsTotal).toLocaleString('es-CO')}
-                    </td>
-                    <td style={{ padding: '9px 12px', textAlign: 'right', fontFamily: 'monospace', color: 'var(--gray-600)' }}>
-                      {Number(gs.citationsRecent).toLocaleString('es-CO')}
-                    </td>
-                    <td style={{ padding: '9px 12px', textAlign: 'center' }}>
-                      <a
-                        href={gs.scholarUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{ color: '#1A73E8', fontWeight: 600, textDecoration: 'none', fontSize: '12px' }}
-                      >
-                        Abrir ↗
-                      </a>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+          }
+          description="Sincronizado con los perfiles oficiales verificados de Google Scholar Citations."
+        >
+          <MetrikDataTable
+            columns={scholarColumns}
+            data={scholarList}
+            stackOnMobile
+            pageSize={10}
+            searchFn={(row, q) => row.journalName.toLowerCase().includes(q)}
+            searchPlaceholder="Filtrar revista en Google Scholar..."
+            searchAriaLabel="Filtrar consolidado de Google Scholar"
+          />
+        </MetrikSectionCard>
+      ) : null}
 
-      {journals.map(([jId, { name, rows }]) => (
-        <div key={jId} style={{
-          marginBottom: '32px',
-          paddingBottom: '24px',
-          borderBottom: '1px solid var(--gray-100)',
-        }}>
-          <h4 style={{ fontWeight: 700, fontSize: '15px', color: 'var(--gray-800)', marginBottom: '16px' }}>
-            {name}
-          </h4>
+      {journalsList.length > 0 ? (
+        <div className="space-y-4 min-w-0">
+          <MetrikChipFilterBar
+            items={chipItems}
+            value={selectedJournalId}
+            onChange={setSelectedJournalId}
+            ariaLabel="Filtrar evolución de métricas por revista"
+          />
 
-          {/* Metrics cards row */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '12px', marginBottom: '16px' }}>
-            {METRIC_DEFS.map(md => {
-              const vals = rows
-                .filter(r => r[md.key] != null)
-                .map(r => ({ year: r.year, val: r[md.key] as number }));
+          <MetrikActiveFilterBar
+            visible={selectedJournalId !== 'all'}
+            summary={
+              <span>
+                Mostrando evolución anual de{' '}
+                <strong className="text-fg">{selectedJournalName}</strong> (
+                {visibleAnnualRows.length} cortes anuales)
+              </span>
+            }
+            onReset={() => setSelectedJournalId('all')}
+          />
 
-              if (vals.length === 0) return null;
+          <div className="space-y-5 min-w-0">
+            {visibleJournals.map((jGroup) => (
+              <MetrikSectionCard
+                key={jGroup.id}
+                eyebrow="TENDENCIA BIBLIOMÉTRICA"
+                title={jGroup.name}
+                description={`${jGroup.rows.length} cortes anuales registrados (${jGroup.rows[0]?.year ?? minYear}–${jGroup.rows[jGroup.rows.length - 1]?.year ?? maxYear})`}
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {METRIC_DEFS.map((md) => {
+                    const vals: SparklineValue[] = jGroup.rows
+                      .filter((r) => r[md.key] != null)
+                      .map((r) => ({
+                        year: r.year,
+                        val: r[md.key] as number,
+                      }));
 
-              const latest = vals[vals.length - 1];
-              const prev = vals.length >= 2 ? vals[vals.length - 2] : null;
-              const trend = prev ? latest.val - prev.val : 0;
-              const trendPct = prev && prev.val > 0 ? ((trend / prev.val) * 100).toFixed(1) : null;
+                    if (vals.length === 0) return null;
 
-              return (
-                <div key={md.key} style={{
-                  background: 'white',
-                  border: '1px solid var(--gray-100)',
-                  borderRadius: 'var(--radius-lg)',
-                  padding: '16px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '8px',
-                }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--gray-500)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                      {md.label}
-                    </span>
-                    {trendPct && (
-                      <span style={{
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        color: trend > 0 ? '#43A047' : trend < 0 ? '#E53935' : 'var(--gray-400)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '2px',
-                      }}>
-                        {trend > 0 ? '▲' : trend < 0 ? '▼' : '→'} {Math.abs(parseFloat(trendPct))}%
-                      </span>
-                    )}
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'flex-end', gap: '8px' }}>
-                    <span style={{
-                      fontSize: '28px',
-                      fontWeight: 800,
-                      color: md.color,
-                      lineHeight: 1,
-                    }}>
-                      {md.key === 'h_index' ? latest.val : latest.val.toFixed(3)}
-                    </span>
-                    <span style={{ fontSize: '11px', color: 'var(--gray-400)', marginBottom: '2px' }}>
-                      ({latest.year})
-                    </span>
-                  </div>
-                  <Sparkline values={vals} color={md.color} max={getMax(md.key)} />
-                </div>
-              );
-            })}
-          </div>
+                    const latest = vals[vals.length - 1];
+                    const prev = vals.length >= 2 ? vals[vals.length - 2] : null;
+                    const trend = prev ? latest.val - prev.val : 0;
+                    const trendPct =
+                      prev && prev.val > 0
+                        ? Math.abs((trend / prev.val) * 100).toFixed(1)
+                        : null;
 
-          {/* Year-by-year data table */}
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{
-              width: '100%',
-              borderCollapse: 'collapse',
-              fontSize: '12px',
-            }}>
-              <thead>
-                <tr>
-                  <th style={{ padding: '6px 12px', textAlign: 'left', borderBottom: '2px solid var(--gray-200)', fontWeight: 600, color: 'var(--gray-500)', fontSize: '11px' }}>Año</th>
-                  {METRIC_DEFS.map(md => {
-                    const hasData = rows.some(r => r[md.key] != null);
-                    if (!hasData) return null;
                     return (
-                      <th key={md.key} style={{
-                        padding: '6px 12px',
-                        textAlign: 'right',
-                        borderBottom: '2px solid var(--gray-200)',
-                        fontWeight: 600,
-                        color: md.color,
-                        fontSize: '11px',
-                      }}>
-                        {md.label}
-                      </th>
+                      <Card
+                        key={md.key}
+                        className="rounded-xl border border-border bg-bg/50 shadow-none"
+                      >
+                        <CardContent className="p-4 flex flex-col justify-between gap-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+                              {md.label}
+                            </span>
+                            {trendPct !== null ? (
+                              <Badge
+                                tone={
+                                  trend > 0
+                                    ? 'success'
+                                    : trend < 0
+                                      ? 'danger'
+                                      : 'neutral'
+                                }
+                                size="sm"
+                                className="tabular-nums font-mono"
+                              >
+                                {trend > 0 ? (
+                                  <TrendingUp className="size-3" aria-hidden="true" />
+                                ) : trend < 0 ? (
+                                  <TrendingDown className="size-3" aria-hidden="true" />
+                                ) : (
+                                  <Minus className="size-3" aria-hidden="true" />
+                                )}
+                                <span>{trendPct}%</span>
+                              </Badge>
+                            ) : null}
+                          </div>
+
+                          <div className="flex items-baseline gap-2">
+                            <span
+                              className={cn(
+                                'font-display text-2xl font-bold tabular-nums tracking-tight',
+                                md.valueClass,
+                              )}
+                            >
+                              {md.key === 'h_index'
+                                ? latest.val
+                                : latest.val.toFixed(3)}
+                            </span>
+                            <span className="font-mono text-xs text-fg-subtle tabular-nums">
+                              ({latest.year})
+                            </span>
+                          </div>
+
+                          <Sparkline
+                            values={vals}
+                            minYear={minYear}
+                            maxYear={maxYear}
+                            max={maxByKey[md.key]}
+                            strokeToken={md.strokeToken}
+                            fillToken={md.fillToken}
+                          />
+                        </CardContent>
+                      </Card>
                     );
                   })}
-                </tr>
-              </thead>
-              <tbody>
-                {years.map(y => {
-                  const row = rows.find(r => r.year === y);
-                  if (!row) return null;
-                  return (
-                    <tr key={y} style={{ borderBottom: '1px solid var(--gray-50)' }}>
-                      <td style={{ padding: '8px 12px', fontWeight: 600, color: 'var(--gray-700)' }}>{y}</td>
-                      {METRIC_DEFS.map(md => {
-                        const hasData = rows.some(r => r[md.key] != null);
-                        if (!hasData) return null;
-                        const val = row[md.key];
-                        return (
-                          <td key={md.key} style={{
-                            padding: '8px 12px',
-                            textAlign: 'right',
-                            fontFamily: 'monospace',
-                            fontWeight: val != null ? 600 : 400,
-                            color: val != null ? 'var(--gray-800)' : 'var(--gray-300)',
-                          }}>
-                            {val != null ? (md.key === 'h_index' ? val : (val as number).toFixed(3)) : '—'}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                </div>
+              </MetrikSectionCard>
+            ))}
           </div>
-        </div>
-      ))}
 
-      {/* Global legend */}
-      <div style={{
-        display: 'flex', gap: '16px', justifyContent: 'center',
-        paddingTop: '12px', borderTop: '1px solid var(--gray-100)',
-        flexWrap: 'wrap',
-      }}>
-        {METRIC_DEFS.map(md => (
-          <div key={md.key} style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px' }}>
-            <div style={{
-              width: '10px', height: '10px', borderRadius: '50%',
-              background: md.color,
-            }} />
-            <span style={{ color: 'var(--gray-500)' }}>{md.label}: {md.description}</span>
-          </div>
-        ))}
-      </div>
+          <MetrikSectionCard
+            eyebrow="REGISTRO HISTÓRICO CONSOLIDADO"
+            title="Serie Anual de Indicadores por Revista"
+            description="Consulta, ordena y filtra cada corte anual de SJR, CiteScore, Factor de Impacto e Índice H."
+          >
+            <MetrikDataTable
+              columns={annualColumns}
+              data={visibleAnnualRows}
+              resetKey={selectedJournalId}
+              stackOnMobile
+              pageSize={15}
+              searchFn={(row, q) =>
+                row.journal_name.toLowerCase().includes(q) ||
+                String(row.year).includes(q)
+              }
+              searchPlaceholder="Buscar por revista o año..."
+              searchAriaLabel="Buscar en la serie anual de métricas"
+              onClearFilters={
+                selectedJournalId !== 'all'
+                  ? () => setSelectedJournalId('all')
+                  : undefined
+              }
+            />
+
+            <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 pt-4 mt-4 border-t border-border text-xs text-fg-muted">
+              {METRIC_DEFS.map((md) => (
+                <div key={md.key} className="inline-flex items-center gap-1.5">
+                  <span
+                    aria-hidden="true"
+                    className={cn('size-2.5 rounded-full shrink-0', md.dotClass)}
+                  />
+                  <span className="font-medium text-fg">{md.label}:</span>
+                  <span>{md.description}</span>
+                </div>
+              ))}
+            </div>
+          </MetrikSectionCard>
+        </div>
+      ) : null}
     </div>
   );
 }

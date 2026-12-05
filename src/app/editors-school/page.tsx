@@ -1,18 +1,98 @@
 'use client';
 
-import { useState, useEffect, useMemo, useCallback } from 'react';
-import * as XLSX from 'xlsx';
+import { useState, useEffect, useMemo, useCallback, type FormEvent } from 'react';
 import {
-  BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid,
-  Tooltip, ResponsiveContainer, Legend,
+  BarChart,
+  Bar,
+  PieChart,
+  Pie,
+  Cell,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip as RechartsTooltip,
+  ResponsiveContainer,
+  Legend,
 } from 'recharts';
 import {
-  GraduationCap, Plus, Download, Search, Award, Users, Calendar,
-  Clock, CheckCircle2, Star, Building2, FileText, ExternalLink,
-  TrendingUp, BookOpen, X, Loader2, Sparkles, UserCheck, Video,
+  GraduationCap,
+  Plus,
+  Download,
+  Award,
+  Users,
+  Calendar,
+  Clock,
+  CheckCircle2,
+  Building2,
+  FileText,
+  ExternalLink,
+  TrendingUp,
+  BookOpen,
+  Sparkles,
+  UserCheck,
+  Video,
+  Layers,
+  MapPin,
+  Eye,
+  Target,
+  RefreshCw,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { readInstantClientCache, writeInstantClientCache, invalidateInstantClientCache } from '@/lib/clientFastCache';
+import {
+  readInstantClientCache,
+  writeInstantClientCache,
+  invalidateInstantClientCache,
+} from '@/lib/clientFastCache';
+import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
+import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  Checkbox,
+  EmptyState,
+  Input,
+  Label,
+  MetrikActiveFilterBar,
+  MetrikChipFilterBar,
+  MetrikCrossFilterCard,
+  MetrikErrorState,
+  MetrikKpiStrip,
+  MetrikLoadingState,
+  MetrikNativeShareButton,
+  MetrikPageHeader,
+  MetrikPageShell,
+  MetrikResponsiveSheet,
+  MetrikScrollableTabsList,
+  MetrikSectionCard,
+  MetrikSegmentedBar,
+  MetrikShareViewButton,
+  METRIK_CHART_AXIS_TICK,
+  METRIK_CHART_COLORS,
+  METRIK_CHART_TOOLTIP_STYLE,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Separator,
+  Spinner,
+  Tabs,
+  TabsContent,
+  TabsTrigger,
+  Textarea,
+  cn,
+  toast,
+  type MetrikBadgeTone,
+  type MetrikChipFilterItem,
+  type MetrikCrossFilterRow,
+  type MetrikKpiItem,
+  type MetrikSegmentItem,
+} from '@/components/ui/metrik-patterns';
 
 interface SchoolSession {
   id: string;
@@ -50,6 +130,7 @@ interface SchoolParticipant {
 }
 
 interface SchoolParticipantWithCohort extends SchoolParticipant {
+  cohortId?: string;
   cohortLabel?: string;
   cohortPeriod?: string;
 }
@@ -92,45 +173,269 @@ interface FacultyMember {
   modules: string[];
 }
 
-const BRAND_COLORS = ['#09843B', '#0DB5CD', '#EE7534', '#F6B221', '#2563EB', '#7C3AED', '#DB2777', '#0F766E'];
-const SPINE_BAR = ['#77BC6E', '#F5E633', '#F6B221', '#EE7534', '#0DB5CD'];
-const PAGE_SIZE = 15;
+interface CloudSchoolPayload {
+  editions?: SchoolCohort[];
+  facultyTeam?: FacultyMember[];
+  programMetadata?: Record<string, unknown>;
+}
+
+interface HistoricalTraceRow {
+  id: string;
+  orderIndex: number;
+  cohortLabel: string;
+  period: string;
+  subtitle: string;
+  officialEnrolledCount: number;
+  guestProfessorsCount: number;
+  officialCertifiedCount: number;
+  inPracticeCount: number;
+  status: string;
+  isTotalRow?: boolean;
+}
+
+type SchoolTab = 'metricas' | 'agenda' | 'participantes' | 'brochure';
+type ParticipantStateFilter = 'all' | 'certificado' | 'pasantia' | 'docente';
+
+const ALLOWED_TABS: readonly SchoolTab[] = [
+  'metricas',
+  'agenda',
+  'participantes',
+  'brochure',
+];
+
+const ALLOWED_STATE_FILTERS: readonly ParticipantStateFilter[] = [
+  'all',
+  'certificado',
+  'pasantia',
+  'docente',
+];
+
+const INITIAL_CHART_DIM = { width: 520, height: 240 } as const;
+const BAR_CHART_MARGIN = { top: 8, right: 12, left: -12, bottom: 4 } as const;
+const HORIZONTAL_BAR_MARGIN = { top: 4, right: 16, left: 4, bottom: 4 } as const;
+const AXIS_LINE_STYLE = { stroke: METRIK_CHART_COLORS.border } as const;
+
+function isGuestProfessor(rol: string): boolean {
+  return rol.toLowerCase().includes('profesor');
+}
+
+function getParticipantBadgeTone(p: SchoolParticipant): MetrikBadgeTone {
+  if (p.certificado) return 'success';
+  if (isGuestProfessor(p.rol)) return 'info';
+  if (p.enPasantia) return 'warning';
+  return 'neutral';
+}
+
+function truncateAxisLabel(label: string, maxLen = 15): string {
+  const clean = label.trim();
+  return clean.length > maxLen ? `${clean.slice(0, maxLen - 1)}…` : clean;
+}
+
+function matchesStateFilter(
+  p: SchoolParticipant,
+  stateFilter: ParticipantStateFilter,
+): boolean {
+  if (stateFilter === 'all') return true;
+  if (stateFilter === 'certificado') return Boolean(p.certificado);
+  if (stateFilter === 'pasantia') return Boolean(p.enPasantia && !isGuestProfessor(p.rol));
+  if (stateFilter === 'docente') return isGuestProfessor(p.rol);
+  return true;
+}
 
 export default function EditorsSchoolPage() {
   const { isReadOnly } = useAuth();
   const canEdit = !isReadOnly('editors-school');
 
-  const cachedSchool = useMemo(() => readInstantClientCache<any>('cloud-store:editors-school'), []);
+  const cachedSchool = useMemo(
+    () => readInstantClientCache<CloudSchoolPayload>('cloud-store:editors-school'),
+    [],
+  );
+
   const [editions, setEditions] = useState<SchoolCohort[]>(() =>
     cachedSchool?.editions?.length
-      ? [...cachedSchool.editions].sort((a: SchoolCohort, b: SchoolCohort) => b.cohortNumber - a.cohortNumber)
-      : []
+      ? [...cachedSchool.editions].sort(
+          (a: SchoolCohort, b: SchoolCohort) => b.cohortNumber - a.cohortNumber,
+        )
+      : [],
   );
-  const [facultyTeam, setFacultyTeam] = useState<FacultyMember[]>(() => cachedSchool?.facultyTeam || []);
-  const [programMeta, setProgramMeta] = useState<any>(() => cachedSchool?.programMetadata || {});
-  const [loadingSchool, setLoadingSchool] = useState<boolean>(() => !cachedSchool?.editions?.length);
-  const [selectedCohortId, setSelectedCohortId] = useState<string>('ALL');
-  const [activeTab, setActiveTab] = useState<'metricas' | 'agenda' | 'participantes' | 'brochure'>('metricas');
-  const [showHistoricalCompare, setShowHistoricalCompare] = useState(true);
-  const [savingCloud, setSavingCloud] = useState(false);
-  const [statusBanner, setStatusBanner] = useState('');
+  const [facultyTeam, setFacultyTeam] = useState<FacultyMember[]>(
+    () => cachedSchool?.facultyTeam || [],
+  );
+  const [programMeta, setProgramMeta] = useState<Record<string, unknown>>(
+    () => cachedSchool?.programMetadata || {},
+  );
+  const [loadingSchool, setLoadingSchool] = useState<boolean>(
+    () => !cachedSchool?.editions?.length,
+  );
+  const [refreshingSchool, setRefreshingSchool] = useState<boolean>(false);
+  const [errorSchool, setErrorSchool] = useState<string | null>(null);
 
-  // Modals
-  const [showNewCohortModal, setShowNewCohortModal] = useState(false);
-  const [showAddSessionModal, setShowAddSessionModal] = useState(false);
-  const [showAddParticipantModal, setShowAddParticipantModal] = useState(false);
+  // Estados sincronizados con URL (?tab=...&cohort=...&fac=...&prog=...&sede=...&estado=...)
+  const [activeTab, setActiveTab] = useState<SchoolTab>(() =>
+    readInitialUrlParam<SchoolTab>('tab', 'metricas', ALLOWED_TABS),
+  );
+  const [selectedCohortId, setSelectedCohortId] = useState<string>(() =>
+    readInitialUrlParam<string>('cohort', 'ALL'),
+  );
+  const [facFilter, setFacFilter] = useState<string>(() =>
+    readInitialUrlParam<string>('fac', 'all'),
+  );
+  const [progFilter, setProgFilter] = useState<string>(() =>
+    readInitialUrlParam<string>('prog', 'all'),
+  );
+  const [sedeFilter, setSedeFilter] = useState<string>(() =>
+    readInitialUrlParam<string>('sede', 'all'),
+  );
+  const [stateFilter, setStateFilter] = useState<ParticipantStateFilter>(() =>
+    readInitialUrlParam<ParticipantStateFilter>('estado', 'all', ALLOWED_STATE_FILTERS),
+  );
 
-  // Filters for Participants
-  const [partSearch, setPartSearch] = useState('');
-  const [facFilter, setFacFilter] = useState('all');
-  const [progFilter, setProgFilter] = useState('all');
-  const [sedeFilter, setSedeFilter] = useState('all');
-  const [stateFilter, setStateFilter] = useState<'all' | 'certificado' | 'pasantia' | 'docente'>('all');
-  const [page, setPage] = useState(1);
+  const [showHistoricalCompare, setShowHistoricalCompare] = useState<boolean>(true);
+  const [savingCloud, setSavingCloud] = useState<boolean>(false);
+  const [exportingExcel, setExportingExcel] = useState<boolean>(false);
+  const [statusBanner, setStatusBanner] = useState<string>('');
+
+  // Sheets (Modales responsivos Metri-K)
+  const [showNewCohortModal, setShowNewCohortModal] = useState<boolean>(false);
+  const [showAddSessionModal, setShowAddSessionModal] = useState<boolean>(false);
+  const [showAddParticipantModal, setShowAddParticipantModal] = useState<boolean>(false);
+  const [selectedParticipant, setSelectedParticipant] =
+    useState<SchoolParticipantWithCohort | null>(null);
+
+  const syncUrl = useCallback(
+    (
+      overrides: Partial<{
+        tab: SchoolTab;
+        cohort: string;
+        fac: string;
+        prog: string;
+        sede: string;
+        estado: ParticipantStateFilter;
+      }>,
+    ) => {
+      syncParamsToUrl(
+        {
+          tab: overrides.tab ?? activeTab,
+          cohort: overrides.cohort ?? selectedCohortId,
+          fac: overrides.fac ?? facFilter,
+          prog: overrides.prog ?? progFilter,
+          sede: overrides.sede ?? sedeFilter,
+          estado: overrides.estado ?? stateFilter,
+        },
+        {
+          tab: 'metricas',
+          cohort: 'ALL',
+          fac: 'all',
+          prog: 'all',
+          sede: 'all',
+          estado: 'all',
+        },
+      );
+    },
+    [activeTab, selectedCohortId, facFilter, progFilter, sedeFilter, stateFilter],
+  );
+
+  const handleTabChange = useCallback(
+    (nextTab: SchoolTab) => {
+      setActiveTab(nextTab);
+      syncUrl({ tab: nextTab });
+    },
+    [syncUrl],
+  );
+
+  const handleSelectCohort = useCallback(
+    (nextCohortId: string) => {
+      setSelectedCohortId(nextCohortId);
+      syncUrl({ cohort: nextCohortId });
+    },
+    [syncUrl],
+  );
+
+  const handleFacChange = useCallback(
+    (nextFac: string) => {
+      setFacFilter(nextFac);
+      syncUrl({ fac: nextFac });
+    },
+    [syncUrl],
+  );
+
+  const handleToggleFac = useCallback(
+    (fac: string) => {
+      const next = fac === 'all' || facFilter === fac ? 'all' : fac;
+      setFacFilter(next);
+      syncUrl({ fac: next });
+    },
+    [facFilter, syncUrl],
+  );
+
+  const handleProgChange = useCallback(
+    (nextProg: string) => {
+      setProgFilter(nextProg);
+      syncUrl({ prog: nextProg });
+    },
+    [syncUrl],
+  );
+
+  const handleToggleProg = useCallback(
+    (prog: string) => {
+      const next = prog === 'all' || progFilter === prog ? 'all' : prog;
+      setProgFilter(next);
+      syncUrl({ prog: next });
+    },
+    [progFilter, syncUrl],
+  );
+
+  const handleSedeChange = useCallback(
+    (nextSede: string) => {
+      setSedeFilter(nextSede);
+      syncUrl({ sede: nextSede });
+    },
+    [syncUrl],
+  );
+
+  const handleToggleSede = useCallback(
+    (sede: string) => {
+      const next = sede === 'all' || sedeFilter === sede ? 'all' : sede;
+      setSedeFilter(next);
+      syncUrl({ sede: next });
+    },
+    [sedeFilter, syncUrl],
+  );
+
+  const handleStateChange = useCallback(
+    (nextState: ParticipantStateFilter) => {
+      setStateFilter(nextState);
+      syncUrl({ estado: nextState });
+    },
+    [syncUrl],
+  );
+
+  const handleResetCrossFilters = useCallback(() => {
+    setFacFilter('all');
+    setProgFilter('all');
+    setSedeFilter('all');
+    setStateFilter('all');
+    syncUrl({ fac: 'all', prog: 'all', sede: 'all', estado: 'all' });
+  }, [syncUrl]);
+
+  const handleResetAllFilters = useCallback(() => {
+    setSelectedCohortId('ALL');
+    setFacFilter('all');
+    setProgFilter('all');
+    setSedeFilter('all');
+    setStateFilter('all');
+    syncUrl({
+      cohort: 'ALL',
+      fac: 'all',
+      prog: 'all',
+      sede: 'all',
+      estado: 'all',
+    });
+  }, [syncUrl]);
 
   const nextCohortNum = useMemo(
     () => Math.max(0, ...editions.map((e) => e.cohortNumber || 0)) + 1,
-    [editions]
+    [editions],
   );
 
   const [newCohortForm, setNewCohortForm] = useState({
@@ -170,28 +475,61 @@ export default function EditorsSchoolPage() {
     enPasantia: true,
   });
 
-  // Hydrate 100% from PostgreSQL via /api/cloud-store?module=editors-school (with instant SWR client cache)
-  useEffect(() => {
-    fetch('/api/cloud-store?module=editors-school', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data) {
-          writeInstantClientCache('cloud-store:editors-school', data);
-          if (Array.isArray(data.editions) && data.editions.length > 0) {
-            const sorted = [...data.editions].sort((a: SchoolCohort, b: SchoolCohort) => b.cohortNumber - a.cohortNumber);
-            setEditions(sorted);
-          }
-          if (Array.isArray(data.facultyTeam) && data.facultyTeam.length > 0) {
-            setFacultyTeam(data.facultyTeam);
-          }
-          if (data.programMetadata) {
-            setProgramMeta(data.programMetadata);
-          }
+  const loadSchool = useCallback(async (isManualRefresh = false) => {
+    if (isManualRefresh) {
+      setRefreshingSchool(true);
+    }
+    setErrorSchool(null);
+    try {
+      const res = await fetch('/api/cloud-store?module=editors-school', {
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        throw new Error(
+          'No fue posible sincronizar la información de la Escuela de Editores.',
+        );
+      }
+      const data = (await res.json()) as CloudSchoolPayload | null;
+      if (data) {
+        writeInstantClientCache('cloud-store:editors-school', data);
+        if (Array.isArray(data.editions) && data.editions.length > 0) {
+          const sorted = [...data.editions].sort(
+            (a: SchoolCohort, b: SchoolCohort) => b.cohortNumber - a.cohortNumber,
+          );
+          setEditions(sorted);
         }
-      })
-      .catch(() => {})
-      .finally(() => setLoadingSchool(false));
+        if (Array.isArray(data.facultyTeam) && data.facultyTeam.length > 0) {
+          setFacultyTeam(data.facultyTeam);
+        }
+        if (data.programMetadata) {
+          setProgramMeta(data.programMetadata);
+        }
+        if (isManualRefresh) {
+          toast.success('Escuela de Editores sincronizada con la nube.');
+        }
+      }
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Error al consultar el módulo Escuela de Editores.';
+      setErrorSchool(msg);
+      if (isManualRefresh) {
+        toast.error(msg);
+      }
+    } finally {
+      setLoadingSchool(false);
+      setRefreshingSchool(false);
+    }
   }, []);
+
+  // Hidratación SWR desde PostgreSQL vía /api/cloud-store?module=editors-school
+  useEffect(() => {
+    const timerId = window.setTimeout(() => {
+      void loadSchool(false);
+    }, 0);
+    return () => window.clearTimeout(timerId);
+  }, [loadSchool]);
 
   const persistEditions = useCallback(
     async (nextList: SchoolCohort[], msg?: string) => {
@@ -199,16 +537,25 @@ export default function EditorsSchoolPage() {
       setEditions(sorted);
       setSavingCloud(true);
       try {
-        // Keep legacy sessions synced from latest cohort with sessions
-        const activeWithSessions = sorted.find((c) => c.sessions && c.sessions.length > 0);
+        const activeWithSessions = sorted.find(
+          (c) => c.sessions && c.sessions.length > 0,
+        );
         const flatSessions = (activeWithSessions?.sessions || []).map((s) => ({
           id: s.id,
-          title: `${s.number && s.number <= 14 ? `Sesión ${s.number} (${activeWithSessions?.cohortLabel}): ` : ''}${s.title}`,
+          title: `${
+            s.number && s.number <= 14
+              ? `Sesión ${s.number} (${activeWithSessions?.cohortLabel}): `
+              : ''
+          }${s.title}`,
           speaker: s.speaker,
           sessionDate: s.date,
           modality: s.modality,
-          targetAudience: `${activeWithSessions?.officialEnrolledCount || 15} semilleros SI2`,
-          attendeesCount: (activeWithSessions?.officialEnrolledCount || 15) + (activeWithSessions?.guestProfessorsCount || 0),
+          targetAudience: `${
+            activeWithSessions?.officialEnrolledCount || 15
+          } semilleros SI2`,
+          attendeesCount:
+            (activeWithSessions?.officialEnrolledCount || 15) +
+            (activeWithSessions?.guestProfessorsCount || 0),
           status: s.status,
           recordingOrMaterialUrl: activeWithSessions?.brochureUrl || null,
           notes: s.topics,
@@ -230,210 +577,316 @@ export default function EditorsSchoolPage() {
           invalidateInstantClientCache('cloud-store:editors-school');
           invalidateInstantClientCache('team-360');
           if (msg) {
+            toast.success(msg);
             setStatusBanner(msg);
-            setTimeout(() => setStatusBanner(''), 4000);
+            window.setTimeout(() => setStatusBanner(''), 4000);
           }
+        } else {
+          toast.error('No se pudo guardar el cambio en el servidor.');
         }
+      } catch {
+        toast.error('Error de conexión al sincronizar con la nube.');
       } finally {
         setSavingCloud(false);
       }
     },
-    [facultyTeam, programMeta]
+    [facultyTeam, programMeta],
   );
 
-  const isAllCohorts = selectedCohortId === 'ALL';
+  const isAllCohorts = useMemo(
+    () =>
+      selectedCohortId === 'ALL' ||
+      (editions.length > 0 && !editions.some((e) => e.id === selectedCohortId)),
+    [editions, selectedCohortId],
+  );
 
   const currentCohort = useMemo<SchoolCohort>(() => {
-    if (selectedCohortId !== 'ALL' && editions.length > 0) {
-      return editions.find((e) => e.id === selectedCohortId) || editions[0];
+    if (!isAllCohorts && editions.length > 0) {
+      const match = editions.find((e) => e.id === selectedCohortId) || editions[0];
+      const enrichedParticipants: SchoolParticipantWithCohort[] = (
+        match.participants || []
+      ).map((p) => ({
+        ...p,
+        cohortId: match.id,
+        cohortLabel: match.cohortLabel,
+        cohortPeriod: match.period,
+      }));
+      return {
+        ...match,
+        participants: enrichedParticipants,
+      };
     }
+
     const sorted = [...editions].sort((a, b) => b.cohortNumber - a.cohortNumber);
     const latest = sorted[0];
     const allParticipants: SchoolParticipantWithCohort[] = sorted.flatMap((ed) =>
       (ed.participants || []).map((p) => ({
         ...p,
         id: `${ed.id}-${p.id}`,
+        cohortId: ed.id,
         cohortLabel: ed.cohortLabel,
         cohortPeriod: ed.period,
-      }))
+      })),
     );
-    const totalEnrolled = editions.reduce((s, e) => s + (e.officialEnrolledCount || 0), 0);
-    const totalGuests = editions.reduce((s, e) => s + (e.guestProfessorsCount || 0), 0);
-    const totalCert = editions.reduce((s, e) => s + (e.officialCertifiedCount || 0), 0);
-    const totalPec = editions.reduce((s, e) => s + (e.inPracticeCount || 0), 0);
+
+    let totalEnrolled = 0;
+    let totalGuests = 0;
+    let totalCert = 0;
+    let totalPec = 0;
+    let totalHours = 0;
+    let theoreticalHours = 0;
+    let practicalHours = 0;
+
+    for (const e of editions) {
+      totalEnrolled += e.officialEnrolledCount || 0;
+      totalGuests += e.guestProfessorsCount || 0;
+      totalCert += e.officialCertifiedCount || 0;
+      totalPec += e.inPracticeCount || 0;
+      totalHours += e.totalHours || 58;
+      theoreticalHours += e.theoreticalHours || 28;
+      practicalHours += e.practicalHours || 30;
+    }
+
     return {
       id: 'ALL',
       cohortNumber: 0,
       cohortLabel: 'Todas las Cohortes',
       period: '2024–2026',
       year: 2026,
-      title: 'Escuela de Editoras y Editores — Consolidado Histórico (Cohortes I, II y III)',
-      subtitle: 'Donde el saber también se edita · Trayectoria acumulada 2024–2026 y Pasantía Editorial Científica (SI2)',
-      datesLabel: '3 cohortes ejecutadas (2024-1, 2024-2 y 2026-2)',
-      scheduleLabel: '58 h por cohorte (174 h acumuladas)',
+      title:
+        'Escuela de Editoras y Editores — Consolidado Histórico (Cohortes I, II y III)',
+      subtitle:
+        'Donde el saber también se edita · Trayectoria acumulada 2024–2026 y Pasantía Editorial Científica (SI2)',
+      datesLabel:
+        editions.length > 0
+          ? `${editions.length} cohortes ejecutadas (2024–2026)`
+          : 'Trayectoria institucional PEC — SI2',
+      scheduleLabel: `58 h por cohorte (${totalHours || 58} h acumuladas)`,
       modality: 'Híbrida + Prácticas supervisadas en revistas científicas USB',
       status: `${editions.length} Cohortes Activas`,
-      totalHours: editions.reduce((s, e) => s + (e.totalHours || 58), 0),
-      theoreticalHours: editions.reduce((s, e) => s + (e.theoreticalHours || 28), 0),
-      practicalHours: editions.reduce((s, e) => s + (e.practicalHours || 30), 0),
+      totalHours: totalHours || 58,
+      theoreticalHours: theoreticalHours || 28,
+      practicalHours: practicalHours || 30,
       minAttendancePct: 80,
       elitePoints: 30,
       officialEnrolledCount: totalEnrolled,
       guestProfessorsCount: totalGuests,
       officialCertifiedCount: totalCert,
       inPracticeCount: totalPec,
-      brochureUrl: latest?.brochureUrl || '/editors-school/Brochure_Escuela_de_Editoras_y_Editores_V2.pdf',
+      brochureUrl:
+        latest?.brochureUrl ||
+        '/editors-school/Brochure_Escuela_de_Editoras_y_Editores_V2.pdf',
       coverUrl: latest?.coverUrl || '/editors-school/brochure_cover.png',
-      description: 'Consolidado integral de todas las cohortes de la Escuela de Editoras y Editores (2024–2026).',
+      description:
+        'Consolidado integral de todas las cohortes de la Escuela de Editoras y Editores (2024–2026).',
       sessions: latest?.sessions || [],
       participants: allParticipants,
     };
-  }, [editions, selectedCohortId]);
+  }, [editions, isAllCohorts, selectedCohortId]);
 
-  // Target cohort when adding sessions/participants while in ALL view defaults to latest cohort
   const targetEditableCohort = useMemo(
-    () => (selectedCohortId === 'ALL' ? editions[0] : editions.find((e) => e.id === selectedCohortId) || editions[0]),
-    [editions, selectedCohortId]
+    () =>
+      isAllCohorts
+        ? editions[0]
+        : editions.find((e) => e.id === selectedCohortId) || editions[0],
+    [editions, isAllCohorts, selectedCohortId],
   );
 
-  useEffect(() => {
-    setPage(1);
-  }, [partSearch, facFilter, progFilter, sedeFilter, stateFilter, selectedCohortId]);
-
-  // Global historical totals across all cohorts
+  // Totales históricos en una sola pasada
   const globalTotals = useMemo(() => {
-    const enrolledStudents = editions.reduce((s, e) => s + (e.officialEnrolledCount || 0), 0);
-    const guestProfessors = editions.reduce((s, e) => s + (e.guestProfessorsCount || 0), 0);
-    const certified = editions.reduce((s, e) => s + (e.officialCertifiedCount || 0), 0);
-    const inPractice = editions.reduce((s, e) => s + (e.inPracticeCount || 0), 0);
-    const historyChart = [...editions]
-      .sort((a, b) => a.cohortNumber - b.cohortNumber)
-      .map((e) => ({
+    const sortedAsc = [...editions].sort((a, b) => a.cohortNumber - b.cohortNumber);
+    let enrolledStudents = 0;
+    let guestProfessors = 0;
+    let certified = 0;
+    let inPractice = 0;
+    const historyChart: Array<{
+      cohorte: string;
+      inscritos: number;
+      certificados: number;
+      enPasantiaPEC: number;
+    }> = [];
+
+    for (const e of sortedAsc) {
+      const enrolled = e.officialEnrolledCount || 0;
+      const guests = e.guestProfessorsCount || 0;
+      const cert = e.officialCertifiedCount || 0;
+      const pec = e.inPracticeCount || 0;
+      enrolledStudents += enrolled;
+      guestProfessors += guests;
+      certified += cert;
+      inPractice += pec;
+      historyChart.push({
         cohorte: `${e.cohortLabel} (${e.period})`,
-        inscritos: e.officialEnrolledCount + (e.guestProfessorsCount || 0),
-        certificados: e.officialCertifiedCount,
-        enPasantiaPEC: e.inPracticeCount,
-      }));
-    return { enrolledStudents, guestProfessors, certified, inPractice, historyChart };
+        inscritos: enrolled + guests,
+        certificados: cert,
+        enPasantiaPEC: pec,
+      });
+    }
+
+    return {
+      enrolledStudents,
+      guestProfessors,
+      certified,
+      inPractice,
+      historyChart,
+      sortedAsc,
+    };
   }, [editions]);
 
-  const hasParticipantFilters = Boolean(
-    partSearch.trim() ||
+  const hasCrossFilters = Boolean(
     facFilter !== 'all' ||
-    progFilter !== 'all' ||
-    sedeFilter !== 'all' ||
-    stateFilter !== 'all'
+      progFilter !== 'all' ||
+      sedeFilter !== 'all' ||
+      stateFilter !== 'all',
   );
 
-  // Filtered participants (computed BEFORE analytics so KPIs & charts react to Faculty, Program, Sede, State & Search!)
+  const hasAnyActiveFilter = hasCrossFilters || !isAllCohorts;
+
+  const cohortParticipants = useMemo(
+    () => currentCohort.participants as SchoolParticipantWithCohort[],
+    [currentCohort.participants],
+  );
+
   const filteredParticipants = useMemo(() => {
-    if (!currentCohort) return [];
-    const q = partSearch.toLowerCase().trim();
-    return currentCohort.participants.filter((p) => {
-      const pc = p as SchoolParticipantWithCohort;
-      const matchQ =
-        !q ||
-        p.nombre.toLowerCase().includes(q) ||
-        p.documento.toLowerCase().includes(q) ||
-        p.correo.toLowerCase().includes(q) ||
-        p.programa.toLowerCase().includes(q) ||
-        (pc.cohortLabel && pc.cohortLabel.toLowerCase().includes(q)) ||
-        (pc.cohortPeriod && pc.cohortPeriod.toLowerCase().includes(q));
+    if (!hasCrossFilters) return cohortParticipants;
+    return cohortParticipants.filter((p) => {
       const matchFac = facFilter === 'all' || p.facultad === facFilter;
       const matchProg = progFilter === 'all' || p.programa === progFilter;
       const matchSede = sedeFilter === 'all' || p.sede === sedeFilter;
-      const matchState =
-        stateFilter === 'all' ||
-        (stateFilter === 'certificado' && p.certificado) ||
-        (stateFilter === 'pasantia' && p.enPasantia && !p.rol.toLowerCase().includes('profesor')) ||
-        (stateFilter === 'docente' && p.rol.toLowerCase().includes('profesor'));
-      return matchQ && matchFac && matchProg && matchSede && matchState;
+      const matchState = matchesStateFilter(p, stateFilter);
+      return matchFac && matchProg && matchSede && matchState;
     });
-  }, [currentCohort, partSearch, facFilter, progFilter, sedeFilter, stateFilter]);
+  }, [cohortParticipants, hasCrossFilters, facFilter, progFilter, sedeFilter, stateFilter]);
 
-  // Selected cohort analytics (reactive to both cohort AND participant filters)
+  // Analítica reactiva calculada en una sola pasada (js-combine-iterations)
   const analytics = useMemo(() => {
-    if (!currentCohort) return null;
-    const parts = hasParticipantFilters ? filteredParticipants : (currentCohort.participants || []);
-    const studentsOnly = parts.filter((p) => !p.rol.toLowerCase().includes('profesor'));
-    const guestsOnly = parts.filter((p) => p.rol.toLowerCase().includes('profesor'));
-    const certifiedCount = hasParticipantFilters
-      ? parts.filter((p) => p.certificado).length
-      : (currentCohort.officialCertifiedCount || parts.filter((p) => p.certificado).length);
-    const inPracticeCount = hasParticipantFilters
-      ? parts.filter((p) => p.enPasantia && !p.rol.toLowerCase().includes('profesor')).length
-      : (currentCohort.inPracticeCount || parts.filter((p) => p.enPasantia && !p.rol.toLowerCase().includes('profesor')).length);
-    const enrolledBase = hasParticipantFilters
-      ? studentsOnly.length
-      : (currentCohort.officialEnrolledCount || studentsOnly.length);
-    const certRate = enrolledBase > 0 ? Number(((certifiedCount / enrolledBase) * 100).toFixed(1)) : 0;
+    const parts = hasCrossFilters ? filteredParticipants : cohortParticipants;
 
-    // Programs breakdown
-    const progMap = new Map<string, { programa: string; participantes: number; aprobadosOPec: number }>();
-    for (const p of parts) {
-      const pr = p.programa || 'Otro';
-      const row = progMap.get(pr) || { programa: pr, participantes: 0, aprobadosOPec: 0 };
-      row.participantes++;
-      if (p.certificado || p.enPasantia) row.aprobadosOPec++;
-      progMap.set(pr, row);
-    }
-    const programData = Array.from(progMap.values()).sort((a, b) => b.participantes - a.participantes);
+    let studentsCount = 0;
+    let guestsRawCount = 0;
+    let certifiedRawCount = 0;
+    let inPracticeRawCount = 0;
+    let gpaSum = 0;
+    const withGpa: SchoolParticipantWithCohort[] = [];
 
-    // Faculty breakdown
-    const facMap = new Map<string, { facultad: string; participantes: number }>();
-    for (const p of parts) {
-      const fc = p.facultad || 'Interfacultades USB';
-      const row = facMap.get(fc) || { facultad: fc, participantes: 0 };
-      row.participantes++;
-      facMap.set(fc, row);
-    }
-    const facultyData = Array.from(facMap.values()).sort((a, b) => b.participantes - a.participantes);
-
-    // Gender breakdown
+    const progMap = new Map<
+      string,
+      {
+        programa: string;
+        shortPrograma: string;
+        participantes: number;
+        aprobadosOPec: number;
+      }
+    >();
+    const facMap = new Map<
+      string,
+      { facultad: string; participantes: number; certOPec: number }
+    >();
     const genMap = new Map<string, { name: string; value: number }>();
-    for (const p of parts) {
-      const g = p.genero || 'No especificado';
-      const row = genMap.get(g) || { name: g, value: 0 };
-      row.value++;
-      genMap.set(g, row);
-    }
-    const genderData = Array.from(genMap.values());
-
-    // Sede breakdown
     const sedeMap = new Map<string, { name: string; value: number }>();
-    for (const p of parts) {
-      const s = p.sede || 'Barranquilla';
-      const row = sedeMap.get(s) || { name: s, value: 0 };
-      row.value++;
-      sedeMap.set(s, row);
-    }
-    const sedeData = Array.from(sedeMap.values());
-
-    // Level / Role breakdown
     const lvlMap = new Map<string, { name: string; value: number }>();
+
     for (const p of parts) {
+      const prof = isGuestProfessor(p.rol);
+      if (prof) {
+        guestsRawCount += 1;
+      } else {
+        studentsCount += 1;
+        if (p.enPasantia) inPracticeRawCount += 1;
+        if (typeof p.promedio === 'number' && p.promedio > 0) {
+          gpaSum += p.promedio;
+          withGpa.push(p);
+        }
+      }
+      if (p.certificado) certifiedRawCount += 1;
+
+      const pr = p.programa || 'Otro';
+      const prRow = progMap.get(pr) || {
+        programa: pr,
+        shortPrograma: truncateAxisLabel(pr, 15),
+        participantes: 0,
+        aprobadosOPec: 0,
+      };
+      prRow.participantes += 1;
+      if (p.certificado || p.enPasantia) prRow.aprobadosOPec += 1;
+      progMap.set(pr, prRow);
+
+      const fc = p.facultad || 'Interfacultades USB';
+      const fcRow = facMap.get(fc) || {
+        facultad: fc,
+        participantes: 0,
+        certOPec: 0,
+      };
+      fcRow.participantes += 1;
+      if (p.certificado || p.enPasantia) fcRow.certOPec += 1;
+      facMap.set(fc, fcRow);
+
+      const g = p.genero || 'No especificado';
+      const gRow = genMap.get(g) || { name: g, value: 0 };
+      gRow.value += 1;
+      genMap.set(g, gRow);
+
+      const s = p.sede || 'Barranquilla';
+      const sRow = sedeMap.get(s) || { name: s, value: 0 };
+      sRow.value += 1;
+      sedeMap.set(s, sRow);
+
       const l = p.nivel || 'Pregrado';
-      const row = lvlMap.get(l) || { name: l, value: 0 };
-      row.value++;
-      lvlMap.set(l, row);
+      const lRow = lvlMap.get(l) || { name: l, value: 0 };
+      lRow.value += 1;
+      lvlMap.set(l, lRow);
     }
-    const levelData = Array.from(lvlMap.values());
 
-    // GPA stats (available on Cohorte III)
-    const withGpa = studentsOnly.filter((p) => typeof p.promedio === 'number' && p.promedio > 0);
+    const certifiedCount = hasCrossFilters
+      ? certifiedRawCount
+      : currentCohort.officialCertifiedCount || certifiedRawCount;
+    const inPracticeCount = hasCrossFilters
+      ? inPracticeRawCount
+      : currentCohort.inPracticeCount || inPracticeRawCount;
+    const enrolledBase = hasCrossFilters
+      ? studentsCount
+      : currentCohort.officialEnrolledCount || studentsCount;
+    const guestsCount = hasCrossFilters
+      ? guestsRawCount
+      : guestsRawCount || currentCohort.guestProfessorsCount || 0;
+    const certRate =
+      enrolledBase > 0
+        ? Number(((certifiedCount / enrolledBase) * 100).toFixed(1))
+        : 0;
+
+    const programData = Array.from(progMap.values()).sort(
+      (a, b) => b.participantes - a.participantes,
+    );
+    const facultyData = Array.from(facMap.values()).sort(
+      (a, b) => b.participantes - a.participantes,
+    );
+    const genderData = Array.from(genMap.values()).sort(
+      (a, b) => b.value - a.value,
+    );
+    const sedeData = Array.from(sedeMap.values()).sort(
+      (a, b) => b.value - a.value,
+    );
+    const levelData = Array.from(lvlMap.values()).sort(
+      (a, b) => b.value - a.value,
+    );
+
     const avgGpa =
-      withGpa.length > 0
-        ? Number((withGpa.reduce((s, p) => s + (p.promedio || 0), 0) / withGpa.length).toFixed(2))
-        : null;
-    const topGpaStudents = [...withGpa].sort((a, b) => (b.promedio || 0) - (a.promedio || 0)).slice(0, 8);
+      withGpa.length > 0 ? Number((gpaSum / withGpa.length).toFixed(2)) : null;
+    const topGpaStudents = [...withGpa]
+      .sort((a, b) => (b.promedio || 0) - (a.promedio || 0))
+      .slice(0, 8);
 
-    const completedSessions = (currentCohort.sessions || []).filter((s) => s.status === 'Realizada').length;
-    const theoreticalSessionsTotal = (currentCohort.sessions || []).filter((s) => (s.number || 0) <= 14).length || 14;
+    let completedSessions = 0;
+    let theoreticalSessionsCount = 0;
+    for (const s of currentCohort.sessions || []) {
+      if (s.status === 'Realizada') completedSessions += 1;
+      if ((s.number || 0) <= 14) theoreticalSessionsCount += 1;
+    }
 
     return {
       totalList: parts.length,
       enrolledBase,
-      guestsCount: hasParticipantFilters ? guestsOnly.length : (guestsOnly.length || currentCohort.guestProfessorsCount || 0),
+      guestsCount,
       certifiedCount,
       inPracticeCount,
       certRate,
@@ -445,71 +898,255 @@ export default function EditorsSchoolPage() {
       avgGpa,
       topGpaStudents,
       completedSessions,
-      theoreticalSessionsTotal,
+      theoreticalSessionsTotal: theoreticalSessionsCount || 14,
     };
-  }, [currentCohort, filteredParticipants, hasParticipantFilters]);
+  }, [cohortParticipants, currentCohort, filteredParticipants, hasCrossFilters]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredParticipants.length / PAGE_SIZE));
-  const pagedParticipants = filteredParticipants.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  // Facetas de cross-filtering interactivo (cada tarjeta conserva sus opciones para alternar en 1 clic)
+  const crossFilterCards = useMemo(() => {
+    const facMap = new Map<
+      string,
+      { id: string; total: number; certOrPec: number }
+    >();
+    let facDenom = 0;
 
-  // Export Excel helper
-  const handleExportExcel = (allCohorts = false) => {
-    const wb = XLSX.utils.book_new();
-    const exportAll = allCohorts || isAllCohorts;
-    const sortedAsc = [...editions].sort((a, b) => a.cohortNumber - b.cohortNumber);
+    const progMap = new Map<
+      string,
+      { id: string; total: number; certOrPec: number; facultad: string }
+    >();
+    let progDenom = 0;
 
-    if (exportAll) {
-      const consolidatedRows = sortedAsc.flatMap((ed) =>
-        ed.participants.map((p) => ({
-          Cohorte: ed.cohortLabel,
-          Periodo: ed.period,
-          Nombre_Completo: p.nombre,
-          Documento: p.documento || '—',
-          Correo: p.correo || '—',
-          Genero: p.genero,
-          Nivel: p.nivel,
-          Programa_Academico: p.programa,
-          Facultad: p.facultad,
-          Sede: p.sede,
-          Semestre: p.semestre ?? '—',
-          Promedio_Acumulado: p.promedio ?? '—',
-          Rol: p.rol,
-          Estado: p.estado,
-        }))
-      ).map((row, idx) => ({ No: idx + 1, ...row }));
-      const wsMaster = XLSX.utils.json_to_sheet(consolidatedRows);
-      XLSX.utils.book_append_sheet(wb, wsMaster, 'Consolidado_Historico');
+    const sedeMap = new Map<
+      string,
+      { id: string; total: number; certOrPec: number }
+    >();
+    let sedeDenom = 0;
+
+    for (const p of cohortParticipants) {
+      const okState = matchesStateFilter(p, stateFilter);
+      const okFac = facFilter === 'all' || p.facultad === facFilter;
+      const okProg = progFilter === 'all' || p.programa === progFilter;
+      const okSede = sedeFilter === 'all' || p.sede === sedeFilter;
+      const achieved = Boolean(p.certificado || p.enPasantia);
+
+      if (okProg && okSede && okState) {
+        const fc = p.facultad || 'Interfacultades USB';
+        const cur = facMap.get(fc) || { id: fc, total: 0, certOrPec: 0 };
+        cur.total += 1;
+        if (achieved) cur.certOrPec += 1;
+        facMap.set(fc, cur);
+        facDenom += 1;
+      }
+
+      if (okFac && okSede && okState) {
+        const pr = p.programa || 'Otro';
+        const cur = progMap.get(pr) || {
+          id: pr,
+          total: 0,
+          certOrPec: 0,
+          facultad: p.facultad || 'USB',
+        };
+        cur.total += 1;
+        if (achieved) cur.certOrPec += 1;
+        progMap.set(pr, cur);
+        progDenom += 1;
+      }
+
+      if (okFac && okProg && okState) {
+        const sd = p.sede || 'Barranquilla';
+        const cur = sedeMap.get(sd) || { id: sd, total: 0, certOrPec: 0 };
+        cur.total += 1;
+        if (achieved) cur.certOrPec += 1;
+        sedeMap.set(sd, cur);
+        sedeDenom += 1;
+      }
     }
 
-    const targets = exportAll ? sortedAsc : [currentCohort];
-    for (const ed of targets) {
-      const rows = ed.participants.map((p, idx) => ({
-        No: idx + 1,
-        Cohorte: ed.cohortLabel,
-        Periodo: ed.period,
-        Nombre_Completo: p.nombre,
-        Documento: p.documento || '—',
-        Correo: p.correo || '—',
-        Genero: p.genero,
-        Nivel: p.nivel,
-        Programa_Academico: p.programa,
-        Facultad: p.facultad,
-        Sede: p.sede,
-        Semestre: p.semestre ?? '—',
-        Promedio_Acumulado: p.promedio ?? '—',
-        Rol: p.rol,
-        Estado: p.estado,
-      }));
-      const ws = XLSX.utils.json_to_sheet(rows);
-      XLSX.utils.book_append_sheet(wb, ws, ed.cohortLabel.replace(/[^a-zA-Z0-9 ]/g, '').slice(0, 28));
-    }
-    const fileName = exportAll
-      ? 'Escuela_de_Editores_Consolidado_2024_2026.xlsx'
-      : `Escuela_de_Editores_${currentCohort.cohortLabel.replace(/\s+/g, '_')}_${currentCohort.period}.xlsx`;
-    XLSX.writeFile(wb, fileName);
-  };
+    const facultyRows: MetrikCrossFilterRow[] = Array.from(facMap.values())
+      .sort((a, b) => b.total - a.total)
+      .map((item) => {
+        const pct = Math.round((item.total / Math.max(1, facDenom)) * 100);
+        return {
+          id: item.id,
+          label: item.id,
+          primaryMetric: `${item.total} (${pct}%)`,
+          secondaryLeft: `${item.certOrPec} cert. / PEC`,
+          sharePct: pct,
+          tone: 'primary',
+        };
+      });
 
-  const handleCreateCohort = async (e: React.FormEvent) => {
+    const sortedProgs = Array.from(progMap.values()).sort(
+      (a, b) => b.total - a.total,
+    );
+    const programRows: MetrikCrossFilterRow[] = sortedProgs
+      .slice(0, 8)
+      .map((item) => {
+        const pct = Math.round((item.total / Math.max(1, progDenom)) * 100);
+        return {
+          id: item.id,
+          label: item.id,
+          primaryMetric: `${item.total} (${pct}%)`,
+          secondaryLeft: item.facultad,
+          secondaryRight: `${item.certOrPec} cert./PEC`,
+          sharePct: pct,
+          tone: 'info',
+        };
+      });
+
+    const sedeRows: MetrikCrossFilterRow[] = Array.from(sedeMap.values())
+      .sort((a, b) => b.total - a.total)
+      .map((item) => {
+        const pct = Math.round((item.total / Math.max(1, sedeDenom)) * 100);
+        return {
+          id: item.id,
+          label: `Sede ${item.id}`,
+          primaryMetric: `${item.total} (${pct}%)`,
+          secondaryLeft: `${item.certOrPec} cert. / PEC`,
+          sharePct: pct,
+          tone: 'success',
+        };
+      });
+
+    const topGpaRows: MetrikCrossFilterRow[] = analytics.topGpaStudents.map(
+      (st, idx) => {
+        const gpa = st.promedio || 0;
+        const pct = Math.round((gpa / 5) * 100);
+        return {
+          id: st.id,
+          label: `${idx + 1}. ${st.nombre}`,
+          primaryMetric: gpa.toFixed(2),
+          secondaryLeft: `${st.programa}${
+            st.semestre ? ` · ${st.semestre}.º sem.` : ''
+          }`,
+          secondaryRight: st.sede,
+          sharePct: pct,
+          tone: 'warning',
+        };
+      },
+    );
+
+    return {
+      facultyRows,
+      programRows,
+      totalProgramsCount: sortedProgs.length,
+      sedeRows,
+      topGpaRows,
+    };
+  }, [
+    analytics.topGpaStudents,
+    cohortParticipants,
+    facFilter,
+    progFilter,
+    sedeFilter,
+    stateFilter,
+  ]);
+
+  // Opciones únicas para los Select del padrón (garantizando valores no vacíos en Radix Select)
+  const filterOptions = useMemo(() => {
+    const facSet = new Set<string>();
+    const progSet = new Set<string>();
+    const sedeSet = new Set<string>();
+
+    for (const p of cohortParticipants) {
+      if (p.facultad && p.facultad.trim()) facSet.add(p.facultad);
+      if (p.programa && p.programa.trim()) progSet.add(p.programa);
+      if (p.sede && p.sede.trim()) sedeSet.add(p.sede);
+    }
+
+    if (facFilter !== 'all') facSet.add(facFilter);
+    if (progFilter !== 'all') progSet.add(progFilter);
+    if (sedeFilter !== 'all') sedeSet.add(sedeFilter);
+
+    return {
+      faculties: Array.from(facSet).sort(),
+      programs: Array.from(progSet).sort(),
+      sedes: Array.from(sedeSet).sort(),
+    };
+  }, [cohortParticipants, facFilter, progFilter, sedeFilter]);
+
+  // Exportación dinámica a Excel bajo demanda (bundle-conditional)
+  const handleExportExcel = useCallback(
+    async (allCohorts = false) => {
+      setExportingExcel(true);
+      try {
+        const XLSX = await import('xlsx');
+        const wb = XLSX.utils.book_new();
+        const exportAll = allCohorts || isAllCohorts;
+        const sortedAsc = [...editions].sort(
+          (a, b) => a.cohortNumber - b.cohortNumber,
+        );
+
+        if (exportAll) {
+          const consolidatedRows = sortedAsc
+            .flatMap((ed) =>
+              ed.participants.map((p) => ({
+                Cohorte: ed.cohortLabel,
+                Periodo: ed.period,
+                Nombre_Completo: p.nombre,
+                Documento: p.documento || '—',
+                Correo: p.correo || '—',
+                Genero: p.genero,
+                Nivel: p.nivel,
+                Programa_Academico: p.programa,
+                Facultad: p.facultad,
+                Sede: p.sede,
+                Semestre: p.semestre ?? '—',
+                Promedio_Acumulado: p.promedio ?? '—',
+                Rol: p.rol,
+                Estado: p.estado,
+              })),
+            )
+            .map((row, idx) => ({ No: idx + 1, ...row }));
+          const wsMaster = XLSX.utils.json_to_sheet(consolidatedRows);
+          XLSX.utils.book_append_sheet(wb, wsMaster, 'Consolidado_Historico');
+        }
+
+        const targets = exportAll ? sortedAsc : [currentCohort];
+        for (const ed of targets) {
+          const sourceList =
+            !exportAll && hasCrossFilters ? filteredParticipants : ed.participants;
+          const rows = sourceList.map((p, idx) => ({
+            No: idx + 1,
+            Cohorte: ed.cohortLabel,
+            Periodo: ed.period,
+            Nombre_Completo: p.nombre,
+            Documento: p.documento || '—',
+            Correo: p.correo || '—',
+            Genero: p.genero,
+            Nivel: p.nivel,
+            Programa_Academico: p.programa,
+            Facultad: p.facultad,
+            Sede: p.sede,
+            Semestre: p.semestre ?? '—',
+            Promedio_Acumulado: p.promedio ?? '—',
+            Rol: p.rol,
+            Estado: p.estado,
+          }));
+          const ws = XLSX.utils.json_to_sheet(rows);
+          const safeSheetName =
+            ed.cohortLabel.replace(/[^a-zA-Z0-9 ]/g, '').slice(0, 28) || 'Cohorte';
+          XLSX.utils.book_append_sheet(wb, ws, safeSheetName);
+        }
+
+        const fileName = exportAll
+          ? 'Escuela_de_Editores_Consolidado_2024_2026.xlsx'
+          : `Escuela_de_Editores_${currentCohort.cohortLabel.replace(
+              /\s+/g,
+              '_',
+            )}_${currentCohort.period}.xlsx`;
+        XLSX.writeFile(wb, fileName);
+        toast.success(`Archivo Excel generado: ${fileName}`);
+      } catch {
+        toast.error('No fue posible generar el reporte Excel.');
+      } finally {
+        setExportingExcel(false);
+      }
+    },
+    [currentCohort, editions, filteredParticipants, hasCrossFilters, isAllCohorts],
+  );
+
+  const handleCreateCohort = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const num = Number(newCohortForm.cohortNumber) || nextCohortNum;
     const created: SchoolCohort = {
@@ -519,7 +1156,8 @@ export default function EditorsSchoolPage() {
       period: newCohortForm.period.trim(),
       year: Number(newCohortForm.year) || new Date().getFullYear(),
       title: `Escuela de Editoras y Editores — ${num}.ª Cohorte`,
-      subtitle: 'Donde el saber también se edita · Pasantía Editorial Científica (PEC — SI2)',
+      subtitle:
+        'Donde el saber también se edita · Pasantía Editorial Científica (PEC — SI2)',
       datesLabel: newCohortForm.datesLabel.trim(),
       scheduleLabel: newCohortForm.scheduleLabel.trim(),
       modality: newCohortForm.modality.trim(),
@@ -535,16 +1173,20 @@ export default function EditorsSchoolPage() {
       inPracticeCount: 0,
       brochureUrl: '/editors-school/Brochure_Escuela_de_Editoras_y_Editores_V2.pdf',
       coverUrl: '/editors-school/brochure_cover.png',
-      description: 'Nueva cohorte de formación editorial teórico-práctica articulada con el Programa Institucional de Semilleros SI2.',
+      description:
+        'Nueva cohorte de formación editorial teórico-práctica articulada con el Programa Institucional de Semilleros SI2.',
       sessions: [],
       participants: [],
     };
-    await persistEditions([created, ...editions], `¡${created.cohortLabel} (${created.period}) creada exitosamente!`);
-    setSelectedCohortId(created.id);
+    await persistEditions(
+      [created, ...editions],
+      `${created.cohortLabel} (${created.period}) creada exitosamente.`,
+    );
+    handleSelectCohort(created.id);
     setShowNewCohortModal(false);
   };
 
-  const handleAddSession = async (e: React.FormEvent) => {
+  const handleAddSession = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!targetEditableCohort || !newSessionForm.title.trim()) return;
     const nextNum = (targetEditableCohort.sessions?.length || 0) + 1;
@@ -567,7 +1209,7 @@ export default function EditorsSchoolPage() {
     };
     await persistEditions(
       editions.map((ed) => (ed.id === targetEditableCohort.id ? updated : ed)),
-      `Sesión incorporada a la agenda de ${targetEditableCohort.cohortLabel}.`
+      `Sesión incorporada a la agenda de ${targetEditableCohort.cohortLabel}.`,
     );
     setNewSessionForm({
       date: new Date().toISOString().slice(0, 10),
@@ -582,10 +1224,10 @@ export default function EditorsSchoolPage() {
     setShowAddSessionModal(false);
   };
 
-  const handleAddParticipant = async (e: React.FormEvent) => {
+  const handleAddParticipant = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!targetEditableCohort || !newPartForm.nombre.trim()) return;
-    const isProf = newPartForm.rol.toLowerCase().includes('profesor');
+    const isProf = isGuestProfessor(newPartForm.rol);
     const gpa = newPartForm.promedio ? Number(newPartForm.promedio) : null;
     const created: SchoolParticipant = {
       id: `part-${Date.now()}`,
@@ -595,10 +1237,10 @@ export default function EditorsSchoolPage() {
       genero: newPartForm.genero,
       nivel: newPartForm.nivel,
       programa: newPartForm.programa.trim(),
-      facultad: newPartForm.facultad,
+      facultad: newPartForm.facultad.trim() || 'Interfacultades USB',
       sede: newPartForm.sede,
       semestre: newPartForm.semestre ? Number(newPartForm.semestre) : null,
-      promedio: gpa && !isNaN(gpa) ? gpa : null,
+      promedio: gpa !== null && !Number.isNaN(gpa) ? gpa : null,
       rol: newPartForm.rol,
       inscrito: true,
       certificado: newPartForm.certificado,
@@ -606,1252 +1248,2420 @@ export default function EditorsSchoolPage() {
       estado: newPartForm.certificado
         ? 'Certificado'
         : isProf
-        ? 'Docente Invitado Activo'
-        : newPartForm.enPasantia
-        ? 'Ciclo teórico aprobado · En tránsito PEC'
-        : 'Inscrito',
+          ? 'Docente Invitado Activo'
+          : newPartForm.enPasantia
+            ? 'Ciclo teórico aprobado · En tránsito PEC'
+            : 'Inscrito',
     };
-    const nextParts = [created, ...targetEditableCohort.participants];
+    const nextParts = [created, ...(targetEditableCohort.participants || [])];
     const updated: SchoolCohort = {
       ...targetEditableCohort,
       participants: nextParts,
-      officialEnrolledCount: isProf ? targetEditableCohort.officialEnrolledCount : targetEditableCohort.officialEnrolledCount + 1,
-      guestProfessorsCount: isProf ? (targetEditableCohort.guestProfessorsCount || 0) + 1 : targetEditableCohort.guestProfessorsCount,
-      officialCertifiedCount: newPartForm.certificado ? targetEditableCohort.officialCertifiedCount + 1 : targetEditableCohort.officialCertifiedCount,
-      inPracticeCount: !isProf && newPartForm.enPasantia ? targetEditableCohort.inPracticeCount + 1 : targetEditableCohort.inPracticeCount,
+      officialEnrolledCount: isProf
+        ? targetEditableCohort.officialEnrolledCount
+        : targetEditableCohort.officialEnrolledCount + 1,
+      guestProfessorsCount: isProf
+        ? (targetEditableCohort.guestProfessorsCount || 0) + 1
+        : targetEditableCohort.guestProfessorsCount,
+      officialCertifiedCount: newPartForm.certificado
+        ? targetEditableCohort.officialCertifiedCount + 1
+        : targetEditableCohort.officialCertifiedCount,
+      inPracticeCount:
+        !isProf && newPartForm.enPasantia
+          ? targetEditableCohort.inPracticeCount + 1
+          : targetEditableCohort.inPracticeCount,
     };
     await persistEditions(
       editions.map((ed) => (ed.id === targetEditableCohort.id ? updated : ed)),
-      `Participante registrado en ${targetEditableCohort.cohortLabel} y sincronizado en la nube.`
+      `Participante registrado en ${targetEditableCohort.cohortLabel} y sincronizado en la nube.`,
     );
+    setNewPartForm((prev) => ({
+      ...prev,
+      documento: '',
+      nombre: '',
+      correo: '',
+    }));
     setShowAddParticipantModal(false);
   };
 
-  if (!currentCohort || !analytics) return null;
+  // Chips de cohorte
+  const cohortChipItems = useMemo<MetrikChipFilterItem<string>[]>(
+    () => [
+      {
+        value: 'ALL',
+        label: 'Histórico Completo (2024–2026)',
+        count: globalTotals.enrolledStudents + globalTotals.guestProfessors,
+        icon: <Layers aria-hidden="true" />,
+      },
+      ...editions.map((ed) => ({
+        value: ed.id,
+        label: `${ed.cohortLabel} · ${ed.period}`,
+        count: ed.officialEnrolledCount + (ed.guestProfessorsCount || 0),
+      })),
+    ],
+    [editions, globalTotals.enrolledStudents, globalTotals.guestProfessors],
+  );
 
-  const uniqueFaculties = Array.from(new Set(currentCohort.participants.map((p) => p.facultad))).sort();
-  const uniquePrograms = Array.from(new Set(currentCohort.participants.map((p) => p.programa))).sort();
-  const uniqueSedes = Array.from(new Set(currentCohort.participants.map((p) => p.sede))).sort();
+  // Chips rápidos de estado formativo
+  const stateChipItems = useMemo<MetrikChipFilterItem<ParticipantStateFilter>[]>(
+    () => [
+      { value: 'all', label: 'Todos los estados', count: cohortParticipants.length },
+      { value: 'certificado', label: 'Certificados' },
+      { value: 'pasantia', label: 'En tránsito PEC' },
+      { value: 'docente', label: 'Docentes invitados' },
+    ],
+    [cohortParticipants.length],
+  );
 
-  const inputStyle: React.CSSProperties = {
-    width: '100%',
-    padding: '9px 12px',
-    borderRadius: '9px',
-    border: '1.5px solid #CBD5E1',
-    fontSize: '13px',
-    outline: 'none',
-  };
+  // 6 KPIs ejecutivos reactivos
+  const kpiItems = useMemo<MetrikKpiItem[]>(() => {
+    const pecTargetFilter: ParticipantStateFilter =
+      !isAllCohorts && analytics.certifiedCount === 0 && analytics.inPracticeCount > 0
+        ? 'pasantia'
+        : 'certificado';
 
-  return (
-    <div className="page-container">
-      {/* ─── BANNER HERO INSTITUCIONAL ESMERALDA UNISIMÓN ─── */}
-      <div
-        style={{
-          background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
-          borderRadius: '20px',
-          padding: '28px 32px',
-          color: 'white',
-          marginBottom: '22px',
-          boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '24px',
-          position: 'relative',
-          overflow: 'hidden',
-        }}
-      >
-        {/* Franja cromática oficial de 5 lomos de la Escuela */}
-        <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: '5px', display: 'flex' }}>
-          {SPINE_BAR.map((c, idx) => (
-            <div key={idx} style={{ flex: 1, background: c }} />
-          ))}
-        </div>
+    return [
+      {
+        id: 'inscritos',
+        label: isAllCohorts
+          ? 'Total Inscritos'
+          : `Inscritos ${currentCohort.cohortLabel}`,
+        value: `${analytics.enrolledBase}${
+          analytics.guestsCount > 0 ? ` + ${analytics.guestsCount}` : ''
+        }`,
+        hint: isAllCohorts
+          ? `${analytics.enrolledBase} semilleros + ${analytics.guestsCount} docentes`
+          : `Histórico ${editions.length} cohortes: ${globalTotals.enrolledStudents}`,
+        icon: <Users aria-hidden="true" />,
+        active: stateFilter === 'docente',
+        onClick:
+          analytics.guestsCount > 0
+            ? () =>
+                handleStateChange(stateFilter === 'docente' ? 'all' : 'docente')
+            : undefined,
+      },
+      {
+        id: 'certificados_pec',
+        label: isAllCohorts
+          ? 'Certificados + PEC'
+          : analytics.inPracticeCount > 0
+            ? 'Avance a PEC'
+            : 'Certificados',
+        value: isAllCohorts
+          ? `${analytics.certifiedCount} + ${analytics.inPracticeCount}`
+          : analytics.inPracticeCount > 0
+            ? `${analytics.inPracticeCount} / ${analytics.enrolledBase}`
+            : `${analytics.certifiedCount}`,
+        hint: isAllCohorts
+          ? `${analytics.certifiedCount} cert. · ${analytics.inPracticeCount} en PEC`
+          : analytics.inPracticeCount > 0
+            ? 'PEC feb.–may. 2027'
+            : `${analytics.certRate}% de aprobación`,
+        badge:
+          !isAllCohorts && analytics.inPracticeCount > 0
+            ? { text: 'PEC', tone: 'warning' }
+            : { text: `${analytics.certRate}%`, tone: 'success' },
+        icon: <Award aria-hidden="true" />,
+        active: stateFilter === 'certificado' || stateFilter === 'pasantia',
+        onClick: () =>
+          handleStateChange(
+            stateFilter === pecTargetFilter ? 'all' : pecTargetFilter,
+          ),
+      },
+      {
+        id: 'intensidad',
+        label: isAllCohorts ? 'Intensidad Acumulada' : 'Intensidad Formativa',
+        value: `${currentCohort.totalHours} h`,
+        hint: `${currentCohort.theoreticalHours} h teóricas + ${currentCohort.practicalHours} h prácticas`,
+        icon: <Clock aria-hidden="true" />,
+        active: activeTab === 'agenda',
+        onClick: () => handleTabChange('agenda'),
+      },
+      {
+        id: 'diversidad',
+        label: 'Diversidad Disciplinar',
+        value: `${analytics.programData.length} Prog.`,
+        hint: `${analytics.facultyData.length} facultades · ${
+          analytics.sedeData.map((s) => s.name).join(' y ') || 'USB'
+        }`,
+        icon: <Building2 aria-hidden="true" />,
+        active: activeTab === 'participantes',
+        onClick: () => handleTabChange('participantes'),
+      },
+      {
+        id: 'excelencia_docentes',
+        label: analytics.avgGpa
+          ? 'Promedio PPA Semilleros'
+          : 'Cuerpo Docente USB',
+        value: analytics.avgGpa
+          ? `${analytics.avgGpa.toFixed(2)} / 5.0`
+          : `${facultyTeam.length} Doc.`,
+        hint: `${facultyTeam.length} formadores del Dpto. Publicaciones`,
+        icon: <GraduationCap aria-hidden="true" />,
+      },
+      {
+        id: 'incentivo_elite',
+        label: 'Incentivo Semillero Élite',
+        value: `${currentCohort.elitePoints} pts`,
+        hint: '50 % puntaje Élite · Becas hasta 50 %',
+        icon: <Sparkles aria-hidden="true" />,
+        active: activeTab === 'brochure',
+        onClick: () => handleTabChange('brochure'),
+      },
+    ];
+  }, [
+    activeTab,
+    analytics.avgGpa,
+    analytics.certRate,
+    analytics.certifiedCount,
+    analytics.enrolledBase,
+    analytics.facultyData.length,
+    analytics.guestsCount,
+    analytics.inPracticeCount,
+    analytics.programData.length,
+    analytics.sedeData,
+    currentCohort.cohortLabel,
+    currentCohort.elitePoints,
+    currentCohort.practicalHours,
+    currentCohort.theoreticalHours,
+    currentCohort.totalHours,
+    editions.length,
+    facultyTeam.length,
+    globalTotals.enrolledStudents,
+    handleStateChange,
+    handleTabChange,
+    isAllCohorts,
+    stateFilter,
+  ]);
 
-        <div style={{ position: 'absolute', right: '-35px', top: '-40px', opacity: 0.09, pointerEvents: 'none' }}>
-          <GraduationCap size={265} />
-        </div>
+  // Barra proporcional de trayectoria formativa
+  const pathwaySegments = useMemo<MetrikSegmentItem[]>(() => {
+    const remaining = Math.max(
+      0,
+      analytics.totalList -
+        analytics.certifiedCount -
+        analytics.inPracticeCount -
+        analytics.guestsCount,
+    );
+    return [
+      {
+        id: 'certificados',
+        label: 'Certificados otorgados',
+        value: analytics.certifiedCount,
+        tone: 'success',
+        detail: `${analytics.certifiedCount} cert.`,
+      },
+      {
+        id: 'pasantia',
+        label: 'En tránsito Pasantía PEC',
+        value: analytics.inPracticeCount,
+        tone: 'warning',
+        detail: `${analytics.inPracticeCount} en PEC`,
+      },
+      {
+        id: 'docentes',
+        label: 'Docentes invitados USB',
+        value: analytics.guestsCount,
+        tone: 'info',
+        detail: `${analytics.guestsCount} doc.`,
+      },
+      {
+        id: 'ciclo_base',
+        label: 'Inscritos ciclo base',
+        value: remaining,
+        tone: 'neutral',
+        detail: `${remaining} insc.`,
+      },
+    ];
+  }, [
+    analytics.certifiedCount,
+    analytics.guestsCount,
+    analytics.inPracticeCount,
+    analytics.totalList,
+  ]);
 
-        <div style={{ zIndex: 1, maxWidth: '660px' }}>
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              background: 'rgba(255,255,255,0.16)',
-              backdropFilter: 'blur(8px)',
-              padding: '5px 14px',
-              borderRadius: '30px',
-              fontSize: '11.5px',
-              fontWeight: 700,
-              letterSpacing: '0.5px',
-              marginBottom: '12px',
-              border: '1px solid rgba(255,255,255,0.26)',
-            }}
-          >
-            <GraduationCap size={14} /> PASANTÍA EDITORIAL CIENTÍFICA (PEC — SI2) · {currentCohort.cohortLabel.toUpperCase()} ({currentCohort.period})
-          </div>
-          <h1 style={{ fontSize: '29px', fontWeight: 800, margin: '0 0 8px 0', lineHeight: 1.2, letterSpacing: '-0.4px' }}>
-            Escuela de Editoras y Editores
-          </h1>
-          <p style={{ fontSize: '13.5px', color: 'rgba(255,255,255,0.92)', margin: 0, lineHeight: 1.55 }}>
-            «Donde el saber también se edita» · {currentCohort.datesLabel} · Intensidad: {currentCohort.totalHours} h ({currentCohort.theoreticalHours} h teóricas + {currentCohort.practicalHours} h prácticas en revistas científicas USB · {currentCohort.elitePoints} pts Semillero Élite).
-          </p>
-        </div>
+  // Filas y columnas de Trazabilidad Histórica Consolidada (<MetrikDataTable stackOnMobile />)
+  const historicalRows = useMemo<HistoricalTraceRow[]>(() => {
+    if (globalTotals.sortedAsc.length === 0) return [];
+    const perCohort: HistoricalTraceRow[] = globalTotals.sortedAsc.map(
+      (ed, idx) => ({
+        id: ed.id,
+        orderIndex: idx + 1,
+        cohortLabel: ed.cohortLabel,
+        period: ed.period,
+        subtitle: ed.subtitle,
+        officialEnrolledCount: ed.officialEnrolledCount || 0,
+        guestProfessorsCount: ed.guestProfessorsCount || 0,
+        officialCertifiedCount: ed.officialCertifiedCount || 0,
+        inPracticeCount: ed.inPracticeCount || 0,
+        status: ed.status,
+      }),
+    );
 
-        {/* Tarjeta Dirección Académica */}
-        <div
-          style={{
-            zIndex: 1,
-            background: 'rgba(255, 255, 255, 0.14)',
-            backdropFilter: 'blur(12px)',
-            border: '1px solid rgba(255, 255, 255, 0.28)',
-            borderRadius: '16px',
-            padding: '16px 20px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '15px',
-            minWidth: '320px',
-          }}
-        >
-          <div
-            style={{
-              width: '48px',
-              height: '48px',
-              borderRadius: '12px',
-              background: '#FFFFFF',
-              color: '#09843B',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontWeight: 800,
-              fontSize: '17px',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
-              flexShrink: 0,
-            }}
-          >
-            JN
-          </div>
-          <div style={{ flex: 1 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '2px' }}>
-              <span
-                style={{
-                  fontSize: '10px',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.8px',
-                  background: '#09843B',
-                  color: 'white',
-                  padding: '2px 8px',
-                  borderRadius: '12px',
-                  fontWeight: 700,
-                }}
-              >
-                DIRECCIÓN ACADÉMICA
-              </span>
-            </div>
-            <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#FFFFFF' }}>
-              Jorge Armando Navarro Beltrán
-            </div>
-            <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.86)' }}>
-              {facultyTeam.length} Docentes Formadores USB · {currentCohort.status}
-            </div>
-            <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.72)', marginTop: '2px' }}>
-              {editions.length} cohortes · {globalTotals.enrolledStudents} semilleros formados
-            </div>
-          </div>
-        </div>
-      </div>
+    const consolidatedRow: HistoricalTraceRow = {
+      id: 'ALL',
+      orderIndex: globalTotals.sortedAsc.length + 1,
+      cohortLabel: 'Total Histórico Consolidado',
+      period: '2024–2026',
+      subtitle: `Consolidado acumulado de las ${globalTotals.sortedAsc.length} cohortes ejecutadas`,
+      officialEnrolledCount: globalTotals.enrolledStudents,
+      guestProfessorsCount: globalTotals.guestProfessors,
+      officialCertifiedCount: globalTotals.certified,
+      inPracticeCount: globalTotals.inPractice,
+      status: isAllCohorts ? 'Vista activa' : 'Consolidado global',
+      isTotalRow: true,
+    };
 
-      {/* ─── PESTAÑAS SEGMENTADAS + ACCIONES OPERATIVAS ─── */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '14px', marginBottom: '16px' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', background: 'var(--gray-100)', padding: '4px', borderRadius: '12px', gap: '4px' }}>
-          {[
-            { id: 'metricas', label: 'Métricas e Impacto' },
-            { id: 'agenda', label: `Agenda (${facultyTeam.length} docentes)` },
-            { id: 'participantes', label: `Semilleros (${currentCohort.participants.length})` },
-            { id: 'brochure', label: 'Brochure & PEC (SI2)' },
-          ].map((t) => {
-            const active = activeTab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setActiveTab(t.id as any)}
-                style={{
-                  padding: '8.5px 15px',
-                  borderRadius: '9px',
-                  border: 'none',
-                  cursor: 'pointer',
-                  fontSize: '13px',
-                  fontWeight: active ? 700 : 600,
-                  background: active ? 'white' : 'transparent',
-                  color: active ? '#09843B' : 'var(--gray-600)',
-                  boxShadow: active ? '0 2px 8px rgba(0,0,0,0.08)' : 'none',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                {t.label}
-              </button>
-            );
-          })}
-        </div>
+    return [...perCohort, consolidatedRow];
+  }, [
+    globalTotals.certified,
+    globalTotals.enrolledStudents,
+    globalTotals.guestProfessors,
+    globalTotals.inPractice,
+    globalTotals.sortedAsc,
+    isAllCohorts,
+  ]);
 
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-          <button
-            type="button"
-            onClick={() => setShowHistoricalCompare(!showHistoricalCompare)}
-            style={{
-              display: 'inline-flex', alignItems: 'center', gap: '6px',
-              padding: '8.5px 13px', borderRadius: '10px',
-              border: showHistoricalCompare ? '1.5px solid #09843B' : '1px solid #CBD5E1',
-              background: showHistoricalCompare ? '#ECFDF5' : 'white',
-              color: showHistoricalCompare ? '#065F46' : '#0F172A',
-              fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
-            }}
-          >
-            <TrendingUp size={15} color="#09843B" /> Comparativo ({editions.length})
-          </button>
-
-          {currentCohort.brochureUrl && (
-            <a
-              href={currentCohort.brochureUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{
-                display: 'inline-flex', alignItems: 'center', gap: '6px',
-                padding: '8.5px 13px', borderRadius: '10px', border: '1px solid #CBD5E1',
-                background: 'white', color: '#0F172A', textDecoration: 'none',
-                fontSize: '12.5px', fontWeight: 700,
-              }}
-            >
-              <FileText size={15} color="#475569" /> Brochure PDF
-            </a>
-          )}
-
-          <button
-            type="button"
-            onClick={() => handleExportExcel(false)}
-            style={{
-              display: 'inline-flex', alignItems: 'center', gap: '6px',
-              padding: '8.5px 13px', borderRadius: '10px',
-              border: '1px solid #CBD5E1', background: 'white', color: '#0F172A',
-              fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
-            }}
-          >
-            <Download size={15} color="#059669" /> Excel ({currentCohort.participants.length})
-          </button>
-
-          {canEdit && (
+  const historicalColumns = useMemo<ColumnDef<HistoricalTraceRow>[]>(
+    () => [
+      {
+        id: 'cohorte',
+        header: 'Cohorte / Periodo',
+        accessorFn: (row) => row.orderIndex,
+        cell: ({ row }) => {
+          const item = row.original;
+          const active = item.isTotalRow
+            ? isAllCohorts
+            : !isAllCohorts && item.id === currentCohort.id;
+          return (
             <button
               type="button"
-              onClick={() => {
-                setNewCohortForm((prev) => ({ ...prev, cohortNumber: nextCohortNum }));
-                setShowNewCohortModal(true);
-              }}
-              style={{
-                display: 'inline-flex', alignItems: 'center', gap: '6px',
-                padding: '9px 15px', borderRadius: '10px', border: 'none',
-                background: '#09843B', color: 'white', fontSize: '13px', fontWeight: 700,
-                cursor: 'pointer', boxShadow: '0 4px 12px rgba(9,132,59,0.22)',
-              }}
+              onClick={() => handleSelectCohort(item.id)}
+              className={cn(
+                'group inline-flex items-center gap-2 text-left font-display font-semibold transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm',
+                active ? 'text-primary' : 'text-fg hover:text-primary',
+              )}
             >
-              <Plus size={16} /> Nueva Cohorte
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div>
-        {statusBanner && (
-          <div style={{
-            marginBottom: '16px', padding: '12px 18px', borderRadius: '12px',
-            background: '#DCFCE7', border: '1px solid #86EFAC', color: '#14532D',
-            fontWeight: 700, fontSize: '13px', display: 'flex', alignItems: 'center', gap: '8px',
-          }}>
-            <CheckCircle2 size={17} /> {statusBanner}
-          </div>
-        )}
-
-        {/* Píldoras de Cohorte Homologadas */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap', marginBottom: '18px' }}>
-          <button
-            type="button"
-            onClick={() => setSelectedCohortId('ALL')}
-            style={{
-              padding: '6.5px 14px', borderRadius: '999px', cursor: 'pointer',
-              border: isAllCohorts ? '1.5px solid #09843B' : '1px solid #CBD5E1',
-              background: isAllCohorts ? '#ECFDF5' : 'white',
-              color: isAllCohorts ? '#065F46' : '#475569',
-              fontWeight: isAllCohorts ? 800 : 600, fontSize: '12.5px', display: 'inline-flex', alignItems: 'center', gap: '7px',
-            }}
-          >
-            <span>Histórico Completo (2024–2026)</span>
-            <span style={{
-              padding: '1px 7px', borderRadius: '999px', fontSize: '10.5px',
-              background: isAllCohorts ? '#D1FAE5' : '#F1F5F9',
-              color: isAllCohorts ? '#065F46' : '#475569',
-            }}>
-              {globalTotals.enrolledStudents + globalTotals.guestProfessors} int.
-            </span>
-          </button>
-          {editions.map((ed) => {
-            const active = !isAllCohorts && ed.id === currentCohort.id;
-            const badgeCount = ed.officialEnrolledCount + (ed.guestProfessorsCount || 0);
-            return (
-              <button
-                key={ed.id}
-                type="button"
-                onClick={() => setSelectedCohortId(ed.id)}
-                style={{
-                  padding: '6.5px 14px', borderRadius: '999px', cursor: 'pointer',
-                  border: active ? '1.5px solid #09843B' : '1px solid #CBD5E1',
-                  background: active ? '#ECFDF5' : 'white',
-                  color: active ? '#065F46' : '#475569',
-                  fontWeight: active ? 800 : 600, fontSize: '12.5px', display: 'inline-flex', alignItems: 'center', gap: '7px',
-                }}
-              >
-                <span>{ed.cohortLabel} · {ed.period}</span>
-                <span style={{
-                  padding: '1px 7px', borderRadius: '999px', fontSize: '10.5px',
-                  background: active ? '#D1FAE5' : '#F1F5F9',
-                  color: active ? '#065F46' : '#475569',
-                }}>
-                  {badgeCount} int.
-                </span>
-              </button>
-            );
-          })}
-          {savingCloud && (
-            <span style={{ fontSize: '12px', color: '#09843B', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-              <Loader2 size={14} /> Sincronizando nube...
-            </span>
-          )}
-        </div>
-
-        {/* Multi-Cohort Historical Summary Table */}
-        {showHistoricalCompare && (
-          <div className="card mb-6" style={{ padding: '20px 24px', borderLeft: '4px solid #09843B', borderRadius: '16px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: '15.5px', fontWeight: 800, color: '#064E24' }}>
-                  📊 Trazabilidad Histórica Consolidada (Cohortes I, II y III · 2024–2026)
-                </h3>
-                <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#64748B' }}>
-                  Haz clic en cualquier fila (o en el total acumulado) para filtrar dinámicamente los KPIs, gráficas y listado de participantes
-                </p>
-              </div>
-            </div>
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-                <thead>
-                  <tr style={{ background: '#F8FAFC', borderBottom: '2px solid #E2E8F0', textAlign: 'left' }}>
-                    <th style={{ padding: '10px 12px' }}>Cohorte / Periodo</th>
-                    <th style={{ padding: '10px 12px' }}>Hito / Enfoque</th>
-                    <th style={{ padding: '10px 12px', textAlign: 'center' }}>Inscritos Oficiales</th>
-                    <th style={{ padding: '10px 12px', textAlign: 'center' }}>Docentes Invitados</th>
-                    <th style={{ padding: '10px 12px', textAlign: 'center' }}>Certificados</th>
-                    <th style={{ padding: '10px 12px', textAlign: 'center' }}>En Tránsito PEC</th>
-                    <th style={{ padding: '10px 12px' }}>Estado</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...editions].sort((a, b) => a.cohortNumber - b.cohortNumber).map((ed) => (
-                    <tr
-                      key={ed.id}
-                      onClick={() => setSelectedCohortId(ed.id)}
-                      style={{
-                        borderBottom: '1px solid #F1F5F9',
-                        cursor: 'pointer',
-                        background: !isAllCohorts && ed.id === currentCohort.id ? '#F0FDF4' : 'transparent',
-                      }}
-                    >
-                      <td style={{ padding: '10px 12px', fontWeight: 800, color: '#0F172A' }}>
-                        {ed.cohortLabel} ({ed.period})
-                      </td>
-                      <td style={{ padding: '10px 12px', color: '#475569' }}>{ed.subtitle}</td>
-                      <td style={{ padding: '10px 12px', textAlign: 'center', fontWeight: 700 }}>{ed.officialEnrolledCount}</td>
-                      <td style={{ padding: '10px 12px', textAlign: 'center', fontWeight: 700, color: '#0284C7' }}>
-                        {ed.guestProfessorsCount || '—'}
-                      </td>
-                      <td style={{ padding: '10px 12px', textAlign: 'center', fontWeight: 800, color: '#09843B' }}>
-                        {ed.officialCertifiedCount > 0
-                          ? `${ed.officialCertifiedCount} (${Math.round((ed.officialCertifiedCount / ed.officialEnrolledCount) * 100)}%)`
-                          : '—'}
-                      </td>
-                      <td style={{ padding: '10px 12px', textAlign: 'center', fontWeight: 800, color: '#D97706' }}>
-                        {ed.inPracticeCount > 0 ? `${ed.inPracticeCount} (feb.–may. 2027)` : '—'}
-                      </td>
-                      <td style={{ padding: '10px 12px' }}>
-                        <span style={{
-                          padding: '3px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: 700,
-                          background: ed.officialCertifiedCount > 0 ? '#DCFCE7' : '#FEF3C7',
-                          color: ed.officialCertifiedCount > 0 ? '#166534' : '#92400E',
-                        }}>
-                          {ed.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                  <tr
-                    onClick={() => setSelectedCohortId('ALL')}
-                    style={{
-                      borderTop: '2px solid #CBD5E1',
-                      cursor: 'pointer',
-                      background: isAllCohorts ? '#ECFDF5' : '#F8FAFC',
-                    }}
-                  >
-                    <td style={{ padding: '11px 12px', fontWeight: 900, color: '#064E24' }}>
-                      🌎 Total Histórico (2024–2026)
-                    </td>
-                    <td style={{ padding: '11px 12px', fontWeight: 600, color: '#334155' }}>
-                      Consolidado acumulado de las {editions.length} cohortes ejecutadas
-                    </td>
-                    <td style={{ padding: '11px 12px', textAlign: 'center', fontWeight: 900, color: '#0F172A' }}>
-                      {globalTotals.enrolledStudents}
-                    </td>
-                    <td style={{ padding: '11px 12px', textAlign: 'center', fontWeight: 900, color: '#0284C7' }}>
-                      {globalTotals.guestProfessors || '—'}
-                    </td>
-                    <td style={{ padding: '11px 12px', textAlign: 'center', fontWeight: 900, color: '#09843B' }}>
-                      {globalTotals.certified}
-                    </td>
-                    <td style={{ padding: '11px 12px', textAlign: 'center', fontWeight: 900, color: '#D97706' }}>
-                      {globalTotals.inPractice} (feb.–may. 2027)
-                    </td>
-                    <td style={{ padding: '11px 12px' }}>
-                      <span style={{
-                        padding: '3px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: 800,
-                        background: '#09843B', color: 'white',
-                      }}>
-                        {isAllCohorts ? '✓ Vista Activa' : 'Ver Histórico'}
-                      </span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* ─── FRANJA EJECUTIVA DE 6 KPIs DE ESCUELA DE EDITORES ─── */}
-        <div
-          style={{
-            background: 'white',
-            borderRadius: '18px',
-            border: '1px solid var(--gray-200)',
-            padding: '20px 24px',
-            marginBottom: '20px',
-            boxShadow: '0 4px 20px rgba(0,0,0,0.035)',
-          }}
-        >
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: '13px' }}>
-            <div style={{ padding: '14px 15px', background: '#F8FAFC', borderRadius: '12px', borderLeft: '4px solid #0F172A' }}>
-              <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                {isAllCohorts ? 'Total Inscritos' : `Inscritos ${currentCohort.cohortLabel}`}
-              </div>
-              <div style={{ fontSize: '24px', fontWeight: 900, color: '#0F172A', marginTop: '4px', lineHeight: 1.1 }}>
-                {analytics.enrolledBase}
-                {analytics.guestsCount > 0 ? ` + ${analytics.guestsCount}` : ''}
-              </div>
-              <div style={{ fontSize: '11px', color: '#475569', marginTop: '5px', fontWeight: 600 }}>
-                {isAllCohorts
-                  ? `${analytics.enrolledBase} semilleros + ${analytics.guestsCount} docentes`
-                  : `Histórico 3 cohortes: ${globalTotals.enrolledStudents}`}
-              </div>
-            </div>
-
-            <div style={{ padding: '14px 15px', background: '#F0FDF4', borderRadius: '12px', borderLeft: '4px solid #09843B' }}>
-              <div style={{ fontSize: '11px', fontWeight: 700, color: '#166534', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                {isAllCohorts ? 'Certificados + PEC' : analytics.inPracticeCount > 0 ? 'Avance a PEC' : 'Certificados'}
-              </div>
-              <div style={{ fontSize: '24px', fontWeight: 900, color: '#09843B', marginTop: '4px', lineHeight: 1.1 }}>
-                {isAllCohorts
-                  ? `${analytics.certifiedCount} + ${analytics.inPracticeCount}`
-                  : analytics.inPracticeCount > 0
-                    ? `${analytics.inPracticeCount} / ${analytics.enrolledBase}`
-                    : analytics.certifiedCount}
-              </div>
-              <div style={{ fontSize: '11px', color: '#166534', marginTop: '5px', fontWeight: 600 }}>
-                {isAllCohorts
-                  ? `${analytics.certifiedCount} cert. · ${analytics.inPracticeCount} en PEC`
-                  : analytics.inPracticeCount > 0
-                    ? 'PEC feb.–may. 2027'
-                    : `${analytics.certRate}% de aprobación`}
-              </div>
-            </div>
-
-            <div style={{ padding: '14px 15px', background: '#FFFBEB', borderRadius: '12px', borderLeft: '4px solid #D97706' }}>
-              <div style={{ fontSize: '11px', fontWeight: 700, color: '#92400E', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                {isAllCohorts ? 'Intensidad Acumulada' : 'Intensidad Formativa'}
-              </div>
-              <div style={{ fontSize: '24px', fontWeight: 900, color: '#B45309', marginTop: '4px', lineHeight: 1.1 }}>
-                {currentCohort.totalHours} h
-              </div>
-              <div style={{ fontSize: '11px', color: '#92400E', marginTop: '5px', fontWeight: 600 }}>
-                {currentCohort.theoreticalHours} h teóricas + {currentCohort.practicalHours} h prácticas
-              </div>
-            </div>
-
-            <div style={{ padding: '14px 15px', background: '#ECFEFF', borderRadius: '12px', borderLeft: '4px solid #0891B2' }}>
-              <div style={{ fontSize: '11px', fontWeight: 700, color: '#0E7490', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                Diversidad Disciplinar
-              </div>
-              <div style={{ fontSize: '24px', fontWeight: 900, color: '#0E7490', marginTop: '4px', lineHeight: 1.1 }}>
-                {analytics.programData.length} Prog.
-              </div>
-              <div style={{ fontSize: '11px', color: '#155E75', marginTop: '5px', fontWeight: 600 }}>
-                {analytics.facultyData.length} facultades · {analytics.sedeData.map((s) => s.name).join(' y ')}
-              </div>
-            </div>
-
-            <div style={{ padding: '14px 15px', background: '#EEF2FF', borderRadius: '12px', borderLeft: '4px solid #4F46E5' }}>
-              <div style={{ fontSize: '11px', fontWeight: 700, color: '#3730A3', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                {analytics.avgGpa ? 'Promedio PPA Semilleros' : 'Cuerpo Docente USB'}
-              </div>
-              <div style={{ fontSize: '24px', fontWeight: 900, color: '#4338CA', marginTop: '4px', lineHeight: 1.1 }}>
-                {analytics.avgGpa ? `${analytics.avgGpa} / 5.0` : `${facultyTeam.length} Doc.`}
-              </div>
-              <div style={{ fontSize: '11px', color: '#4338CA', marginTop: '5px', fontWeight: 600 }}>
-                {facultyTeam.length} formadores del Dpto. Publicaciones
-              </div>
-            </div>
-
-            <div style={{ padding: '14px 15px', background: '#FFF7ED', borderRadius: '12px', borderLeft: '4px solid #EA580C' }}>
-              <div style={{ fontSize: '11px', fontWeight: 700, color: '#9A3412', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                Incentivo Semillero Élite
-              </div>
-              <div style={{ fontSize: '24px', fontWeight: 900, color: '#C2410C', marginTop: '4px', lineHeight: 1.1 }}>
-                {currentCohort.elitePoints} pts
-              </div>
-              <div style={{ fontSize: '11px', color: '#9A3412', marginTop: '5px', fontWeight: 600 }}>
-                50 % puntaje Élite · Becas hasta 50 %
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* ================================================================ */}
-        {/* TAB 1: MÉTRICAS E IMPACTO                                        */}
-        {/* ================================================================ */}
-        {activeTab === 'metricas' && (
-          <div style={{ display: 'grid', gap: '20px' }}>
-
-            {/* Row 1 Charts: Historical Cohort BarChart + Programs Breakdown */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '18px' }}>
-              <div className="card" style={{ padding: '20px 22px' }}>
-                <h4 style={{ margin: '0 0 4px', fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
-                  Evolución de Participación y Certificación (2024–2026)
-                </h4>
-                <p style={{ margin: '0 0 14px', fontSize: '12px', color: '#64748B' }}>
-                  Comparativo entre las 3 cohortes: inscritos totales, certificados emitidos y semilleros en pasantía PEC
-                </p>
-                <div style={{ width: '100%', height: Math.max(270, analytics.programData.length * 24) }}>
-                  <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
-                    <BarChart data={globalTotals.historyChart} margin={{ top: 10, right: 16, left: 0, bottom: 5 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
-                      <XAxis dataKey="cohorte" fontSize={11.5} />
-                      <YAxis fontSize={11} />
-                      <Tooltip />
-                      <Legend wrapperStyle={{ fontSize: '12px' }} />
-                      <Bar dataKey="inscritos" name="Inscritos (+ Docentes)" fill="#0DB5CD" radius={[6, 6, 0, 0]} />
-                      <Bar dataKey="certificados" name="Certificados" fill="#09843B" radius={[6, 6, 0, 0]} />
-                      <Bar dataKey="enPasantiaPEC" name="En Tránsito PEC (2027-I)" fill="#F6B221" radius={[6, 6, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-
-              <div className="card" style={{ padding: '20px 22px' }}>
-                <h4 style={{ margin: '0 0 4px', fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
-                  Distribución por Programa Académico — {isAllCohorts ? 'Histórico 2024–2026' : currentCohort.cohortLabel}
-                </h4>
-                <p style={{ margin: '0 0 14px', fontSize: '12px', color: '#64748B' }}>
-                  Alcance interdisciplinar {isAllCohorts ? 'acumulado en las 3 cohortes' : 'de la cohorte seleccionada'} ({analytics.programData.length} programas vinculados)
-                </p>
-                <div style={{ width: '100%', height: Math.max(270, analytics.programData.length * 24) }}>
-                  <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
-                    <BarChart data={analytics.programData} layout="vertical" margin={{ left: 16, right: 20 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
-                      <XAxis type="number" allowDecimals={false} fontSize={11} />
-                      <YAxis type="category" dataKey="programa" width={185} fontSize={11} />
-                      <Tooltip />
-                      <Bar dataKey="participantes" name="Integrantes" fill="#09843B" radius={[0, 6, 6, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-            </div>
-
-            {/* Row 2: Gender/Sede/Role Pie + Faculty Breakdown + Top GPA */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: '18px' }}>
-              <div className="card" style={{ padding: '20px 22px' }}>
-                <h4 style={{ margin: '0 0 12px', fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
-                  Composición por Género, Sede y Nivel ({isAllCohorts ? 'Histórico 2024–2026' : currentCohort.cohortLabel})
-                </h4>
-                <div style={{ width: '100%', height: 195 }}>
-                  <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
-                    <PieChart>
-                      <Pie
-                        data={analytics.genderData}
-                        dataKey="value"
-                        nameKey="name"
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={44}
-                        outerRadius={74}
-                        label={({ name, value }) => `${name}: ${value}`}
-                      >
-                        {analytics.genderData.map((_, i) => (
-                          <Cell key={i} fill={BRAND_COLORS[i % BRAND_COLORS.length]} />
-                        ))}
-                      </Pie>
-                      <Tooltip />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-
-                <div style={{ display: 'grid', gap: '7px', marginTop: '8px', borderTop: '1px solid #F1F5F9', paddingTop: '12px' }}>
-                  {analytics.sedeData.map((s, idx) => (
-                    <div key={s.name} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px' }}>
-                      <span style={{ fontWeight: 700, color: BRAND_COLORS[idx % BRAND_COLORS.length] }}>📍 Sede {s.name}</span>
-                      <span><strong>{s.value}</strong> integrantes ({Math.round((s.value / Math.max(1, analytics.totalList)) * 100)}%)</span>
-                    </div>
-                  ))}
-                  <div style={{ height: '1px', background: '#F1F5F9', margin: '3px 0' }} />
-                  {analytics.levelData.map((l) => (
-                    <div key={l.name} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', color: '#334155' }}>
-                      <span style={{ fontWeight: 700 }}>🎓 {l.name}</span>
-                      <span><strong>{l.value}</strong> ({Math.round((l.value / Math.max(1, analytics.totalList)) * 100)}%)</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="card" style={{ padding: '20px 22px' }}>
-                <h4 style={{ margin: '0 0 4px', fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
-                  Distribución por Área Académica / Facultad ({isAllCohorts ? 'Histórico 2024–2026' : currentCohort.cohortLabel})
-                </h4>
-                <p style={{ margin: '0 0 12px', fontSize: '12px', color: '#64748B' }}>
-                  Participación consolidada por macro-área institucional ({analytics.facultyData.length} áreas)
-                </p>
-                <div style={{ display: 'grid', gap: '10px' }}>
-                  {analytics.facultyData.map((fc, idx) => {
-                    const pct = Math.round((fc.participantes / Math.max(1, analytics.totalList)) * 100);
-                    return (
-                      <div key={fc.facultad} style={{ fontSize: '12.5px' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px', gap: '8px' }}>
-                          <span style={{ fontWeight: 700, color: '#1E293B' }}>{idx + 1}. {fc.facultad}</span>
-                          <span style={{ fontWeight: 800, color: '#09843B', whiteSpace: 'nowrap' }}>{fc.participantes} ({pct}%)</span>
-                        </div>
-                        <div style={{ height: '7px', background: '#F1F5F9', borderRadius: '999px', overflow: 'hidden' }}>
-                          <div style={{ width: `${pct}%`, height: '100%', background: BRAND_COLORS[idx % BRAND_COLORS.length], borderRadius: '999px' }} />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {analytics.topGpaStudents.length > 0 && (
-                <div className="card" style={{ padding: '20px 22px' }}>
-                  <h4 style={{ margin: '0 0 4px', fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
-                    Excelencia Académica — Top PPA ({isAllCohorts ? '3.ª Cohorte SI2' : currentCohort.cohortLabel})
-                  </h4>
-                  <p style={{ margin: '0 0 12px', fontSize: '12px', color: '#64748B' }}>
-                    Promedio académico acumulado (PPA media: <strong>{analytics.avgGpa} / 5.00</strong>) de los semilleros SI2
-                  </p>
-                  <div style={{ display: 'grid', gap: '9px' }}>
-                    {analytics.topGpaStudents.map((st, idx) => {
-                      const pct = Math.round(((st.promedio || 0) / 5) * 100);
-                      return (
-                        <div key={st.id} style={{ fontSize: '12.5px' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '3px', gap: '8px' }}>
-                            <span style={{ fontWeight: 700, color: '#1E293B' }}>
-                              {idx + 1}. {st.nombre} <span style={{ fontWeight: 500, color: '#64748B' }}>· {st.programa} ({st.semestre}.º sem.)</span>
-                            </span>
-                            <span style={{ fontWeight: 800, color: '#09843B' }}>{st.promedio?.toFixed(2)}</span>
-                          </div>
-                          <div style={{ height: '6px', background: '#F1F5F9', borderRadius: '999px', overflow: 'hidden' }}>
-                            <div style={{ width: `${pct}%`, height: '100%', background: 'linear-gradient(90deg, #09843B, #0DB5CD)', borderRadius: '999px' }} />
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ================================================================ */}
-        {/* TAB 2: AGENDA Y CUERPO DOCENTE                                   */}
-        {/* ================================================================ */}
-        {activeTab === 'agenda' && (
-          <div style={{ display: 'grid', gap: '20px' }}>
-            <div className="card" style={{ padding: '18px 22px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-              <div>
-                <h3 style={{ margin: '0 0 3px', fontSize: '16px', fontWeight: 800 }}>
-                  Plan de Estudios Teórico-Práctico (58 horas: 14 sesiones teóricas + 30 h Pasantía PEC)
-                </h3>
-                <p style={{ margin: 0, fontSize: '12.5px', color: '#64748B' }}>
-                  Frecuencia semanal todos los jueves de 3:30 a 5:30 p.m. (12 sesiones virtuales, 2 presenciales/híbridas y práctica supervisada en revistas científicas USB)
-                </p>
-              </div>
-              {canEdit && (
-                <button
-                  type="button"
-                  onClick={() => setShowAddSessionModal(true)}
-                  className="btn btn-primary btn-sm"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                >
-                  <Plus size={15} /> Agregar Sesión / Módulo
-                </button>
-              )}
-            </div>
-
-            {/* Schedule Cards */}
-            <div className="card" style={{ padding: '20px 24px' }}>
-              <h4 style={{
-                margin: '0 0 14px', fontSize: '15px', fontWeight: 800, color: '#064E24',
-                paddingBottom: '8px', borderBottom: '2px solid #DCFCE7', display: 'flex', alignItems: 'center', gap: '8px',
-              }}>
-                <Calendar size={17} /> Cronograma Oficial (3.ª Cohorte · Agosto – Noviembre 2026 + Prácticas 2027-I)
-              </h4>
-
-              <div style={{ display: 'grid', gap: '10px' }}>
-                {(currentCohort.sessions && currentCohort.sessions.length > 0
-                  ? currentCohort.sessions
-                  : editions[0]?.sessions || []
-                ).map((sess) => {
-                  const isPec = (sess.hours || 2) >= 20;
-                  return (
-                    <div
-                      key={sess.id}
-                      style={{
-                        padding: '14px 18px',
-                        borderRadius: '12px',
-                        background: isPec ? '#FFFBEB' : '#FFFFFF',
-                        border: isPec ? '1.5px solid #FCD34D' : '1.5px solid #E2E8F0',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        gap: '14px',
-                        flexWrap: 'wrap',
-                      }}
-                    >
-                      <div style={{ flex: 1, minWidth: '260px' }}>
-                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '5px' }}>
-                          <span style={{
-                            padding: '2px 9px', borderRadius: '6px',
-                            background: isPec ? '#FEF3C7' : '#ECFDF5',
-                            color: isPec ? '#92400E' : '#065F46',
-                            fontSize: '11.5px', fontWeight: 800,
-                          }}>
-                            {isPec ? '🏛️ Pasantía PEC' : `Sesión ${sess.number}`} · {sess.hours} h
-                          </span>
-                          <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                            <Clock size={12} /> {sess.dateLabel} ({sess.time})
-                          </span>
-                          <span style={{
-                            padding: '2px 8px', borderRadius: '999px', fontSize: '11px', fontWeight: 700,
-                            background: sess.modality === 'Presencial' || sess.modality === 'Híbrida' ? '#E0F2FE' : '#F1F5F9',
-                            color: sess.modality === 'Presencial' || sess.modality === 'Híbrida' ? '#0369A1' : '#475569',
-                          }}>
-                            <Video size={11} style={{ display: 'inline', marginRight: '3px' }} />
-                            {sess.modality}
-                          </span>
-                        </div>
-                        <div style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A', marginBottom: '3px' }}>
-                          {sess.title}
-                        </div>
-                        <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#09843B', marginBottom: '3px' }}>
-                          👨‍🏫 Facilitador(a): {sess.speaker}
-                        </div>
-                        <div style={{ fontSize: '12px', color: '#64748B' }}>{sess.topics}</div>
-                      </div>
-
-                      <span style={{
-                        padding: '5px 12px', borderRadius: '999px', fontSize: '11.5px', fontWeight: 800,
-                        background: sess.status === 'Realizada' ? '#DCFCE7' : '#DBEAFE',
-                        color: sess.status === 'Realizada' ? '#166534' : '#1E40AF',
-                      }}>
-                        {sess.status === 'Realizada' ? '✓ Realizada' : '📅 Programada'}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* 9 Official Faculty Members Grid */}
-            <div className="card" style={{ padding: '20px 24px' }}>
-              <h4 style={{
-                margin: '0 0 6px', fontSize: '15.5px', fontWeight: 800, color: '#0F172A',
-              }}>
-                👩‍🏫 Cuerpo Docente Oficial ({facultyTeam.length} profesionales del Departamento de Publicaciones)
-              </h4>
-              <p style={{ margin: '0 0 16px', fontSize: '12.5px', color: '#64748B' }}>
-                Editores ejecutivos de revistas científicas de la Universidad Simón Bolívar, comunicadores, ingenieros e investigadores categorizados por Minciencias
-              </p>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '14px' }}>
-                {facultyTeam.map((m) => (
-                  <div
-                    key={m.id}
-                    style={{
-                      padding: '16px', borderRadius: '14px', border: '1.5px solid #E2E8F0',
-                      background: 'white', display: 'flex', gap: '14px', alignItems: 'flex-start',
-                    }}
-                  >
-                    <img
-                      src={m.photoUrl}
-                      alt={m.name}
-                      style={{
-                        width: '64px', height: '64px', borderRadius: '14px',
-                        objectFit: 'cover', objectPosition: 'center top',
-                        border: '2px solid #09843B', flexShrink: 0,
-                      }}
-                    />
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: '14.5px', fontWeight: 800, color: '#0F172A' }}>{m.name}</div>
-                      <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#09843B', marginBottom: '3px' }}>{m.role}</div>
-                      <div style={{ fontSize: '11px', color: '#475569', fontStyle: 'italic', marginBottom: '6px' }}>{m.credentials}</div>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                        {m.modules.map((mod) => (
-                          <span
-                            key={mod}
-                            style={{
-                              padding: '2px 7px', borderRadius: '6px', background: '#F0FDF4',
-                              border: '1px solid #BBF7D0', color: '#166534', fontSize: '10.5px', fontWeight: 700,
-                            }}
-                          >
-                            {mod}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ================================================================ */}
-        {/* TAB 3: PARTICIPANTES, SEMILLEROS Y CERTIFICACIÓN                 */}
-        {/* ================================================================ */}
-        {activeTab === 'participantes' && (
-          <div className="card" style={{ padding: '20px 24px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
-              <div>
-                <h3 style={{ margin: '0 0 3px', fontSize: '16px', fontWeight: 800 }}>
-                  Registro Oficial de Integrantes — {currentCohort.cohortLabel} ({currentCohort.period})
-                </h3>
-                <p style={{ margin: 0, fontSize: '12.5px', color: '#64748B' }}>
-                  Mostrando <strong>{filteredParticipants.length}</strong> de {currentCohort.participants.length} registros en esta cohorte
-                </p>
-              </div>
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  onClick={() => handleExportExcel(false)}
-                  className="btn btn-secondary btn-sm"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                >
-                  <Download size={14} /> Exportar Excel
-                </button>
-                {canEdit && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAddParticipantModal(true)}
-                    className="btn btn-primary btn-sm"
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                  >
-                    <Plus size={14} /> Registrar Integrante
-                  </button>
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'size-2 rounded-full shrink-0',
+                  active ? 'bg-primary' : 'bg-border-strong group-hover:bg-primary/60',
                 )}
-              </div>
-            </div>
-
-            {/* Filter Bar */}
-            <div style={{
-              display: 'grid',
-              gridTemplateColumns: 'minmax(220px, 2fr) repeat(auto-fit, minmax(150px, 1fr))',
-              gap: '10px', marginBottom: '16px',
-            }}>
-              <div style={{ position: 'relative' }}>
-                <Search size={15} color="#94A3B8" style={{ position: 'absolute', left: '11px', top: '11px' }} />
-                <input
-                  value={partSearch}
-                  onChange={(e) => setPartSearch(e.target.value)}
-                  placeholder="Buscar por nombre, documento, correo o programa..."
-                  style={{ ...inputStyle, paddingLeft: '34px' }}
-                />
-              </div>
-              <select value={facFilter} onChange={(e) => setFacFilter(e.target.value)} style={inputStyle}>
-                <option value="all">Todas las áreas ({uniqueFacultadesCount(uniqueFaculties)})</option>
-                {uniqueFaculties.map((f) => <option key={f} value={f}>{f}</option>)}
-              </select>
-              <select value={progFilter} onChange={(e) => setProgFilter(e.target.value)} style={inputStyle}>
-                <option value="all">Todos los programas ({uniquePrograms.length})</option>
-                {uniquePrograms.map((p) => <option key={p} value={p}>{p}</option>)}
-              </select>
-              <select value={sedeFilter} onChange={(e) => setSedeFilter(e.target.value)} style={inputStyle}>
-                <option value="all">Todas las sedes</option>
-                {uniqueSedes.map((s) => <option key={s} value={s}>Sede {s}</option>)}
-              </select>
-              <select value={stateFilter} onChange={(e) => setStateFilter(e.target.value as any)} style={inputStyle}>
-                <option value="all">Todos los estados</option>
-                <option value="certificado">Certificados</option>
-                <option value="pasantia">En tránsito PEC</option>
-                <option value="docente">Docentes Invitados</option>
-              </select>
-            </div>
-
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
-                <thead>
-                  <tr style={{ background: '#F8FAFC', borderBottom: '2px solid #E2E8F0', textAlign: 'left' }}>
-                    {isAllCohorts && <th style={{ padding: '10px' }}>Cohorte</th>}
-                    <th style={{ padding: '10px' }}>Integrante</th>
-                    <th style={{ padding: '10px' }}>Documento</th>
-                    <th style={{ padding: '10px' }}>Programa Académico</th>
-                    <th style={{ padding: '10px' }}>Sede / Nivel</th>
-                    <th style={{ padding: '10px', textAlign: 'center' }}>Sem. / PPA</th>
-                    <th style={{ padding: '10px' }}>Estado Oficial</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pagedParticipants.map((p) => {
-                    const pc = p as SchoolParticipantWithCohort;
-                    return (
-                      <tr key={p.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                        {isAllCohorts && (
-                          <td style={{ padding: '10px', whiteSpace: 'nowrap' }}>
-                            <span style={{
-                              padding: '3px 8px', borderRadius: '6px', fontSize: '11px', fontWeight: 800,
-                              background: '#F0FDF4', border: '1px solid #BBF7D0', color: '#166534',
-                            }}>
-                              {pc.cohortLabel} ({pc.cohortPeriod})
-                            </span>
-                          </td>
-                        )}
-                        <td style={{ padding: '10px' }}>
-                          <div style={{ fontWeight: 700, color: '#0F172A' }}>{p.nombre}</div>
-                          <div style={{ fontSize: '11.5px', color: '#64748B' }}>{p.correo || '—'}</div>
-                        </td>
-                        <td style={{ padding: '10px', color: '#334155', fontFamily: 'monospace' }}>{p.documento || '—'}</td>
-                        <td style={{ padding: '10px' }}>
-                          <div style={{ fontWeight: 600, color: '#1E293B' }}>{p.programa}</div>
-                          <div style={{ fontSize: '11px', color: '#64748B' }}>{p.facultad}</div>
-                        </td>
-                        <td style={{ padding: '10px' }}>
-                          <div style={{ fontWeight: 600 }}>{p.sede}</div>
-                          <div style={{ fontSize: '11px', color: '#64748B' }}>{p.rol}</div>
-                        </td>
-                        <td style={{ padding: '10px', textAlign: 'center' }}>
-                          {p.semestre || p.promedio ? (
-                            <span>
-                              {p.semestre ? `${p.semestre}.º` : '—'}
-                              {p.promedio ? <strong style={{ color: '#09843B', marginLeft: '6px' }}>({p.promedio.toFixed(2)})</strong> : ''}
-                            </span>
-                          ) : (
-                            '—'
-                          )}
-                        </td>
-                        <td style={{ padding: '10px' }}>
-                          <span style={{
-                            display: 'inline-flex', alignItems: 'center', gap: '4px',
-                            padding: '3px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: 800,
-                            background: p.certificado
-                              ? '#DCFCE7'
-                              : p.rol.toLowerCase().includes('profesor')
-                              ? '#E0F2FE'
-                              : p.enPasantia
-                              ? '#FEF3C7'
-                              : '#F1F5F9',
-                            color: p.certificado
-                              ? '#166534'
-                              : p.rol.toLowerCase().includes('profesor')
-                              ? '#0369A1'
-                              : p.enPasantia
-                              ? '#92400E'
-                              : '#475569',
-                          }}>
-                            {p.certificado && <UserCheck size={12} />}
-                            {p.estado}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {totalPages > 1 && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '14px', fontSize: '12.5px' }}>
-                <span style={{ color: '#64748B' }}>Página {page} de {totalPages}</span>
-                <div style={{ display: 'flex', gap: '6px' }}>
-                  <button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="btn btn-secondary btn-sm">
-                    Anterior
-                  </button>
-                  <button type="button" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)} className="btn btn-secondary btn-sm">
-                    Siguiente
-                  </button>
-                </div>
-              </div>
-            )}
+              />
+              <span>
+                {item.cohortLabel}{' '}
+                <span className="font-mono text-xs font-normal text-fg-muted">
+                  ({item.period})
+                </span>
+              </span>
+            </button>
+          );
+        },
+      },
+      {
+        id: 'enfoque',
+        header: 'Hito / Enfoque',
+        accessorFn: (row) => row.subtitle,
+        cell: ({ row }) => (
+          <span className="text-xs sm:text-sm text-fg-muted line-clamp-2">
+            {row.original.subtitle}
+          </span>
+        ),
+      },
+      {
+        id: 'inscritos',
+        header: 'Inscritos Oficiales',
+        accessorFn: (row) => row.officialEnrolledCount,
+        cell: ({ row }) => (
+          <div className="sm:text-right font-mono font-semibold tabular-nums text-fg">
+            {row.original.officialEnrolledCount}
           </div>
-        )}
+        ),
+      },
+      {
+        id: 'docentes_invitados',
+        header: 'Docentes Invitados',
+        accessorFn: (row) => row.guestProfessorsCount,
+        cell: ({ row }) => (
+          <div className="sm:text-right font-mono tabular-nums text-info">
+            {row.original.guestProfessorsCount > 0
+              ? row.original.guestProfessorsCount
+              : '—'}
+          </div>
+        ),
+      },
+      {
+        id: 'certificados',
+        header: 'Certificados',
+        accessorFn: (row) => row.officialCertifiedCount,
+        cell: ({ row }) => {
+          const cert = row.original.officialCertifiedCount;
+          const base = row.original.officialEnrolledCount;
+          const pct = base > 0 ? Math.round((cert / base) * 100) : 0;
+          return (
+            <div className="sm:text-right font-mono font-semibold tabular-nums text-fg">
+              {cert > 0
+                ? row.original.isTotalRow
+                  ? `${cert}`
+                  : `${cert} (${pct}%)`
+                : '—'}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'transito_pec',
+        header: 'En Tránsito PEC',
+        accessorFn: (row) => row.inPracticeCount,
+        cell: ({ row }) => (
+          <div className="sm:text-right font-mono tabular-nums text-fg-muted">
+            {row.original.inPracticeCount > 0
+              ? `${row.original.inPracticeCount} (2027-I)`
+              : '—'}
+          </div>
+        ),
+      },
+      {
+        id: 'estado_seleccion',
+        header: 'Estado / Acción',
+        enableSorting: false,
+        accessorFn: (row) => row.status,
+        cell: ({ row }) => {
+          const item = row.original;
+          const active = item.isTotalRow
+            ? isAllCohorts
+            : !isAllCohorts && item.id === currentCohort.id;
+          return (
+            <div
+              data-stack-full="true"
+              className="w-full flex flex-wrap items-center justify-between sm:justify-end gap-2"
+            >
+              <Badge
+                tone={
+                  item.isTotalRow
+                    ? 'primary'
+                    : item.officialCertifiedCount > 0
+                      ? 'success'
+                      : 'warning'
+                }
+                size="sm"
+              >
+                {item.status}
+              </Badge>
+              <Button
+                type="button"
+                size="sm"
+                variant={active ? 'secondary' : 'outline'}
+                aria-pressed={active}
+                onClick={() => handleSelectCohort(item.id)}
+              >
+                {active ? 'Activa' : 'Seleccionar'}
+              </Button>
+            </div>
+          );
+        },
+      },
+    ],
+    [currentCohort.id, handleSelectCohort, isAllCohorts],
+  );
 
-        {/* ================================================================ */}
-        {/* TAB 4: BROCHURE OFICIAL Y LINEAMIENTO PEC (SI2)                  */}
-        {/* ================================================================ */}
-        {activeTab === 'brochure' && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '20px' }}>
-            <div className="card" style={{ padding: '22px 24px' }}>
-              <h3 style={{ margin: '0 0 6px', fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>
-                📘 Brochure Oficial — Escuela de Editoras y Editores
-              </h3>
-              <p style={{ margin: '0 0 14px', fontSize: '12.5px', color: '#64748B' }}>
-                Documento institucional con objetivos de aprendizaje, cronograma detallado, perfiles docentes y código QR de postulación.
-              </p>
-              {currentCohort.coverUrl && (
-                <div style={{ borderRadius: '12px', overflow: 'hidden', border: '1px solid #E2E8F0', marginBottom: '14px' }}>
-                  <img src={currentCohort.coverUrl} alt="Portada Brochure Escuela de Editores" style={{ width: '100%', display: 'block' }} />
-                </div>
+  // Búsqueda diferida multicolumna para el padrón de Semilleros e Integrantes
+  const participantSearchFn = useCallback(
+    (row: SchoolParticipantWithCohort, q: string) =>
+      row.nombre.toLowerCase().includes(q) ||
+      (row.documento || '').toLowerCase().includes(q) ||
+      (row.correo || '').toLowerCase().includes(q) ||
+      (row.programa || '').toLowerCase().includes(q) ||
+      (row.facultad || '').toLowerCase().includes(q) ||
+      (row.cohortLabel || '').toLowerCase().includes(q) ||
+      (row.cohortPeriod || '').toLowerCase().includes(q),
+    [],
+  );
+
+  // Columnas del Registro Oficial de Semilleros/Integrantes (<MetrikDataTable stackOnMobile pageSize={15} />)
+  const participantColumns = useMemo<ColumnDef<SchoolParticipantWithCohort>[]>(() => {
+    const cols: ColumnDef<SchoolParticipantWithCohort>[] = [];
+
+    if (isAllCohorts) {
+      cols.push({
+        id: 'cohorte',
+        header: 'Cohorte',
+        accessorFn: (row) => `${row.cohortLabel ?? ''} ${row.cohortPeriod ?? ''}`.trim(),
+        cell: ({ row }) => (
+          <Badge tone="primary" size="sm" className="tabular-nums">
+            {row.original.cohortLabel} ({row.original.cohortPeriod})
+          </Badge>
+        ),
+      });
+    }
+
+    cols.push(
+      {
+        id: 'integrante',
+        header: 'Integrante',
+        accessorFn: (row) => row.nombre,
+        cell: ({ row }) => (
+          <div className="min-w-0">
+            <button
+              type="button"
+              onClick={() => setSelectedParticipant(row.original)}
+              className="text-left font-semibold text-fg hover:text-primary transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+            >
+              {row.original.nombre}
+            </button>
+            <div className="text-xs text-fg-muted break-all sm:break-normal">
+              {row.original.correo || '—'}
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'documento',
+        header: 'Documento',
+        accessorFn: (row) => Number(row.documento.replace(/\D/g, '')) || 0,
+        cell: ({ row }) => (
+          <span className="font-mono text-xs tabular-nums text-fg">
+            {row.original.documento || '—'}
+          </span>
+        ),
+      },
+      {
+        id: 'programa',
+        header: 'Programa Académico',
+        accessorFn: (row) => row.programa,
+        cell: ({ row }) => (
+          <div className="min-w-0">
+            <div className="font-medium text-fg">{row.original.programa}</div>
+            <div className="text-xs text-fg-muted">{row.original.facultad}</div>
+          </div>
+        ),
+      },
+      {
+        id: 'sede_nivel',
+        header: 'Sede / Rol',
+        accessorFn: (row) => `${row.sede} ${row.rol}`,
+        cell: ({ row }) => (
+          <div className="min-w-0">
+            <div className="font-medium text-fg">{row.original.sede}</div>
+            <div className="text-xs text-fg-muted">{row.original.rol}</div>
+          </div>
+        ),
+      },
+      {
+        id: 'semestre_ppa',
+        header: 'Sem. / PPA',
+        accessorFn: (row) =>
+          typeof row.promedio === 'number' ? row.promedio : -1,
+        cell: ({ row }) => {
+          const sem = row.original.semestre;
+          const gpa = row.original.promedio;
+          return (
+            <div className="sm:text-right tabular-nums text-xs">
+              {sem || gpa ? (
+                <span>
+                  <span className="text-fg-muted">{sem ? `${sem}.º sem.` : '—'}</span>
+                  {typeof gpa === 'number' ? (
+                    <strong className="ml-1.5 font-mono font-semibold text-primary">
+                      ({gpa.toFixed(2)})
+                    </strong>
+                  ) : null}
+                </span>
+              ) : (
+                <span className="text-fg-subtle">—</span>
               )}
-              {currentCohort.brochureUrl && (
+            </div>
+          );
+        },
+      },
+      {
+        id: 'estado_oficial',
+        header: 'Estado Oficial',
+        accessorFn: (row) => row.estado,
+        cell: ({ row }) => (
+          <Badge tone={getParticipantBadgeTone(row.original)} size="sm" dot>
+            {row.original.estado}
+          </Badge>
+        ),
+      },
+      {
+        id: 'ficha',
+        header: 'Ficha',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div
+            data-stack-full="true"
+            className="w-full flex flex-wrap items-center justify-end gap-1.5"
+          >
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              leftIcon={<Eye aria-hidden="true" />}
+              onClick={() => setSelectedParticipant(row.original)}
+            >
+              Detalle
+            </Button>
+          </div>
+        ),
+      },
+    );
+
+    return cols;
+  }, [isAllCohorts]);
+
+  const activeSessions = useMemo(
+    () =>
+      currentCohort.sessions && currentCohort.sessions.length > 0
+        ? currentCohort.sessions
+        : editions[0]?.sessions || [],
+    [currentCohort.sessions, editions],
+  );
+
+  const openParticipantById = useCallback(
+    (participantId: string) => {
+      const found = cohortParticipants.find((p) => p.id === participantId);
+      if (found) {
+        setSelectedParticipant(found);
+      }
+    },
+    [cohortParticipants],
+  );
+
+  if (loadingSchool && editions.length === 0) {
+    return (
+      <MetrikPageShell>
+        <MetrikLoadingState kpiCount={6} rows={6} />
+      </MetrikPageShell>
+    );
+  }
+
+  if (errorSchool && editions.length === 0) {
+    return (
+      <MetrikPageShell>
+        <MetrikErrorState
+          title="No fue posible cargar la Escuela de Editoras y Editores"
+          message={errorSchool}
+          onRetry={() => void loadSchool(true)}
+        />
+      </MetrikPageShell>
+    );
+  }
+
+  const activeFilterSummaryParts: string[] = [];
+  if (!isAllCohorts) {
+    activeFilterSummaryParts.push(
+      `Cohorte: ${currentCohort.cohortLabel} (${currentCohort.period})`,
+    );
+  }
+  if (facFilter !== 'all') activeFilterSummaryParts.push(`Área: ${facFilter}`);
+  if (progFilter !== 'all') activeFilterSummaryParts.push(`Programa: ${progFilter}`);
+  if (sedeFilter !== 'all') activeFilterSummaryParts.push(`Sede: ${sedeFilter}`);
+  if (stateFilter !== 'all') {
+    const stateLabel =
+      stateFilter === 'certificado'
+        ? 'Certificados'
+        : stateFilter === 'pasantia'
+          ? 'En tránsito PEC'
+          : 'Docentes invitados';
+    activeFilterSummaryParts.push(`Estado: ${stateLabel}`);
+  }
+
+  return (
+    <MetrikPageShell>
+      {/* ─── CABECERA EJECUTIVA METRI-K ─── */}
+      <MetrikPageHeader
+        eyebrow="PASANTÍA EDITORIAL CIENTÍFICA · PEC — SI2"
+        badgeText={`${currentCohort.cohortLabel} · ${currentCohort.period}`}
+        badgeTone={isAllCohorts ? 'primary' : 'info'}
+        title="Escuela de Editoras y Editores"
+        description={
+          <span>
+            «Donde el saber también se edita» · {currentCohort.datesLabel} · Intensidad:{' '}
+            <strong className="font-semibold text-fg tabular-nums">
+              {currentCohort.totalHours} h
+            </strong>{' '}
+            (<span className="tabular-nums">{currentCohort.theoreticalHours} h</span>{' '}
+            teóricas +{' '}
+            <span className="tabular-nums">{currentCohort.practicalHours} h</span>{' '}
+            prácticas en revistas científicas USB ·{' '}
+            <span className="tabular-nums">{currentCohort.elitePoints} pts</span>{' '}
+            Semillero Élite) · Dirección Académica:{' '}
+            <strong className="font-semibold text-fg">
+              Jorge Armando Navarro Beltrán
+            </strong>{' '}
+            (<span className="tabular-nums">{facultyTeam.length}</span> docentes
+            formadores USB).
+          </span>
+        }
+        metadata={
+          savingCloud ? (
+            <span className="inline-flex items-center gap-1.5 text-info font-medium">
+              <Spinner size="sm" />
+              <span>Sincronizando nube...</span>
+            </span>
+          ) : undefined
+        }
+        actions={
+          <>
+            <MetrikShareViewButton
+              title={`Escuela de Editores USB — ${currentCohort.cohortLabel}`}
+              summaryText={`Corte analítico ${currentCohort.cohortLabel} (${currentCohort.period}) · ${filteredParticipants.length} integrantes registrados en PubManager Unisimón.`}
+            />
+
+            <Button
+              type="button"
+              variant={showHistoricalCompare ? 'secondary' : 'outline'}
+              size="sm"
+              aria-pressed={showHistoricalCompare}
+              leftIcon={<TrendingUp aria-hidden="true" />}
+              onClick={() => setShowHistoricalCompare((prev) => !prev)}
+            >
+              <span>Comparativo Histórico</span>
+              <span className="font-mono text-[11px] tabular-nums opacity-75 ml-1">
+                ({editions.length})
+              </span>
+            </Button>
+
+            {currentCohort.brochureUrl ? (
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                leftIcon={<FileText aria-hidden="true" />}
+              >
                 <a
                   href={currentCohort.brochureUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="btn btn-primary"
-                  style={{ width: '100%', justifyContent: 'center', display: 'inline-flex', alignItems: 'center', gap: '8px', textDecoration: 'none' }}
                 >
-                  <ExternalLink size={16} /> Abrir Brochure Completo en PDF (12 páginas)
+                  Brochure PDF
                 </a>
-              )}
+              </Button>
+            ) : null}
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              loading={exportingExcel}
+              leftIcon={<Download aria-hidden="true" />}
+              onClick={() => void handleExportExcel(false)}
+            >
+              <span>Exportar Excel</span>
+              <span className="font-mono text-[11px] tabular-nums opacity-75 ml-1">
+                ({filteredParticipants.length})
+              </span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Sincronizar con servidor"
+              onClick={() => void loadSchool(true)}
+              disabled={refreshingSchool}
+            >
+              <RefreshCw
+                aria-hidden="true"
+                className={cn('size-4', refreshingSchool && 'animate-spin')}
+              />
+            </Button>
+
+            {canEdit ? (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                leftIcon={<Plus aria-hidden="true" />}
+                onClick={() => {
+                  setNewCohortForm((prev) => ({
+                    ...prev,
+                    cohortNumber: nextCohortNum,
+                  }));
+                  setShowNewCohortModal(true);
+                }}
+              >
+                Nueva Cohorte
+              </Button>
+            ) : null}
+          </>
+        }
+      />
+
+      {statusBanner ? (
+        <Alert tone="success">
+          <AlertTitle>Sincronización completada</AlertTitle>
+          <AlertDescription>{statusBanner}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {errorSchool ? (
+        <Alert tone="warning">
+          <AlertTitle>Aviso de sincronización</AlertTitle>
+          <AlertDescription>{errorSchool}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {/* ─── FILTRO DE COHORTE EN UNA SOLA FILA DESLIZABLE ─── */}
+      <MetrikChipFilterBar
+        items={cohortChipItems}
+        value={isAllCohorts ? 'ALL' : currentCohort.id}
+        onChange={handleSelectCohort}
+        ariaLabel="Seleccionar cohorte de la Escuela de Editores"
+      />
+
+      {/* ─── TRAZABILIDAD HISTÓRICA CONSOLIDADA (INTERACTIVA) ─── */}
+      {showHistoricalCompare && historicalRows.length > 0 ? (
+        <MetrikSectionCard
+          eyebrow="TRAZABILIDAD MULTICOHORTE"
+          title="Trazabilidad Histórica Consolidada (Cohortes 2024–2026)"
+          description="Selecciona cualquier cohorte o el total acumulado para filtrar en vivo los KPIs, distribuciones analíticas y el registro oficial de integrantes."
+          actions={
+            !isAllCohorts ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => handleSelectCohort('ALL')}
+              >
+                Ver consolidado global
+              </Button>
+            ) : null
+          }
+        >
+          <MetrikDataTable
+            columns={historicalColumns}
+            data={historicalRows}
+            pageSize={10}
+            hideToolbar={historicalRows.length <= 6}
+            stackOnMobile
+            resetKey={`hist-${editions.length}`}
+            emptyTitle="Sin cohortes registradas"
+            emptyDescription="Crea la primera cohorte para iniciar la trazabilidad histórica."
+          />
+        </MetrikSectionCard>
+      ) : null}
+
+      {/* ─── FRANJA EJECUTIVA REACTIVA DE 6 KPIs ─── */}
+      <MetrikKpiStrip items={kpiItems} columns={6} />
+
+      {/* ─── CINTA DE FILTROS ACTIVOS (1-CLIC RESET) ─── */}
+      <MetrikActiveFilterBar
+        visible={hasAnyActiveFilter}
+        summary={
+          <span>
+            Filtro activo: <strong>{activeFilterSummaryParts.join(' · ')}</strong> —
+            mostrando{' '}
+            <strong className="font-mono tabular-nums">
+              {filteredParticipants.length}
+            </strong>{' '}
+            de{' '}
+            <strong className="font-mono tabular-nums">
+              {cohortParticipants.length}
+            </strong>{' '}
+            integrantes.
+          </span>
+        }
+        onReset={handleResetAllFilters}
+        resetLabel="Restablecer vista global"
+      />
+
+      {/* ─── NAVEGACIÓN DE 4 PESTAÑAS CON SWIPE MÓVIL ─── */}
+      <Tabs
+        value={activeTab}
+        onValueChange={(v) => handleTabChange(v as SchoolTab)}
+        className="w-full min-w-0 space-y-4 sm:space-y-6"
+      >
+        <MetrikScrollableTabsList>
+          <TabsTrigger value="metricas" className="gap-1.5">
+            <TrendingUp className="size-4" aria-hidden="true" />
+            <span>Métricas e Impacto</span>
+          </TabsTrigger>
+          <TabsTrigger value="agenda" className="gap-1.5">
+            <Calendar className="size-4" aria-hidden="true" />
+            <span>Agenda y Docentes</span>
+            <Badge tone="neutral" size="sm" className="ml-0.5 tabular-nums">
+              {facultyTeam.length}
+            </Badge>
+          </TabsTrigger>
+          <TabsTrigger value="participantes" className="gap-1.5">
+            <Users className="size-4" aria-hidden="true" />
+            <span>Semilleros</span>
+            <Badge tone="primary" size="sm" className="ml-0.5 tabular-nums">
+              {filteredParticipants.length}
+            </Badge>
+          </TabsTrigger>
+          <TabsTrigger value="brochure" className="gap-1.5">
+            <BookOpen className="size-4" aria-hidden="true" />
+            <span>Brochure & PEC (SI2)</span>
+          </TabsTrigger>
+        </MetrikScrollableTabsList>
+
+        {/* ================================================================ */}
+        {/* PESTAÑA 1: MÉTRICAS E IMPACTO                                    */}
+        {/* ================================================================ */}
+        <TabsContent value="metricas" className="space-y-4 sm:space-y-6 min-w-0">
+          {/* Fila 1: Conciliación Proporcional PEC + Composición Género/Nivel */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 min-w-0">
+            <MetrikSectionCard
+              eyebrow="CONCILIACIÓN FORMATIVA"
+              title={`Balance de Certificación y Pasantía PEC — ${
+                isAllCohorts ? 'Histórico 2024–2026' : currentCohort.cohortLabel
+              }`}
+              description={`Proporción sobre ${analytics.totalList} integrantes visibles · ${analytics.completedSessions} de ${analytics.theoreticalSessionsTotal} sesiones teóricas ejecutadas.`}
+            >
+              <div className="space-y-4">
+                <MetrikSegmentedBar
+                  segments={pathwaySegments}
+                  ariaLabel="Distribución proporcional por estado en la Escuela de Editores"
+                />
+                <Separator />
+                <div className="space-y-2">
+                  <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                    Filtrar por estado de trayectoria
+                  </div>
+                  <MetrikChipFilterBar
+                    items={stateChipItems}
+                    value={stateFilter}
+                    onChange={handleStateChange}
+                    ariaLabel="Filtrar analítica por estado de integrante"
+                  />
+                </div>
+              </div>
+            </MetrikSectionCard>
+
+            <MetrikSectionCard
+              eyebrow="PERFIL DEMOGRÁFICO Y ACADÉMICO"
+              title={`Composición por Género y Nivel (${
+                isAllCohorts ? 'Histórico 2024–2026' : currentCohort.cohortLabel
+              })`}
+              description="Distribución porcentual de los integrantes según género reportado y nivel académico."
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center min-w-0">
+                <div className="h-48 w-full min-w-0">
+                  {analytics.genderData.length > 0 ? (
+                    <ResponsiveContainer
+                      width="100%"
+                      height="100%"
+                      minWidth={0}
+                      initialDimension={INITIAL_CHART_DIM}
+                    >
+                      <PieChart>
+                        <Pie
+                          data={analytics.genderData}
+                          dataKey="value"
+                          nameKey="name"
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={42}
+                          outerRadius={68}
+                          paddingAngle={2}
+                        >
+                          {analytics.genderData.map((entry, idx) => (
+                            <Cell
+                              key={entry.name}
+                              fill={
+                                METRIK_CHART_COLORS.categorical[
+                                  idx % METRIK_CHART_COLORS.categorical.length
+                                ]
+                              }
+                            />
+                          ))}
+                        </Pie>
+                        <RechartsTooltip contentStyle={METRIK_CHART_TOOLTIP_STYLE} />
+                        <Legend />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  ) : (
+                    <div className="h-full flex items-center justify-center text-xs text-fg-muted">
+                      Sin registros para los filtros seleccionados
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2.5 min-w-0">
+                  <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                    Desglose por nivel formativo
+                  </div>
+                  {analytics.levelData.map((l) => {
+                    const pct = Math.round(
+                      (l.value / Math.max(1, analytics.totalList)) * 100,
+                    );
+                    return (
+                      <div
+                        key={l.name}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-border bg-bg/60 px-3 py-2 text-xs tabular-nums"
+                      >
+                        <span className="inline-flex items-center gap-1.5 font-medium text-fg min-w-0 truncate">
+                          <GraduationCap
+                            className="size-3.5 text-primary shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">{l.name}</span>
+                        </span>
+                        <span className="font-mono font-semibold text-fg shrink-0">
+                          {l.value}{' '}
+                          <span className="text-fg-subtle font-normal">({pct}%)</span>
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </MetrikSectionCard>
+          </div>
+
+          {/* Fila 2: Gráficos Recharts (Evolución Multicohorte + Programas Académicos con YAxis width={112}) */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 min-w-0">
+            <MetrikSectionCard
+              eyebrow="SERIE MULTICOHORTE"
+              title="Evolución de Participación y Certificación (2024–2026)"
+              description="Comparativo entre cohortes: inscritos totales, certificados emitidos y semilleros en tránsito a pasantía PEC."
+            >
+              <div className="h-60 sm:h-72 w-full min-w-0">
+                <ResponsiveContainer
+                  width="100%"
+                  height="100%"
+                  minWidth={0}
+                  initialDimension={INITIAL_CHART_DIM}
+                >
+                  <BarChart
+                    data={globalTotals.historyChart}
+                    margin={BAR_CHART_MARGIN}
+                  >
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      stroke={METRIK_CHART_COLORS.border}
+                      vertical={false}
+                    />
+                    <XAxis
+                      dataKey="cohorte"
+                      tick={METRIK_CHART_AXIS_TICK}
+                      tickLine={false}
+                      axisLine={AXIS_LINE_STYLE}
+                    />
+                    <YAxis
+                      allowDecimals={false}
+                      tick={METRIK_CHART_AXIS_TICK}
+                      tickLine={false}
+                      axisLine={false}
+                      width={36}
+                    />
+                    <RechartsTooltip contentStyle={METRIK_CHART_TOOLTIP_STYLE} />
+                    <Legend />
+                    <Bar
+                      dataKey="inscritos"
+                      name="Inscritos (+ Docentes)"
+                      fill={METRIK_CHART_COLORS.blue}
+                      radius={[6, 6, 0, 0]}
+                    />
+                    <Bar
+                      dataKey="certificados"
+                      name="Certificados"
+                      fill={METRIK_CHART_COLORS.teal}
+                      radius={[6, 6, 0, 0]}
+                    />
+                    <Bar
+                      dataKey="enPasantiaPEC"
+                      name="En Tránsito PEC"
+                      fill={METRIK_CHART_COLORS.amber}
+                      radius={[6, 6, 0, 0]}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </MetrikSectionCard>
+
+            <MetrikSectionCard
+              eyebrow="ALCANCE INTERDISCIPLINAR"
+              title={`Top Programas Académicos — ${
+                isAllCohorts ? 'Histórico 2024–2026' : currentCohort.cohortLabel
+              }`}
+              description={`Participación por programa (${analytics.programData.length} programas vinculados en el corte activo).`}
+            >
+              <div className="h-60 sm:h-72 w-full min-w-0">
+                {analytics.programData.length > 0 ? (
+                  <ResponsiveContainer
+                    width="100%"
+                    height="100%"
+                    minWidth={0}
+                    initialDimension={INITIAL_CHART_DIM}
+                  >
+                    <BarChart
+                      data={analytics.programData.slice(0, 10)}
+                      layout="vertical"
+                      margin={HORIZONTAL_BAR_MARGIN}
+                    >
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        stroke={METRIK_CHART_COLORS.border}
+                        horizontal={false}
+                      />
+                      <XAxis
+                        type="number"
+                        allowDecimals={false}
+                        tick={METRIK_CHART_AXIS_TICK}
+                        tickLine={false}
+                        axisLine={AXIS_LINE_STYLE}
+                      />
+                      <YAxis
+                        type="category"
+                        dataKey="shortPrograma"
+                        width={112}
+                        tick={METRIK_CHART_AXIS_TICK}
+                        tickLine={false}
+                        axisLine={false}
+                      />
+                      <RechartsTooltip
+                        contentStyle={METRIK_CHART_TOOLTIP_STYLE}
+                        labelFormatter={(label, payload) => {
+                          const first = payload?.[0]?.payload as
+                            | { programa?: string }
+                            | undefined;
+                          return first?.programa ?? label;
+                        }}
+                      />
+                      <Legend />
+                      <Bar
+                        dataKey="participantes"
+                        name="Integrantes"
+                        fill={METRIK_CHART_COLORS.teal}
+                        radius={[0, 6, 6, 0]}
+                      />
+                      <Bar
+                        dataKey="aprobadosOPec"
+                        name="Certificados / PEC"
+                        fill={METRIK_CHART_COLORS.blue}
+                        radius={[0, 6, 6, 0]}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="h-full flex items-center justify-center text-xs text-fg-muted">
+                    No hay programas que coincidan con el filtro actual.
+                  </div>
+                )}
+              </div>
+            </MetrikSectionCard>
+          </div>
+
+          {/* Fila 3: Tarjetas Analíticas Interactivas de Cross-Filtering */}
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 min-w-0">
+            <MetrikCrossFilterCard
+              eyebrow="FILTRO CRUZADO · ÁREA"
+              title="Facultad / Macro-Área"
+              icon={<Building2 />}
+              rows={crossFilterCards.facultyRows}
+              selectedId={facFilter === 'all' ? null : facFilter}
+              onSelect={handleToggleFac}
+              footer={
+                <div className="text-[11px] text-fg-muted">
+                  Haz clic en un área para filtrar todos los KPIs y el padrón.
+                </div>
+              }
+            />
+
+            <MetrikCrossFilterCard
+              eyebrow="FILTRO CRUZADO · PROGRAMA"
+              title="Programa Académico"
+              icon={<BookOpen />}
+              rows={crossFilterCards.programRows}
+              selectedId={progFilter === 'all' ? null : progFilter}
+              onSelect={handleToggleProg}
+              footer={
+                crossFilterCards.totalProgramsCount > 8 ? (
+                  <div className="text-[11px] text-fg-muted tabular-nums">
+                    Mostrando top 8 de {crossFilterCards.totalProgramsCount}{' '}
+                    programas activos.
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-fg-muted">
+                    Selecciona un programa para aislar sus semilleros.
+                  </div>
+                )
+              }
+            />
+
+            <MetrikCrossFilterCard
+              eyebrow="FILTRO CRUZADO · SEDE"
+              title="Cobertura por Sede USB"
+              icon={<MapPin />}
+              rows={crossFilterCards.sedeRows}
+              selectedId={sedeFilter === 'all' ? null : sedeFilter}
+              onSelect={handleToggleSede}
+              footer={
+                <div className="text-[11px] text-fg-muted">
+                  Articulación multicampus Barranquilla y Cúcuta.
+                </div>
+              }
+            />
+
+            {crossFilterCards.topGpaRows.length > 0 ? (
+              <MetrikCrossFilterCard
+                eyebrow="EXCELENCIA SI2 · FICHA"
+                title={`Top PPA (${
+                  analytics.avgGpa ? `Media ${analytics.avgGpa.toFixed(2)}` : '5.00'
+                })`}
+                icon={<Award />}
+                rows={crossFilterCards.topGpaRows}
+                selectedId={selectedParticipant?.id ?? null}
+                onSelect={openParticipantById}
+                footer={
+                  <div className="text-[11px] text-fg-muted">
+                    Haz clic en un estudiante para abrir su ficha académica.
+                  </div>
+                }
+              />
+            ) : (
+              <Card className="w-full max-w-full min-w-0 rounded-xl bg-surface">
+                <CardContent className="p-4 space-y-2">
+                  <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                    EXCELENCIA SI2 · PPA
+                  </div>
+                  <div className="font-display text-sm font-semibold text-fg">
+                    Promedio Académico Acumulado
+                  </div>
+                  <p className="text-xs text-fg-muted leading-relaxed">
+                    El indicador de Promedio Ponderado Acumulado (PPA) se registra
+                    oficialmente para los semilleros postulados desde la 3.ª Cohorte
+                    SI2 (2026-2). Selecciona el Histórico Completo o la 3.ª Cohorte
+                    para consultar el ranking.
+                  </p>
+                </CardContent>
+              </Card>
+            )}
+          </div>
+        </TabsContent>
+
+        {/* ================================================================ */}
+        {/* PESTAÑA 2: AGENDA Y CUERPO DOCENTE                               */}
+        {/* ================================================================ */}
+        <TabsContent value="agenda" className="space-y-4 sm:space-y-6 min-w-0">
+          <MetrikSectionCard
+            eyebrow="PLAN DE ESTUDIOS TEÓRICO-PRÁCTICO"
+            title="Cronograma Oficial (58 h: 14 sesiones teóricas + 30 h Pasantía PEC)"
+            description="Frecuencia semanal todos los jueves de 3:30 a 5:30 p.m. (12 sesiones virtuales, 2 presenciales/híbridas y práctica supervisada en revistas científicas USB)."
+            actions={
+              canEdit ? (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  leftIcon={<Plus aria-hidden="true" />}
+                  onClick={() => setShowAddSessionModal(true)}
+                >
+                  Agregar Sesión / Módulo
+                </Button>
+              ) : null
+            }
+          >
+            {activeSessions.length === 0 ? (
+              <EmptyState
+                icon={<Calendar aria-hidden="true" />}
+                title="Sin sesiones registradas en esta cohorte"
+                description="Incorpora la primera sesión al cronograma formativo."
+                action={
+                  canEdit ? (
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      leftIcon={<Plus aria-hidden="true" />}
+                      onClick={() => setShowAddSessionModal(true)}
+                    >
+                      Agregar Sesión
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ) : (
+              <div className="grid grid-cols-1 gap-3 min-w-0">
+                {activeSessions.map((sess) => {
+                  const isPec = (sess.hours || 2) >= 20;
+                  const isPresential =
+                    sess.modality === 'Presencial' || sess.modality === 'Híbrida';
+                  return (
+                    <Card
+                      key={sess.id}
+                      className={cn(
+                        'w-full max-w-full min-w-0 rounded-xl border shadow-xs transition-colors duration-fast',
+                        isPec
+                          ? 'border-warning/50 bg-warning-soft/25'
+                          : 'border-border bg-surface hover:bg-surface-muted/40',
+                      )}
+                    >
+                      <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0">
+                        <div className="space-y-1.5 min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge
+                              tone={isPec ? 'warning' : 'primary'}
+                              size="sm"
+                              className="tabular-nums"
+                            >
+                              {isPec
+                                ? `Pasantía PEC · ${sess.hours} h`
+                                : `Sesión ${sess.number ?? '—'} · ${sess.hours} h`}
+                            </Badge>
+
+                            <span className="inline-flex items-center gap-1 text-xs font-medium text-fg-muted tabular-nums">
+                              <Clock
+                                className="size-3.5 text-fg-subtle shrink-0"
+                                aria-hidden="true"
+                              />
+                              <span>
+                                {sess.dateLabel} ({sess.time})
+                              </span>
+                            </span>
+
+                            <Badge
+                              tone={isPresential ? 'info' : 'neutral'}
+                              size="sm"
+                            >
+                              <Video
+                                className="size-3 mr-1 shrink-0"
+                                aria-hidden="true"
+                              />
+                              <span>{sess.modality}</span>
+                            </Badge>
+                          </div>
+
+                          <h4 className="font-display text-sm sm:text-base font-semibold text-fg">
+                            {sess.title}
+                          </h4>
+
+                          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary">
+                            <UserCheck
+                              className="size-3.5 shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span>Facilitador(a): {sess.speaker}</span>
+                          </div>
+
+                          {sess.topics ? (
+                            <p className="text-xs text-fg-muted leading-relaxed">
+                              {sess.topics}
+                            </p>
+                          ) : null}
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <Badge
+                            tone={
+                              sess.status === 'Realizada'
+                                ? 'success'
+                                : sess.status === 'Cancelada'
+                                  ? 'danger'
+                                  : 'info'
+                            }
+                            size="sm"
+                            dot
+                          >
+                            {sess.status}
+                          </Badge>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
+          </MetrikSectionCard>
+
+          {/* Cuerpo Docente Oficial (conservando m.photoUrl intacto) */}
+          <MetrikSectionCard
+            eyebrow="EQUIPO FORMADOR UNISIMÓN"
+            title={`Cuerpo Docente Oficial (${facultyTeam.length} profesionales del Departamento de Publicaciones)`}
+            description="Editores ejecutivos de revistas científicas de la Universidad Simón Bolívar, comunicadores, ingenieros e investigadores categorizados por Minciencias."
+          >
+            {facultyTeam.length === 0 ? (
+              <EmptyState
+                icon={<Users aria-hidden="true" />}
+                title="Equipo docente en actualización"
+                description="No se encontraron perfiles docentes cargados."
+              />
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 min-w-0">
+                {facultyTeam.map((m) => (
+                  <Card
+                    key={m.id}
+                    className="w-full max-w-full min-w-0 rounded-xl border border-border bg-surface shadow-xs"
+                  >
+                    <CardContent className="p-4 flex items-start gap-3.5 min-w-0">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={m.photoUrl}
+                        alt={m.name}
+                        loading="lazy"
+                        className="size-16 rounded-xl object-cover object-top border border-border shrink-0 bg-surface-muted"
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="font-display text-sm font-semibold text-fg leading-snug">
+                          {m.name}
+                        </div>
+                        <div className="text-xs font-semibold text-primary">
+                          {m.role}
+                        </div>
+                        <div className="text-xs text-fg-muted italic">
+                          {m.credentials}
+                        </div>
+                        {m.bio ? (
+                          <p className="text-xs text-fg-muted line-clamp-2 pt-0.5">
+                            {m.bio}
+                          </p>
+                        ) : null}
+                        {m.modules.length > 0 ? (
+                          <div className="flex flex-wrap gap-1 pt-1.5">
+                            {m.modules.map((mod) => (
+                              <Badge key={mod} tone="neutral" size="sm">
+                                {mod}
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </MetrikSectionCard>
+        </TabsContent>
+
+        {/* ================================================================ */}
+        {/* PESTAÑA 3: SEMILLEROS, PARTICIPANTES Y CERTIFICACIÓN             */}
+        {/* ================================================================ */}
+        <TabsContent value="participantes" className="space-y-4 min-w-0">
+          <MetrikSectionCard
+            eyebrow="PADRÓN ACADÉMICO Y EDITORIAL"
+            title={`Registro Oficial de Integrantes — ${currentCohort.cohortLabel} (${currentCohort.period})`}
+            description={
+              <span>
+                Mostrando{' '}
+                <strong className="font-mono font-semibold text-fg tabular-nums">
+                  {filteredParticipants.length}
+                </strong>{' '}
+                de{' '}
+                <span className="font-mono tabular-nums">
+                  {cohortParticipants.length}
+                </span>{' '}
+                integrantes registrados en esta vista.
+              </span>
+            }
+            actions={
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  loading={exportingExcel}
+                  leftIcon={<Download aria-hidden="true" />}
+                  onClick={() => void handleExportExcel(false)}
+                >
+                  Exportar Excel
+                </Button>
+                {canEdit ? (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    leftIcon={<Plus aria-hidden="true" />}
+                    onClick={() => setShowAddParticipantModal(true)}
+                  >
+                    Registrar Integrante
+                  </Button>
+                ) : null}
+              </>
+            }
+          >
+            <div className="space-y-4 min-w-0">
+              {/* Selectores estructurados sincronizados con Cross-Filtering y URL */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 min-w-0">
+                <div className="space-y-1 min-w-0">
+                  <Label
+                    htmlFor="filter-facultad"
+                    className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle"
+                  >
+                    Facultad / Macro-área
+                  </Label>
+                  <Select value={facFilter} onValueChange={handleFacChange}>
+                    <SelectTrigger id="filter-facultad" aria-label="Filtrar por facultad">
+                      <SelectValue placeholder="Todas las áreas" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">
+                        Todas las áreas ({filterOptions.faculties.length})
+                      </SelectItem>
+                      {filterOptions.faculties.map((f) => (
+                        <SelectItem key={f} value={f}>
+                          {f}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1 min-w-0">
+                  <Label
+                    htmlFor="filter-programa"
+                    className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle"
+                  >
+                    Programa Académico
+                  </Label>
+                  <Select value={progFilter} onValueChange={handleProgChange}>
+                    <SelectTrigger id="filter-programa" aria-label="Filtrar por programa">
+                      <SelectValue placeholder="Todos los programas" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">
+                        Todos los programas ({filterOptions.programs.length})
+                      </SelectItem>
+                      {filterOptions.programs.map((p) => (
+                        <SelectItem key={p} value={p}>
+                          {p}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1 min-w-0">
+                  <Label
+                    htmlFor="filter-sede"
+                    className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle"
+                  >
+                    Sede Institucional
+                  </Label>
+                  <Select value={sedeFilter} onValueChange={handleSedeChange}>
+                    <SelectTrigger id="filter-sede" aria-label="Filtrar por sede">
+                      <SelectValue placeholder="Todas las sedes" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todas las sedes</SelectItem>
+                      {filterOptions.sedes.map((s) => (
+                        <SelectItem key={s} value={s}>
+                          Sede {s}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1 min-w-0">
+                  <Label
+                    htmlFor="filter-estado"
+                    className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle"
+                  >
+                    Estado Formativo
+                  </Label>
+                  <Select
+                    value={stateFilter}
+                    onValueChange={(v) => handleStateChange(v as ParticipantStateFilter)}
+                  >
+                    <SelectTrigger id="filter-estado" aria-label="Filtrar por estado">
+                      <SelectValue placeholder="Todos los estados" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todos los estados</SelectItem>
+                      <SelectItem value="certificado">Certificados</SelectItem>
+                      <SelectItem value="pasantia">En tránsito PEC</SelectItem>
+                      <SelectItem value="docente">Docentes invitados</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <MetrikDataTable
+                columns={participantColumns}
+                data={filteredParticipants}
+                pageSize={15}
+                stackOnMobile
+                resetKey={`${currentCohort.id}::${facFilter}::${progFilter}::${sedeFilter}::${stateFilter}`}
+                searchFn={participantSearchFn}
+                searchPlaceholder="Buscar por nombre, documento, correo o programa..."
+                searchAriaLabel="Buscar integrante en el padrón oficial"
+                onClearFilters={hasCrossFilters ? handleResetCrossFilters : undefined}
+                clearFiltersLabel="Restablecer filtros del padrón"
+                emptyTitle="No se encontraron integrantes con estos criterios"
+                emptyDescription="Prueba ajustando la búsqueda o limpia los filtros activos de facultad, programa, sede o estado."
+              />
+            </div>
+          </MetrikSectionCard>
+        </TabsContent>
+
+        {/* ================================================================ */}
+        {/* PESTAÑA 4: BROCHURE OFICIAL Y LINEAMIENTO PEC (SI2)              */}
+        {/* ================================================================ */}
+        <TabsContent value="brochure" className="min-w-0">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 min-w-0">
+            {/* Tarjeta Portada Oficial Brochure (conservando currentCohort.coverUrl intacto) */}
+            <div className="lg:col-span-5 min-w-0">
+              <MetrikSectionCard
+                eyebrow="DOCUMENTO OFICIAL"
+                title="Brochure Oficial — Escuela de Editoras y Editores"
+                description="Objetivos de aprendizaje, cronograma detallado, perfiles docentes y código QR de postulación."
+              >
+                <div className="space-y-4">
+                  {currentCohort.coverUrl ? (
+                    <div className="overflow-hidden rounded-xl border border-border bg-surface-muted">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={currentCohort.coverUrl}
+                        alt="Portada Brochure Escuela de Editores"
+                        className="w-full h-auto block"
+                      />
+                    </div>
+                  ) : null}
+
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                    {currentCohort.brochureUrl ? (
+                      <Button
+                        asChild
+                        variant="primary"
+                        className="flex-1"
+                        leftIcon={<ExternalLink aria-hidden="true" />}
+                      >
+                        <a
+                          href={currentCohort.brochureUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Abrir Brochure PDF (12 páginas)
+                        </a>
+                      </Button>
+                    ) : null}
+
+                    <MetrikNativeShareButton
+                      title="Brochure Oficial — Escuela de Editoras y Editores USB"
+                      text="Escuela de Editoras y Editores Científicos · Pasantía Editorial Científica (PEC — SI2), Universidad Simón Bolívar. Intensidad: 58 horas."
+                      url={
+                        typeof window !== 'undefined' && currentCohort.brochureUrl
+                          ? new URL(
+                              currentCohort.brochureUrl,
+                              window.location.origin,
+                            ).toString()
+                          : undefined
+                      }
+                      label="Compartir"
+                    />
+                  </div>
+                </div>
+              </MetrikSectionCard>
             </div>
 
-            <div style={{ display: 'grid', gap: '16px', alignContent: 'start' }}>
-              <div className="card" style={{ padding: '20px 24px', borderLeft: '4px solid #09843B' }}>
-                <h4 style={{ margin: '0 0 8px', fontSize: '15px', fontWeight: 800, color: '#064E24' }}>
-                  🏛️ Articulación con el Programa Institucional de Semilleros (SI2) — Pasantía Editorial Científica (PEC)
-                </h4>
-                <p style={{ margin: '0 0 12px', fontSize: '13px', color: '#334155', lineHeight: 1.6 }}>
-                  La Escuela opera en articulación con la Vicerrectoría de Investigación, Extensión e Innovación y el Departamento de Formación para la Investigación (<strong>DEFI</strong>) mediante la figura oficial de la <strong>Pasantía Editorial Científica (PEC)</strong>:
-                </p>
-                <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '12.5px', color: '#475569', lineHeight: 1.7 }}>
-                  <li><strong>Público objetivo:</strong> Estudiantes de pregrado entre 4.º y 7.º semestre certificados como semilleros en categoría <em>Amateur</em> (cupo selectivo de 15 estudiantes por semestre).</li>
-                  <li><strong>Componente teórico (28 horas):</strong> 14 sesiones semanales sobre escritura IMRyD, gestión editorial, normas APA/IEEE, ética (COPE/ICMJE), inteligencia artificial, XML JATS, OJS, bibliometría, bases de datos y modelo Minciencias 2024.</li>
-                  <li><strong>Componente práctico (30 horas):</strong> Vinculación supervisada durante un semestre en las revistas científicas y académicas de la Universidad Simón Bolívar.</li>
-                  <li><strong>Reconocimiento e incentivos:</strong> Constancia como <em>Gestor(a) de Procesos Editoriales</em> y <strong>30 puntos directos</strong> para optar a la categoría <em>Semillero de Investigación Élite</em> (habilitando becas de entre 20 % y 50 % según PPA).</li>
+            {/* Articulación PEC — SI2 y Modelo Pedagógico Integral */}
+            <div className="lg:col-span-7 space-y-4 sm:space-y-6 min-w-0">
+              <MetrikSectionCard
+                eyebrow="ARTICULACIÓN VICERRECTORÍA · DEFI"
+                title="Programa Institucional de Semilleros (SI2) — Pasantía Editorial Científica (PEC)"
+                description="Operación conjunta con la Vicerrectoría de Investigación, Extensión e Innovación y el Departamento de Formación para la Investigación (DEFI)."
+              >
+                <ul className="space-y-3 text-sm text-fg">
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2
+                      className="size-4 text-primary shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <span className="text-fg-muted leading-relaxed">
+                      <strong className="text-fg font-semibold">
+                        Público objetivo:
+                      </strong>{' '}
+                      Estudiantes de pregrado entre 4.º y 7.º semestre certificados como
+                      semilleros en categoría <em>Amateur</em> (cupo selectivo de 15
+                      estudiantes por semestre).
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2
+                      className="size-4 text-primary shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <span className="text-fg-muted leading-relaxed">
+                      <strong className="text-fg font-semibold">
+                        Componente teórico (28 horas):
+                      </strong>{' '}
+                      14 sesiones semanales sobre escritura IMRyD, gestión editorial,
+                      normas APA/IEEE, ética (COPE/ICMJE), inteligencia artificial, XML
+                      JATS, OJS, bibliometría, bases de datos y modelo Minciencias 2024.
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2
+                      className="size-4 text-primary shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <span className="text-fg-muted leading-relaxed">
+                      <strong className="text-fg font-semibold">
+                        Componente práctico (30 horas):
+                      </strong>{' '}
+                      Vinculación supervisada durante un semestre en las revistas
+                      científicas y académicas de la Universidad Simón Bolívar.
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <CheckCircle2
+                      className="size-4 text-primary shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <span className="text-fg-muted leading-relaxed">
+                      <strong className="text-fg font-semibold">
+                        Reconocimiento e incentivos:
+                      </strong>{' '}
+                      Constancia como <em>Gestor(a) de Procesos Editoriales</em> y{' '}
+                      <strong className="text-fg font-semibold tabular-nums">
+                        30 puntos directos
+                      </strong>{' '}
+                      para optar a la categoría{' '}
+                      <em>Semillero de Investigación Élite</em> (habilitando becas de
+                      entre 20 % y 50 % según PPA).
+                    </span>
+                  </li>
                 </ul>
+              </MetrikSectionCard>
+
+              <MetrikSectionCard
+                eyebrow="COMPETENCIAS EDITORIALES"
+                title="Modelo Pedagógico Integral"
+                description="Ejes formativos transversales del currículo de formación editorial científica."
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 min-w-0">
+                  <Card className="rounded-xl border border-border bg-bg/60 shadow-xs">
+                    <CardContent className="p-4 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge tone="primary" size="sm">
+                          Dimensión Ética
+                        </Badge>
+                        <Target
+                          className="size-4 text-primary shrink-0"
+                          aria-hidden="true"
+                        />
+                      </div>
+                      <h4 className="font-display text-sm font-semibold text-fg">
+                        Saber Ser
+                      </h4>
+                      <p className="text-xs text-fg-muted leading-relaxed">
+                        Compromiso ético con la integridad científica, inclusión,
+                        justicia epistémica, reflexión crítica ante la IA y ciencia
+                        abierta.
+                      </p>
+                    </CardContent>
+                  </Card>
+
+                  <Card className="rounded-xl border border-border bg-bg/60 shadow-xs">
+                    <CardContent className="p-4 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge tone="info" size="sm">
+                          Dimensión Conceptual
+                        </Badge>
+                        <BookOpen
+                          className="size-4 text-info shrink-0"
+                          aria-hidden="true"
+                        />
+                      </div>
+                      <h4 className="font-display text-sm font-semibold text-fg">
+                        Saber Conocer
+                      </h4>
+                      <p className="text-xs text-fg-muted leading-relaxed">
+                        Fundamentos de edición científica, códigos COPE/ICMJE/DOAJ,
+                        tipologías de revistas, indexación internacional y métricas.
+                      </p>
+                    </CardContent>
+                  </Card>
+
+                  <Card className="rounded-xl border border-border bg-bg/60 shadow-xs">
+                    <CardContent className="p-4 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge tone="warning" size="sm">
+                          Dimensión Aplicada
+                        </Badge>
+                        <Sparkles
+                          className="size-4 text-fg-muted shrink-0"
+                          aria-hidden="true"
+                        />
+                      </div>
+                      <h4 className="font-display text-sm font-semibold text-fg">
+                        Saber Hacer
+                      </h4>
+                      <p className="text-xs text-fg-muted leading-relaxed">
+                        Revisión editorial de manuscritos reales, administración de OJS,
+                        corrección de estilo, marcación XML JATS y simulación de comité
+                        editorial.
+                      </p>
+                    </CardContent>
+                  </Card>
+                </div>
+              </MetrikSectionCard>
+            </div>
+          </div>
+        </TabsContent>
+      </Tabs>
+
+      {/* ================================================================ */}
+      {/* SHEET DETALLE DE INTEGRANTE / SEMILLERO                          */}
+      {/* ================================================================ */}
+      <MetrikResponsiveSheet
+        open={Boolean(selectedParticipant)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedParticipant(null);
+        }}
+        eyebrow={
+          selectedParticipant
+            ? `${selectedParticipant.cohortLabel || currentCohort.cohortLabel} · ${
+                selectedParticipant.cohortPeriod || currentCohort.period
+              }`
+            : 'FICHA DE INTEGRANTE'
+        }
+        title={selectedParticipant?.nombre ?? 'Detalle de integrante'}
+        description={
+          selectedParticipant
+            ? `${selectedParticipant.rol} · ${selectedParticipant.programa}`
+            : undefined
+        }
+        footer={
+          selectedParticipant ? (
+            <div className="w-full flex flex-wrap items-center justify-between gap-2">
+              <MetrikNativeShareButton
+                title={`Ficha Semillero PEC — ${selectedParticipant.nombre}`}
+                text={`${selectedParticipant.nombre} · ${selectedParticipant.programa} (${selectedParticipant.facultad}, Sede ${selectedParticipant.sede}) · ${selectedParticipant.cohortLabel || currentCohort.cohortLabel} · Estado: ${selectedParticipant.estado}.`}
+                label="Compartir ficha"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setSelectedParticipant(null)}
+              >
+                Cerrar
+              </Button>
+            </div>
+          ) : undefined
+        }
+      >
+        {selectedParticipant ? (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone={getParticipantBadgeTone(selectedParticipant)} dot>
+                {selectedParticipant.estado}
+              </Badge>
+              {typeof selectedParticipant.promedio === 'number' ? (
+                <Badge tone="primary" className="font-mono tabular-nums">
+                  PPA {selectedParticipant.promedio.toFixed(2)} / 5.00
+                </Badge>
+              ) : null}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="rounded-lg border border-border bg-bg/60 p-3 space-y-1">
+                <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                  Documento
+                </div>
+                <div className="font-mono font-semibold text-fg tabular-nums">
+                  {selectedParticipant.documento || '—'}
+                </div>
               </div>
 
-              <div className="card" style={{ padding: '20px 24px' }}>
-                <h4 style={{ margin: '0 0 12px', fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
-                  🎯 Modelo Pedagógico Integral
-                </h4>
-                <div style={{ display: 'grid', gap: '10px' }}>
-                  <div style={{ padding: '12px 14px', borderRadius: '10px', background: '#F0FDF4', borderLeft: '4px solid #77BC6E' }}>
-                    <strong style={{ fontSize: '13px', color: '#14532D' }}>Saber Ser</strong>
-                    <div style={{ fontSize: '12px', color: '#166534', marginTop: '2px' }}>
-                      Compromiso ético con la integridad científica, inclusión, justicia epistémica, reflexión crítica ante la IA y ciencia abierta.
-                    </div>
-                  </div>
-                  <div style={{ padding: '12px 14px', borderRadius: '10px', background: '#ECFEFF', borderLeft: '4px solid #0DB5CD' }}>
-                    <strong style={{ fontSize: '13px', color: '#164E63' }}>Saber Conocer</strong>
-                    <div style={{ fontSize: '12px', color: '#155E75', marginTop: '2px' }}>
-                      Fundamentos de edición científica, códigos COPE/ICMJE/DOAJ, tipologías de revistas (científicas, académicas, divulgación y técnicas), indexación y métricas.
-                    </div>
-                  </div>
-                  <div style={{ padding: '12px 14px', borderRadius: '10px', background: '#FFF7ED', borderLeft: '4px solid #EE7534' }}>
-                    <strong style={{ fontSize: '13px', color: '#7C2D12' }}>Saber Hacer</strong>
-                    <div style={{ fontSize: '12px', color: '#9A3412', marginTop: '2px' }}>
-                      Revisión editorial de manuscritos reales, administración de OJS, corrección de estilo, marcación XML JATS y simulación de comité editorial.
-                    </div>
-                  </div>
+              <div className="rounded-lg border border-border bg-bg/60 p-3 space-y-1">
+                <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                  Correo Institucional
+                </div>
+                <div className="font-medium text-fg break-all">
+                  {selectedParticipant.correo || '—'}
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-border bg-bg/60 p-3 space-y-1">
+                <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                  Facultad / Macro-Área
+                </div>
+                <div className="font-medium text-fg">
+                  {selectedParticipant.facultad}
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-border bg-bg/60 p-3 space-y-1">
+                <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                  Programa Académico
+                </div>
+                <div className="font-medium text-fg">
+                  {selectedParticipant.programa}
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-border bg-bg/60 p-3 space-y-1">
+                <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                  Sede / Nivel
+                </div>
+                <div className="font-medium text-fg">
+                  Sede {selectedParticipant.sede} · {selectedParticipant.nivel}
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-border bg-bg/60 p-3 space-y-1">
+                <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                  Semestre / Género
+                </div>
+                <div className="font-medium text-fg tabular-nums">
+                  {selectedParticipant.semestre
+                    ? `${selectedParticipant.semestre}.º semestre`
+                    : 'Nivel docente / egresado'}{' '}
+                  · {selectedParticipant.genero || 'No especificado'}
                 </div>
               </div>
             </div>
-          </div>
-        )}
-      </div>
 
-      {/* Modal: Nueva Cohorte */}
-      {showNewCohortModal && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
-          <div style={{ background: 'white', borderRadius: '16px', maxWidth: '480px', width: '100%', padding: '24px' }}>
-            <div className="flex items-center justify-between mb-4">
-              <h3 style={{ fontSize: '17px', fontWeight: 800, margin: 0 }}>Crear Nueva Cohorte — Escuela de Editores</h3>
-              <button className="btn btn-ghost btn-sm" onClick={() => setShowNewCohortModal(false)}><X size={16} /></button>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  handleProgChange(selectedParticipant.programa);
+                  setSelectedParticipant(null);
+                }}
+              >
+                Filtrar programa ({selectedParticipant.programa})
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  handleFacChange(selectedParticipant.facultad);
+                  setSelectedParticipant(null);
+                }}
+              >
+                Filtrar facultad
+              </Button>
             </div>
-            <form onSubmit={handleCreateCohort} style={{ display: 'grid', gap: '12px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px' }}>
-                <div>
-                  <label style={{ fontSize: '12px', fontWeight: 700, display: 'block', marginBottom: '4px' }}>N.º Cohorte</label>
-                  <input type="number" style={inputStyle} value={newCohortForm.cohortNumber} onChange={(e) => setNewCohortForm({ ...newCohortForm, cohortNumber: Number(e.target.value) })} />
-                </div>
-                <div>
-                  <label style={{ fontSize: '12px', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Periodo</label>
-                  <input style={inputStyle} value={newCohortForm.period} onChange={(e) => setNewCohortForm({ ...newCohortForm, period: e.target.value })} placeholder="2027-2" />
-                </div>
-                <div>
-                  <label style={{ fontSize: '12px', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Año</label>
-                  <input type="number" style={inputStyle} value={newCohortForm.year} onChange={(e) => setNewCohortForm({ ...newCohortForm, year: Number(e.target.value) })} />
-                </div>
-              </div>
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Fechas</label>
-                <input style={inputStyle} value={newCohortForm.datesLabel} onChange={(e) => setNewCohortForm({ ...newCohortForm, datesLabel: e.target.value })} />
-              </div>
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Horario</label>
-                <input style={inputStyle} value={newCohortForm.scheduleLabel} onChange={(e) => setNewCohortForm({ ...newCohortForm, scheduleLabel: e.target.value })} />
-              </div>
-              <div className="flex justify-end gap-2 mt-2">
-                <button type="button" className="btn btn-secondary" onClick={() => setShowNewCohortModal(false)}>Cancelar</button>
-                <button type="submit" className="btn btn-primary">Crear Cohorte</button>
-              </div>
-            </form>
           </div>
-        </div>
-      )}
+        ) : null}
+      </MetrikResponsiveSheet>
 
-      {/* Modal: Agregar Sesión */}
-      {showAddSessionModal && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
-          <div style={{ background: 'white', borderRadius: '16px', maxWidth: '520px', width: '100%', padding: '24px' }}>
-            <div className="flex items-center justify-between mb-4">
-              <h3 style={{ fontSize: '17px', fontWeight: 800, margin: 0 }}>Agregar Sesión — {targetEditableCohort.cohortLabel} ({targetEditableCohort.period})</h3>
-              <button className="btn btn-ghost btn-sm" onClick={() => setShowAddSessionModal(false)}><X size={16} /></button>
+      {/* ================================================================ */}
+      {/* SHEET 1: CREAR NUEVA COHORTE                                     */}
+      {/* ================================================================ */}
+      <MetrikResponsiveSheet
+        open={showNewCohortModal}
+        onOpenChange={setShowNewCohortModal}
+        eyebrow="GESTIÓN DE COHORTES"
+        title="Crear Nueva Cohorte — Escuela de Editores"
+        description="Configura el número consecutivo, periodo académico, fechas y horario de la nueva cohorte formativa."
+      >
+        <form onSubmit={handleCreateCohort} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="new-cohort-num" required>
+                N.º de Cohorte
+              </Label>
+              <Input
+                id="new-cohort-num"
+                type="number"
+                min={1}
+                required
+                value={newCohortForm.cohortNumber}
+                onChange={(e) =>
+                  setNewCohortForm({
+                    ...newCohortForm,
+                    cohortNumber: Number(e.target.value),
+                  })
+                }
+              />
             </div>
-            <form onSubmit={handleAddSession} style={{ display: 'grid', gap: '12px' }}>
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Título de la Sesión *</label>
-                <input required style={inputStyle} value={newSessionForm.title} onChange={(e) => setNewSessionForm({ ...newSessionForm, title: e.target.value })} placeholder="Ej: Simulación de Comité Editorial" />
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                <div>
-                  <label style={{ fontSize: '12px', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Facilitador(a)</label>
-                  <input style={inputStyle} value={newSessionForm.speaker} onChange={(e) => setNewSessionForm({ ...newSessionForm, speaker: e.target.value })} />
-                </div>
-                <div>
-                  <label style={{ fontSize: '12px', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Fecha</label>
-                  <input type="date" style={inputStyle} value={newSessionForm.date} onChange={(e) => setNewSessionForm({ ...newSessionForm, date: e.target.value })} />
-                </div>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px' }}>
-                <div>
-                  <label style={{ fontSize: '12px', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Modalidad</label>
-                  <select style={inputStyle} value={newSessionForm.modality} onChange={(e) => setNewSessionForm({ ...newSessionForm, modality: e.target.value })}>
-                    <option value="Virtual">Virtual</option>
-                    <option value="Presencial">Presencial</option>
-                    <option value="Híbrida">Híbrida</option>
-                  </select>
-                </div>
-                <div>
-                  <label style={{ fontSize: '12px', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Horas</label>
-                  <input type="number" style={inputStyle} value={newSessionForm.hours} onChange={(e) => setNewSessionForm({ ...newSessionForm, hours: e.target.value })} />
-                </div>
-                <div>
-                  <label style={{ fontSize: '12px', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Estado</label>
-                  <select style={inputStyle} value={newSessionForm.status} onChange={(e) => setNewSessionForm({ ...newSessionForm, status: e.target.value })}>
-                    <option value="Programada">Programada</option>
-                    <option value="Realizada">Realizada</option>
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Contenidos abordados</label>
-                <textarea rows={2} style={inputStyle} value={newSessionForm.topics} onChange={(e) => setNewSessionForm({ ...newSessionForm, topics: e.target.value })} />
-              </div>
-              <div className="flex justify-end gap-2 mt-2">
-                <button type="button" className="btn btn-secondary" onClick={() => setShowAddSessionModal(false)}>Cancelar</button>
-                <button type="submit" className="btn btn-primary">Guardar Sesión</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
-      {/* Modal: Registrar Participante */}
-      {showAddParticipantModal && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
-          <div style={{ background: 'white', borderRadius: '16px', maxWidth: '540px', width: '100%', padding: '24px' }}>
-            <div className="flex items-center justify-between mb-4">
-              <h3 style={{ fontSize: '17px', fontWeight: 800, margin: 0 }}>Registrar Integrante — {targetEditableCohort.cohortLabel} ({targetEditableCohort.period})</h3>
-              <button className="btn btn-ghost btn-sm" onClick={() => setShowAddParticipantModal(false)}><X size={16} /></button>
+            <div className="space-y-1.5">
+              <Label htmlFor="new-cohort-period" required>
+                Periodo Académico
+              </Label>
+              <Input
+                id="new-cohort-period"
+                required
+                placeholder="2027-2"
+                value={newCohortForm.period}
+                onChange={(e) =>
+                  setNewCohortForm({ ...newCohortForm, period: e.target.value })
+                }
+              />
             </div>
-            <form onSubmit={handleAddParticipant} style={{ display: 'grid', gap: '10px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '10px' }}>
-                <div>
-                  <label style={{ fontSize: '12px', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Nombre Completo *</label>
-                  <input required style={inputStyle} value={newPartForm.nombre} onChange={(e) => setNewPartForm({ ...newPartForm, nombre: e.target.value })} />
-                </div>
-                <div>
-                  <label style={{ fontSize: '12px', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Documento</label>
-                  <input style={inputStyle} value={newPartForm.documento} onChange={(e) => setNewPartForm({ ...newPartForm, documento: e.target.value })} />
-                </div>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: '10px' }}>
-                <div>
-                  <label style={{ fontSize: '12px', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Correo Institucional</label>
-                  <input type="email" style={inputStyle} value={newPartForm.correo} onChange={(e) => setNewPartForm({ ...newPartForm, correo: e.target.value })} />
-                </div>
-                <div>
-                  <label style={{ fontSize: '12px', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Rol</label>
-                  <select style={inputStyle} value={newPartForm.rol} onChange={(e) => setNewPartForm({ ...newPartForm, rol: e.target.value })}>
-                    <option value="Semillero SI2 (Amateur)">Semillero SI2 (Amateur)</option>
-                    <option value="Profesor(a) Invitado(a)">Profesor(a) Invitado(a)</option>
-                    <option value="Semillero / Estudiante">Semillero / Estudiante</option>
-                  </select>
-                </div>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px' }}>
-                <div>
-                  <label style={{ fontSize: '12px', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Programa</label>
-                  <input style={inputStyle} value={newPartForm.programa} onChange={(e) => setNewPartForm({ ...newPartForm, programa: e.target.value })} />
-                </div>
-                <div>
-                  <label style={{ fontSize: '12px', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Sede</label>
-                  <select style={inputStyle} value={newPartForm.sede} onChange={(e) => setNewPartForm({ ...newPartForm, sede: e.target.value })}>
-                    <option value="Barranquilla">Barranquilla</option>
-                    <option value="Cúcuta">Cúcuta</option>
-                  </select>
-                </div>
-                <div>
-                  <label style={{ fontSize: '12px', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Promedio (PPA)</label>
-                  <input style={inputStyle} value={newPartForm.promedio} onChange={(e) => setNewPartForm({ ...newPartForm, promedio: e.target.value })} placeholder="4.45" />
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: '16px', marginTop: '4px', fontSize: '13px' }}>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                  <input type="checkbox" checked={newPartForm.enPasantia} onChange={(e) => setNewPartForm({ ...newPartForm, enPasantia: e.target.checked })} />
-                  En tránsito a Pasantía PEC
-                </label>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                  <input type="checkbox" checked={newPartForm.certificado} onChange={(e) => setNewPartForm({ ...newPartForm, certificado: e.target.checked })} />
-                  Certificado otorgado
-                </label>
-              </div>
-              <div className="flex justify-end gap-2 mt-2">
-                <button type="button" className="btn btn-secondary" onClick={() => setShowAddParticipantModal(false)}>Cancelar</button>
-                <button type="submit" className="btn btn-primary">Guardar Integrante</button>
-              </div>
-            </form>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="new-cohort-year" required>
+                Año
+              </Label>
+              <Input
+                id="new-cohort-year"
+                type="number"
+                required
+                value={newCohortForm.year}
+                onChange={(e) =>
+                  setNewCohortForm({
+                    ...newCohortForm,
+                    year: Number(e.target.value),
+                  })
+                }
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="new-cohort-status">Estado inicial</Label>
+              <Select
+                value={newCohortForm.status}
+                onValueChange={(v) =>
+                  setNewCohortForm({ ...newCohortForm, status: v })
+                }
+              >
+                <SelectTrigger id="new-cohort-status">
+                  <SelectValue placeholder="Selecciona estado" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="En planeación">En planeación</SelectItem>
+                  <SelectItem value="Convocatoria abierta">
+                    Convocatoria abierta
+                  </SelectItem>
+                  <SelectItem value="En curso">En curso</SelectItem>
+                  <SelectItem value="Finalizada">Finalizada</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           </div>
-        </div>
-      )}
-    </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="new-cohort-dates">Fechas de ejecución</Label>
+            <Input
+              id="new-cohort-dates"
+              value={newCohortForm.datesLabel}
+              onChange={(e) =>
+                setNewCohortForm({ ...newCohortForm, datesLabel: e.target.value })
+              }
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="new-cohort-schedule">Horario oficial</Label>
+            <Input
+              id="new-cohort-schedule"
+              value={newCohortForm.scheduleLabel}
+              onChange={(e) =>
+                setNewCohortForm({
+                  ...newCohortForm,
+                  scheduleLabel: e.target.value,
+                })
+              }
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="new-cohort-modality">Modalidad e intensidad</Label>
+            <Input
+              id="new-cohort-modality"
+              value={newCohortForm.modality}
+              onChange={(e) =>
+                setNewCohortForm({ ...newCohortForm, modality: e.target.value })
+              }
+            />
+          </div>
+
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setShowNewCohortModal(false)}
+            >
+              Cancelar
+            </Button>
+            <Button type="submit" variant="primary" loading={savingCloud}>
+              Crear Cohorte
+            </Button>
+          </div>
+        </form>
+      </MetrikResponsiveSheet>
+
+      {/* ================================================================ */}
+      {/* SHEET 2: AGREGAR SESIÓN / MÓDULO                                 */}
+      {/* ================================================================ */}
+      <MetrikResponsiveSheet
+        open={showAddSessionModal}
+        onOpenChange={setShowAddSessionModal}
+        eyebrow={`AGENDA · ${targetEditableCohort?.cohortLabel ?? 'COHORTE ACTIVA'}`}
+        title="Agregar Sesión o Módulo"
+        description={
+          targetEditableCohort
+            ? `Incorpora una nueva sesión al plan de estudios de ${targetEditableCohort.cohortLabel} (${targetEditableCohort.period}).`
+            : 'Registra una sesión en el cronograma formativo.'
+        }
+      >
+        <form onSubmit={handleAddSession} className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="sess-title" required>
+              Título de la sesión
+            </Label>
+            <Input
+              id="sess-title"
+              required
+              placeholder="Ej: Simulación de Comité Editorial"
+              value={newSessionForm.title}
+              onChange={(e) =>
+                setNewSessionForm({ ...newSessionForm, title: e.target.value })
+              }
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="sess-speaker">Facilitador(a)</Label>
+              <Input
+                id="sess-speaker"
+                placeholder="Equipo Editorial Unisimón"
+                value={newSessionForm.speaker}
+                onChange={(e) =>
+                  setNewSessionForm({ ...newSessionForm, speaker: e.target.value })
+                }
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="sess-date">Fecha</Label>
+              <Input
+                id="sess-date"
+                type="date"
+                value={newSessionForm.date}
+                onChange={(e) =>
+                  setNewSessionForm({ ...newSessionForm, date: e.target.value })
+                }
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="sess-time">Horario</Label>
+              <Input
+                id="sess-time"
+                value={newSessionForm.time}
+                onChange={(e) =>
+                  setNewSessionForm({ ...newSessionForm, time: e.target.value })
+                }
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="sess-hours">Intensidad (horas)</Label>
+              <Input
+                id="sess-hours"
+                type="number"
+                min={1}
+                value={newSessionForm.hours}
+                onChange={(e) =>
+                  setNewSessionForm({ ...newSessionForm, hours: e.target.value })
+                }
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="sess-modality">Modalidad</Label>
+              <Select
+                value={newSessionForm.modality}
+                onValueChange={(v) =>
+                  setNewSessionForm({ ...newSessionForm, modality: v })
+                }
+              >
+                <SelectTrigger id="sess-modality">
+                  <SelectValue placeholder="Modalidad" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Virtual">Virtual</SelectItem>
+                  <SelectItem value="Presencial">Presencial</SelectItem>
+                  <SelectItem value="Híbrida">Híbrida</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="sess-status">Estado</Label>
+              <Select
+                value={newSessionForm.status}
+                onValueChange={(v) =>
+                  setNewSessionForm({ ...newSessionForm, status: v })
+                }
+              >
+                <SelectTrigger id="sess-status">
+                  <SelectValue placeholder="Estado" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Programada">Programada</SelectItem>
+                  <SelectItem value="Realizada">Realizada</SelectItem>
+                  <SelectItem value="Cancelada">Cancelada</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="sess-topics">Contenidos abordados</Label>
+            <Textarea
+              id="sess-topics"
+              rows={3}
+              placeholder="Temáticas centrales y resultados esperados de la sesión..."
+              value={newSessionForm.topics}
+              onChange={(e) =>
+                setNewSessionForm({ ...newSessionForm, topics: e.target.value })
+              }
+            />
+          </div>
+
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setShowAddSessionModal(false)}
+            >
+              Cancelar
+            </Button>
+            <Button type="submit" variant="primary" loading={savingCloud}>
+              Guardar Sesión
+            </Button>
+          </div>
+        </form>
+      </MetrikResponsiveSheet>
+
+      {/* ================================================================ */}
+      {/* SHEET 3: REGISTRAR INTEGRANTE                                    */}
+      {/* ================================================================ */}
+      <MetrikResponsiveSheet
+        open={showAddParticipantModal}
+        onOpenChange={setShowAddParticipantModal}
+        desktopClassName="sm:max-w-xl"
+        eyebrow={`PADRÓN OFICIAL · ${targetEditableCohort?.cohortLabel ?? 'COHORTE ACTIVA'}`}
+        title="Registrar Integrante"
+        description={
+          targetEditableCohort
+            ? `Inscribe un nuevo semillero o docente invitado en ${targetEditableCohort.cohortLabel} (${targetEditableCohort.period}).`
+            : 'Registra un integrante en la cohorte activa.'
+        }
+      >
+        <form onSubmit={handleAddParticipant} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor="part-nombre" required>
+                Nombre completo
+              </Label>
+              <Input
+                id="part-nombre"
+                required
+                placeholder="Nombres y apellidos completos"
+                value={newPartForm.nombre}
+                onChange={(e) =>
+                  setNewPartForm({ ...newPartForm, nombre: e.target.value })
+                }
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="part-documento">Documento de identidad</Label>
+              <Input
+                id="part-documento"
+                placeholder="Número de identificación"
+                value={newPartForm.documento}
+                onChange={(e) =>
+                  setNewPartForm({ ...newPartForm, documento: e.target.value })
+                }
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="part-correo">Correo institucional</Label>
+              <Input
+                id="part-correo"
+                type="email"
+                placeholder="usuario@unisimon.edu.co"
+                value={newPartForm.correo}
+                onChange={(e) =>
+                  setNewPartForm({ ...newPartForm, correo: e.target.value })
+                }
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="part-rol">Rol en la Escuela</Label>
+              <Select
+                value={newPartForm.rol}
+                onValueChange={(v) => setNewPartForm({ ...newPartForm, rol: v })}
+              >
+                <SelectTrigger id="part-rol">
+                  <SelectValue placeholder="Selecciona rol" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Semillero SI2 (Amateur)">
+                    Semillero SI2 (Amateur)
+                  </SelectItem>
+                  <SelectItem value="Profesor(a) Invitado(a)">
+                    Profesor(a) Invitado(a)
+                  </SelectItem>
+                  <SelectItem value="Semillero / Estudiante">
+                    Semillero / Estudiante
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="part-genero">Género</Label>
+              <Select
+                value={newPartForm.genero}
+                onValueChange={(v) =>
+                  setNewPartForm({ ...newPartForm, genero: v })
+                }
+              >
+                <SelectTrigger id="part-genero">
+                  <SelectValue placeholder="Género" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Femenino">Femenino</SelectItem>
+                  <SelectItem value="Masculino">Masculino</SelectItem>
+                  <SelectItem value="Otro / No especificado">
+                    Otro / No especificado
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="part-facultad">Facultad / Macro-área</Label>
+              <Input
+                id="part-facultad"
+                value={newPartForm.facultad}
+                onChange={(e) =>
+                  setNewPartForm({ ...newPartForm, facultad: e.target.value })
+                }
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="part-programa">Programa académico</Label>
+              <Input
+                id="part-programa"
+                value={newPartForm.programa}
+                onChange={(e) =>
+                  setNewPartForm({ ...newPartForm, programa: e.target.value })
+                }
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="part-sede">Sede institucional</Label>
+              <Select
+                value={newPartForm.sede}
+                onValueChange={(v) => setNewPartForm({ ...newPartForm, sede: v })}
+              >
+                <SelectTrigger id="part-sede">
+                  <SelectValue placeholder="Sede" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Barranquilla">Barranquilla</SelectItem>
+                  <SelectItem value="Cúcuta">Cúcuta</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="part-nivel">Nivel académico</Label>
+              <Select
+                value={newPartForm.nivel}
+                onValueChange={(v) => setNewPartForm({ ...newPartForm, nivel: v })}
+              >
+                <SelectTrigger id="part-nivel">
+                  <SelectValue placeholder="Nivel" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Pregrado">Pregrado</SelectItem>
+                  <SelectItem value="Posgrado">Posgrado</SelectItem>
+                  <SelectItem value="Docente">Docente</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="part-semestre">Semestre actual</Label>
+              <Input
+                id="part-semestre"
+                type="number"
+                min={1}
+                max={12}
+                value={newPartForm.semestre}
+                onChange={(e) =>
+                  setNewPartForm({ ...newPartForm, semestre: e.target.value })
+                }
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="part-promedio">Promedio acumulado (PPA)</Label>
+              <Input
+                id="part-promedio"
+                type="number"
+                step="0.01"
+                min={0}
+                max={5}
+                placeholder="4.45"
+                value={newPartForm.promedio}
+                onChange={(e) =>
+                  setNewPartForm({ ...newPartForm, promedio: e.target.value })
+                }
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-border bg-bg/60 p-3.5">
+            <div className="flex items-center gap-2.5">
+              <Checkbox
+                id="part-pasantia"
+                checked={newPartForm.enPasantia}
+                onCheckedChange={(checked) =>
+                  setNewPartForm({
+                    ...newPartForm,
+                    enPasantia: checked === true,
+                  })
+                }
+              />
+              <Label
+                htmlFor="part-pasantia"
+                className="text-xs font-medium text-fg cursor-pointer"
+              >
+                En tránsito a Pasantía PEC
+              </Label>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <Checkbox
+                id="part-certificado"
+                checked={newPartForm.certificado}
+                onCheckedChange={(checked) =>
+                  setNewPartForm({
+                    ...newPartForm,
+                    certificado: checked === true,
+                  })
+                }
+              />
+              <Label
+                htmlFor="part-certificado"
+                className="text-xs font-medium text-fg cursor-pointer"
+              >
+                Certificado oficial otorgado
+              </Label>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setShowAddParticipantModal(false)}
+            >
+              Cancelar
+            </Button>
+            <Button type="submit" variant="primary" loading={savingCloud}>
+              Guardar Integrante
+            </Button>
+          </div>
+        </form>
+      </MetrikResponsiveSheet>
+    </MetrikPageShell>
   );
-}
-
-function uniqueFacultadesCount(list: string[]) {
-  return list.length;
 }

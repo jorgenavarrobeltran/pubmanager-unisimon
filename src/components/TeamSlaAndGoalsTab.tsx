@@ -1,513 +1,1100 @@
 'use client';
 
-import { useState } from 'react';
-import { Clock, Save, Target, AlertTriangle, History } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  History,
+  Inbox,
+  Save,
+  ShieldAlert,
+  Target,
+} from 'lucide-react';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+  EmptyState,
+  Input,
+  Label,
+  MetrikKpiStrip,
+  MetrikSectionCard,
+  MetrikSegmentedBar,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  toast,
+  type MetrikKpiItem,
+} from '@/components/ui/metrik-patterns';
 
-interface Props {
-  data: any;
-  isAdmin: boolean;
-  onSaved: (msg: string) => void;
+/* ─── Tipos Compartidos del Ecosistema Team 360° ─────────────────────────── */
+
+export interface MemberKpiBreakdownItem {
+  key: string;
+  label: string;
+  weight: number;
+  actual: number;
+  target: number;
+  unit: string;
+  achievementPct: number;
+  weightedPoints: number;
+  helpSource?: string;
+  helpTarget?: string;
+  helpFormula?: string;
 }
 
-export default function TeamSlaAndGoalsTab({ data, isAdmin, onSaved }: Props) {
-  const slaSummary = data?.slaSummary || null;
-  const policies: any[] = data?.slaPolicies || [];
-  const roleProfiles: any[] = data?.roleProfiles || [];
-  const members: any[] = (data?.teamMembers || []).filter((m: any) => m.active && m.groupKind !== 'directivo_institucional');
+export interface TeamMember360 {
+  id: string;
+  active: boolean;
+  canonicalName: string;
+  shortName: string;
+  positionTitle: string;
+  email: string;
+  username?: string;
+  cedula?: string | null;
+  appRole?: string;
+  avatarUrl?: string | null;
+  phone?: string | null;
+  officeExtension?: string | null;
+  adheredToPublications?: boolean;
+  administrativeUnit?: string | null;
+  groupKind: string;
+  benchmarkCohort?: string;
+  assignedFaculty?: string | null;
+  responsibilities?: string[];
+  journalInfo?: {
+    name: string;
+    role?: string;
+    scopusQuartile?: string | null;
+    publindexCategory?: string | null;
+    hIndex?: number;
+    articles2026?: number;
+    totalOjsArticles?: number;
+  } | null;
+  mentoring: {
+    y2025?: number;
+    y2026: number;
+    completed: number;
+    total?: number;
+  };
+  compilatio: {
+    y2025?: number;
+    y2026: number;
+    total: number;
+    approvedLe20: number;
+  };
+  translationsDirect: {
+    total: number;
+    y2025: number;
+    y2026: number;
+  };
+  translationsFaculty: {
+    total?: number;
+    y2025: number;
+    y2026: number;
+  };
+  apc: {
+    total: number;
+    y2025: number;
+    y2026: number;
+    copTotal: number;
+  };
+  journalOjs?: {
+    y2026: number;
+    total?: number;
+  };
+  planner: {
+    completed: number;
+    total: number;
+  };
+  workload: {
+    operational2026: number;
+    comparable2025: number;
+    comparable2026: number;
+    comparableYoyPct: number | null;
+  };
+  benchmark: {
+    isOperationalCohort: boolean;
+    performanceIndex: number;
+    diffVsGroupMeanPct: number;
+    mentoringVsMeanPct: number;
+    compilatioVsMeanPct?: number;
+  };
+  sla?: {
+    compliancePct: number | null;
+    avgDays: number | null;
+    evaluatedCount: number;
+    withinSlaCount?: number;
+    overdueOpenCount?: number;
+  } | null;
+  weightedEvaluation?: {
+    profileName: string;
+    weightedScore: number;
+    tierLabel: string;
+    kpiBreakdown: MemberKpiBreakdownItem[];
+  } | null;
+  historicalBaseline2025?: {
+    mentoring_baseline?: number;
+    compilatio_baseline?: number;
+    certificates_baseline?: number;
+  } | null;
+}
 
-  const [slaDrafts, setSlaDrafts] = useState<Record<string, { max_days: number; day_counting_mode: string; target_compliance_pct: number }>>(() => {
-    const map: Record<string, any> = {};
-    for (const p of policies) {
-      map[p.service_key] = {
-        max_days: Number(p.max_days || 3),
-        day_counting_mode: p.day_counting_mode || 'business_days',
-        target_compliance_pct: Number(p.target_compliance_pct || 90),
-      };
-    }
-    return map;
-  });
+export interface Faculty360 {
+  id: string;
+  facultyName: string;
+  assignedProfessionalName: string;
+  assignedProfessionalEmail: string;
+  docentesCount: number;
+  docentesWithInvestment: number;
+  totalInvestmentCOP: number;
+  vsFacultyMeanInvestmentPct: number;
+  apc: {
+    total: number;
+    y2025: number;
+    y2026: number;
+    yoyPct: number | null;
+    scopusPct: number;
+    citations: number;
+  };
+  translations: {
+    total: number;
+    y2025: number;
+    y2026: number;
+  };
+  mentoringCount: number;
+  compilatioCount: number;
+  jornadas: {
+    certified: number;
+    participants: number;
+  };
+  booksFromDocentes: number;
+  username?: string;
+  accessCode?: string;
+  email?: string;
+}
 
-  const [profileDrafts, setProfileDrafts] = useState<Record<string, any[]>>(() => {
-    const map: Record<string, any[]> = {};
-    for (const rp of roleProfiles) {
-      map[rp.profile_key] = Array.isArray(rp.kpis) ? rp.kpis.map((k: any) => ({ ...k })) : [];
-    }
-    return map;
-  });
+export interface GroupMeans360 {
+  operationalTeamSize: number;
+  operationalWorkload2026: number;
+  mentoring2026: number;
+  compilatio2026: number;
+}
 
-  const [baselineDrafts, setBaselineDrafts] = useState<Record<string, { mentoring: number; compilatio: number; certificates: number }>>(() => {
-    const map: Record<string, any> = {};
-    for (const m of members) {
-      map[m.id] = {
-        mentoring: Number(m.historicalBaseline2025?.mentoring_baseline ?? m.mentoring?.y2025 ?? 0),
-        compilatio: Number(m.historicalBaseline2025?.compilatio_baseline ?? m.compilatio?.y2025 ?? 0),
-        certificates: Number(m.historicalBaseline2025?.certificates_baseline ?? 0),
-      };
-    }
-    return map;
-  });
+export interface DepartmentYoY360 {
+  mentoring2026: number;
+  compilatio2026: number;
+  apc2025: number;
+  apc2026: number;
+  apcCop2025: number;
+  translations2025: number;
+  translations2026: number;
+  ojsArticles2026: number;
+  certificates2026: number;
+}
 
+export interface SlaPolicy360 {
+  service_key: string;
+  service_label: string;
+  description?: string;
+  max_days: number;
+  day_counting_mode: string;
+  target_compliance_pct: number;
+}
+
+export interface SlaServiceStat360 {
+  serviceKey: string;
+  serviceLabel?: string;
+  maxDays?: number;
+  unitLabel: string;
+  evaluatedCount: number;
+  withinSlaCount: number;
+  compliancePct: number | null;
+  avgDays: number | null;
+  overdueOpenCount?: number;
+}
+
+export interface SlaOverdueAlert360 {
+  serviceLabel: string;
+  referenceCode: string;
+  title: string;
+  requesterName: string;
+  assignedStaffName: string;
+  elapsedDays: number;
+  unitLabel: string;
+  maxDays: number;
+}
+
+export interface SlaSummary360 {
+  compliancePct: number | null;
+  withinSlaCount: number;
+  evaluatedCount: number;
+  overdueOpenCount: number;
+  byService?: SlaServiceStat360[];
+  overdueAlerts?: SlaOverdueAlert360[];
+}
+
+export interface RoleKpi360 {
+  key: string;
+  label: string;
+  weight: number;
+  annualTarget: number;
+  unit: string;
+}
+
+export interface RoleProfile360 {
+  profile_key: string;
+  profile_name: string;
+  applies_to_description: string;
+  kpis: RoleKpi360[];
+}
+
+export interface DocenteCompact360 {
+  id: string;
+  name: string;
+  docId?: string | null;
+  faculty?: string | null;
+  totalInvestmentCOP: number;
+}
+
+export interface Team360Payload {
+  currentYear: number;
+  prevYear: number;
+  teamMembers: TeamMember360[];
+  faculties360: Faculty360[];
+  groupMeans: GroupMeans360;
+  departmentYoY: DepartmentYoY360;
+  slaSummary?: SlaSummary360 | null;
+  slaPolicies?: SlaPolicy360[];
+  roleProfiles?: RoleProfile360[];
+  docentesDirectoryCompact?: DocenteCompact360[];
+}
+
+interface SlaDraftEntry {
+  max_days: number;
+  day_counting_mode: string;
+  target_compliance_pct: number;
+}
+
+interface BaselineDraftEntry {
+  mentoring: number;
+  compilatio: number;
+  certificates: number;
+}
+
+export interface TeamSlaAndGoalsTabProps {
+  data: Team360Payload;
+  isAdmin: boolean;
+  onSaved: (msg: string) => void | Promise<void>;
+}
+
+export default function TeamSlaAndGoalsTab({
+  data,
+  isAdmin,
+  onSaved,
+}: TeamSlaAndGoalsTabProps) {
+  const slaSummary = data.slaSummary ?? null;
+  const policies = useMemo(() => data.slaPolicies ?? [], [data]);
+  const roleProfiles = useMemo(() => data.roleProfiles ?? [], [data]);
+  const baselineMembers = useMemo(() => {
+    return (data.teamMembers ?? []).filter(
+      (m) =>
+        m.active &&
+        (m.groupKind === 'equipo_operativo' || m.groupKind === 'liderazgo_publicaciones'),
+    );
+  }, [data]);
+
+  const [slaEdits, setSlaEdits] = useState<Record<string, SlaDraftEntry>>({});
+  const [profileEdits, setProfileEdits] = useState<Record<string, RoleKpi360[]>>({});
+  const [baselineEdits, setBaselineEdits] = useState<Record<string, BaselineDraftEntry>>({});
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
-  const saveSlaPolicy = async (serviceKey: string) => {
-    const d = slaDrafts[serviceKey];
-    if (!d) return;
-    setBusyKey(serviceKey);
+  const resolveSlaDraft = (pol: SlaPolicy360): SlaDraftEntry => {
+    return (
+      slaEdits[pol.service_key] ?? {
+        max_days: Number(pol.max_days || 3),
+        day_counting_mode: pol.day_counting_mode || 'business_days',
+        target_compliance_pct: Number(pol.target_compliance_pct || 90),
+      }
+    );
+  };
+
+  const resolveProfileDraft = (rp: RoleProfile360): RoleKpi360[] => {
+    if (profileEdits[rp.profile_key]) {
+      return profileEdits[rp.profile_key];
+    }
+    return Array.isArray(rp.kpis) ? rp.kpis.map((k) => ({ ...k })) : [];
+  };
+
+  const resolveBaselineDraft = (m: TeamMember360): BaselineDraftEntry => {
+    return (
+      baselineEdits[m.id] ?? {
+        mentoring: Number(
+          m.historicalBaseline2025?.mentoring_baseline ?? m.mentoring?.y2025 ?? 0,
+        ),
+        compilatio: Number(
+          m.historicalBaseline2025?.compilatio_baseline ?? m.compilatio?.y2025 ?? 0,
+        ),
+        certificates: Number(m.historicalBaseline2025?.certificates_baseline ?? 0),
+      }
+    );
+  };
+
+  const saveSlaPolicy = async (pol: SlaPolicy360) => {
+    const d = resolveSlaDraft(pol);
+    setBusyKey(pol.service_key);
     try {
       const res = await fetch('/api/team-360', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'update_sla_policy',
-          service_key: serviceKey,
+          service_key: pol.service_key,
           max_days: d.max_days,
           day_counting_mode: d.day_counting_mode,
           target_compliance_pct: d.target_compliance_pct,
         }),
       });
-      if (res.ok) onSaved('Política oficial SLA actualizada en PostgreSQL.');
+      if (res.ok) {
+        await onSaved('Política oficial SLA actualizada en PostgreSQL.');
+      } else {
+        toast.error('No fue posible actualizar la política SLA.');
+      }
+    } catch {
+      toast.error('Error de conexión al guardar la política SLA.');
     } finally {
       setBusyKey(null);
     }
   };
 
-  const saveRoleProfile = async (profileKey: string) => {
-    const kpis = profileDrafts[profileKey];
-    if (!kpis) return;
-    setBusyKey(profileKey);
+  const saveRoleProfile = async (rp: RoleProfile360) => {
+    const kpis = resolveProfileDraft(rp);
+    setBusyKey(rp.profile_key);
     try {
       const res = await fetch('/api/team-360', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'update_role_profile',
-          profile_key: profileKey,
+          profile_key: rp.profile_key,
           kpis,
         }),
       });
-      if (res.ok) onSaved('Pesos y metas anuales por rol guardados en PostgreSQL.');
+      if (res.ok) {
+        await onSaved('Pesos y metas anuales por rol guardados en PostgreSQL.');
+      } else {
+        toast.error('No fue posible guardar los pesos y metas del rol.');
+      }
+    } catch {
+      toast.error('Error de conexión al guardar las metas del rol.');
     } finally {
       setBusyKey(null);
     }
   };
 
-  const saveBaseline = async (staffId: string) => {
-    const b = baselineDrafts[staffId];
-    if (!b) return;
-    setBusyKey(staffId);
+  const saveBaseline = async (member: TeamMember360) => {
+    const b = resolveBaselineDraft(member);
+    setBusyKey(member.id);
     try {
       const res = await fetch('/api/team-360', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'update_historical_baseline',
-          staff_id: staffId,
+          staff_id: member.id,
           mentoring_baseline: b.mentoring,
           compilatio_baseline: b.compilatio,
           certificates_baseline: b.certificates,
         }),
       });
-      if (res.ok) onSaved('Línea base histórica 2025 guardada para comparativo interanual.');
+      if (res.ok) {
+        await onSaved('Línea base histórica 2025 guardada para comparativo interanual.');
+      } else {
+        toast.error('No fue posible guardar la línea base 2025.');
+      }
+    } catch {
+      toast.error('Error de conexión al guardar la línea base 2025.');
     } finally {
       setBusyKey(null);
     }
   };
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      {/* 1. TABLERO EJECUTIVO DE TIEMPOS DE RESPUESTA (SLA) */}
-      <div className="card" style={{ padding: '20px 22px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
-          <div>
-            <h3 style={{ margin: 0, fontSize: '16.5px', fontWeight: 900, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Clock size={19} color="#09843B" /> 1. Tablero Institucional de Tiempos de Respuesta (SLA Oficiales)
-            </h3>
-            <p style={{ margin: '3px 0 0', fontSize: '12.5px', color: '#64748B' }}>
-              Cálculo automático excluyendo fines de semana y festivos oficiales de Colombia en trámites en días hábiles.
-            </p>
-          </div>
-          {slaSummary && (
-            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-              <div style={{ padding: '8px 14px', borderRadius: '10px', background: '#ECFDF5', border: '1px solid #A7F3D0' }}>
-                <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#065F46' }}>CUMPLIMIENTO GLOBAL SLA</div>
-                <div style={{ fontSize: '18px', fontWeight: 900, color: '#09843B' }}>
-                  {slaSummary.compliancePct ?? 100}% <span style={{ fontSize: '11.5px', fontWeight: 600 }}>({slaSummary.withinSlaCount}/{slaSummary.evaluatedCount})</span>
-                </div>
-              </div>
-              <div style={{ padding: '8px 14px', borderRadius: '10px', background: slaSummary.overdueOpenCount > 0 ? '#FEF2F2' : '#F8FAFC', border: `1px solid ${slaSummary.overdueOpenCount > 0 ? '#FECACA' : '#E2E8F0'}` }}>
-                <div style={{ fontSize: '10.5px', fontWeight: 800, color: slaSummary.overdueOpenCount > 0 ? '#991B1B' : '#475569' }}>ALERTAS ABIERTAS VENCIDAS</div>
-                <div style={{ fontSize: '18px', fontWeight: 900, color: slaSummary.overdueOpenCount > 0 ? '#DC2626' : '#0F172A' }}>
-                  {slaSummary.overdueOpenCount} solicitudes
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
+  const slaKpiItems = useMemo<MetrikKpiItem[]>(() => {
+    if (!slaSummary) return [];
+    const pct = slaSummary.compliancePct ?? 100;
+    const outOfSla = Math.max(0, (slaSummary.evaluatedCount || 0) - (slaSummary.withinSlaCount || 0));
+    const overdue = slaSummary.overdueOpenCount || 0;
 
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
-            <thead>
-              <tr style={{ background: '#F8FAFC', borderBottom: '2px solid #E2E8F0', textAlign: 'left', fontSize: '11px', color: '#475569', textTransform: 'uppercase' }}>
-                <th style={{ padding: '10px' }}>Servicio Editorial</th>
-                <th style={{ padding: '10px', textAlign: 'center' }}>Tope Máximo SLA</th>
-                <th style={{ padding: '10px', textAlign: 'center' }}>Modalidad Conteo</th>
-                <th style={{ padding: '10px', textAlign: 'center' }}>Casos Evaluados</th>
-                <th style={{ padding: '10px', textAlign: 'center' }}>Promedio Real</th>
-                <th style={{ padding: '10px', textAlign: 'center' }}>% Cumplimiento</th>
-                {isAdmin && <th style={{ padding: '10px', textAlign: 'right' }}>Guardar Regla</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {policies.map((pol: any) => {
-                const stat = slaSummary?.byService?.find((s: any) => s.serviceKey === pol.service_key);
-                const draft = slaDrafts[pol.service_key] || {
-                  max_days: pol.max_days,
-                  day_counting_mode: pol.day_counting_mode,
-                  target_compliance_pct: pol.target_compliance_pct,
-                };
-                const pct = stat?.compliancePct;
+    return [
+      {
+        id: 'sla-global',
+        label: 'Cumplimiento Global SLA',
+        value: `${pct}%`,
+        hint: `${slaSummary.withinSlaCount} de ${slaSummary.evaluatedCount} trámites en plazo`,
+        badge: {
+          text: pct >= 90 ? 'En meta' : pct >= 75 ? 'Seguimiento' : 'Crítico',
+          tone: pct >= 90 ? 'success' : pct >= 75 ? 'warning' : 'danger',
+        },
+        icon: <CheckCircle2 aria-hidden="true" />,
+      },
+      {
+        id: 'sla-evaluados',
+        label: 'Casos Evaluados Vigencia',
+        value: slaSummary.evaluatedCount,
+        hint: `${outOfSla} casos cerrados fuera del tope`,
+        icon: <Clock aria-hidden="true" />,
+      },
+      {
+        id: 'sla-vencidos',
+        label: 'Alertas Abiertas Vencidas',
+        value: overdue,
+        hint: overdue > 0 ? 'Solicitudes activas que superan el tope' : 'Cero solicitudes abiertas en mora',
+        badge: {
+          text: overdue > 0 ? 'Atención' : 'Al día',
+          tone: overdue > 0 ? 'danger' : 'success',
+        },
+        icon: <ShieldAlert aria-hidden="true" />,
+      },
+    ];
+  }, [slaSummary]);
+
+  const slaSegments = useMemo(() => {
+    if (!slaSummary || slaSummary.evaluatedCount <= 0) return [];
+    const within = Math.max(0, slaSummary.withinSlaCount || 0);
+    const outside = Math.max(0, (slaSummary.evaluatedCount || 0) - within);
+    return [
+      {
+        id: 'within-sla',
+        label: 'Dentro de SLA oficial',
+        value: within,
+        tone: 'success' as const,
+        detail: `${within} casos`,
+      },
+      {
+        id: 'outside-sla',
+        label: 'Fuera de SLA oficial',
+        value: outside,
+        tone: 'warning' as const,
+        detail: `${outside} casos`,
+      },
+    ];
+  }, [slaSummary]);
+
+  const overdueAlerts = slaSummary?.overdueAlerts ?? [];
+
+  return (
+    <div className="w-full min-w-0 space-y-4 sm:space-y-6">
+      {/* ─── 1. TABLERO INSTITUCIONAL DE TIEMPOS DE RESPUESTA (SLA) ────────── */}
+      <MetrikSectionCard
+        eyebrow="NIVELES DE SERVICIO OFICIALES"
+        title="1. Tablero Institucional de Tiempos de Respuesta (SLA Oficiales)"
+        description="Cálculo automático excluyendo fines de semana y festivos oficiales de Colombia en trámites configurados en días hábiles."
+        contentClassName="space-y-4"
+      >
+        {slaKpiItems.length > 0 ? (
+          <MetrikKpiStrip items={slaKpiItems} columns={3} />
+        ) : null}
+
+        {slaSegments.length > 0 ? (
+          <div className="rounded-lg border border-border bg-bg/60 px-3.5 py-3">
+            <MetrikSegmentedBar
+              segments={slaSegments}
+              ariaLabel="Proporción de trámites dentro y fuera del SLA oficial"
+            />
+          </div>
+        ) : null}
+
+        {policies.length === 0 ? (
+          <EmptyState
+            icon={<Inbox aria-hidden="true" />}
+            title="Sin políticas SLA registradas"
+            description="No se encontraron reglas SLA activas en la configuración institucional."
+          />
+        ) : (
+          <Table stackable>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Servicio Editorial</TableHead>
+                <TableHead className="sm:text-center">Tope Máximo SLA</TableHead>
+                <TableHead className="sm:text-center">Modalidad Conteo</TableHead>
+                <TableHead className="sm:text-right">Casos Evaluados</TableHead>
+                <TableHead className="sm:text-right">Promedio Real</TableHead>
+                <TableHead className="sm:text-center">Cumplimiento</TableHead>
+                {isAdmin ? <TableHead className="sm:text-right">Guardar Regla</TableHead> : null}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {policies.map((pol) => {
+                const stat = slaSummary?.byService?.find(
+                  (s) => s.serviceKey === pol.service_key,
+                );
+                const draft = resolveSlaDraft(pol);
+                const pct = stat?.compliancePct ?? null;
+                const maxDaysInputId = `sla-max-days-${pol.service_key}`;
+                const modeSelectId = `sla-mode-${pol.service_key}`;
 
                 return (
-                  <tr key={pol.service_key} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                    <td style={{ padding: '10px' }}>
-                      <div style={{ fontWeight: 800, color: '#0F172A' }}>{pol.service_label}</div>
-                      <div style={{ fontSize: '11px', color: '#64748B' }}>{pol.description}</div>
-                    </td>
-                    <td style={{ padding: '10px', textAlign: 'center' }}>
+                  <TableRow key={pol.service_key}>
+                    <TableCell label="Servicio Editorial" data-stack-full="true">
+                      <div className="space-y-0.5 text-left">
+                        <div className="font-semibold text-fg">{pol.service_label}</div>
+                        {pol.description ? (
+                          <div className="text-xs text-fg-muted">{pol.description}</div>
+                        ) : null}
+                        <div className="font-mono text-[11px] text-fg-subtle tabular-nums">
+                          Meta institucional: ≥ {draft.target_compliance_pct}%
+                        </div>
+                      </div>
+                    </TableCell>
+
+                    <TableCell
+                      label="Tope Máximo SLA"
+                      data-stack-full={isAdmin ? 'true' : undefined}
+                      className="sm:text-center tabular-nums"
+                    >
                       {isAdmin ? (
-                        <input
-                          type="number"
-                          min={1}
-                          max={45}
-                          value={draft.max_days}
-                          onChange={(e) =>
-                            setSlaDrafts((prev) => ({
-                              ...prev,
-                              [pol.service_key]: { ...draft, max_days: Number(e.target.value) },
-                            }))
-                          }
-                          style={{ width: '68px', padding: '6px 8px', borderRadius: '8px', border: '1px solid #CBD5E1', textAlign: 'center', fontWeight: 800 }}
-                        />
+                        <div className="w-full flex sm:justify-center">
+                          <Label htmlFor={maxDaysInputId} className="sr-only">
+                            {`Tope máximo SLA en días para ${pol.service_label}`}
+                          </Label>
+                          <Input
+                            id={maxDaysInputId}
+                            type="number"
+                            size="sm"
+                            min={1}
+                            max={45}
+                            value={draft.max_days}
+                            onChange={(e) =>
+                              setSlaEdits((prev) => ({
+                                ...prev,
+                                [pol.service_key]: {
+                                  ...draft,
+                                  max_days: Math.max(1, Number(e.target.value) || 1),
+                                },
+                              }))
+                            }
+                            className="w-full sm:w-20 text-left sm:text-center font-semibold tabular-nums"
+                          />
+                        </div>
                       ) : (
-                        <strong>≤ {pol.max_days}</strong>
-                      )}
-                    </td>
-                    <td style={{ padding: '10px', textAlign: 'center' }}>
-                      {isAdmin ? (
-                        <select
-                          value={draft.day_counting_mode}
-                          onChange={(e) =>
-                            setSlaDrafts((prev) => ({
-                              ...prev,
-                              [pol.service_key]: { ...draft, day_counting_mode: e.target.value },
-                            }))
-                          }
-                          style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12px', fontWeight: 700 }}
-                        >
-                          <option value="business_days">Días hábiles</option>
-                          <option value="calendar_days">Días calendario</option>
-                        </select>
-                      ) : (
-                        <span>{pol.day_counting_mode === 'calendar_days' ? 'Días calendario' : 'Días hábiles'}</span>
-                      )}
-                    </td>
-                    <td style={{ padding: '10px', textAlign: 'center', fontWeight: 700 }}>
-                      {stat?.evaluatedCount ?? 0}
-                    </td>
-                    <td style={{ padding: '10px', textAlign: 'center', fontWeight: 800, color: '#1E293B' }}>
-                      {stat?.avgDays != null ? `${stat.avgDays} ${stat.unitLabel}` : '—'}
-                    </td>
-                    <td style={{ padding: '10px', textAlign: 'center' }}>
-                      {pct != null ? (
-                        <span
-                          style={{
-                            padding: '3px 9px',
-                            borderRadius: '999px',
-                            fontSize: '11.5px',
-                            fontWeight: 800,
-                            background: pct >= 90 ? '#DCFCE7' : pct >= 75 ? '#FEF3C7' : '#FEE2E2',
-                            color: pct >= 90 ? '#15803D' : pct >= 75 ? '#B45309' : '#991B1B',
-                          }}
-                        >
-                          {pct}% ({stat.withinSlaCount}/{stat.evaluatedCount})
+                        <span className="font-semibold text-fg tabular-nums">
+                          ≤ {pol.max_days}
                         </span>
-                      ) : (
-                        <span style={{ color: '#94A3B8' }}>Sin trámites</span>
                       )}
-                    </td>
-                    {isAdmin && (
-                      <td style={{ padding: '10px', textAlign: 'right' }}>
-                        <button
-                          type="button"
-                          disabled={busyKey === pol.service_key}
-                          onClick={() => saveSlaPolicy(pol.service_key)}
-                          style={{
-                            padding: '6px 12px',
-                            borderRadius: '8px',
-                            border: 'none',
-                            background: '#09843B',
-                            color: 'white',
-                            fontSize: '11.5px',
-                            fontWeight: 800,
-                            cursor: 'pointer',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                          }}
+                    </TableCell>
+
+                    <TableCell
+                      label="Modalidad Conteo"
+                      data-stack-full={isAdmin ? 'true' : undefined}
+                      className="sm:text-center"
+                    >
+                      {isAdmin ? (
+                        <div className="w-full flex sm:justify-center">
+                          <Label htmlFor={modeSelectId} className="sr-only">
+                            {`Modalidad de conteo de días para ${pol.service_label}`}
+                          </Label>
+                          <Select
+                            value={draft.day_counting_mode}
+                            onValueChange={(val) =>
+                              setSlaEdits((prev) => ({
+                                ...prev,
+                                [pol.service_key]: {
+                                  ...draft,
+                                  day_counting_mode: val,
+                                },
+                              }))
+                            }
+                          >
+                            <SelectTrigger
+                              id={modeSelectId}
+                              aria-label={`Modalidad de conteo de días para ${pol.service_label}`}
+                              className="w-full sm:w-44 bg-surface"
+                            >
+                              <SelectValue placeholder="Seleccionar modalidad" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="business_days">Días hábiles</SelectItem>
+                              <SelectItem value="calendar_days">Días calendario</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      ) : (
+                        <Badge tone="neutral" size="sm">
+                          {pol.day_counting_mode === 'calendar_days'
+                            ? 'Días calendario'
+                            : 'Días hábiles'}
+                        </Badge>
+                      )}
+                    </TableCell>
+
+                    <TableCell
+                      label="Casos Evaluados"
+                      className="sm:text-right font-semibold tabular-nums"
+                    >
+                      {stat?.evaluatedCount ?? 0}
+                    </TableCell>
+
+                    <TableCell
+                      label="Promedio Real"
+                      className="sm:text-right font-semibold text-fg tabular-nums"
+                    >
+                      {stat?.avgDays != null ? `${stat.avgDays} ${stat.unitLabel}` : '—'}
+                    </TableCell>
+
+                    <TableCell label="Cumplimiento" className="sm:text-center tabular-nums">
+                      {pct != null && stat ? (
+                        <Badge
+                          tone={pct >= 90 ? 'success' : pct >= 75 ? 'warning' : 'danger'}
+                          size="sm"
+                          className="tabular-nums"
                         >
-                          <Save size={13} /> Guardar
-                        </button>
-                      </td>
-                    )}
-                  </tr>
+                          {`${pct}% (${stat.withinSlaCount}/${stat.evaluatedCount})`}
+                        </Badge>
+                      ) : (
+                        <span className="text-xs text-fg-subtle">Sin trámites</span>
+                      )}
+                    </TableCell>
+
+                    {isAdmin ? (
+                      <TableCell
+                        label="Guardar Regla"
+                        data-stack-full="true"
+                        className="sm:text-right"
+                      >
+                        <div className="w-full flex sm:justify-end">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            loading={busyKey === pol.service_key}
+                            leftIcon={<Save aria-hidden="true" />}
+                            onClick={() => void saveSlaPolicy(pol)}
+                            className="w-full sm:w-auto"
+                          >
+                            Guardar
+                          </Button>
+                        </div>
+                      </TableCell>
+                    ) : null}
+                  </TableRow>
                 );
               })}
-            </tbody>
-          </table>
-        </div>
+            </TableBody>
+          </Table>
+        )}
 
-        {/* Alertas Abiertas Vencidas */}
-        {slaSummary?.overdueAlerts?.length > 0 && (
-          <div style={{ marginTop: '16px', padding: '14px 16px', borderRadius: '12px', background: '#FEF2F2', border: '1px solid #FECACA' }}>
-            <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#991B1B', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <AlertTriangle size={15} /> Solicitudes Abiertas que Superan el SLA Máximo ({slaSummary.overdueAlerts.length})
-            </div>
-            <div style={{ display: 'grid', gap: '6px' }}>
-              {slaSummary.overdueAlerts.slice(0, 10).map((al: any, idx: number) => (
-                <div key={idx} style={{ fontSize: '12px', color: '#7F1D1D', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', background: 'white', padding: '7px 10px', borderRadius: '8px', border: '1px solid #FECACA' }}>
-                  <span>
-                    <strong>[{al.serviceLabel}]</strong> <code>{al.referenceCode}</code> · {al.title} ({al.requesterName})
-                  </span>
-                  <span>
-                    Responsable: <strong>{al.assignedStaffName}</strong> · <strong style={{ color: '#DC2626' }}>{al.elapsedDays} {al.unitLabel}</strong> (Tope: ≤{al.maxDays})
-                  </span>
-                </div>
-              ))}
-            </div>
+        {overdueAlerts.length > 0 ? (
+          <Alert tone="danger" icon={<AlertTriangle aria-hidden="true" />}>
+            <AlertTitle className="tabular-nums">
+              {`Solicitudes abiertas que superan el SLA máximo (${overdueAlerts.length})`}
+            </AlertTitle>
+            <AlertDescription>
+              <div className="mt-2 space-y-2">
+                {overdueAlerts.slice(0, 10).map((al, idx) => (
+                  <div
+                    key={`${al.referenceCode}-${idx}`}
+                    className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 rounded-lg border border-border bg-surface px-3 py-2 text-xs text-fg"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone="danger" size="sm">
+                          {al.serviceLabel}
+                        </Badge>
+                        <code className="font-mono text-[11px] text-fg-muted">
+                          {al.referenceCode}
+                        </code>
+                      </div>
+                      <div className="font-medium text-fg break-words">
+                        {al.title}{' '}
+                        <span className="text-fg-muted">({al.requesterName})</span>
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-xs tabular-nums sm:text-right">
+                      <span className="text-fg-muted">Responsable: </span>
+                      <strong className="font-semibold text-fg">
+                        {al.assignedStaffName}
+                      </strong>
+                      <span className="mx-1.5 text-fg-subtle">·</span>
+                      <strong className="font-semibold text-danger">
+                        {`${al.elapsedDays} ${al.unitLabel}`}
+                      </strong>{' '}
+                      <span className="text-fg-subtle">{`(Tope: ≤${al.maxDays})`}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </AlertDescription>
+          </Alert>
+        ) : null}
+      </MetrikSectionCard>
+
+      {/* ─── 2. MATRIZ DE PESOS Y METAS ANUALES POR ROL OPERATIVO ──────────── */}
+      <MetrikSectionCard
+        eyebrow="PONDERACIÓN POR MISIÓN (BASE 100)"
+        title="2. Matriz de Pesos y Metas Anuales Diferenciadas por Rol Operativo"
+        description="Cada rol se evalúa según su misión real dentro del Departamento de Publicaciones, evitando penalizar perfiles especializados con indicadores ajenos a su función."
+      >
+        {roleProfiles.length === 0 ? (
+          <EmptyState
+            icon={<Target aria-hidden="true" />}
+            title="Sin perfiles de rol configurados"
+            description="No se encontraron perfiles ponderados por rol en la base de datos."
+          />
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 min-w-0">
+            {roleProfiles.map((rp) => {
+              const kpis = resolveProfileDraft(rp);
+              const weightSum = kpis.reduce(
+                (sum, item) => sum + Number(item.weight || 0),
+                0,
+              );
+
+              return (
+                <Card
+                  key={rp.profile_key}
+                  className="w-full min-w-0 rounded-xl border border-border bg-bg/50 flex flex-col justify-between"
+                >
+                  <div>
+                    <CardHeader className="px-4 pt-4 pb-3 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+                      <div className="min-w-0 space-y-0.5">
+                        <CardTitle className="font-display text-base font-semibold text-fg">
+                          {rp.profile_name}
+                        </CardTitle>
+                        <CardDescription className="text-xs font-medium text-primary">
+                          {rp.applies_to_description}
+                        </CardDescription>
+                      </div>
+                      <Badge
+                        tone={weightSum === 100 ? 'success' : 'warning'}
+                        size="sm"
+                        className="shrink-0 tabular-nums"
+                      >
+                        {`Suma pesos: ${weightSum}%`}
+                      </Badge>
+                    </CardHeader>
+
+                    <CardContent className="px-4 pb-4">
+                      <Table stackable>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>Indicador / Dimensión</TableHead>
+                            <TableHead className="sm:text-center">Peso (%)</TableHead>
+                            <TableHead className="sm:text-center">
+                              {`Meta ${data.currentYear}`}
+                            </TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {kpis.map((k, idx) => {
+                            const weightId = `role-weight-${rp.profile_key}-${k.key}`;
+                            const targetId = `role-target-${rp.profile_key}-${k.key}`;
+
+                            return (
+                              <TableRow key={k.key}>
+                                <TableCell
+                                  label="Indicador"
+                                  data-stack-full="true"
+                                  className="font-medium text-fg"
+                                >
+                                  {k.label}
+                                </TableCell>
+
+                                <TableCell
+                                  label="Peso (%)"
+                                  data-stack-full={isAdmin ? 'true' : undefined}
+                                  className="sm:text-center tabular-nums"
+                                >
+                                  {isAdmin ? (
+                                    <div className="w-full flex sm:justify-center">
+                                      <Label htmlFor={weightId} className="sr-only">
+                                        {`Peso porcentual de ${k.label} en ${rp.profile_name}`}
+                                      </Label>
+                                      <Input
+                                        id={weightId}
+                                        type="number"
+                                        size="sm"
+                                        min={0}
+                                        max={100}
+                                        value={k.weight}
+                                        onChange={(e) => {
+                                          const next = kpis.map((item, i) =>
+                                            i === idx
+                                              ? {
+                                                  ...item,
+                                                  weight: Math.max(
+                                                    0,
+                                                    Math.min(100, Number(e.target.value) || 0),
+                                                  ),
+                                                }
+                                              : item,
+                                          );
+                                          setProfileEdits((prev) => ({
+                                            ...prev,
+                                            [rp.profile_key]: next,
+                                          }));
+                                        }}
+                                        className="w-full sm:w-20 text-left sm:text-center font-semibold tabular-nums"
+                                      />
+                                    </div>
+                                  ) : (
+                                    <span className="font-semibold text-fg tabular-nums">
+                                      {k.weight}%
+                                    </span>
+                                  )}
+                                </TableCell>
+
+                                <TableCell
+                                  label={`Meta ${data.currentYear}`}
+                                  data-stack-full={isAdmin ? 'true' : undefined}
+                                  className="sm:text-center tabular-nums"
+                                >
+                                  {isAdmin ? (
+                                    <div className="w-full flex items-center sm:justify-center gap-1.5">
+                                      <Label htmlFor={targetId} className="sr-only">
+                                        {`Meta anual de ${k.label} en ${rp.profile_name}`}
+                                      </Label>
+                                      <Input
+                                        id={targetId}
+                                        type="number"
+                                        size="sm"
+                                        min={1}
+                                        value={k.annualTarget}
+                                        onChange={(e) => {
+                                          const next = kpis.map((item, i) =>
+                                            i === idx
+                                              ? {
+                                                  ...item,
+                                                  annualTarget: Math.max(
+                                                    1,
+                                                    Number(e.target.value) || 1,
+                                                  ),
+                                                }
+                                              : item,
+                                          );
+                                          setProfileEdits((prev) => ({
+                                            ...prev,
+                                            [rp.profile_key]: next,
+                                          }));
+                                        }}
+                                        className="w-full sm:w-24 text-left sm:text-center font-semibold tabular-nums"
+                                      />
+                                      <span className="text-xs text-fg-muted shrink-0">
+                                        {k.unit}
+                                      </span>
+                                    </div>
+                                  ) : (
+                                    <span className="tabular-nums text-fg">
+                                      {`${k.annualTarget} ${k.unit}`}
+                                    </span>
+                                  )}
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })}
+                        </TableBody>
+                      </Table>
+                    </CardContent>
+                  </div>
+
+                  {isAdmin ? (
+                    <CardFooter className="px-4 pb-4 pt-0 flex justify-end">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        loading={busyKey === rp.profile_key}
+                        leftIcon={<Save aria-hidden="true" />}
+                        onClick={() => void saveRoleProfile(rp)}
+                        className="w-full sm:w-auto"
+                      >
+                        Guardar Metas de Rol
+                      </Button>
+                    </CardFooter>
+                  ) : null}
+                </Card>
+              );
+            })}
           </div>
         )}
-      </div>
+      </MetrikSectionCard>
 
-      {/* 2. PERFILES DE EVALUACIÓN PONDERADA POR ROL (PESOS Y METAS ANUALES) */}
-      <div className="card" style={{ padding: '20px 22px' }}>
-        <div style={{ marginBottom: '14px' }}>
-          <h3 style={{ margin: 0, fontSize: '16.5px', fontWeight: 900, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Target size={19} color="#2563EB" /> 2. Matriz de Pesos y Metas Anuales Diferenciadas por Rol Operativo (Base 100%)
-          </h3>
-          <p style={{ margin: '3px 0 0', fontSize: '12.5px', color: '#64748B' }}>
-            Cada rol se mide según su misión real dentro del Departamento de Publicaciones (evitando penalizar roles especializados con indicadores ajenos a su función).
-          </p>
-        </div>
+      {/* ─── 3. LÍNEA BASE HISTÓRICA 2025 COMPLEMENTARIA (SOLO ADMIN) ──────── */}
+      {isAdmin ? (
+        <MetrikSectionCard
+          eyebrow="SERIE INTERANUAL COMPLEMENTARIA"
+          title={`3. Registro de Línea Base ${data.prevYear} Complementaria (Mentorías, Compilatio y Certificados)`}
+          description={`APC y Traducciones ENAGO cuentan con serie histórica completa en PostgreSQL. Registra aquí los consolidados manuales ${data.prevYear} de Mentorías, Similitud o Certificados por profesional para simetría interanual exacta ${data.currentYear} vs. ${data.prevYear}.`}
+        >
+          {baselineMembers.length === 0 ? (
+            <EmptyState
+              icon={<History aria-hidden="true" />}
+              title="Sin integrantes operativos activos"
+              description="No hay integrantes activos disponibles para registrar línea base histórica."
+            />
+          ) : (
+            <Table stackable>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Integrante del Equipo</TableHead>
+                  <TableHead className="sm:text-center">
+                    {`Mentorías ${data.prevYear}`}
+                  </TableHead>
+                  <TableHead className="sm:text-center">
+                    {`Compilatio ${data.prevYear}`}
+                  </TableHead>
+                  <TableHead className="sm:text-center">
+                    {`Certificados ${data.prevYear}`}
+                  </TableHead>
+                  <TableHead className="sm:text-right">Acción</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {baselineMembers.map((m) => {
+                  const b = resolveBaselineDraft(m);
+                  const mentId = `base-ment-${m.id}`;
+                  const compId = `base-comp-${m.id}`;
+                  const certId = `base-cert-${m.id}`;
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: '14px' }}>
-          {roleProfiles.map((rp: any) => {
-            const kpis = profileDrafts[rp.profile_key] || rp.kpis || [];
-            const weightSum = kpis.reduce((s: number, k: any) => s + Number(k.weight || 0), 0);
+                  return (
+                    <TableRow key={m.id}>
+                      <TableCell label="Integrante del Equipo" data-stack-full="true">
+                        <div className="space-y-0.5 text-left">
+                          <div className="font-semibold text-fg">{m.canonicalName}</div>
+                          <div className="text-xs text-fg-muted">{m.positionTitle}</div>
+                        </div>
+                      </TableCell>
 
-            return (
-              <div key={rp.profile_key} style={{ border: '1px solid #E2E8F0', borderRadius: '14px', padding: '16px', background: '#F8FAFC' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px', marginBottom: '10px' }}>
-                  <div>
-                    <div style={{ fontSize: '13.5px', fontWeight: 900, color: '#0F172A' }}>{rp.profile_name}</div>
-                    <div style={{ fontSize: '11.5px', color: '#09843B', fontWeight: 700 }}>{rp.applies_to_description}</div>
-                  </div>
-                  <span
-                    style={{
-                      padding: '3px 8px',
-                      borderRadius: '999px',
-                      fontSize: '11px',
-                      fontWeight: 800,
-                      background: weightSum === 100 ? '#DCFCE7' : '#FEF3C7',
-                      color: weightSum === 100 ? '#15803D' : '#B45309',
-                    }}
-                  >
-                    Σ Pesos: {weightSum}%
-                  </span>
-                </div>
-
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', background: 'white', borderRadius: '10px', overflow: 'hidden' }}>
-                  <thead>
-                    <tr style={{ background: '#F1F5F9', textAlign: 'left', fontSize: '10.5px', color: '#475569' }}>
-                      <th style={{ padding: '7px 9px' }}>Indicador / Dimensión</th>
-                      <th style={{ padding: '7px 6px', textAlign: 'center' }}>Peso (%)</th>
-                      <th style={{ padding: '7px 6px', textAlign: 'center' }}>Meta 2026</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {kpis.map((k: any, idx: number) => (
-                      <tr key={k.key} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                        <td style={{ padding: '7px 9px', fontWeight: 600, color: '#1E293B' }}>{k.label}</td>
-                        <td style={{ padding: '7px 6px', textAlign: 'center' }}>
-                          {isAdmin ? (
-                            <input
-                              type="number"
-                              min={0}
-                              max={100}
-                              value={k.weight}
-                              onChange={(e) => {
-                                const next = kpis.map((item: any, i: number) =>
-                                  i === idx ? { ...item, weight: Number(e.target.value) } : item
-                                );
-                                setProfileDrafts((prev) => ({ ...prev, [rp.profile_key]: next }));
-                              }}
-                              style={{ width: '56px', padding: '4px 6px', borderRadius: '6px', border: '1px solid #CBD5E1', textAlign: 'center', fontWeight: 700 }}
-                            />
-                          ) : (
-                            <strong>{k.weight}%</strong>
-                          )}
-                        </td>
-                        <td style={{ padding: '7px 6px', textAlign: 'center' }}>
-                          {isAdmin ? (
-                            <input
-                              type="number"
-                              min={1}
-                              value={k.annualTarget}
-                              onChange={(e) => {
-                                const next = kpis.map((item: any, i: number) =>
-                                  i === idx ? { ...item, annualTarget: Number(e.target.value) } : item
-                                );
-                                setProfileDrafts((prev) => ({ ...prev, [rp.profile_key]: next }));
-                              }}
-                              style={{ width: '64px', padding: '4px 6px', borderRadius: '6px', border: '1px solid #CBD5E1', textAlign: 'center', fontWeight: 700 }}
-                            />
-                          ) : (
-                            <span>{k.annualTarget} {k.unit}</span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-
-                {isAdmin && (
-                  <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '10px' }}>
-                    <button
-                      type="button"
-                      disabled={busyKey === rp.profile_key}
-                      onClick={() => saveRoleProfile(rp.profile_key)}
-                      style={{
-                        padding: '6px 12px',
-                        borderRadius: '8px',
-                        border: 'none',
-                        background: '#2563EB',
-                        color: 'white',
-                        fontSize: '11.5px',
-                        fontWeight: 800,
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '5px',
-                      }}
-                    >
-                      <Save size={13} /> Guardar Metas de Rol
-                    </button>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* 3. LÍNEA BASE HISTÓRICA 2025 COMPLEMENTARIA */}
-      {isAdmin && (
-        <div className="card" style={{ padding: '20px 22px' }}>
-          <div style={{ marginBottom: '12px' }}>
-            <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 900, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <History size={18} color="#7C3AED" /> 3. Registro de Línea Base 2025 Complementaria (Mentorías, Compilatio y Certificados)
-            </h3>
-            <p style={{ margin: '3px 0 0', fontSize: '12px', color: '#64748B' }}>
-              APC y Traducciones ENAGO ya cuentan con serie histórica completa 2021–2026 en PostgreSQL. Si dispones de consolidados manuales 2025 de Mentorías o Similitud por profesional, regístralos aquí para simetría interanual exacta 2026 vs. 2025.
-            </p>
-          </div>
-
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
-              <thead>
-                <tr style={{ background: '#F8FAFC', borderBottom: '2px solid #E2E8F0', textAlign: 'left', fontSize: '11px', color: '#475569' }}>
-                  <th style={{ padding: '8px 10px' }}>Integrante del Equipo</th>
-                  <th style={{ padding: '8px 10px', textAlign: 'center' }}>Mentorías 2025</th>
-                  <th style={{ padding: '8px 10px', textAlign: 'center' }}>Compilatio 2025</th>
-                  <th style={{ padding: '8px 10px', textAlign: 'center' }}>Certificados 2025</th>
-                  <th style={{ padding: '8px 10px', textAlign: 'right' }}>Acción</th>
-                </tr>
-              </thead>
-              <tbody>
-                {members
-                  .filter((m: any) => m.groupKind === 'equipo_operativo' || m.groupKind === 'liderazgo_publicaciones')
-                  .map((m: any) => {
-                    const b = baselineDrafts[m.id] || { mentoring: 0, compilatio: 0, certificates: 0 };
-                    return (
-                      <tr key={m.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                        <td style={{ padding: '8px 10px', fontWeight: 700 }}>{m.canonicalName}</td>
-                        <td style={{ padding: '8px 10px', textAlign: 'center' }}>
-                          <input
+                      <TableCell
+                        label={`Mentorías ${data.prevYear}`}
+                        data-stack-full="true"
+                        className="sm:text-center tabular-nums"
+                      >
+                        <div className="w-full flex sm:justify-center">
+                          <Label htmlFor={mentId} className="sr-only">
+                            {`Mentorías ${data.prevYear} de ${m.canonicalName}`}
+                          </Label>
+                          <Input
+                            id={mentId}
                             type="number"
+                            size="sm"
                             min={0}
                             value={b.mentoring}
                             onChange={(e) =>
-                              setBaselineDrafts((prev) => ({
+                              setBaselineEdits((prev) => ({
                                 ...prev,
-                                [m.id]: { ...b, mentoring: Number(e.target.value) },
+                                [m.id]: {
+                                  ...b,
+                                  mentoring: Math.max(0, Number(e.target.value) || 0),
+                                },
                               }))
                             }
-                            style={{ width: '70px', padding: '5px 8px', borderRadius: '6px', border: '1px solid #CBD5E1', textAlign: 'center' }}
+                            className="w-full sm:w-24 text-left sm:text-center tabular-nums"
                           />
-                        </td>
-                        <td style={{ padding: '8px 10px', textAlign: 'center' }}>
-                          <input
+                        </div>
+                      </TableCell>
+
+                      <TableCell
+                        label={`Compilatio ${data.prevYear}`}
+                        data-stack-full="true"
+                        className="sm:text-center tabular-nums"
+                      >
+                        <div className="w-full flex sm:justify-center">
+                          <Label htmlFor={compId} className="sr-only">
+                            {`Revisiones Compilatio ${data.prevYear} de ${m.canonicalName}`}
+                          </Label>
+                          <Input
+                            id={compId}
                             type="number"
+                            size="sm"
                             min={0}
                             value={b.compilatio}
                             onChange={(e) =>
-                              setBaselineDrafts((prev) => ({
+                              setBaselineEdits((prev) => ({
                                 ...prev,
-                                [m.id]: { ...b, compilatio: Number(e.target.value) },
+                                [m.id]: {
+                                  ...b,
+                                  compilatio: Math.max(0, Number(e.target.value) || 0),
+                                },
                               }))
                             }
-                            style={{ width: '70px', padding: '5px 8px', borderRadius: '6px', border: '1px solid #CBD5E1', textAlign: 'center' }}
+                            className="w-full sm:w-24 text-left sm:text-center tabular-nums"
                           />
-                        </td>
-                        <td style={{ padding: '8px 10px', textAlign: 'center' }}>
-                          <input
+                        </div>
+                      </TableCell>
+
+                      <TableCell
+                        label={`Certificados ${data.prevYear}`}
+                        data-stack-full="true"
+                        className="sm:text-center tabular-nums"
+                      >
+                        <div className="w-full flex sm:justify-center">
+                          <Label htmlFor={certId} className="sr-only">
+                            {`Certificados ${data.prevYear} de ${m.canonicalName}`}
+                          </Label>
+                          <Input
+                            id={certId}
                             type="number"
+                            size="sm"
                             min={0}
                             value={b.certificates}
                             onChange={(e) =>
-                              setBaselineDrafts((prev) => ({
+                              setBaselineEdits((prev) => ({
                                 ...prev,
-                                [m.id]: { ...b, certificates: Number(e.target.value) },
+                                [m.id]: {
+                                  ...b,
+                                  certificates: Math.max(0, Number(e.target.value) || 0),
+                                },
                               }))
                             }
-                            style={{ width: '70px', padding: '5px 8px', borderRadius: '6px', border: '1px solid #CBD5E1', textAlign: 'center' }}
+                            className="w-full sm:w-24 text-left sm:text-center tabular-nums"
                           />
-                        </td>
-                        <td style={{ padding: '8px 10px', textAlign: 'right' }}>
-                          <button
+                        </div>
+                      </TableCell>
+
+                      <TableCell
+                        label="Acción"
+                        data-stack-full="true"
+                        className="sm:text-right"
+                      >
+                        <div className="w-full flex sm:justify-end">
+                          <Button
                             type="button"
-                            disabled={busyKey === m.id}
-                            onClick={() => saveBaseline(m.id)}
-                            style={{
-                              padding: '5px 11px',
-                              borderRadius: '7px',
-                              border: '1px solid #CBD5E1',
-                              background: 'white',
-                              fontWeight: 700,
-                              fontSize: '11.5px',
-                              cursor: 'pointer',
-                            }}
+                            variant="outline"
+                            size="sm"
+                            loading={busyKey === m.id}
+                            leftIcon={<Save aria-hidden="true" />}
+                            onClick={() => void saveBaseline(m)}
+                            className="w-full sm:w-auto"
                           >
-                            Guardar 2025
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+                            {`Guardar ${data.prevYear}`}
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          )}
+        </MetrikSectionCard>
+      ) : null}
     </div>
   );
 }

@@ -36,9 +36,9 @@ export const ACCESS_MATRIX: Record<Role, Record<string, 'full' | 'read' | false>
     aprobaciones: false, certificates: false, 'solicitar-certificado': false, policies: false, 'editors-school': false, jornadas: false,
     reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false,
   },
-  // Fernando Alberto Peñaranda — Coordinador de Proyectos (Expedientes, Similitud, Traducciones ENAGO, Pagos APC e Informes IA de APC/Similitud/Traducción)
+  // Fernando Alberto Peñaranda — Coordinador de Proyectos (Bloque completo Artículos y Apoyos: Expedientes, Similitud, Traducciones ENAGO, Pagos APC y Producción Scopus)
   coord_proyectos: {
-    'mi-panel': false, solicitar: false, dashboard: false, scopus: false, articulos: 'full', similitud: 'read', planner: 'full', journals: false, books: false, finances: false,
+    'mi-panel': false, solicitar: false, dashboard: false, scopus: 'full', articulos: 'full', similitud: 'full', planner: 'full', journals: false, books: false, finances: false,
     aprobaciones: false, certificates: false, 'solicitar-certificado': false, policies: false, 'editors-school': false, jornadas: false,
     reports: 'read', settings: false, team: false, mentorias: false, apc: 'full', traducciones: 'full', docentes: false,
   },

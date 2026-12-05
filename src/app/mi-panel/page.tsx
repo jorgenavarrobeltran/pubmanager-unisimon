@@ -1,231 +1,740 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, Suspense } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
-import Link from 'next/link';
-import { readInstantClientCache, writeInstantClientCache, invalidateInstantClientCache } from '@/lib/clientFastCache';
-import KpiHelpTooltip from '@/components/KpiHelpTooltip';
-import DocenteFirstLoginWizard from '@/components/DocenteFirstLoginWizard';
 import {
-  UserCheck,
-  GraduationCap,
-  Users,
-  Building2,
-  Receipt,
-  Languages,
-  BookOpen,
+  invalidateInstantClientCache,
+  readInstantClientCache,
+  writeInstantClientCache,
+} from '@/lib/clientFastCache';
+import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
+import KpiHelpTooltip from '@/components/KpiHelpTooltip';
+import type { ExecutiveExportFormat } from '@/lib/executiveDocumentsExporter';
+import { Avatar, AvatarFallback, AvatarImage } from '@juanarenas31/metrik-ui';
+import {
   Award,
-  Handshake,
-  FileSearch,
-  ExternalLink,
-  RefreshCw,
-  Mail,
-  CheckCircle2,
-  Eye,
+  BookOpen,
+  Building2,
   Calendar,
-  Globe,
-  Megaphone,
-  ShieldCheck,
+  Camera,
+  CheckCircle2,
   ClipboardList,
   Clock,
-  Target,
   Download,
-  Camera,
+  ExternalLink,
+  Eye,
+  FileSearch,
+  FlaskConical,
+  Globe,
+  GraduationCap,
+  Handshake,
+  IdCard,
+  Languages,
+  Link2,
+  Mail,
+  Megaphone,
   Plus,
-  TrendingUp,
-  XCircle,
+  Receipt,
+  RefreshCw,
+  ShieldCheck,
   Sparkles,
+  Target,
+  TrendingUp,
+  Users,
+  XCircle,
 } from 'lucide-react';
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  MetrikActiveFilterBar,
+  MetrikChipFilterBar,
+  MetrikCrossFilterCard,
+  MetrikErrorState,
+  MetrikKpiStrip,
+  MetrikLoadingState,
+  MetrikNativeShareButton,
+  MetrikPageHeader,
+  MetrikPageShell,
+  MetrikResponsiveSheet,
+  MetrikSearchInput,
+  MetrikSectionCard,
+  MetrikSegmentedBar,
+  MetrikShareViewButton,
+  Progress,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  cn,
+  toast,
+  type MetrikBadgeTone,
+  type MetrikChipFilterItem,
+  type MetrikCrossFilterRow,
+  type MetrikKpiItem,
+} from '@/components/ui/metrik-patterns';
+import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
 
-type PanelMode = 'docente' | 'team' | 'faculty';
+const DocenteFirstLoginWizard = dynamic(
+  () => import('@/components/DocenteFirstLoginWizard'),
+  { ssr: false },
+);
+
+const PANEL_MODES = ['docente', 'team', 'faculty'] as const;
+type PanelMode = (typeof PANEL_MODES)[number];
+
+type DocenteSectionFilter =
+  | 'all'
+  | 'scopus'
+  | 'apc'
+  | 'traducciones'
+  | 'libros'
+  | 'certificados';
+
+type ScopusCrossFilter = 'all' | 'oa' | 'apc_funded' | 'cited';
+type FacultyResearcherFilter = 'all' | 'apc' | 'traducciones' | 'libros';
 
 const fmtCOP = (n: number) =>
-  new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(n || 0);
+  new Intl.NumberFormat('es-CO', {
+    style: 'currency',
+    currency: 'COP',
+    maximumFractionDigits: 0,
+  }).format(n || 0);
 
 const fmtUSD = (n: number) =>
-  new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n || 0);
+  new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(n || 0);
+
+/* ─── Tipado estricto de respuestas de API (/api/team-360 y /api/scopus-author) ─── */
+
+interface ScopusWorkItem {
+  eid?: string;
+  workKey?: string;
+  doi?: string | null;
+  title: string;
+  year?: number | string | null;
+  journal?: string | null;
+  journalOrServer?: string | null;
+  issn?: string | null;
+  subtype?: string | null;
+  subtypeDescription?: string | null;
+  citedByCount?: number | null;
+  openAccess?: boolean | null;
+  scopusUrl?: string | null;
+  externalUrl?: string | null;
+  affiliationEvidence?: string | null;
+  originalAuthorsSummary?: string | null;
+  curationDecision?: string | null;
+  curationKind?: string | null;
+  convertedToPublished?: boolean | null;
+}
+
+interface ScopusAuthorMetrics {
+  hIndexScopus: number | null;
+  hIndexUnisimon: number;
+  i10IndexUnisimon: number;
+  scopusDocsTotal: number | null;
+  scopusCitationsTotal: number | null;
+  unisimonDocsTotal: number;
+  unisimonCitationsTotal: number;
+  citesPerPaperUnisimon: number;
+  openAccessPctUnisimon: number;
+  scopusCoauthorsCount: number | null;
+  scopusPubRange: string | null;
+  hIndexOpenAlex: number | null;
+  i10IndexOpenAlex: number | null;
+  citedness2yr: number | null;
+}
+
+interface ScopusAuthorPayload {
+  totalResults: number;
+  totalCitations: number;
+  publications: ScopusWorkItem[];
+  preprints?: ScopusWorkItem[];
+  nonScopusWorks?: ScopusWorkItem[];
+  pendingConfirmationWorks?: ScopusWorkItem[];
+  excludedItems?: Array<{ itemKind: string; itemKey: string; title: string }>;
+  curationMap?: Record<string, 'CONFIRMED' | 'EXCLUDED'>;
+  scopusIds: string[];
+  openalexIds?: string[];
+  googleScholarUrl?: string | null;
+  orcid?: string | null;
+  syncedAt?: string;
+  authorMetrics?: ScopusAuthorMetrics;
+}
+
+interface DocenteApcItem {
+  id?: string | number;
+  year?: number | string | null;
+  title?: string;
+  journal?: string | null;
+  quartile?: string | null;
+  inScopus?: boolean;
+  citations?: number | null;
+  cop?: number | null;
+  scopusEid?: string | null;
+}
+
+interface DocenteTranslationItem {
+  id?: string | number;
+  code?: string | null;
+  year?: number | string | null;
+  title?: string | null;
+  journal?: string | null;
+  service?: string | null;
+  usd?: number | null;
+  cop?: number | null;
+}
+
+interface DocenteBookItem {
+  bookId?: string | number | null;
+  isbn?: string | null;
+  title: string;
+  year?: number | string | null;
+  role?: string | null;
+  proRataCostCOP?: number | null;
+  bongaVerified?: boolean;
+  bongaAuthorsSummary?: string | null;
+  repositoryUrl?: string | null;
+}
+
+interface DocenteMentoringItem {
+  id?: string | number;
+  session_date?: string | null;
+  topic?: string | null;
+  status?: string | null;
+}
+
+interface DocenteCertificateItem {
+  id?: string | number;
+  issue_date?: string | null;
+  created_at?: string | null;
+  certificate_type?: string | null;
+  title?: string | null;
+}
+
+interface ResolvedDocenteDetail {
+  id?: string;
+  docId?: string | null;
+  name: string;
+  email?: string | null;
+  faculty?: string | null;
+  mincienciasCategory?: string | null;
+  scopusAuthorId?: string | null;
+  orcid?: string | null;
+  metrics?: {
+    totalInvestmentCOP?: number;
+  };
+  facultyBenchmark?: {
+    assignedProfessionalName?: string | null;
+    assignedProfessionalEmail?: string | null;
+    avgInvestmentPerDocenteCOP?: number | null;
+  };
+  apcItems?: DocenteApcItem[];
+  translationItems?: DocenteTranslationItem[];
+  bookItems?: DocenteBookItem[];
+  mentoringList?: DocenteMentoringItem[];
+  certificatesList?: DocenteCertificateItem[];
+}
+
+interface WeightedKpiRow {
+  key: string;
+  label: string;
+  weight: number;
+  actual: number | string;
+  target: number | string;
+  unit: string;
+  achievementPct: number;
+  weightedPoints: number;
+  helpSource?: string;
+  helpTarget?: string;
+  helpFormula?: string;
+}
+
+interface SlaServiceRow {
+  serviceKey: string;
+  serviceLabel: string;
+  maxDays: number;
+  unitLabel: string;
+  evaluatedCount: number;
+  withinSlaCount: number;
+  avgDays: number | null;
+  compliancePct: number | null;
+}
+
+interface TeamMember360 {
+  id: string;
+  canonicalName: string;
+  email: string;
+  cedula?: string;
+  active: boolean;
+  positionTitle?: string;
+  avatarUrl?: string | null;
+  responsibilities?: string[];
+  journalInfo?: {
+    name?: string;
+    scopusQuartile?: string | null;
+    hIndex?: number | string | null;
+    articles2026?: number | null;
+  } | null;
+  mentoring: { y2026: number; completed: number };
+  compilatio: { y2026: number; approvedLe20: number };
+  translationsDirect: { total: number; y2026: number };
+  translationsFaculty: { y2026: number };
+  apc: {
+    scopeLabel: string;
+    y2025: number;
+    y2026: number;
+    total: number;
+    scopusCount: number;
+  };
+  planner: { completed: number; total: number };
+  workload: {
+    operational2026: number;
+    comparable2025: number;
+    comparable2026: number;
+  };
+  benchmark?: {
+    isOperationalCohort?: boolean;
+    performanceIndex: number;
+    diffVsGroupMeanPct: number;
+  };
+  weightedEvaluation?: {
+    profileName: string;
+    weightedScore: number;
+    tierLabel: string;
+    kpiBreakdown?: WeightedKpiRow[];
+  };
+  sla?: {
+    compliancePct: number | null;
+    withinSlaCount: number;
+    evaluatedCount: number;
+    avgDays: number | null;
+    overdueOpenCount: number;
+    byService?: SlaServiceRow[];
+  };
+}
+
+interface FacultyTopDocente {
+  id: string;
+  docId?: string | null;
+  name: string;
+  mincienciasCategory?: string | null;
+  metrics?: {
+    apcCount?: number;
+    translationsCount?: number;
+    booksTotal?: number;
+    totalInvestmentCOP?: number;
+  };
+}
+
+interface Faculty360 {
+  id: string;
+  facultyName: string;
+  username?: string;
+  assignedProfessionalName?: string;
+  assignedProfessionalEmail?: string;
+  totalInvestmentCOP: number;
+  vsFacultyMeanInvestmentPct: number;
+  docentesCount: number;
+  docentesWithInvestment: number;
+  docentesWithScopusId: number;
+  apc: {
+    y2025: number;
+    y2026: number;
+    yoyPct: number;
+    total: number;
+    scopusPct: number;
+    citations: number;
+  };
+  translations: {
+    y2025: number;
+    y2026: number;
+    total: number;
+    usdTotal: number;
+  };
+  compilatioCount: number;
+  mentoringCount: number;
+  jornadas: { certified: number; participants: number };
+  booksFromDocentes: number;
+  topDocentes?: FacultyTopDocente[];
+}
+
+interface DocenteCompactOption {
+  id: string;
+  docId?: string | null;
+  name: string;
+  faculty?: string | null;
+  totalInvestmentCOP?: number;
+}
+
+interface Team360Payload {
+  groupMeans?: {
+    operationalTeamSize?: number;
+    operationalWorkload2026?: number;
+    mentoring2026?: number;
+    compilatio2026?: number;
+  };
+  teamMembers?: TeamMember360[];
+  faculties360?: Faculty360[];
+  docentesDirectoryCompact?: DocenteCompactOption[];
+  resolvedDocenteDetail?: ResolvedDocenteDetail | null;
+}
+
+const VENTANILLA_SERVICES = [
+  {
+    label: 'Solicitar Similitud',
+    sub: 'Compilatio / iThenticate ≤20%',
+    href: '/solicitar?servicio=similitud',
+    Icon: FileSearch,
+    toneClass: 'text-info bg-info-soft',
+  },
+  {
+    label: 'Solicitar Traducción',
+    sub: 'Traducción y Estilo ENAGO',
+    href: '/solicitar?servicio=traduccion',
+    Icon: Languages,
+    toneClass: 'text-primary bg-primary-soft',
+  },
+  {
+    label: 'Solicitar Pago APC',
+    sub: 'Financiación Q1–Q4 Scopus',
+    href: '/solicitar?servicio=apc',
+    Icon: Receipt,
+    toneClass: 'text-success bg-success-soft',
+  },
+  {
+    label: 'Notificar Publicación',
+    sub: 'Reporte DOI / Metri-K',
+    href: '/solicitar?servicio=publicacion',
+    Icon: Megaphone,
+    toneClass: 'text-info bg-info-soft',
+  },
+  {
+    label: 'Agendar Mentoría',
+    sub: 'Asesoría con tu gestor(a)',
+    href: '/solicitar?servicio=mentoria',
+    Icon: Handshake,
+    toneClass: 'text-primary bg-primary-soft',
+  },
+  {
+    label: 'Evaluar Revista',
+    sub: 'Test Anti-Depredadoras',
+    href: '/solicitar?servicio=revista',
+    Icon: ShieldCheck,
+    toneClass: 'text-warning bg-warning-soft',
+  },
+  {
+    label: 'Postular Libro / Cap.',
+    sub: 'Sello Editorial (OMP)',
+    href: '/solicitar?servicio=libro',
+    Icon: BookOpen,
+    toneClass: 'text-success bg-success-soft',
+  },
+  {
+    label: 'Solicitar Certificado',
+    sub: 'Avales y Libros Minciencias',
+    href: '/solicitar-certificado',
+    Icon: Award,
+    toneClass: 'text-accent bg-danger-soft',
+  },
+] as const;
+
+function getInitials(name?: string | null, fallback = 'US'): string {
+  const parts = String(name || fallback)
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2);
+  return parts.map((w) => w[0]?.toUpperCase() || '').join('') || fallback;
+}
 
 function MiPanelInner() {
   const { profile, refreshProfile } = useAuth();
   const searchParams = useSearchParams();
+
   const isAdmin = profile?.role === 'admin';
   const isSupervisor = profile?.role === 'admin';
   const isEditorJefe = profile?.role === 'editor_jefe';
 
-  const qpViewType = searchParams.get('viewType') as PanelMode | null;
-  const qpId = searchParams.get('id');
+  const qpMode = searchParams.get('mode') || searchParams.get('viewType') || '';
+  const qpId = searchParams.get('id') || '';
+  const qpYear = searchParams.get('year') || '';
 
-  const [mode, setMode] = useState<PanelMode>(() =>
-    profile?.role === 'investigador' || profile?.role === 'director'
-      ? 'docente'
-      : profile?.role === 'decano_facultad'
-        ? 'faculty'
-        : 'team'
-  );
-  const [selectedTargetId, setSelectedTargetId] = useState<string>(() =>
-    profile?.role === 'investigador' || profile?.role === 'director'
-      ? profile.doc_id || profile.email || ''
-      : profile?.canonical_faculty || profile?.email || ''
+  // Overrides explícitos del usuario o desde URL (cero useEffect síncronos en cascada)
+  const [modeOverride, setModeOverride] = useState<PanelMode | null>(() => {
+    const raw =
+      qpMode ||
+      readInitialUrlParam<string>('mode', '') ||
+      readInitialUrlParam<string>('viewType', '');
+    return PANEL_MODES.includes(raw as PanelMode) ? (raw as PanelMode) : null;
+  });
+
+  const [targetOverride, setTargetOverride] = useState<string | null>(() => {
+    const raw = qpId || readInitialUrlParam<string>('id', '');
+    return raw || null;
+  });
+
+  const [selectedYear, setSelectedYear] = useState<string>(
+    () => qpYear || readInitialUrlParam<string>('year', 'all'),
   );
   const [docenteSearch, setDocenteSearch] = useState('');
-  const [selectedYear, setSelectedYear] = useState<string>('all');
-  const baseTeamCacheKey = `team-360:main:${profile?.id || 'anon'}`;
-  const [data, setData] = useState<any>(() => readInstantClientCache(baseTeamCacheKey));
-  const [loading, setLoading] = useState<boolean>(() => !readInstantClientCache(baseTeamCacheKey));
 
-  // Scopus + Preprints + Non-Scopus Unisimón publications state for Docente
-  const [scopusData, setScopusData] = useState<{
-    totalResults: number;
-    totalCitations: number;
-    publications: any[];
-    preprints?: any[];
-    nonScopusWorks?: any[];
-    pendingConfirmationWorks?: any[];
-    excludedItems?: Array<{ itemKind: string; itemKey: string; title: string }>;
-    curationMap?: Record<string, 'CONFIRMED' | 'EXCLUDED'>;
-    scopusIds: string[];
-    openalexIds?: string[];
-    googleScholarUrl?: string | null;
-    orcid?: string | null;
-    syncedAt?: string;
-    authorMetrics?: {
-      hIndexScopus: number | null;
-      hIndexUnisimon: number;
-      i10IndexUnisimon: number;
-      scopusDocsTotal: number | null;
-      scopusCitationsTotal: number | null;
-      unisimonDocsTotal: number;
-      unisimonCitationsTotal: number;
-      citesPerPaperUnisimon: number;
-      openAccessPctUnisimon: number;
-      scopusCoauthorsCount: number | null;
-      scopusPubRange: string | null;
-      hIndexOpenAlex: number | null;
-      i10IndexOpenAlex: number | null;
-      citedness2yr: number | null;
-    };
-  } | null>(null);
+  // Cross-filtering states
+  const [docSectionFilter, setDocSectionFilter] =
+    useState<DocenteSectionFilter>('all');
+  const [scopusCrossFilter, setScopusCrossFilter] =
+    useState<ScopusCrossFilter>('all');
+  const [facultyResearcherFilter, setFacultyResearcherFilter] =
+    useState<FacultyResearcherFilter>('all');
+
+  // Detail Sheets
+  const [selectedScopusPub, setSelectedScopusPub] =
+    useState<ScopusWorkItem | null>(null);
+  const [selectedTopDocente, setSelectedTopDocente] =
+    useState<FacultyTopDocente | null>(null);
+
+  // Executive export loading state
+  const [exportingFmt, setExportingFmt] = useState<ExecutiveExportFormat | null>(
+    null,
+  );
+
+  const baseTeamCacheKey = `team-360:main:${profile?.id || 'anon'}`;
+  const [data, setData] = useState<Team360Payload | null>(() =>
+    readInstantClientCache<Team360Payload>(baseTeamCacheKey),
+  );
+  const [loading, setLoading] = useState<boolean>(
+    () => !readInstantClientCache<Team360Payload>(baseTeamCacheKey),
+  );
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [scopusData, setScopusData] = useState<ScopusAuthorPayload | null>(null);
   const [loadingScopus, setLoadingScopus] = useState(false);
+
   const [wizardModal, setWizardModal] = useState<{
     open: boolean;
     step: 'password' | 'validate' | 'include';
   }>({ open: false, step: 'include' });
-  const [onboardingDismissedSession, setOnboardingDismissedSession] = useState(false);
+  const [onboardingDismissedSession, setOnboardingDismissedSession] =
+    useState(false);
 
-  // Determine default mode from logged-in user or URL params
-  useEffect(() => {
-    if (isSupervisor && qpViewType && ['docente', 'team', 'faculty'].includes(qpViewType)) {
-      if (qpViewType === 'team' && !isAdmin) {
-        setMode('faculty');
-      } else {
-        setMode(qpViewType);
+  // Resolución automática de vista por rol (derivada sin setState en useEffect)
+  const defaultMode: PanelMode =
+    profile?.role === 'investigador' || profile?.role === 'director'
+      ? 'docente'
+      : profile?.role === 'decano_facultad'
+        ? 'faculty'
+        : 'team';
+
+  const mode: PanelMode = useMemo(() => {
+    if (isSupervisor && modeOverride) {
+      if (modeOverride === 'team' && !isAdmin) return 'faculty';
+      return modeOverride;
+    }
+    if (
+      isEditorJefe &&
+      (modeOverride === 'team' || modeOverride === 'docente')
+    ) {
+      return modeOverride;
+    }
+    return defaultMode;
+  }, [isSupervisor, isAdmin, isEditorJefe, modeOverride, defaultMode]);
+
+  const defaultTargetId = useMemo(() => {
+    if (!profile) return '';
+    if (mode === 'docente') {
+      if (isAdmin && !profile.doc_id) {
+        const firstWithInv = (data?.docentesDirectoryCompact || []).find(
+          (d) => (d.totalInvestmentCOP || 0) > 0,
+        );
+        return firstWithInv?.docId || firstWithInv?.id || '';
       }
-      if (qpId) setSelectedTargetId(qpId);
-      return;
+      return profile.doc_id || profile.email || '';
     }
-    if (!profile) return;
-    if (profile.role === 'investigador' || profile.role === 'director') {
-      setMode('docente');
-      setSelectedTargetId(profile.doc_id || profile.email);
-    } else if (profile.role === 'decano_facultad') {
-      setMode('faculty');
-      setSelectedTargetId(profile.canonical_faculty || '');
-    } else {
-      setMode('team');
-      setSelectedTargetId(profile.email);
+    if (mode === 'faculty') {
+      return profile.canonical_faculty || data?.faculties360?.[0]?.id || '';
     }
-  }, [profile, isSupervisor, isAdmin, qpViewType, qpId]);
+    return profile.email || '';
+  }, [profile, mode, isAdmin, data]);
 
-  const fetchPanelData = useCallback(async () => {
-    if (!profile) return;
-    const qs = new URLSearchParams();
-    const isDocenteQuery = Boolean(mode === 'docente' && selectedTargetId);
-    if (isDocenteQuery) {
-      qs.set('targetType', 'docente');
-      qs.set('targetId', selectedTargetId);
-    }
-    const cacheKey = isDocenteQuery
-      ? `team-360:docente:${selectedTargetId}`
-      : `team-360:main:${profile?.id || 'anon'}`;
+  const selectedTargetId =
+    (isSupervisor || isEditorJefe) && targetOverride
+      ? targetOverride
+      : defaultTargetId;
 
-    const cached = readInstantClientCache(cacheKey);
-    if (cached) {
-      setData(cached);
-      setLoading(false);
-    } else {
-      setLoading(true);
-    }
+  // Sincronización limpia en URL (?mode=...&year=...&id=...)
+  useEffect(() => {
+    syncParamsToUrl(
+      {
+        mode,
+        id: isSupervisor && selectedTargetId ? selectedTargetId : null,
+        year: mode === 'docente' ? selectedYear : null,
+      },
+      {
+        mode: defaultMode,
+        year: 'all',
+      },
+    );
+  }, [mode, defaultMode, isSupervisor, selectedTargetId, selectedYear]);
 
-    try {
-      const qStr = qs.toString();
-      const res = await fetch(`/api/team-360${qStr ? `?${qStr}` : ''}`, { cache: 'no-store' });
-      if (res.ok) {
-        const json = await res.json();
+  const fetchPanelData = useCallback(
+    async (forceNetwork = false) => {
+      if (!profile) return;
+      const qs = new URLSearchParams();
+      const isDocenteQuery = Boolean(mode === 'docente' && selectedTargetId);
+      if (isDocenteQuery) {
+        qs.set('targetType', 'docente');
+        qs.set('targetId', selectedTargetId);
+      }
+      const cacheKey = isDocenteQuery
+        ? `team-360:docente:${selectedTargetId}`
+        : `team-360:main:${profile.id || 'anon'}`;
+
+      if (!forceNetwork) {
+        const cached = readInstantClientCache<Team360Payload>(cacheKey);
+        if (cached) {
+          setData(cached);
+          setLoading(false);
+        } else {
+          setLoading(true);
+        }
+      } else {
+        setLoading(true);
+      }
+
+      try {
+        const qStr = qs.toString();
+        const res = await fetch(`/api/team-360${qStr ? `?${qStr}` : ''}`, {
+          cache: 'no-store',
+        });
+        if (!res.ok) {
+          throw new Error(
+            'No fue posible cargar la información consolidada de Mi Panel 360°.',
+          );
+        }
+        const json = (await res.json()) as Team360Payload;
         writeInstantClientCache(cacheKey, json);
         setData(json);
+        setLoadError(null);
+      } catch (err) {
+        setLoadError(
+          err instanceof Error
+            ? err.message
+            : 'Error de conexión consultando Mi Panel 360°.',
+        );
+      } finally {
+        setLoading(false);
       }
-    } finally {
-      setLoading(false);
-    }
-  }, [mode, selectedTargetId, profile?.id]);
+    },
+    [mode, selectedTargetId, profile],
+  );
 
   const fetchScopusPublications = useCallback(
     async (docTarget?: string, forceRefresh = false) => {
       const target = docTarget || selectedTargetId || profile?.doc_id || '';
-      if (mode !== 'docente') return;
+      if (mode !== 'docente' || !target) return;
       setLoadingScopus(true);
       try {
         const res = await fetch(
-          `/api/scopus-author?docId=${encodeURIComponent(target)}${forceRefresh ? '&refresh=1' : ''}`,
-          { cache: 'no-store' }
+          `/api/scopus-author?docId=${encodeURIComponent(target)}${
+            forceRefresh ? '&refresh=1' : ''
+          }`,
+          { cache: 'no-store' },
         );
         if (res.ok) {
-          const json = await res.json();
+          const json = (await res.json()) as ScopusAuthorPayload;
           setScopusData(json);
+          if (forceRefresh) {
+            toast.success('Cruce Scopus y OpenAlex sincronizado en vivo.');
+          }
         }
       } finally {
         setLoadingScopus(false);
       }
     },
-    [mode, selectedTargetId, profile?.doc_id]
+    [mode, selectedTargetId, profile?.doc_id],
   );
 
+  // Efectos asíncronos diferidos (cumple react-hooks/set-state-in-effect)
   useEffect(() => {
-    setSelectedYear('all');
-    fetchPanelData();
-  }, [fetchPanelData]);
+    if (!profile) return;
+    const id = window.setTimeout(() => {
+      void fetchPanelData(false);
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [profile, fetchPanelData]);
 
   useEffect(() => {
-    if (mode === 'docente') {
-      fetchScopusPublications(selectedTargetId, false);
-    }
-  }, [mode, selectedTargetId, fetchScopusPublications]);
+    if (!profile || mode !== 'docente') return;
+    const id = window.setTimeout(() => {
+      void fetchScopusPublications(selectedTargetId, false);
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [profile, mode, selectedTargetId, fetchScopusPublications]);
+
+  const resetDocenteSubFilters = useCallback(() => {
+    setSelectedYear('all');
+    setDocSectionFilter('all');
+    setScopusCrossFilter('all');
+  }, []);
+
+  const handleSelectModeAndTarget = useCallback(
+    (nextMode: PanelMode, nextTarget: string) => {
+      setModeOverride(nextMode);
+      setTargetOverride(nextTarget || null);
+      resetDocenteSubFilters();
+      setFacultyResearcherFilter('all');
+    },
+    [resetDocenteSubFilters],
+  );
+
+  const handleSelectTarget = useCallback(
+    (nextTarget: string) => {
+      setTargetOverride(nextTarget || null);
+      resetDocenteSubFilters();
+      setFacultyResearcherFilter('all');
+    },
+    [resetDocenteSubFilters],
+  );
 
   const activeTeamMember = useMemo(() => {
     if (!data?.teamMembers) return null;
-    const list = (data.teamMembers as any[]).filter(m => m.active);
+    const list = data.teamMembers.filter((m) => m.active);
     if (selectedTargetId) {
       const found = list.find(
-        m =>
+        (m) =>
           m.id === selectedTargetId ||
           m.email.toLowerCase() === selectedTargetId.toLowerCase() ||
-          m.cedula === selectedTargetId
+          m.cedula === selectedTargetId,
       );
       if (found) return found;
     }
-    return list.find(m => m.email.toLowerCase() === (profile?.email || '').toLowerCase()) || list[0] || null;
+    return (
+      list.find(
+        (m) => m.email.toLowerCase() === (profile?.email || '').toLowerCase(),
+      ) ||
+      list[0] ||
+      null
+    );
   }, [data, selectedTargetId, profile]);
 
   const activeFaculty = useMemo(() => {
     if (!data?.faculties360) return null;
-    const list = data.faculties360 as any[];
+    const list = data.faculties360;
     if (selectedTargetId) {
       const found = list.find(
-        f =>
+        (f) =>
           f.id === selectedTargetId ||
           f.facultyName.toLowerCase() === selectedTargetId.toLowerCase() ||
-          f.username === selectedTargetId.toLowerCase()
+          f.username === selectedTargetId.toLowerCase(),
       );
       if (found) return found;
     }
@@ -233,81 +742,131 @@ function MiPanelInner() {
   }, [data, selectedTargetId]);
 
   const filteredDocenteOptions = useMemo(() => {
-    const list = (data?.docentesDirectoryCompact || []) as any[];
+    const list = data?.docentesDirectoryCompact || [];
     const q = docenteSearch.toLowerCase().trim();
-    if (!q) return list.slice(0, 60);
-    return list
-      .filter(
-        d =>
-          d.name.toLowerCase().includes(q) ||
-          String(d.docId || '').includes(q) ||
-          String(d.faculty || '').toLowerCase().includes(q)
-      )
-      .slice(0, 60);
+    const base = !q
+      ? list.slice(0, 60)
+      : list
+          .filter(
+            (d) =>
+              d.name.toLowerCase().includes(q) ||
+              String(d.docId || '').includes(q) ||
+              String(d.faculty || '').toLowerCase().includes(q),
+          )
+          .slice(0, 60);
+    return base.filter((d) => String(d.docId || d.id || '').trim().length > 0);
   }, [data, docenteSearch]);
 
-  const docDetail = data?.resolvedDocenteDetail;
+  const docDetail = data?.resolvedDocenteDetail ?? null;
 
-  // Dynamic available years across Scopus publications, Preprints, Non-Scopus, APC, Translations, Books, Mentoring & Certificates
+  // Años dinámicos disponibles del investigador en una sola pasada por fuente
   const docenteAvailableYears = useMemo(() => {
     const yrs = new Set<number>();
-    (scopusData?.publications || []).forEach((p: any) => { if (p.year) yrs.add(Number(p.year)); });
-    (scopusData?.preprints || []).forEach((p: any) => { if (p.year) yrs.add(Number(p.year)); });
-    (scopusData?.nonScopusWorks || []).forEach((p: any) => { if (p.year) yrs.add(Number(p.year)); });
-    (docDetail?.apcItems || []).forEach((a: any) => { if (a.year) yrs.add(Number(a.year)); });
-    (docDetail?.translationItems || []).forEach((t: any) => { if (t.year) yrs.add(Number(t.year)); });
-    (docDetail?.bookItems || []).forEach((b: any) => { if (b.year) yrs.add(Number(b.year)); });
-    (docDetail?.mentoringList || []).forEach((m: any) => {
+    for (const p of scopusData?.publications || []) {
+      if (p.year) yrs.add(Number(p.year));
+    }
+    for (const p of scopusData?.preprints || []) {
+      if (p.year) yrs.add(Number(p.year));
+    }
+    for (const p of scopusData?.nonScopusWorks || []) {
+      if (p.year) yrs.add(Number(p.year));
+    }
+    for (const a of docDetail?.apcItems || []) {
+      if (a.year) yrs.add(Number(a.year));
+    }
+    for (const t of docDetail?.translationItems || []) {
+      if (t.year) yrs.add(Number(t.year));
+    }
+    for (const b of docDetail?.bookItems || []) {
+      if (b.year) yrs.add(Number(b.year));
+    }
+    for (const m of docDetail?.mentoringList || []) {
       const y = parseInt(String(m.session_date || '').slice(0, 4), 10);
       if (y) yrs.add(y);
-    });
-    (docDetail?.certificatesList || []).forEach((c: any) => {
-      const y = parseInt(String(c.issue_date || c.created_at || '').slice(0, 4), 10);
+    }
+    for (const c of docDetail?.certificatesList || []) {
+      const y = parseInt(
+        String(c.issue_date || c.created_at || '').slice(0, 4),
+        10,
+      );
       if (y) yrs.add(y);
-    });
-    return Array.from(yrs).filter(y => y >= 1990).sort((a, b) => b - a);
+    }
+    return Array.from(yrs)
+      .filter((y) => y >= 1990)
+      .sort((a, b) => b - a);
   }, [scopusData, docDetail]);
 
-  // Filtered lists by selectedYear for Docente (applying instant curation exclusions too)
+  // Corte filtrado del expediente del docente (por año + curaduría en tiempo real)
   const filteredDocenteView = useMemo(() => {
     if (!docDetail) return null;
     const matchYr = (y?: number | string | null) =>
       selectedYear === 'all' || String(y || '') === selectedYear;
 
     const curMap = scopusData?.curationMap || {};
-    const scopusPubs = (scopusData?.publications || []).filter((p: any) => matchYr(p.year));
-    const preprints = (scopusData?.preprints || []).filter((p: any) => matchYr(p.year));
-    const nonScopusWorks = (scopusData?.nonScopusWorks || []).filter((p: any) => matchYr(p.year));
-    const apcItems = (docDetail.apcItems || []).filter((a: any) => matchYr(a.year));
-    const translationItems = (docDetail.translationItems || []).filter((t: any) => matchYr(t.year));
-    const bookItems = (docDetail.bookItems || []).filter((b: any) => {
+    const scopusPubs = (scopusData?.publications || []).filter((p) =>
+      matchYr(p.year),
+    );
+    const preprints = (scopusData?.preprints || []).filter((p) =>
+      matchYr(p.year),
+    );
+    const nonScopusWorks = (scopusData?.nonScopusWorks || []).filter((p) =>
+      matchYr(p.year),
+    );
+    const apcItems = (docDetail.apcItems || []).filter((a) => matchYr(a.year));
+    const translationItems = (docDetail.translationItems || []).filter((t) =>
+      matchYr(t.year),
+    );
+    const bookItems = (docDetail.bookItems || []).filter((b) => {
       const bKey = String(b.bookId || b.isbn || b.title);
       if (curMap[`book:${bKey}`] === 'EXCLUDED') return false;
       return matchYr(b.year);
     });
-    const mentoringList = (docDetail.mentoringList || []).filter((m: any) =>
-      matchYr(String(m.session_date || '').slice(0, 4))
+    const mentoringList = (docDetail.mentoringList || []).filter((m) =>
+      matchYr(String(m.session_date || '').slice(0, 4)),
     );
-    const certificatesList = (docDetail.certificatesList || []).filter((c: any) =>
-      matchYr(String(c.issue_date || c.created_at || '').slice(0, 4))
+    const certificatesList = (docDetail.certificatesList || []).filter((c) =>
+      matchYr(String(c.issue_date || c.created_at || '').slice(0, 4)),
     );
 
-    const apcCOP = apcItems.reduce((s: number, a: any) => s + (Number(a.cop) || 0), 0);
-    const transCOP = translationItems.reduce((s: number, t: any) => s + (Number(t.cop) || 0), 0);
-    const transUSD = translationItems.reduce((s: number, t: any) => s + (Number(t.usd) || 0), 0);
-    const booksCOP = bookItems.reduce((s: number, b: any) => s + (Number(b.proRataCostCOP) || 0), 0);
-    const scopusCites = scopusPubs.reduce((s: number, p: any) => s + (Number(p.citedByCount) || 0), 0);
+    let apcCOP = 0;
+    for (const a of apcItems) apcCOP += Number(a.cop) || 0;
 
-    // Build set of APC EIDs / titles to badge Scopus papers funded by Unisimón
-    const apcEids = new Set(
-      (docDetail.apcItems || []).map((a: any) => String(a.scopusEid || '').trim()).filter(Boolean)
-    );
+    let transCOP = 0;
+    let transUSD = 0;
+    for (const t of translationItems) {
+      transCOP += Number(t.cop) || 0;
+      transUSD += Number(t.usd) || 0;
+    }
+
+    let booksCOP = 0;
+    for (const b of bookItems) booksCOP += Number(b.proRataCostCOP) || 0;
+
+    const apcEids = new Set<string>();
+    for (const a of docDetail.apcItems || []) {
+      const eid = String(a.scopusEid || '').trim();
+      if (eid) apcEids.add(eid);
+    }
+
+    let scopusCites = 0;
+    let oaCount = 0;
+    let apcFundedScopusCount = 0;
+    let citedPapersCount = 0;
+    for (const p of scopusPubs) {
+      const cites = Number(p.citedByCount) || 0;
+      scopusCites += cites;
+      if (cites > 0) citedPapersCount += 1;
+      if (p.openAccess) oaCount += 1;
+      if (p.eid && apcEids.has(p.eid)) apcFundedScopusCount += 1;
+    }
 
     return {
       scopusPubs,
       preprints,
       nonScopusWorks,
       scopusCites,
+      oaCount,
+      apcFundedScopusCount,
+      citedPapersCount,
       apcEids,
       apcItems,
       apcCOP,
@@ -318,2149 +877,3165 @@ function MiPanelInner() {
       booksCOP,
       mentoringList,
       certificatesList,
-      totalCOP: selectedYear === 'all'
-        ? (docDetail.metrics?.totalInvestmentCOP || 0)
-        : apcCOP + transCOP + booksCOP,
+      totalCOP:
+        selectedYear === 'all'
+          ? docDetail.metrics?.totalInvestmentCOP || 0
+          : apcCOP + transCOP + booksCOP,
     };
   }, [docDetail, scopusData, selectedYear]);
+
+  // Publicaciones Scopus filtradas por tarjeta interactiva cross-filter
+  const visibleScopusPubs = useMemo(() => {
+    if (!filteredDocenteView) return [];
+    const base = filteredDocenteView.scopusPubs;
+    if (scopusCrossFilter === 'oa') {
+      return base.filter((p) => Boolean(p.openAccess));
+    }
+    if (scopusCrossFilter === 'apc_funded') {
+      return base.filter(
+        (p) => Boolean(p.eid && filteredDocenteView.apcEids.has(p.eid)),
+      );
+    }
+    if (scopusCrossFilter === 'cited') {
+      return base.filter((p) => (Number(p.citedByCount) || 0) > 0);
+    }
+    return base;
+  }, [filteredDocenteView, scopusCrossFilter]);
 
   const isMandatoryFirstLogin = Boolean(
     profile?.role === 'investigador' &&
       !profile.custom_password_changed &&
       !profile.onboarding_completed_at &&
-      !onboardingDismissedSession
+      !onboardingDismissedSession,
   );
 
   const canCurateThisDocente = Boolean(
     docDetail &&
       (isAdmin ||
-        (profile?.doc_id && String(profile.doc_id) === String(docDetail.docId)) ||
-        (profile?.email && docDetail.email && profile.email.toLowerCase() === docDetail.email.toLowerCase()))
+        (profile?.doc_id &&
+          String(profile.doc_id) === String(docDetail.docId)) ||
+        (profile?.email &&
+          docDetail.email &&
+          profile.email.toLowerCase() === docDetail.email.toLowerCase())),
   );
 
-  const quickConfirmItem = async (
-    itemKind: 'scopus' | 'preprint' | 'non_scopus' | 'book',
-    itemKey: string,
-    itemTitle: string
-  ) => {
-    if (!docDetail?.docId) return;
-    await fetch('/api/scopus-author', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'curate_item',
-        docId: docDetail.docId,
-        itemKind,
-        itemKey,
-        itemTitle,
-        decision: 'CONFIRMED',
-        reason: 'Confirmada directamente por el docente en Mi Panel 360° (verificación de autoría OJS/DOI)',
-      }),
-    });
-    invalidateInstantClientCache();
-    await Promise.all([
-      fetchScopusPublications(docDetail.docId, false),
-      fetchPanelData(),
-    ]);
-  };
+  const quickConfirmItem = useCallback(
+    async (
+      itemKind: 'scopus' | 'preprint' | 'non_scopus' | 'book',
+      itemKey: string,
+      itemTitle: string,
+    ) => {
+      if (!docDetail?.docId) return;
+      await fetch('/api/scopus-author', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'curate_item',
+          docId: docDetail.docId,
+          itemKind,
+          itemKey,
+          itemTitle,
+          decision: 'CONFIRMED',
+          reason:
+            'Confirmada directamente por el docente en Mi Panel 360° (verificación de autoría OJS/DOI)',
+        }),
+      });
+      invalidateInstantClientCache();
+      toast.success('Publicación confirmada e incorporada a tu expediente.');
+      await Promise.all([
+        fetchScopusPublications(docDetail.docId, false),
+        fetchPanelData(true),
+      ]);
+    },
+    [docDetail, fetchScopusPublications, fetchPanelData],
+  );
 
-  const quickExcludeItem = async (
-    itemKind: 'scopus' | 'preprint' | 'non_scopus' | 'book',
-    itemKey: string,
-    itemTitle: string
-  ) => {
-    if (!docDetail?.docId) return;
-    await fetch('/api/scopus-author', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'curate_item',
-        docId: docDetail.docId,
-        itemKind,
-        itemKey,
-        itemTitle,
-        decision: 'EXCLUDED',
-        reason: 'Excluida directamente por el docente desde Mi Panel 360°',
-      }),
-    });
-    invalidateInstantClientCache();
-    await Promise.all([
-      fetchScopusPublications(docDetail.docId, false),
-      fetchPanelData(),
-    ]);
+  const quickExcludeItem = useCallback(
+    async (
+      itemKind: 'scopus' | 'preprint' | 'non_scopus' | 'book',
+      itemKey: string,
+      itemTitle: string,
+    ) => {
+      if (!docDetail?.docId) return;
+      await fetch('/api/scopus-author', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'curate_item',
+          docId: docDetail.docId,
+          itemKind,
+          itemKey,
+          itemTitle,
+          decision: 'EXCLUDED',
+          reason: 'Excluida directamente por el docente desde Mi Panel 360°',
+        }),
+      });
+      invalidateInstantClientCache();
+      toast.info('Obra retirada de tu expediente científico.');
+      await Promise.all([
+        fetchScopusPublications(docDetail.docId, false),
+        fetchPanelData(true),
+      ]);
+    },
+    [docDetail, fetchScopusPublications, fetchPanelData],
+  );
+
+  /* ─── Columnas MetrikDataTable: Vista Docente (3 tablas) ─── */
+
+  const scopusColumns = useMemo<ColumnDef<ScopusWorkItem>[]>(() => {
+    const apcSet = filteredDocenteView?.apcEids ?? new Set<string>();
+    return [
+      {
+        id: 'anio',
+        header: 'Año',
+        accessorFn: (row) => Number(row.year) || 0,
+        cell: ({ row }) => (
+          <span className="font-mono text-xs font-semibold text-fg tabular-nums sm:whitespace-nowrap">
+            {row.original.year || '—'}
+          </span>
+        ),
+      },
+      {
+        id: 'articulo',
+        header: 'Artículo y Revista Scopus',
+        accessorFn: (row) => `${row.title || ''} ${row.journal || ''}`,
+        cell: ({ row }) => {
+          const pub = row.original;
+          const fundedApc = Boolean(pub.eid && apcSet.has(pub.eid));
+          const hasVerifEvidence = Boolean(
+            pub.affiliationEvidence &&
+              /^(OJS|DOI Crossref|Repositorio Bonga)/i.test(
+                pub.affiliationEvidence,
+              ),
+          );
+          return (
+            <div className="min-w-0 space-y-1 text-left">
+              <div className="font-medium text-fg leading-snug break-words">
+                {pub.title}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-fg-muted">
+                <span className="font-medium text-fg-muted">
+                  {pub.journal || 'Revista indexada'}
+                </span>
+                {pub.issn ? (
+                  <span className="font-mono text-[11px] text-fg-subtle">
+                    ISSN {pub.issn}
+                  </span>
+                ) : null}
+                {pub.openAccess ? (
+                  <Badge tone="warning" size="sm">
+                    Open Access
+                  </Badge>
+                ) : null}
+                {fundedApc ? (
+                  <Badge tone="success" size="sm">
+                    Financiado APC Unisimón
+                  </Badge>
+                ) : null}
+                {hasVerifEvidence ? (
+                  <Badge
+                    tone="primary"
+                    size="sm"
+                    title={
+                      pub.originalAuthorsSummary
+                        ? `Autores verificados: ${pub.originalAuthorsSummary}`
+                        : String(pub.affiliationEvidence || '')
+                    }
+                  >
+                    {String(pub.affiliationEvidence).split(':')[0]}
+                  </Badge>
+                ) : null}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'tipo',
+        header: 'Tipo',
+        accessorFn: (row) => row.subtypeDescription || 'Artículo',
+        cell: ({ row }) => (
+          <span className="text-xs text-fg-muted">
+            {row.original.subtypeDescription || 'Artículo'}
+          </span>
+        ),
+      },
+      {
+        id: 'citas',
+        header: 'Citas Scopus',
+        accessorFn: (row) => Number(row.citedByCount) || 0,
+        cell: ({ row }) => {
+          const cites = Number(row.original.citedByCount) || 0;
+          return (
+            <div className="sm:text-right tabular-nums">
+              <Badge tone={cites > 0 ? 'info' : 'neutral'} size="sm">
+                {cites.toLocaleString('es-CO')}
+              </Badge>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'acciones',
+        header: 'Acciones',
+        enableSorting: false,
+        cell: ({ row }) => {
+          const pub = row.original;
+          return (
+            <div
+              data-stack-full="true"
+              className="w-full flex flex-wrap items-center justify-end gap-1.5"
+            >
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                leftIcon={<Eye aria-hidden="true" />}
+                onClick={() => setSelectedScopusPub(pub)}
+              >
+                Ficha
+              </Button>
+              {pub.doi ? (
+                <Button
+                  asChild
+                  variant="outline"
+                  size="sm"
+                  rightIcon={<ExternalLink aria-hidden="true" />}
+                >
+                  <a
+                    href={`https://doi.org/${pub.doi}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    DOI
+                  </a>
+                </Button>
+              ) : null}
+              {pub.scopusUrl ? (
+                <Button
+                  asChild
+                  variant="outline"
+                  size="sm"
+                  rightIcon={<ExternalLink aria-hidden="true" />}
+                >
+                  <a href={pub.scopusUrl} target="_blank" rel="noreferrer">
+                    Scopus
+                  </a>
+                </Button>
+              ) : null}
+              {canCurateThisDocente ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<XCircle aria-hidden="true" />}
+                  onClick={() =>
+                    void quickExcludeItem(
+                      'scopus',
+                      String(pub.workKey || pub.eid || pub.title),
+                      pub.title,
+                    )
+                  }
+                  className="text-danger hover:text-danger"
+                >
+                  No es mía
+                </Button>
+              ) : null}
+            </div>
+          );
+        },
+      },
+    ];
+  }, [filteredDocenteView?.apcEids, canCurateThisDocente, quickExcludeItem]);
+
+  const apcColumns = useMemo<ColumnDef<DocenteApcItem>[]>(
+    () => [
+      {
+        id: 'anio',
+        header: 'Año',
+        accessorFn: (row) => Number(row.year) || 0,
+        cell: ({ row }) => (
+          <span className="font-mono text-xs font-semibold text-fg tabular-nums sm:whitespace-nowrap">
+            {row.original.year || '—'}
+          </span>
+        ),
+      },
+      {
+        id: 'articulo',
+        header: 'Artículo y Revista',
+        accessorFn: (row) => `${row.title || ''} ${row.journal || ''}`,
+        cell: ({ row }) => (
+          <div className="min-w-0 space-y-0.5 text-left">
+            <div className="font-medium text-fg leading-snug break-words">
+              {row.original.title || 'Artículo financiado'}
+            </div>
+            <div className="text-xs text-fg-muted break-words">
+              {row.original.journal || '—'}
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'cuartil',
+        header: 'Cuartil',
+        accessorFn: (row) => row.quartile || '',
+        cell: ({ row }) => (
+          <Badge tone={row.original.quartile ? 'info' : 'neutral'} size="sm">
+            {row.original.quartile || '—'}
+          </Badge>
+        ),
+      },
+      {
+        id: 'estado_scopus',
+        header: 'Estado Scopus',
+        accessorFn: (row) =>
+          row.inScopus ? Number(row.citations) || 1 : -1,
+        cell: ({ row }) => {
+          const item = row.original;
+          return (
+            <Badge tone={item.inScopus ? 'success' : 'neutral'} size="sm">
+              {item.inScopus
+                ? `En Scopus (${item.citations || 0} citas)`
+                : 'En tránsito'}
+            </Badge>
+          );
+        },
+      },
+      {
+        id: 'valor_cop',
+        header: 'Valor Pagado (COP)',
+        accessorFn: (row) => Number(row.cop) || 0,
+        cell: ({ row }) => (
+          <div className="sm:text-right font-mono text-xs font-semibold text-primary tabular-nums sm:whitespace-nowrap">
+            {fmtCOP(Number(row.original.cop) || 0)}
+          </div>
+        ),
+      },
+    ],
+    [],
+  );
+
+  const translationColumns = useMemo<ColumnDef<DocenteTranslationItem>[]>(
+    () => [
+      {
+        id: 'codigo',
+        header: 'Código',
+        accessorFn: (row) => `${row.code || ''} ${row.year || ''}`,
+        cell: ({ row }) => (
+          <div className="font-mono text-xs text-fg tabular-nums sm:whitespace-nowrap">
+            <span className="font-semibold">{row.original.code || '—'}</span>
+            {row.original.year ? (
+              <span className="text-fg-muted"> ({row.original.year})</span>
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        id: 'manuscrito',
+        header: 'Manuscrito y Revista',
+        accessorFn: (row) => `${row.title || ''} ${row.journal || ''}`,
+        cell: ({ row }) => (
+          <div className="min-w-0 space-y-0.5 text-left">
+            <div className="font-medium text-fg leading-snug break-words">
+              {row.original.title || 'Manuscrito científico'}
+            </div>
+            <div className="text-xs text-fg-muted break-words">
+              {row.original.journal || '—'}
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'servicio',
+        header: 'Servicio',
+        accessorFn: (row) => row.service || '',
+        cell: ({ row }) => (
+          <span className="text-xs text-fg-muted">
+            {row.original.service || 'Traducción / Edición'}
+          </span>
+        ),
+      },
+      {
+        id: 'valor_usd',
+        header: 'Valor (USD)',
+        accessorFn: (row) => Number(row.usd) || 0,
+        cell: ({ row }) => (
+          <div className="sm:text-right font-mono text-xs font-semibold text-fg tabular-nums sm:whitespace-nowrap">
+            {fmtUSD(Number(row.original.usd) || 0)}
+          </div>
+        ),
+      },
+    ],
+    [],
+  );
+
+  /* ─── Columnas MetrikDataTable: Vista Team (2 tablas) ─── */
+
+  const weightedKpiColumns = useMemo<ColumnDef<WeightedKpiRow>[]>(
+    () => [
+      {
+        id: 'indicador',
+        header: 'Indicador Clave (KPI)',
+        accessorFn: (row) => row.label,
+        cell: ({ row }) => {
+          const k = row.original;
+          const progressTone =
+            k.achievementPct >= 95
+              ? 'success'
+              : k.achievementPct >= 75
+                ? 'primary'
+                : 'warning';
+          return (
+            <div className="min-w-0 space-y-1.5 text-left">
+              <div className="font-medium text-fg leading-snug">
+                <span>{k.label}</span>
+                <KpiHelpTooltip
+                  title={k.label}
+                  sourceText={
+                    k.helpSource ||
+                    `Registros contabilizados en 2026: ${k.actual} ${k.unit}.`
+                  }
+                  targetText={
+                    k.helpTarget ||
+                    `Meta anual definida para este perfil: ${k.target} ${k.unit}.`
+                  }
+                  formulaText={
+                    k.helpFormula ||
+                    `(${k.actual} ÷ ${k.target}) × ${k.weight} pts = ${k.weightedPoints} pts.`
+                  }
+                />
+              </div>
+              <Progress
+                value={Math.min(100, Math.max(0, Number(k.achievementPct) || 0))}
+                tone={progressTone}
+                className="h-1.5"
+              />
+            </div>
+          );
+        },
+      },
+      {
+        id: 'peso',
+        header: 'Peso',
+        accessorFn: (row) => Number(row.weight) || 0,
+        cell: ({ row }) => (
+          <span className="font-mono text-xs font-semibold text-fg-muted tabular-nums">
+            {row.original.weight}%
+          </span>
+        ),
+      },
+      {
+        id: 'avance',
+        header: 'Ejecutado / Meta',
+        accessorFn: (row) => Number(row.achievementPct) || 0,
+        cell: ({ row }) => {
+          const k = row.original;
+          return (
+            <div className="tabular-nums text-xs sm:whitespace-nowrap">
+              <span className="font-semibold text-fg">{k.actual}</span>
+              <span className="text-fg-muted"> / {k.target} </span>
+              <span className="text-[11px] text-fg-subtle">{k.unit}</span>
+              <div
+                className={cn(
+                  'font-mono text-[11px] font-semibold',
+                  k.achievementPct >= 90 ? 'text-success' : 'text-fg-muted',
+                )}
+              >
+                ({k.achievementPct}%)
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'puntos',
+        header: 'Puntos',
+        accessorFn: (row) => Number(row.weightedPoints) || 0,
+        cell: ({ row }) => (
+          <div className="sm:text-right font-mono text-xs font-bold text-info tabular-nums">
+            {row.original.weightedPoints}
+          </div>
+        ),
+      },
+    ],
+    [],
+  );
+
+  const slaServiceColumns = useMemo<ColumnDef<SlaServiceRow>[]>(
+    () => [
+      {
+        id: 'servicio',
+        header: 'Servicio Institucional',
+        accessorFn: (row) => row.serviceLabel,
+        cell: ({ row }) => {
+          const s = row.original;
+          return (
+            <div className="font-medium text-fg text-left">
+              <span>{s.serviceLabel}</span>
+              <KpiHelpTooltip
+                title={`SLA — ${s.serviceLabel}`}
+                sourceText={
+                  s.evaluatedCount > 0
+                    ? `Se evaluaron ${s.evaluatedCount} trámites asignados a ti o a tu facultad: ${s.withinSlaCount} cerrados dentro del plazo (promedio ${s.avgDays ?? 0} días).`
+                    : 'Aún no registras trámites con marcas de inicio/cierre evaluables en este servicio.'
+                }
+                targetText={`Plazo máximo institucional: ≤ ${s.maxDays} ${s.unitLabel} (descontando sábados, domingos y festivos de Colombia).`}
+              />
+            </div>
+          );
+        },
+      },
+      {
+        id: 'meta_sla',
+        header: 'Meta SLA',
+        accessorFn: (row) => Number(row.maxDays) || 0,
+        cell: ({ row }) => (
+          <span className="font-mono text-xs font-semibold text-fg tabular-nums sm:whitespace-nowrap">
+            ≤ {row.original.maxDays} {row.original.unitLabel}
+          </span>
+        ),
+      },
+      {
+        id: 'casos',
+        header: 'Mis Casos',
+        accessorFn: (row) => Number(row.evaluatedCount) || 0,
+        cell: ({ row }) => {
+          const s = row.original;
+          return (
+            <span className="font-mono text-xs text-fg-muted tabular-nums">
+              {s.evaluatedCount > 0
+                ? `${s.withinSlaCount}/${s.evaluatedCount}`
+                : '—'}
+            </span>
+          );
+        },
+      },
+      {
+        id: 'promedio',
+        header: 'Promedio',
+        accessorFn: (row) =>
+          row.avgDays !== null ? Number(row.avgDays) : 9999,
+        cell: ({ row }) => (
+          <span className="font-mono text-xs text-fg-muted tabular-nums">
+            {row.original.avgDays !== null ? `${row.original.avgDays} d` : '—'}
+          </span>
+        ),
+      },
+      {
+        id: 'cumplimiento',
+        header: '% SLA',
+        accessorFn: (row) =>
+          row.compliancePct !== null ? Number(row.compliancePct) : -1,
+        cell: ({ row }) => {
+          const pct = row.original.compliancePct;
+          if (pct === null) {
+            return (
+              <div className="sm:text-right font-mono text-xs text-fg-subtle">
+                —
+              </div>
+            );
+          }
+          const tone: MetrikBadgeTone =
+            pct >= 90 ? 'success' : pct >= 75 ? 'warning' : 'danger';
+          return (
+            <div className="sm:text-right tabular-nums">
+              <Badge tone={tone} size="sm">
+                {pct}%
+              </Badge>
+            </div>
+          );
+        },
+      },
+    ],
+    [],
+  );
+
+  /* ─── Columnas MetrikDataTable: Vista Faculty (Top Investigadores) ─── */
+
+  const filteredFacultyTopDocentes = useMemo(() => {
+    const list = activeFaculty?.topDocentes || [];
+    if (facultyResearcherFilter === 'apc') {
+      return list.filter((d) => (Number(d.metrics?.apcCount) || 0) > 0);
+    }
+    if (facultyResearcherFilter === 'traducciones') {
+      return list.filter(
+        (d) => (Number(d.metrics?.translationsCount) || 0) > 0,
+      );
+    }
+    if (facultyResearcherFilter === 'libros') {
+      return list.filter((d) => (Number(d.metrics?.booksTotal) || 0) > 0);
+    }
+    return list;
+  }, [activeFaculty?.topDocentes, facultyResearcherFilter]);
+
+  const facultyTopColumns = useMemo<ColumnDef<FacultyTopDocente>[]>(
+    () => [
+      {
+        id: 'investigador',
+        header: 'Investigador',
+        accessorFn: (row) => row.name || '',
+        cell: ({ row }) => (
+          <div className="font-medium text-fg text-left break-words">
+            {row.original.name}
+          </div>
+        ),
+      },
+      {
+        id: 'cedula',
+        header: 'Cédula',
+        accessorFn: (row) => row.docId || '',
+        cell: ({ row }) => (
+          <code className="font-mono text-xs text-fg-muted tabular-nums">
+            {row.original.docId || '—'}
+          </code>
+        ),
+      },
+      {
+        id: 'apc',
+        header: 'Artículos APC',
+        accessorFn: (row) => Number(row.metrics?.apcCount) || 0,
+        cell: ({ row }) => (
+          <span className="font-mono text-xs font-semibold text-fg tabular-nums">
+            {row.original.metrics?.apcCount || 0}
+          </span>
+        ),
+      },
+      {
+        id: 'traducciones',
+        header: 'Traducciones',
+        accessorFn: (row) => Number(row.metrics?.translationsCount) || 0,
+        cell: ({ row }) => (
+          <span className="font-mono text-xs font-semibold text-fg tabular-nums">
+            {row.original.metrics?.translationsCount || 0}
+          </span>
+        ),
+      },
+      {
+        id: 'libros',
+        header: 'Libros y Cap.',
+        accessorFn: (row) => Number(row.metrics?.booksTotal) || 0,
+        cell: ({ row }) => (
+          <span className="font-mono text-xs font-semibold text-fg tabular-nums">
+            {row.original.metrics?.booksTotal || 0}
+          </span>
+        ),
+      },
+      {
+        id: 'inversion_cop',
+        header: 'Inversión Total (COP)',
+        accessorFn: (row) => Number(row.metrics?.totalInvestmentCOP) || 0,
+        cell: ({ row }) => (
+          <div className="sm:text-right font-mono text-xs font-semibold text-primary tabular-nums sm:whitespace-nowrap">
+            {fmtCOP(Number(row.original.metrics?.totalInvestmentCOP) || 0)}
+          </div>
+        ),
+      },
+      {
+        id: 'expediente',
+        header: 'Expediente',
+        enableSorting: false,
+        cell: ({ row }) => {
+          const d = row.original;
+          return (
+            <div
+              data-stack-full="true"
+              className="w-full flex flex-wrap items-center justify-end gap-1.5"
+            >
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                leftIcon={<Eye aria-hidden="true" />}
+                onClick={() => setSelectedTopDocente(d)}
+              >
+                Resumen
+              </Button>
+              {isSupervisor ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    handleSelectModeAndTarget('docente', d.docId || d.id)
+                  }
+                >
+                  Ver Panel
+                </Button>
+              ) : null}
+            </div>
+          );
+        },
+      },
+    ],
+    [isSupervisor, handleSelectModeAndTarget],
+  );
+
+  const scopusCrossRows: MetrikCrossFilterRow[] = useMemo(() => {
+    if (!filteredDocenteView) return [];
+    const total = Math.max(1, filteredDocenteView.scopusPubs.length);
+    return [
+      {
+        id: 'oa',
+        label: 'Acceso Abierto (Open Access)',
+        primaryMetric: `${filteredDocenteView.oaCount} art.`,
+        secondaryLeft: 'Disponibilidad global gratuita',
+        secondaryRight: `${Math.round((filteredDocenteView.oaCount / total) * 100)}%`,
+        sharePct: (filteredDocenteView.oaCount / total) * 100,
+        tone: 'warning',
+      },
+      {
+        id: 'apc_funded',
+        label: 'Financiados con Fondo APC Unisimón',
+        primaryMetric: `${filteredDocenteView.apcFundedScopusCount} art.`,
+        secondaryLeft: 'Cruce verificado por Scopus EID',
+        secondaryRight: `${Math.round((filteredDocenteView.apcFundedScopusCount / total) * 100)}%`,
+        sharePct: (filteredDocenteView.apcFundedScopusCount / total) * 100,
+        tone: 'success',
+      },
+      {
+        id: 'cited',
+        label: 'Artículos con Citación Activa (≥ 1 cita)',
+        primaryMetric: `${filteredDocenteView.citedPapersCount} art.`,
+        secondaryLeft: `${filteredDocenteView.scopusCites} citas totales en el corte`,
+        secondaryRight: `${Math.round((filteredDocenteView.citedPapersCount / total) * 100)}%`,
+        sharePct: (filteredDocenteView.citedPapersCount / total) * 100,
+        tone: 'info',
+      },
+    ];
+  }, [filteredDocenteView]);
+
+  const handleExportFacultyReport = async (fmt: ExecutiveExportFormat) => {
+    if (!activeFaculty) return;
+    setExportingFmt(fmt);
+    try {
+      const res = await fetch('/api/executive-intelligence', {
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        toast.error('No fue posible consultar el reporte ejecutivo de facultad.');
+        return;
+      }
+      const intel = (await res.json()) as {
+        facultyReports?: Array<{ facultyName: string } & Record<string, unknown>>;
+      };
+      const fReport =
+        (intel.facultyReports || []).find(
+          (x) =>
+            x.facultyName.toLowerCase() ===
+            activeFaculty.facultyName.toLowerCase(),
+        ) || intel.facultyReports?.[0];
+      if (!fReport) {
+        toast.error('No se encontró información consolidada para esta facultad.');
+        return;
+      }
+      const mod = await import('@/lib/executiveDocumentsExporter');
+      await mod.exportFacultyExecutiveReport({
+        faculty: fReport,
+        period: 'anual',
+        format: fmt,
+      });
+      toast.success(
+        `Informe oficial (${fmt.toUpperCase()}) de ${activeFaculty.facultyName} descargado.`,
+      );
+    } catch {
+      toast.error('Ocurrió un error al generar el documento ejecutivo.');
+    } finally {
+      setExportingFmt(null);
+    }
   };
 
   if (loading && !data) {
     return (
-      <div className="page-content" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
-        <div style={{ textAlign: 'center', color: 'var(--gray-500)' }}>
-          <RefreshCw size={30} color="var(--primary)" style={{ margin: '0 auto 10px' }} />
-          <div style={{ fontWeight: 700, color: 'var(--gray-800)' }}>Cargando tu Panel Personalizado 360°...</div>
-        </div>
-      </div>
+      <MetrikPageShell>
+        <MetrikLoadingState kpiCount={6} rows={5} />
+      </MetrikPageShell>
     );
   }
 
   const gm = data?.groupMeans;
 
+  /* ─── Chips y Cross-Filters derivados ─── */
+
+  const yearChipItems: MetrikChipFilterItem<string>[] = [
+    { value: 'all', label: 'Histórico Completo' },
+    ...docenteAvailableYears.map((yr) => ({
+      value: String(yr),
+      label: String(yr),
+    })),
+  ];
+
+  const hasDocenteActiveFilters =
+    selectedYear !== 'all' ||
+    docSectionFilter !== 'all' ||
+    scopusCrossFilter !== 'all';
+
   return (
-    <div className="page-container">
-      {/* ─── BANNER HERO INSTITUCIONAL ESMERALDA UNISIMÓN ─── */}
-      <div
-        style={{
-          background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
-          borderRadius: '20px',
-          padding: '28px 32px',
-          color: 'white',
-          marginBottom: '20px',
-          boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '24px',
-          position: 'relative',
-          overflow: 'hidden',
-        }}
-      >
-        <div style={{ position: 'absolute', right: '-35px', top: '-40px', opacity: 0.09, pointerEvents: 'none' }}>
-          <UserCheck size={265} />
-        </div>
-
-        <div style={{ zIndex: 1, maxWidth: '650px' }}>
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              background: 'rgba(255,255,255,0.16)',
-              backdropFilter: 'blur(8px)',
-              padding: '5px 14px',
-              borderRadius: '30px',
-              fontSize: '11.5px',
-              fontWeight: 700,
-              letterSpacing: '0.5px',
-              marginBottom: '12px',
-              border: '1px solid rgba(255,255,255,0.26)',
-            }}
-          >
-            <UserCheck size={14} /> ESPACIO PERSONALIZADO 360° · UNIVERSIDAD SIMÓN BOLÍVAR
-          </div>
-          <h1 style={{ fontSize: '29px', fontWeight: 800, margin: '0 0 8px 0', lineHeight: 1.2, letterSpacing: '-0.4px' }}>
-            Mi Panel 360° — Producción, Servicios y Rendimiento
-          </h1>
-          <p style={{ fontSize: '13.5px', color: 'rgba(255,255,255,0.9)', margin: 0, lineHeight: 1.55 }}>
-            {mode === 'docente'
-              ? 'Historial científico oficial en Scopus, apoyos financieros recibidos en la Universidad Simón Bolívar y acceso directo a solicitudes.'
-              : mode === 'faculty'
-                ? 'Consolidado ejecutivo exclusivo de tu Facultad o Departamento académico.'
-                : 'Panel operativo personal de gestión editorial, revistas OJS y comparación frente a la media del equipo.'}
-          </p>
-        </div>
-
-        {mode === 'docente' ? (
-          <div style={{ zIndex: 1, display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <Link
-              href="/solicitar?servicio=similitud"
-              style={{
-                padding: '10px 16px',
-                borderRadius: '11px',
-                background: 'white',
-                color: '#065F46',
-                fontWeight: 800,
-                fontSize: '13px',
-                textDecoration: 'none',
-                boxShadow: '0 4px 14px rgba(0,0,0,0.12)',
-              }}
-            >
-              ⚡ Ventanilla de 7 Servicios
-            </Link>
-            <Link
-              href="/solicitar?servicio=mis-tramites"
-              style={{
-                padding: '10px 15px',
-                borderRadius: '11px',
-                background: 'rgba(255,255,255,0.16)',
-                border: '1px solid rgba(255,255,255,0.32)',
-                color: 'white',
-                fontWeight: 700,
-                fontSize: '13px',
-                textDecoration: 'none',
-              }}
-            >
-              📋 Mis Solicitudes en Curso
-            </Link>
-            <Link
-              href="/perfil"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '10px 15px',
-                borderRadius: '11px',
-                background: 'rgba(255,255,255,0.2)',
-                border: '1px solid rgba(255,255,255,0.38)',
-                color: 'white',
-                fontWeight: 800,
-                fontSize: '13px',
-                textDecoration: 'none',
-              }}
-            >
-              <Camera size={15} /> Mi Perfil y Foto
-            </Link>
-          </div>
-        ) : (
-          <div style={{ zIndex: 1, display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'flex-end' }}>
-            <div
-              style={{
-                background: 'rgba(255, 255, 255, 0.14)',
-                backdropFilter: 'blur(12px)',
-                border: '1px solid rgba(255, 255, 255, 0.28)',
-                borderRadius: '16px',
-                padding: '15px 20px',
-                minWidth: '295px',
-              }}
-            >
-              <div style={{ fontSize: '10.5px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.8px', color: '#A7F3D0', marginBottom: '5px' }}>
-                VISTA ACTIVA
-              </div>
-              <div style={{ fontSize: '14.5px', fontWeight: 800, color: '#FFFFFF' }}>
-                {mode === 'faculty' ? activeFaculty?.facultyName || 'Facultad Oficial' : activeTeamMember?.canonicalName || 'Equipo Editorial'}
-              </div>
-              <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.85)', marginTop: '3px' }}>
-                {mode === 'faculty' ? `Gestor(a): ${activeFaculty?.assignedProfessionalName || '—'}` : activeTeamMember?.positionTitle || 'Departamento de Publicaciones'}
-              </div>
-            </div>
-            <Link
-              href="/perfil"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '7px 14px',
-                borderRadius: '999px',
-                background: 'rgba(255,255,255,0.95)',
-                color: '#065F46',
-                fontWeight: 800,
-                fontSize: '12px',
-                textDecoration: 'none',
-                boxShadow: '0 4px 12px rgba(0,0,0,0.12)',
-              }}
-            >
-              <Camera size={14} /> Editar Mi Perfil y Subir Foto
-            </Link>
-          </div>
-        )}
-      </div>
-
-      <div>
-        {/* Selector Dual para Editores en Jefe: Mi Revista Científica ↔ Mi Producción como Docente Investigador */}
-        {isEditorJefe && (
-          <div
-            style={{
-              padding: '14px 18px',
-              marginBottom: '20px',
-              borderRadius: '16px',
-              background: 'white',
-              border: '1px solid #BBF7D0',
-              boxShadow: '0 4px 18px rgba(0,0,0,0.03)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '14px',
-              flexWrap: 'wrap',
-            }}
-          >
-            <div>
-              <div style={{ fontSize: '12px', fontWeight: 800, color: '#065F46', textTransform: 'uppercase' }}>
-                Vista Dual · Editor(a) en Jefe & Docente Investigador
-              </div>
-              <div style={{ fontSize: '12px', color: '#64748B' }}>
-                Alterna entre los indicadores de tu revista científica y tu historial personal como investigador Unisimón.
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-              <div style={{ display: 'flex', background: 'var(--gray-100)', padding: '4px', borderRadius: '11px', gap: '4px' }}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode('team');
-                    setSelectedTargetId(profile?.email || '');
-                  }}
-                  style={{
-                    padding: '7px 14px',
-                    borderRadius: '8px',
-                    border: 'none',
-                    cursor: 'pointer',
-                    fontSize: '12.5px',
-                    fontWeight: mode === 'team' ? 800 : 600,
-                    background: mode === 'team' ? 'white' : 'transparent',
-                    color: mode === 'team' ? '#09843B' : 'var(--gray-600)',
-                    boxShadow: mode === 'team' ? '0 2px 6px rgba(0,0,0,0.07)' : 'none',
-                  }}
+    <MetrikPageShell>
+      {/* ─── CABECERA EJECUTIVA HOMOLOGADA METRI-K ─── */}
+      <MetrikPageHeader
+        eyebrow="ESPACIO PERSONALIZADO 360° · UNIVERSIDAD SIMÓN BOLÍVAR"
+        badgeText={
+          mode === 'docente'
+            ? 'Expediente Investigador'
+            : mode === 'faculty'
+              ? 'Decanatura de Facultad'
+              : 'Equipo Editorial'
+        }
+        badgeTone={
+          mode === 'docente'
+            ? 'primary'
+            : mode === 'faculty'
+              ? 'info'
+              : 'success'
+        }
+        title="Mi Panel 360° — Producción, Servicios y Rendimiento"
+        description={
+          mode === 'docente'
+            ? 'Historial científico oficial en Scopus, apoyos financieros recibidos en la Universidad Simón Bolívar y acceso directo a solicitudes.'
+            : mode === 'faculty'
+              ? 'Consolidado ejecutivo exclusivo de tu Facultad o Departamento académico.'
+              : 'Panel operativo personal de gestión editorial, revistas OJS y comparación frente a la media del equipo.'
+        }
+        metadata={
+          mode !== 'docente' ? (
+            <span className="inline-flex items-center gap-1.5 font-medium text-fg">
+              <span className="font-mono text-[10.5px] uppercase tracking-wider text-fg-subtle">
+                Vista activa:
+              </span>
+              <span>
+                {mode === 'faculty'
+                  ? activeFaculty?.facultyName || 'Facultad Oficial'
+                  : activeTeamMember?.canonicalName || 'Equipo Editorial'}
+              </span>
+            </span>
+          ) : undefined
+        }
+        actions={
+          <>
+            <MetrikShareViewButton
+              title="Mi Panel 360° — PubManager Unisimón"
+              summaryText="Corte analítico personalizado desde PubManager — Universidad Simón Bolívar."
+            />
+            {mode === 'docente' ? (
+              <>
+                <Button
+                  asChild
+                  variant="primary"
+                  size="sm"
+                  leftIcon={<Sparkles aria-hidden="true" />}
                 >
-                  📰 Gestión de Mi Revista
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode('docente');
-                    setSelectedTargetId(profile?.doc_id || profile?.email || '');
-                  }}
-                  style={{
-                    padding: '7px 14px',
-                    borderRadius: '8px',
-                    border: 'none',
-                    cursor: 'pointer',
-                    fontSize: '12.5px',
-                    fontWeight: mode === 'docente' ? 800 : 600,
-                    background: mode === 'docente' ? 'white' : 'transparent',
-                    color: mode === 'docente' ? '#09843B' : 'var(--gray-600)',
-                    boxShadow: mode === 'docente' ? '0 2px 6px rgba(0,0,0,0.07)' : 'none',
-                  }}
+                  <Link href="/solicitar?servicio=similitud">
+                    Ventanilla de Servicios
+                  </Link>
+                </Button>
+                <Button
+                  asChild
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<ClipboardList aria-hidden="true" />}
                 >
-                  🎓 Mi Producción como Docente
-                </button>
+                  <Link href="/solicitar?servicio=mis-tramites">
+                    Mis Solicitudes
+                  </Link>
+                </Button>
+              </>
+            ) : null}
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              leftIcon={<Camera aria-hidden="true" />}
+            >
+              <Link href="/perfil">Mi Perfil y Foto</Link>
+            </Button>
+          </>
+        }
+      />
+
+      {loadError && !data ? (
+        <MetrikErrorState
+          message={loadError}
+          onRetry={() => void fetchPanelData(true)}
+        />
+      ) : null}
+
+      {/* ─── SELECTOR DUAL PARA EDITORES EN JEFE (1 columna en móvil) ─── */}
+      {isEditorJefe ? (
+        <Card className="rounded-xl p-4 sm:px-5">
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5 min-w-0">
+            <div className="min-w-0 space-y-0.5">
+              <div className="font-mono text-[10.5px] uppercase tracking-widest text-primary font-semibold">
+                Vista Dual · Editor(a) en Jefe y Docente Investigador
               </div>
-              <Link
-                href="/solicitar"
-                style={{
-                  padding: '8px 14px',
-                  borderRadius: '9px',
-                  background: '#09843B',
-                  color: 'white',
-                  fontSize: '12.5px',
-                  fontWeight: 800,
-                  textDecoration: 'none',
+              <p className="text-xs sm:text-sm text-fg-muted">
+                Alterna entre los indicadores de tu revista científica y tu
+                historial personal como investigador Unisimón.
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 shrink-0 min-w-0">
+              <MetrikChipFilterBar
+                ariaLabel="Alternar vista de Editor en Jefe"
+                value={mode === 'docente' ? 'docente' : 'team'}
+                onChange={(next) => {
+                  if (next === 'team') {
+                    handleSelectModeAndTarget('team', profile?.email || '');
+                  } else {
+                    handleSelectModeAndTarget(
+                      'docente',
+                      profile?.doc_id || profile?.email || '',
+                    );
+                  }
                 }}
+                items={[
+                  {
+                    value: 'team',
+                    label: 'Gestión de Mi Revista',
+                    icon: <BookOpen aria-hidden="true" />,
+                  },
+                  {
+                    value: 'docente',
+                    label: 'Mi Producción como Docente',
+                    icon: <GraduationCap aria-hidden="true" />,
+                  },
+                ]}
+              />
+
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                leftIcon={<Sparkles aria-hidden="true" />}
+                className="shrink-0"
               >
-                ⚡ Solicitar Apoyo Docente
-              </Link>
+                <Link href="/solicitar">Solicitar Apoyo Docente</Link>
+              </Button>
             </div>
           </div>
-        )}
+        </Card>
+      ) : null}
 
-        {/* Selector de Simulación Ejecutiva Homologado (Equipo Pub. exclusivo de Jefatura; Facultades y Docentes para Jefatura y Dirección) */}
-        {isSupervisor && (
-          <div
-            style={{
-              padding: '14px 18px',
-              marginBottom: '20px',
-              borderRadius: '16px',
-              background: 'white',
-              border: '1px solid var(--gray-200)',
-              boxShadow: '0 4px 18px rgba(0,0,0,0.03)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '14px',
-              flexWrap: 'wrap',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <div style={{ width: '36px', height: '36px', borderRadius: '10px', background: '#ECFDF5', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <Eye size={18} color="#09843B" />
+      {/* ─── SIMULADOR EJECUTIVO DE PANELES 360° (ADMIN / JEFATURA, 1 columna en móvil) ─── */}
+      {isSupervisor ? (
+        <Card className="rounded-xl p-4 sm:px-5 space-y-3.5">
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 min-w-0">
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="size-9 rounded-lg bg-primary-soft text-primary inline-flex items-center justify-center shrink-0">
+                <Eye className="size-4" aria-hidden="true" />
               </div>
-              <div>
-                <div style={{ fontSize: '12px', fontWeight: 800, color: '#065F46', textTransform: 'uppercase' }}>
-                  {isAdmin ? 'Simulador Ejecutivo de Paneles 360° (Jefatura)' : 'Explorador Ejecutivo por Facultad y Docente'}
+              <div className="min-w-0">
+                <div className="font-mono text-[10.5px] uppercase tracking-widest text-primary font-semibold">
+                  {isAdmin
+                    ? 'Simulador Ejecutivo de Paneles 360° (Jefatura)'
+                    : 'Explorador Ejecutivo por Facultad y Docente'}
                 </div>
-                <div style={{ fontSize: '12px', color: '#64748B' }}>
+                <p className="text-xs sm:text-sm text-fg-muted">
                   {isAdmin
                     ? 'Inspecciona en vivo el panel exacto que ve cada integrante del equipo, facultad o docente investigador.'
                     : 'Consulta indicadores consolidados por Facultad oficial o ficha individual de investigadores.'}
-                </div>
+                </p>
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-              <div style={{ display: 'flex', background: 'var(--gray-100)', padding: '4px', borderRadius: '11px', gap: '4px' }}>
-                {[
-                  ...(isAdmin ? [{ id: 'team' as const, label: 'Equipo Pub.' }] : []),
-                  { id: 'faculty' as const, label: '6 Facultades' },
-                  { id: 'docente' as const, label: '762 Docentes' },
-                ].map(b => {
-                  const active = mode === b.id;
-                  return (
-                    <button
-                      key={b.id}
-                      type="button"
-                      onClick={() => {
-                        setMode(b.id);
-                        if (b.id === 'team') setSelectedTargetId(data?.teamMembers?.[3]?.id || '');
-                        if (b.id === 'faculty') setSelectedTargetId(data?.faculties360?.[3]?.id || '');
-                        if (b.id === 'docente') {
-                          const firstWithInv = (data?.docentesDirectoryCompact || []).find((d: any) => d.totalInvestmentCOP > 0);
-                          setSelectedTargetId(firstWithInv?.docId || firstWithInv?.id || '');
-                        }
-                      }}
-                      style={{
-                        padding: '7px 13px',
-                        borderRadius: '8px',
-                        border: 'none',
-                        cursor: 'pointer',
-                        fontSize: '12.5px',
-                        fontWeight: active ? 700 : 600,
-                        background: active ? 'white' : 'transparent',
-                        color: active ? '#09843B' : 'var(--gray-600)',
-                        boxShadow: active ? '0 2px 6px rgba(0,0,0,0.07)' : 'none',
-                      }}
-                    >
-                      {b.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {mode === 'team' && (
-                <select
-                  value={activeTeamMember?.id || ''}
-                  onChange={e => setSelectedTargetId(e.target.value)}
-                  style={{ padding: '7.5px 12px', borderRadius: '9px', border: '1px solid #CBD5E1', fontSize: '12.5px', fontWeight: 700, color: '#0F172A', background: 'white' }}
-                >
-                  {(data?.teamMembers || [])
-                    .filter((m: any) => m.active)
-                    .map((m: any) => (
-                      <option key={m.id} value={m.id}>
-                        {m.canonicalName}
-                      </option>
-                    ))}
-                </select>
-              )}
-
-              {mode === 'faculty' && (
-                <select
-                  value={activeFaculty?.id || ''}
-                  onChange={e => setSelectedTargetId(e.target.value)}
-                  style={{ padding: '7.5px 12px', borderRadius: '9px', border: '1px solid #CBD5E1', fontSize: '12.5px', fontWeight: 700, color: '#0F172A', background: 'white' }}
-                >
-                  {(data?.faculties360 || []).map((f: any) => (
-                    <option key={f.id} value={f.id}>
-                      {f.facultyName}
-                    </option>
-                  ))}
-                </select>
-              )}
-
-              {mode === 'docente' && (
-                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                  <input
-                    type="text"
-                    value={docenteSearch}
-                    onChange={e => setDocenteSearch(e.target.value)}
-                    placeholder="Filtrar nombre o cédula..."
-                    style={{ padding: '7.5px 11px', borderRadius: '9px', border: '1px solid #CBD5E1', fontSize: '12.5px', width: '175px', color: '#0F172A' }}
-                  />
-                  <select
-                    value={selectedTargetId}
-                    onChange={e => setSelectedTargetId(e.target.value)}
-                    style={{ padding: '7.5px 11px', borderRadius: '9px', border: '1px solid #CBD5E1', fontSize: '12.5px', fontWeight: 700, color: '#0F172A', maxWidth: '250px', background: 'white' }}
-                  >
-                    {filteredDocenteOptions.map((d: any) => (
-                      <option key={d.id} value={d.docId || d.id}>
-                        {d.name} ({d.docId || 'S/C'})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ================================================================ */}
-        {/* VISTA A: PANEL PERSONAL DEL DOCENTE INVESTIGADOR                 */}
-        {/* ================================================================ */}
-        {mode === 'docente' && (
-          <div style={{ display: 'grid', gap: '20px' }}>
-            {!docDetail || !filteredDocenteView ? (
-              <div className="card" style={{ padding: '36px', textAlign: 'center' }}>
-                <GraduationCap size={40} color="#09843B" style={{ margin: '0 auto 10px' }} />
-                <h3 style={{ margin: '0 0 6px', fontSize: '17px', fontWeight: 800 }}>Cargando perfil de investigador...</h3>
-              </div>
-            ) : (
-              <>
-                {/* Docente Hero Banner */}
-                <div className="card" style={{ padding: '22px 24px', borderLeft: '5px solid #09843B' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                      {(() => {
-                        const isSelfDoc =
-                          profile?.role === 'investigador' ||
-                          (profile?.doc_id && docDetail.docId && String(profile.doc_id) === String(docDetail.docId));
-                        const photoSrc = isSelfDoc ? profile?.avatar_url : null;
-                        const docInitials = String(docDetail.name || 'DI')
-                          .split(/\s+/)
-                          .filter(Boolean)
-                          .slice(0, 2)
-                          .map((w: string) => w[0]?.toUpperCase() || '')
-                          .join('');
-                        const avatarBox = photoSrc ? (
-                          <img
-                            src={photoSrc}
-                            alt={docDetail.name}
-                            style={{ width: '56px', height: '56px', borderRadius: '16px', objectFit: 'cover', border: '2px solid #09843B', flexShrink: 0 }}
-                          />
-                        ) : (
-                          <div
-                            style={{
-                              width: '56px',
-                              height: '56px',
-                              borderRadius: '16px',
-                              background: 'linear-gradient(135deg, #04391B 0%, #09843B 100%)',
-                              color: 'white',
-                              fontWeight: 900,
-                              fontSize: '18px',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              flexShrink: 0,
-                            }}
-                          >
-                            {docInitials}
-                          </div>
-                        );
-                        return isSelfDoc ? (
-                          <Link href="/perfil" title="Haz clic para subir tu foto o actualizar tu perfil" style={{ textDecoration: 'none' }}>
-                            {avatarBox}
-                          </Link>
-                        ) : (
-                          avatarBox
-                        );
-                      })()}
-                      <div>
-                        <span style={{ fontSize: '11px', fontWeight: 800, color: '#09843B', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                          Expediente Académico y Editorial Unificado — Universidad Simón Bolívar
-                        </span>
-                        <h3 style={{ margin: '4px 0', fontSize: '22px', fontWeight: 900, color: '#0F172A' }}>{docDetail.name}</h3>
-                        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', fontSize: '12.5px', color: '#475569', marginTop: '6px' }}>
-                          <span>🪪 Cédula: <strong>{docDetail.docId || 'N/D'}</strong></span>
-                          <span>🏛️ Facultad: <strong>{docDetail.faculty}</strong></span>
-                          {docDetail.mincienciasCategory && <span>🏅 Categoría: <strong>{docDetail.mincienciasCategory}</strong></span>}
-                          {docDetail.scopusAuthorId && (
-                            <a
-                              href={`https://www.scopus.com/authid/detail.uri?authorId=${docDetail.scopusAuthorId}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              style={{ color: '#0284C7', fontWeight: 800, textDecoration: 'none' }}
-                            >
-                              Scopus AU-ID: {docDetail.scopusAuthorId} ↗
-                            </a>
-                          )}
-                          {docDetail.orcid && <span>ORCID: <code>{docDetail.orcid}</code></span>}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div style={{ padding: '10px 14px', borderRadius: '10px', background: '#F8FAFC', border: '1px solid #E2E8F0', fontSize: '12px' }}>
-                      <div style={{ color: '#64748B', fontWeight: 700, fontSize: '10.5px', textTransform: 'uppercase' }}>
-                        Gestor(a) Editorial de tu Facultad
-                      </div>
-                      <div style={{ fontWeight: 800, color: '#0F172A', marginTop: '2px' }}>
-                        {docDetail.facultyBenchmark?.assignedProfessionalName}
-                      </div>
-                      <div style={{ color: '#09843B', fontSize: '11.5px' }}>
-                        <Mail size={11} style={{ display: 'inline', marginRight: '4px' }} />
-                        {docDetail.facultyBenchmark?.assignedProfessionalEmail}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Barra de Acceso Rápido: Incluir Producción con Filiación Unisimón + Validar/Excluir + Alerta Multi-ID Scopus */}
-                  {canCurateThisDocente && (
-                    <div
-                      style={{
-                        marginTop: '14px',
-                        padding: '12px 14px',
-                        borderRadius: '12px',
-                        background: 'linear-gradient(135deg, #F0FDF4 0%, #EFF6FF 100%)',
-                        border: '1px solid #BBF7D0',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        flexWrap: 'wrap',
-                        gap: '10px',
-                      }}
-                    >
-                      <div style={{ fontSize: '12px', color: '#064E24', maxWidth: '540px', lineHeight: 1.45 }}>
-                        <strong>🛡️ Curaduría Científica Unisimón:</strong> Incluye artículos o preprints faltantes con verificación automática en Scopus/OpenAlex o excluye cualquier obra que no sea tuya.
-                        {(scopusData?.scopusIds?.length || 0) > 1 && (
-                          <div style={{ marginTop: '4px', color: '#0369A1', fontWeight: 700 }}>
-                            🔗 Se unificaron <strong>{scopusData!.scopusIds.length} perfiles Scopus</strong> tuyos ({scopusData!.scopusIds.join(', ')}) ·{' '}
-                            <a
-                              href="https://www.scopus.com/oko/authorProfileWizard.uri"
-                              target="_blank"
-                              rel="noreferrer"
-                              style={{ color: '#1D4ED8', textDecoration: 'underline' }}
-                            >
-                              Solicitar fusión oficial en Scopus ↗
-                            </a>
-                          </div>
-                        )}
-                      </div>
-
-                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          onClick={() => setWizardModal({ open: true, step: 'include' })}
-                          style={{
-                            padding: '8px 14px',
-                            borderRadius: '9px',
-                            border: 'none',
-                            background: '#09843B',
-                            color: 'white',
-                            fontSize: '12px',
-                            fontWeight: 800,
-                            cursor: 'pointer',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                          }}
-                        >
-                          <Plus size={14} /> Incluir Producción Unisimón
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setWizardModal({ open: true, step: 'validate' })}
-                          style={{
-                            padding: '8px 13px',
-                            borderRadius: '9px',
-                            border: '1px solid #09843B',
-                            background: 'white',
-                            color: '#065F46',
-                            fontSize: '12px',
-                            fontWeight: 800,
-                            cursor: 'pointer',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                          }}
-                        >
-                          <ShieldCheck size={14} /> Validar / Excluir Obras
-                          {(scopusData?.excludedItems?.length || 0) > 0
-                            ? ` (${scopusData!.excludedItems!.length} excl.)`
-                            : ''}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Filtro Interactivo de Producción por Años */}
-                  <div style={{
-                    marginTop: '16px', paddingTop: '14px', borderTop: '1px solid #E2E8F0',
-                    display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap',
-                  }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', fontWeight: 800, color: '#334155', marginRight: '4px' }}>
-                      <Calendar size={14} color="#09843B" /> Filtrar toda mi producción por año:
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedYear('all')}
-                      style={{
-                        padding: '5px 12px', borderRadius: '999px', border: 'none', cursor: 'pointer',
-                        fontSize: '12px', fontWeight: 800,
-                        background: selectedYear === 'all' ? '#09843B' : '#F1F5F9',
-                        color: selectedYear === 'all' ? 'white' : '#475569',
-                      }}
-                    >
-                      Histórico Completo
-                    </button>
-                    {docenteAvailableYears.map(yr => (
-                      <button
-                        key={yr}
-                        type="button"
-                        onClick={() => setSelectedYear(String(yr))}
-                        style={{
-                          padding: '5px 11px', borderRadius: '999px', border: 'none', cursor: 'pointer',
-                          fontSize: '12px', fontWeight: 700,
-                          background: selectedYear === String(yr) ? '#09843B' : '#F1F5F9',
-                          color: selectedYear === String(yr) ? 'white' : '#475569',
-                        }}
-                      >
-                        {yr}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Catálogo Directo de Todos los Servicios Editoriales para el Docente */}
-                <div className="card" style={{ padding: '18px 20px', background: 'linear-gradient(135deg, #FFFFFF, #F8FAFC)' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '12px' }}>
-                    <div>
-                      <h4 style={{ margin: 0, fontSize: '14.5px', fontWeight: 900, color: '#0F172A' }}>
-                        ⚡ Solicitar Servicios al Departamento de Publicaciones
-                      </h4>
-                      <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#64748B' }}>
-                        Selecciona cualquier servicio para radicar tu solicitud con tus datos institucionales autocompletados.
-                      </p>
-                    </div>
-                    <Link
-                      href="/solicitar?servicio=mis-tramites"
-                      style={{ fontSize: '12px', fontWeight: 800, color: '#09843B', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
-                    >
-                      <ClipboardList size={14} /> Ver estado de mis solicitudes →
-                    </Link>
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '10px' }}>
-                    {[
-                      { label: 'Solicitar Similitud', sub: 'Compilatio / iThenticate ≤20%', href: '/solicitar?servicio=similitud', bg: '#EFF6FF', border: '#BFDBFE', color: '#1D4ED8', Icon: FileSearch },
-                      { label: 'Solicitar Traducción', sub: 'Traducción y Estilo ENAGO', href: '/solicitar?servicio=traduccion', bg: '#EEF2FF', border: '#C7D2FE', color: '#4338CA', Icon: Languages },
-                      { label: 'Solicitar Pago APC', sub: 'Financiación Q1–Q4 Scopus', href: '/solicitar?servicio=apc', bg: '#ECFDF5', border: '#A7F3D0', color: '#065F46', Icon: Receipt },
-                      { label: 'Notificar Publicación', sub: 'Reporte DOI / Metri-K', href: '/solicitar?servicio=publicacion', bg: '#F0FDFA', border: '#99F6E4', color: '#0F766E', Icon: Megaphone },
-                      { label: 'Agendar Mentoría', sub: 'Asesoría con tu gestor(a)', href: '/solicitar?servicio=mentoria', bg: '#F5F3FF', border: '#DDD6FE', color: '#7C3AED', Icon: Handshake },
-                      { label: 'Evaluar Revista', sub: 'Test Anti-Depredadoras', href: '/solicitar?servicio=revista', bg: '#FFFBEB', border: '#FDE68A', color: '#B45309', Icon: ShieldCheck },
-                      { label: 'Postular Libro / Cap.', sub: 'Sello Editorial (OMP)', href: '/solicitar?servicio=libro', bg: '#F0FDF4', border: '#86EFAC', color: '#065F46', Icon: BookOpen },
-                      { label: 'Solicitar Certificado', sub: 'Avales y Libros Minciencias', href: '/solicitar-certificado', bg: '#FDF2F8', border: '#FBCFE8', color: '#9D174D', Icon: Award },
-                    ].map(item => (
-                      <Link
-                        key={item.label}
-                        href={item.href}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '9px',
-                          padding: '11px 12px',
-                          borderRadius: '11px',
-                          background: item.bg,
-                          border: `1px solid ${item.border}`,
-                          color: item.color,
-                          textDecoration: 'none',
-                        }}
-                      >
-                        <item.Icon size={17} style={{ flexShrink: 0 }} />
-                        <div>
-                          <div style={{ fontSize: '12px', fontWeight: 800, lineHeight: 1.2 }}>{item.label}</div>
-                          <div style={{ fontSize: '10.5px', opacity: 0.85, marginTop: '2px' }}>{item.sub}</div>
-                        </div>
-                      </Link>
-                    ))}
-                  </div>
-                </div>
-
-                {/* MÉTRICAS BIBLIOMÉTRICAS DE IMPACTO DEL AUTOR (SCOPUS + UNISIMÓN + OPENALEX) */}
-                {(scopusData?.authorMetrics && (scopusData.authorMetrics.hIndexScopus != null || scopusData.authorMetrics.unisimonDocsTotal > 0 || scopusData.authorMetrics.hIndexOpenAlex != null)) && (() => {
-                  const am = scopusData.authorMetrics!;
-                  return (
-                    <div
-                      className="card"
-                      style={{
-                        padding: '16px 20px',
-                        background: 'linear-gradient(135deg, #F0F9FF 0%, #FFFFFF 55%, #ECFDF5 100%)',
-                        border: '1px solid #BAE6FD',
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <TrendingUp size={17} color="#0284C7" />
-                          <span style={{ fontSize: '13.5px', fontWeight: 900, color: '#0F172A' }}>
-                            Métricas de Impacto Bibliométrico del Autor (Scopus & OpenAlex)
-                          </span>
-                        </div>
-                        {am.scopusPubRange && (
-                          <span style={{ fontSize: '11px', fontWeight: 700, color: '#0369A1', background: '#E0F2FE', padding: '3px 10px', borderRadius: '999px' }}>
-                            Trayectoria activa Scopus: {am.scopusPubRange}
-                          </span>
-                        )}
-                      </div>
-
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: '12px' }}>
-                        <div style={{ background: 'white', borderRadius: '12px', padding: '12px 14px', border: '1px solid #BAE6FD', borderLeft: '4px solid #0284C7' }}>
-                          <div style={{ fontSize: '11px', fontWeight: 800, color: '#0369A1', textTransform: 'uppercase' }}>
-                            Índice h Oficial Scopus
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', marginTop: '4px' }}>
-                            <span style={{ fontSize: '25px', fontWeight: 900, color: '#0F172A', lineHeight: 1 }}>
-                              {am.hIndexScopus ?? am.hIndexUnisimon}
-                            </span>
-                            <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#09843B' }}>
-                              h Unisimón: {am.hIndexUnisimon}
-                            </span>
-                          </div>
-                          <div style={{ fontSize: '11px', color: '#64748B', marginTop: '4px' }}>
-                            {am.hIndexOpenAlex != null ? `Índice h ampliado OpenAlex: ${am.hIndexOpenAlex}` : 'Consolidado multi-perfil Scopus'}
-                          </div>
-                        </div>
-
-                        <div style={{ background: 'white', borderRadius: '12px', padding: '12px 14px', border: '1px solid #A7F3D0', borderLeft: '4px solid #09843B' }}>
-                          <div style={{ fontSize: '11px', fontWeight: 800, color: '#065F46', textTransform: 'uppercase' }}>
-                            Índice i10 (≥ 10 Citas)
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', marginTop: '4px' }}>
-                            <span style={{ fontSize: '25px', fontWeight: 900, color: '#065F46', lineHeight: 1 }}>
-                              {am.i10IndexUnisimon}
-                            </span>
-                            <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#475569' }}>
-                              artículos USB
-                            </span>
-                          </div>
-                          <div style={{ fontSize: '11px', color: '#64748B', marginTop: '4px' }}>
-                            {am.i10IndexOpenAlex != null ? `i10 global (OpenAlex): ${am.i10IndexOpenAlex}` : 'Obras con filiación Unisimón'}
-                          </div>
-                        </div>
-
-                        <div style={{ background: 'white', borderRadius: '12px', padding: '12px 14px', border: '1px solid #C7D2FE', borderLeft: '4px solid #4F46E5' }}>
-                          <div style={{ fontSize: '11px', fontWeight: 800, color: '#3730A3', textTransform: 'uppercase' }}>
-                            Citas por Artículo (USB)
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', marginTop: '4px' }}>
-                            <span style={{ fontSize: '25px', fontWeight: 900, color: '#4338CA', lineHeight: 1 }}>
-                              {am.citesPerPaperUnisimon}
-                            </span>
-                            <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#475569' }}>
-                              citas/obra
-                            </span>
-                          </div>
-                          <div style={{ fontSize: '11px', color: '#64748B', marginTop: '4px' }}>
-                            {(am.scopusCitationsTotal ?? am.unisimonCitationsTotal).toLocaleString('es-CO')} citas Scopus totales ({am.unisimonCitationsTotal.toLocaleString('es-CO')} USB)
-                          </div>
-                        </div>
-
-                        <div style={{ background: 'white', borderRadius: '12px', padding: '12px 14px', border: '1px solid #FDE68A', borderLeft: '4px solid #D97706' }}>
-                          <div style={{ fontSize: '11px', fontWeight: 800, color: '#92400E', textTransform: 'uppercase' }}>
-                            Red & Velocidad de Impacto
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', marginTop: '4px' }}>
-                            <span style={{ fontSize: '24px', fontWeight: 900, color: '#B45309', lineHeight: 1 }}>
-                              {am.scopusCoauthorsCount != null ? am.scopusCoauthorsCount : `${am.openAccessPctUnisimon}%`}
-                            </span>
-                            <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#475569' }}>
-                              {am.scopusCoauthorsCount != null ? 'coautores' : 'Open Access'}
-                            </span>
-                          </div>
-                          <div style={{ fontSize: '11px', color: '#64748B', marginTop: '4px' }}>
-                            {am.openAccessPctUnisimon}% Acceso Abierto{am.citedness2yr != null ? ` · Media 2 años: ${am.citedness2yr}` : ''}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })()}
-
-                {/* Docente KPIs (reactivos al año seleccionado) */}
-                <div className="stats-grid">
-                  <div className="stat-card">
-                    <div className="stat-icon" style={{ background: '#E0F2FE' }}><Globe size={22} color="#0284C7" /></div>
-                    <div className="stat-info">
-                      <h4>Artículos en Scopus {selectedYear !== 'all' ? `(${selectedYear})` : ''}</h4>
-                      <div className="stat-value">{loadingScopus ? '…' : filteredDocenteView.scopusPubs.length}</div>
-                      <div className="stat-subtitle">
-                        {filteredDocenteView.scopusCites} citas acumuladas en Scopus
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="stat-card">
-                    <div className="stat-icon" style={{ background: '#ECFDF5' }}><Receipt size={22} color="#09843B" /></div>
-                    <div className="stat-info">
-                      <h4>Inversión Recibida {selectedYear !== 'all' ? `(${selectedYear})` : ''}</h4>
-                      <div className="stat-value" style={{ fontSize: '19px' }}>{fmtCOP(filteredDocenteView.totalCOP)}</div>
-                      <div className="stat-subtitle">
-                        Media facultad: {fmtCOP(docDetail.facultyBenchmark?.avgInvestmentPerDocenteCOP || 0)}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="stat-card">
-                    <div className="stat-icon" style={{ background: '#EFF6FF' }}><CheckCircle2 size={22} color="#2563EB" /></div>
-                    <div className="stat-info">
-                      <h4>Pagos APC Financiados</h4>
-                      <div className="stat-value">{filteredDocenteView.apcItems.length}</div>
-                      <div className="stat-subtitle">{fmtCOP(filteredDocenteView.apcCOP)}</div>
-                    </div>
-                  </div>
-
-                  <div className="stat-card">
-                    <div className="stat-icon" style={{ background: '#FEF3C7' }}><Languages size={22} color="#D97706" /></div>
-                    <div className="stat-info">
-                      <h4>Traducciones ENAGO</h4>
-                      <div className="stat-value">{filteredDocenteView.translationItems.length}</div>
-                      <div className="stat-subtitle">{fmtUSD(filteredDocenteView.transUSD)}</div>
-                    </div>
-                  </div>
-
-                  <div className="stat-card">
-                    <div className="stat-icon" style={{ background: '#F3E8FF' }}><BookOpen size={22} color="#7C3AED" /></div>
-                    <div className="stat-info">
-                      <h4>Libros y Capítulos</h4>
-                      <div className="stat-value">{filteredDocenteView.bookItems.length}</div>
-                      <div className="stat-subtitle">Ediciones Universidad Simón Bolívar</div>
-                    </div>
-                  </div>
-
-                  <div className="stat-card">
-                    <div className="stat-icon" style={{ background: '#FCE7F3' }}><Award size={22} color="#DB2777" /></div>
-                    <div className="stat-info">
-                      <h4>Certificados y Mentorías</h4>
-                      <div className="stat-value">
-                        {filteredDocenteView.certificatesList.length + filteredDocenteView.mentoringList.length}
-                      </div>
-                      <div className="stat-subtitle">
-                        {filteredDocenteView.certificatesList.length} certificados · {filteredDocenteView.mentoringList.length} mentorías
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 0. BANDEJA AMARILLA — PUBLICACIONES POR CONFIRMAR (METADATO PARCIAL EN PUBLICACIÓN ORIGINAL OJS / CROSSREF) */}
-                {(scopusData?.pendingConfirmationWorks?.length || 0) > 0 && (
-                  <div
-                    className="card"
-                    style={{
-                      padding: '18px 22px',
-                      background: 'linear-gradient(135deg, #FFFBEB 0%, #FEF3C7 100%)',
-                      border: '1px solid #F59E0B',
-                      borderLeft: '5px solid #D97706',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap', marginBottom: '12px' }}>
-                      <div>
-                        <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 900, color: '#78350F' }}>
-                          🟡 Publicaciones por Confirmar ({scopusData!.pendingConfirmationWorks!.length}) — Metadato Parcial en Origen
-                        </h4>
-                        <p style={{ margin: '3px 0 0', fontSize: '12px', color: '#92400E', lineHeight: 1.45 }}>
-                          En estas obras con filiación Universidad Simón Bolívar, la publicación original (OJS / Crossref) registró únicamente iniciales o un apellido parcial sin ORCID. Confirma si te pertenecen para sumarlas a tus indicadores.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'grid', gap: '10px' }}>
-                      {scopusData!.pendingConfirmationWorks!.map((pw: any) => (
-                        <div
-                          key={pw.workKey}
-                          style={{
-                            padding: '12px 14px',
-                            borderRadius: '11px',
-                            background: 'white',
-                            border: '1px solid #FCD34D',
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            gap: '14px',
-                            flexWrap: 'wrap',
-                          }}
-                        >
-                          <div style={{ flex: 1, minWidth: '260px' }}>
-                            <div style={{ display: 'flex', gap: '7px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '4px' }}>
-                              <span style={{ padding: '2px 8px', borderRadius: '999px', background: '#FEF3C7', color: '#92400E', fontSize: '10.5px', fontWeight: 800 }}>
-                                {pw.year || '—'} · {pw.journalOrServer || pw.journal}
-                              </span>
-                              {pw.citedByCount > 0 && (
-                                <span style={{ padding: '2px 8px', borderRadius: '999px', background: '#E0F2FE', color: '#0369A1', fontSize: '10.5px', fontWeight: 800 }}>
-                                  {pw.citedByCount} citas
-                                </span>
-                              )}
-                            </div>
-                            <div style={{ fontWeight: 800, color: '#0F172A', fontSize: '13px', lineHeight: 1.35 }}>
-                              {pw.title}
-                            </div>
-                            {pw.originalAuthorsSummary && (
-                              <div style={{ fontSize: '11.5px', color: '#78350F', marginTop: '4px' }}>
-                                👥 <strong>Autores en la publicación original:</strong> {pw.originalAuthorsSummary}
-                              </div>
-                            )}
-                          </div>
-
-                          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                            {(pw.doi || pw.externalUrl) && (
-                              <a
-                                href={pw.doi ? `https://doi.org/${pw.doi}` : pw.externalUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                style={{ fontSize: '11.5px', fontWeight: 800, color: '#2563EB', textDecoration: 'none' }}
-                              >
-                                Ver Publicación ↗
-                              </a>
-                            )}
-                            {canCurateThisDocente && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    quickConfirmItem(
-                                      (pw.curationKind || 'scopus') as 'scopus' | 'preprint' | 'non_scopus',
-                                      String(pw.workKey),
-                                      pw.title
-                                    )
-                                  }
-                                  style={{
-                                    padding: '5px 11px',
-                                    borderRadius: '7px',
-                                    border: 'none',
-                                    background: '#09843B',
-                                    color: 'white',
-                                    fontSize: '11.5px',
-                                    fontWeight: 800,
-                                    cursor: 'pointer',
-                                  }}
-                                >
-                                  ✓ Sí es mía
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    quickExcludeItem(
-                                      (pw.curationKind || 'scopus') as 'scopus' | 'preprint' | 'non_scopus',
-                                      String(pw.workKey),
-                                      pw.title
-                                    )
-                                  }
-                                  style={{
-                                    padding: '5px 10px',
-                                    borderRadius: '7px',
-                                    border: '1px solid #FECACA',
-                                    background: '#FEF2F2',
-                                    color: '#B91C1C',
-                                    fontSize: '11.5px',
-                                    fontWeight: 800,
-                                    cursor: 'pointer',
-                                  }}
-                                >
-                                  ✕ No es mía
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* 1. HISTORIAL OFICIAL DE ARTÍCULOS PUBLICADOS EN SCOPUS (FILIACIÓN UNISIMÓN) */}
-                <div className="card" style={{ padding: '20px 22px', borderTop: '3px solid #0284C7' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '14px' }}>
-                    <div>
-                      <h4 style={{ margin: 0, fontSize: '15.5px', fontWeight: 800, color: '#0F172A' }}>
-                        🔬 Artículos Indexados en Scopus con Filiación Unisimón ({filteredDocenteView.scopusPubs.length}{selectedYear !== 'all' ? ` en ${selectedYear}` : ''})
-                      </h4>
-                      <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#64748B' }}>
-                        Cruce multi-perfil ({(scopusData?.scopusIds || []).join(', ') || 'Sin AU-ID registrado'}) + ORCID + Google Scholar, filtrando estrictamente filiación <strong>Universidad Simón Bolívar</strong>.
-                      </p>
-                    </div>
-                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                      {canCurateThisDocente && (
-                        <button
-                          type="button"
-                          onClick={() => setWizardModal({ open: true, step: 'include' })}
-                          style={{
-                            display: 'inline-flex', alignItems: 'center', gap: '5px',
-                            padding: '7px 12px', borderRadius: '8px', border: '1px solid #86EFAC',
-                            background: '#F0FDF4', color: '#065F46', fontSize: '12px', fontWeight: 800, cursor: 'pointer',
-                          }}
-                        >
-                          <Plus size={13} /> Incluir DOI / Cruzar Scholar
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        disabled={loadingScopus}
-                        onClick={() => fetchScopusPublications(docDetail.docId || docDetail.id, true)}
-                        style={{
-                          display: 'inline-flex', alignItems: 'center', gap: '6px',
-                          padding: '7px 12px', borderRadius: '8px', border: '1px solid #BAE6FD',
-                          background: '#F0F9FF', color: '#0369A1', fontSize: '12px', fontWeight: 700, cursor: 'pointer',
-                        }}
-                      >
-                        <RefreshCw size={13} /> {loadingScopus ? 'Sincronizando...' : 'Actualizar Cruce en Vivo'}
-                      </button>
-                    </div>
-                  </div>
-
-                  {loadingScopus ? (
-                    <div style={{ padding: '28px', textAlign: 'center', color: '#64748B', fontSize: '13px' }}>
-                      Consultando publicaciones del autor en Elsevier Scopus...
-                    </div>
-                  ) : filteredDocenteView.scopusPubs.length === 0 ? (
-                    <div style={{ padding: '24px', textAlign: 'center', color: '#64748B', fontSize: '13px', background: '#F8FAFC', borderRadius: '10px' }}>
-                      {selectedYear !== 'all'
-                        ? `No se registran artículos indexados en Scopus para el año ${selectedYear}.`
-                        : 'Aún no hay publicaciones asociadas a un Scopus Author ID en este perfil.'}
-                    </div>
-                  ) : (
-                    <div style={{ overflowX: 'auto' }}>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
-                        <thead>
-                          <tr style={{ background: '#F8FAFC', borderBottom: '2px solid #E2E8F0', textAlign: 'left', fontSize: '11px', color: '#475569', textTransform: 'uppercase' }}>
-                            <th style={{ padding: '9px' }}>Año</th>
-                            <th style={{ padding: '9px' }}>Título del Artículo / Revista Scopus</th>
-                            <th style={{ padding: '9px', textAlign: 'center' }}>Tipo</th>
-                            <th style={{ padding: '9px', textAlign: 'center' }}>Citas Scopus</th>
-                            <th style={{ padding: '9px', textAlign: 'right' }}>Enlaces / Certificado</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {filteredDocenteView.scopusPubs.map((pub: any) => {
-                            const fundedApc = filteredDocenteView.apcEids.has(pub.eid);
-                            return (
-                              <tr key={pub.eid} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                                <td style={{ padding: '10px 9px', fontWeight: 800, color: '#0F172A', whiteSpace: 'nowrap' }}>
-                                  {pub.year || '—'}
-                                </td>
-                                <td style={{ padding: '10px 9px' }}>
-                                  <div style={{ fontWeight: 700, color: '#0F172A', lineHeight: 1.4 }}>{pub.title}</div>
-                                  <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '3px', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                                    <span>📰 <strong>{pub.journal}</strong></span>
-                                    {pub.issn && <span>ISSN: {pub.issn}</span>}
-                                    {pub.openAccess && (
-                                      <span style={{ padding: '1px 7px', borderRadius: '999px', background: '#FEF3C7', color: '#92400E', fontSize: '10.5px', fontWeight: 700 }}>
-                                        Open Access
-                                      </span>
-                                    )}
-                                    {fundedApc && (
-                                      <span style={{ padding: '1px 7px', borderRadius: '999px', background: '#DCFCE7', color: '#15803D', fontSize: '10.5px', fontWeight: 800 }}>
-                                        Financiado APC Unisimón
-                                      </span>
-                                    )}
-                                    {pub.affiliationEvidence && /^(OJS|DOI Crossref|Repositorio Bonga)/i.test(pub.affiliationEvidence) && (
-                                      <span
-                                        title={pub.originalAuthorsSummary ? `Autores verificados en publicación original: ${pub.originalAuthorsSummary}` : pub.affiliationEvidence}
-                                        style={{ padding: '1px 7px', borderRadius: '999px', background: '#ECFDF5', border: '1px solid #A7F3D0', color: '#065F46', fontSize: '10.5px', fontWeight: 700 }}
-                                      >
-                                        ✓ {String(pub.affiliationEvidence).split(':')[0]}
-                                      </span>
-                                    )}
-                                  </div>
-                                </td>
-                                <td style={{ padding: '10px 9px', textAlign: 'center', fontSize: '11.5px', color: '#475569' }}>
-                                  {pub.subtypeDescription}
-                                </td>
-                                <td style={{ padding: '10px 9px', textAlign: 'center' }}>
-                                  <span style={{
-                                    display: 'inline-block', padding: '3px 9px', borderRadius: '999px',
-                                    background: pub.citedByCount > 0 ? '#E0F2FE' : '#F1F5F9',
-                                    color: pub.citedByCount > 0 ? '#0369A1' : '#64748B',
-                                    fontWeight: 800, fontSize: '12px',
-                                  }}>
-                                    {pub.citedByCount}
-                                  </span>
-                                </td>
-                                <td style={{ padding: '10px 9px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                                  <div style={{ display: 'inline-flex', gap: '8px', alignItems: 'center' }}>
-                                    {pub.doi && (
-                                      <a
-                                        href={`https://doi.org/${pub.doi}`}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        style={{ fontSize: '11.5px', fontWeight: 700, color: '#2563EB', textDecoration: 'none' }}
-                                      >
-                                        DOI ↗
-                                      </a>
-                                    )}
-                                    <a
-                                      href={pub.scopusUrl}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      style={{ fontSize: '11.5px', fontWeight: 700, color: '#0284C7', textDecoration: 'none' }}
-                                    >
-                                      Scopus ↗
-                                    </a>
-                                    {canCurateThisDocente && (
-                                      <button
-                                        type="button"
-                                        title="Excluir si esta publicación no te pertenece"
-                                        onClick={() => quickExcludeItem('scopus', String(pub.workKey || pub.eid), pub.title)}
-                                        style={{
-                                          padding: '3px 8px',
-                                          borderRadius: '6px',
-                                          border: '1px solid #FECACA',
-                                          background: '#FEF2F2',
-                                          color: '#B91C1C',
-                                          fontSize: '11px',
-                                          fontWeight: 700,
-                                          cursor: 'pointer',
-                                        }}
-                                      >
-                                        ✕ No es mía
-                                      </button>
-                                    )}
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-
-                {/* 1B. PREPRINTS CIENTÍFICOS CON FILIACIÓN UNISIMÓN (bioRxiv, Research Square, SSRN, Authorea, arXiv) */}
-                {(filteredDocenteView.preprints?.length || 0) > 0 && (
-                  <div className="card" style={{ padding: '20px 22px', borderTop: '3px solid #D97706' }}>
-                    <div style={{ marginBottom: '12px' }}>
-                      <h4 style={{ margin: 0, fontSize: '15.5px', fontWeight: 800, color: '#0F172A' }}>
-                        🧪 Preprints y Repositorios Científicos con Filiación Unisimón ({filteredDocenteView.preprints.length})
-                      </h4>
-                      <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#64748B' }}>
-                        Manuscritos depositados en servidores internacionales de preprints (Research Square, bioRxiv, medRxiv, SSRN, Authorea, arXiv) con filiación verificada Universidad Simón Bolívar.
-                      </p>
-                    </div>
-                    <div style={{ display: 'grid', gap: '10px' }}>
-                      {filteredDocenteView.preprints.map((pre: any) => (
-                        <div
-                          key={pre.workKey || pre.eid}
-                          style={{
-                            padding: '12px 14px',
-                            borderRadius: '10px',
-                            border: '1px solid #FDE68A',
-                            background: '#FFFBEB',
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            gap: '12px',
-                            flexWrap: 'wrap',
-                          }}
-                        >
-                          <div style={{ flex: 1, minWidth: '240px' }}>
-                            <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '4px' }}>
-                              <span style={{ padding: '2px 8px', borderRadius: '999px', background: '#FEF3C7', border: '1px solid #F59E0B', color: '#92400E', fontSize: '10.5px', fontWeight: 800 }}>
-                                {pre.journalOrServer || 'Servidor Preprint'} · {pre.year || '—'}
-                              </span>
-                              {pre.convertedToPublished ? (
-                                <span style={{ padding: '2px 8px', borderRadius: '999px', background: '#DCFCE7', color: '#166534', fontSize: '10.5px', fontWeight: 800 }}>
-                                  🔗 Ya cuenta con versión publicada en revista
-                                </span>
-                              ) : (
-                                <span style={{ padding: '2px 8px', borderRadius: '999px', background: '#E0F2FE', color: '#0369A1', fontSize: '10.5px', fontWeight: 800 }}>
-                                  En Preprint / Evaluación
-                                </span>
-                              )}
-                            </div>
-                            <div style={{ fontWeight: 800, color: '#0F172A', fontSize: '13px', lineHeight: 1.35 }}>
-                              {pre.title}
-                            </div>
-                            <div style={{ fontSize: '11px', color: '#78350F', marginTop: '3px' }}>
-                              ✓ {pre.affiliationEvidence}
-                            </div>
-                          </div>
-                          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                            {pre.doi && (
-                              <a
-                                href={`https://doi.org/${pre.doi}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                style={{ fontSize: '12px', fontWeight: 800, color: '#B45309', textDecoration: 'none' }}
-                              >
-                                DOI Preprint ↗
-                              </a>
-                            )}
-                            {canCurateThisDocente && (
-                              <button
-                                type="button"
-                                onClick={() => quickExcludeItem('preprint', String(pre.workKey || pre.eid), pre.title)}
-                                style={{
-                                  padding: '4px 9px',
-                                  borderRadius: '6px',
-                                  border: '1px solid #FECACA',
-                                  background: 'white',
-                                  color: '#B91C1C',
-                                  fontSize: '11px',
-                                  fontWeight: 700,
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                ✕ No es mía
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* 1C. PRODUCCIÓN CIENTÍFICA NO-SCOPUS CON FILIACIÓN UNISIMÓN (OpenAlex / SciELO / Publindex / Zenodo) */}
-                {(filteredDocenteView.nonScopusWorks?.length || 0) > 0 && (
-                  <div className="card" style={{ padding: '20px 22px', borderTop: '3px solid #7C3AED' }}>
-                    <div style={{ marginBottom: '12px' }}>
-                      <h4 style={{ margin: 0, fontSize: '15.5px', fontWeight: 800, color: '#0F172A' }}>
-                        🌐 Otras Publicaciones y Productos con Filiación Unisimón — No Scopus ({filteredDocenteView.nonScopusWorks.length})
-                      </h4>
-                      <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#64748B' }}>
-                        Artículos en bases regionales (SciELO, Publindex, Latindex), capítulos externos, datasets y software identificados en OpenAlex/ORCID con filiación Universidad Simón Bolívar.
-                      </p>
-                    </div>
-                    <div style={{ display: 'grid', gap: '9px' }}>
-                      {filteredDocenteView.nonScopusWorks.map((nw: any) => (
-                        <div
-                          key={nw.workKey || nw.eid}
-                          style={{
-                            padding: '11px 14px',
-                            borderRadius: '10px',
-                            border: '1px solid #E2E8F0',
-                            background: '#FAFAFA',
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            gap: '12px',
-                            flexWrap: 'wrap',
-                          }}
-                        >
-                          <div style={{ flex: 1, minWidth: '240px' }}>
-                            <div style={{ fontWeight: 700, color: '#0F172A', fontSize: '12.5px' }}>{nw.title}</div>
-                            <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px', display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
-                              <span>
-                                <strong>{nw.year || '—'}</strong> · {nw.journalOrServer} · Tipo: {nw.subtype} {nw.citedByCount > 0 ? `· ${nw.citedByCount} citas` : ''}
-                              </span>
-                              {nw.affiliationEvidence && /^(OJS|DOI Crossref|Repositorio Bonga)/i.test(nw.affiliationEvidence) && (
-                                <span
-                                  title={nw.originalAuthorsSummary ? `Autores verificados en publicación original: ${nw.originalAuthorsSummary}` : nw.affiliationEvidence}
-                                  style={{ padding: '1px 7px', borderRadius: '999px', background: '#ECFDF5', border: '1px solid #A7F3D0', color: '#065F46', fontSize: '10px', fontWeight: 700 }}
-                                >
-                                  ✓ {String(nw.affiliationEvidence).split(':')[0]}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                            {nw.externalUrl && (
-                              <a
-                                href={nw.externalUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                style={{ fontSize: '11.5px', fontWeight: 700, color: '#6D28D9', textDecoration: 'none' }}
-                              >
-                                Ver Fuente ↗
-                              </a>
-                            )}
-                            {canCurateThisDocente && (
-                              <button
-                                type="button"
-                                onClick={() => quickExcludeItem('non_scopus', String(nw.workKey || nw.eid), nw.title)}
-                                style={{
-                                  padding: '4px 9px',
-                                  borderRadius: '6px',
-                                  border: '1px solid #FECACA',
-                                  background: '#FEF2F2',
-                                  color: '#B91C1C',
-                                  fontSize: '11px',
-                                  fontWeight: 700,
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                ✕ No es mía
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* 2. Artículos Financiados con APC */}
-                {filteredDocenteView.apcItems.length > 0 && (
-                  <div className="card" style={{ padding: '20px 22px' }}>
-                    <h4 style={{ margin: '0 0 12px', fontSize: '15px', fontWeight: 800 }}>
-                      💳 Artículos Financiados con Fondo APC ({filteredDocenteView.apcItems.length})
-                    </h4>
-                    <div style={{ overflowX: 'auto' }}>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
-                        <thead>
-                          <tr style={{ background: '#F8FAFC', borderBottom: '2px solid #E2E8F0', textAlign: 'left', fontSize: '11px', color: '#475569' }}>
-                            <th style={{ padding: '9px' }}>Año</th>
-                            <th style={{ padding: '9px' }}>Artículo / Revista</th>
-                            <th style={{ padding: '9px', textAlign: 'center' }}>Cuartil</th>
-                            <th style={{ padding: '9px', textAlign: 'center' }}>Scopus</th>
-                            <th style={{ padding: '9px', textAlign: 'right' }}>Valor Pagado COP</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {filteredDocenteView.apcItems.map((a: any, idx: number) => (
-                            <tr key={idx} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                              <td style={{ padding: '9px', fontWeight: 700 }}>{a.year}</td>
-                              <td style={{ padding: '9px' }}>
-                                <div style={{ fontWeight: 700, color: '#0F172A' }}>{a.title}</div>
-                                <div style={{ fontSize: '11px', color: '#64748B' }}>{a.journal}</div>
-                              </td>
-                              <td style={{ padding: '9px', textAlign: 'center', fontWeight: 800 }}>{a.quartile || '—'}</td>
-                              <td style={{ padding: '9px', textAlign: 'center' }}>
-                                <span style={{
-                                  padding: '2px 8px', borderRadius: '999px', fontSize: '11px', fontWeight: 700,
-                                  background: a.inScopus ? '#DCFCE7' : '#F1F5F9',
-                                  color: a.inScopus ? '#15803D' : '#475569',
-                                }}>
-                                  {a.inScopus ? `En Scopus (${a.citations || 0} citas)` : 'En tránsito'}
-                                </span>
-                              </td>
-                              <td style={{ padding: '9px', textAlign: 'right', fontWeight: 800, color: '#09843B' }}>{fmtCOP(a.cop)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-
-                {/* 3. Traducciones ENAGO */}
-                {filteredDocenteView.translationItems.length > 0 && (
-                  <div className="card" style={{ padding: '20px 22px' }}>
-                    <h4 style={{ margin: '0 0 12px', fontSize: '15px', fontWeight: 800 }}>
-                      🌐 Servicios de Traducción y Edición ENAGO ({filteredDocenteView.translationItems.length})
-                    </h4>
-                    <div style={{ overflowX: 'auto' }}>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
-                        <thead>
-                          <tr style={{ background: '#F8FAFC', borderBottom: '2px solid #E2E8F0', textAlign: 'left', fontSize: '11px', color: '#475569' }}>
-                            <th style={{ padding: '9px' }}>Código</th>
-                            <th style={{ padding: '9px' }}>Manuscrito / Revista</th>
-                            <th style={{ padding: '9px' }}>Servicio</th>
-                            <th style={{ padding: '9px', textAlign: 'right' }}>Valor USD</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {filteredDocenteView.translationItems.map((t: any, idx: number) => (
-                            <tr key={idx} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                              <td style={{ padding: '9px', fontWeight: 700 }}><code>{t.code}</code> ({t.year})</td>
-                              <td style={{ padding: '9px' }}>
-                                <div style={{ fontWeight: 600 }}>{t.title || 'Manuscrito científico'}</div>
-                                <div style={{ fontSize: '11px', color: '#64748B' }}>{t.journal || '—'}</div>
-                              </td>
-                              <td style={{ padding: '9px' }}>{t.service}</td>
-                              <td style={{ padding: '9px', textAlign: 'right', fontWeight: 800 }}>{fmtUSD(t.usd)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-
-                {/* 4. Libros y Capítulos con Solicitud Directa de Certificado */}
-                {filteredDocenteView.bookItems.length > 0 && (
-                  <div className="card" style={{ padding: '20px 22px' }}>
-                    <h4 style={{ margin: '0 0 12px', fontSize: '15px', fontWeight: 800 }}>
-                      📚 Libros y Capítulos — Ediciones Universidad Simón Bolívar ({filteredDocenteView.bookItems.length})
-                    </h4>
-                    <div style={{ display: 'grid', gap: '10px' }}>
-                      {filteredDocenteView.bookItems.map((b: any, idx: number) => (
-                        <div key={idx} style={{ padding: '12px 14px', borderRadius: '10px', border: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                          <div>
-                            <div style={{ fontWeight: 800, color: '#0F172A' }}>{b.title}</div>
-                            <div style={{ fontSize: '11.5px', color: '#64748B', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', marginTop: '2px' }}>
-                              <span>
-                                Rol: <strong>{b.role}</strong> · Año: {b.year || '—'} {b.isbn ? `· ISBN: ${b.isbn}` : ''}
-                              </span>
-                              {b.bongaVerified && (
-                                <span
-                                  title={b.bongaAuthorsSummary ? `Autores en Bonga: ${b.bongaAuthorsSummary}` : 'Autor verificado en Repositorio Bonga'}
-                                  style={{ padding: '1px 7px', borderRadius: '999px', background: '#ECFDF5', border: '1px solid #A7F3D0', color: '#065F46', fontSize: '10px', fontWeight: 700 }}
-                                >
-                                  ✓ Autor verificado en Bonga
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                          <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-                            {b.repositoryUrl && (
-                              <a href={b.repositoryUrl} target="_blank" rel="noreferrer" style={{ fontSize: '12px', fontWeight: 700, color: '#09843B', textDecoration: 'none' }}>
-                                Repositorio Bonga ↗
-                              </a>
-                            )}
-                            <Link
-                              href={`/solicitar-certificado?origin=interno&title=${encodeURIComponent(b.title)}&year=${encodeURIComponent(String(b.year || ''))}&isbn=${encodeURIComponent(b.isbn || '')}`}
-                              style={{
-                                padding: '5px 10px', borderRadius: '7px', background: '#FDF2F8',
-                                border: '1px solid #FBCFE8', color: '#9D174D', fontSize: '11.5px', fontWeight: 700, textDecoration: 'none',
-                              }}
-                            >
-                              Solicitar Certificado
-                            </Link>
-                            {canCurateThisDocente && (
-                              <button
-                                type="button"
-                                title="Excluir este libro si no te pertenece"
-                                onClick={() =>
-                                  quickExcludeItem('book', String(b.bookId || b.isbn || b.title), b.title)
-                                }
-                                style={{
-                                  padding: '5px 9px',
-                                  borderRadius: '7px',
-                                  border: '1px solid #FECACA',
-                                  background: '#FEF2F2',
-                                  color: '#B91C1C',
-                                  fontSize: '11.5px',
-                                  fontWeight: 700,
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                ✕ No es mía
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {canCurateThisDocente && (
-                  <DocenteFirstLoginWizard
-                    isOpen={isMandatoryFirstLogin || wizardModal.open}
-                    mandatoryFirstLogin={isMandatoryFirstLogin}
-                    initialStep={wizardModal.step}
-                    docId={String(docDetail.docId || '')}
-                    docenteName={docDetail.name}
-                    googleScholarUrl={scopusData?.googleScholarUrl || profile?.google_scholar_url || null}
-                    orcid={scopusData?.orcid || docDetail.orcid || profile?.orcid || null}
-                    scopusPubs={scopusData?.publications || []}
-                    preprints={scopusData?.preprints || []}
-                    nonScopusWorks={scopusData?.nonScopusWorks || []}
-                    bookItems={filteredDocenteView.bookItems || []}
-                    excludedItems={scopusData?.excludedItems || []}
-                    onRefreshAll={async () => {
-                      invalidateInstantClientCache();
-                      await Promise.all([
-                        fetchScopusPublications(docDetail.docId || docDetail.id, false),
-                        fetchPanelData(),
-                      ]);
-                    }}
-                    onCompleted={async () => {
-                      setOnboardingDismissedSession(true);
-                      setWizardModal({ open: false, step: 'include' });
-                      await refreshProfile();
-                      invalidateInstantClientCache();
-                      await Promise.all([
-                        fetchScopusPublications(docDetail.docId || docDetail.id, false),
-                        fetchPanelData(),
-                      ]);
-                    }}
-                    onClose={() => setWizardModal({ open: false, step: 'include' })}
-                  />
-                )}
-              </>
-            )}
-          </div>
-        )}
-
-        {/* ================================================================ */}
-        {/* VISTA B: PANEL PERSONAL DEL EQUIPO DE PUBLICACIONES / COEDITOR   */}
-        {/* ================================================================ */}
-        {mode === 'team' && activeTeamMember && (
-          <div style={{ display: 'grid', gap: '20px' }}>
-            <div className="card" style={{ padding: '22px 24px', borderLeft: '5px solid #1D4ED8' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                  {(() => {
-                    const isSelfTeam =
-                      profile?.email &&
-                      activeTeamMember.email &&
-                      profile.email.toLowerCase() === activeTeamMember.email.toLowerCase();
-                    const photoSrc = (isSelfTeam && profile?.avatar_url) || activeTeamMember.avatarUrl || null;
-                    const initials = String(activeTeamMember.canonicalName || 'US')
-                      .split(/\s+/)
-                      .filter(Boolean)
-                      .slice(0, 2)
-                      .map((w: string) => w[0]?.toUpperCase() || '')
-                      .join('');
-                    const avatarNode = photoSrc ? (
-                      <img
-                        src={photoSrc}
-                        alt={activeTeamMember.canonicalName}
-                        style={{
-                          width: '56px',
-                          height: '56px',
-                          borderRadius: '16px',
-                          objectFit: 'cover',
-                          border: '2px solid #1D4ED8',
-                          flexShrink: 0,
-                        }}
-                      />
-                    ) : (
-                      <div
-                        style={{
-                          width: '56px',
-                          height: '56px',
-                          borderRadius: '16px',
-                          background: 'linear-gradient(135deg, #1E3A8A 0%, #2563EB 100%)',
-                          color: 'white',
-                          fontWeight: 900,
-                          fontSize: '18px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          flexShrink: 0,
-                        }}
-                      >
-                        {initials}
-                      </div>
+            <div className="min-w-0">
+              <MetrikChipFilterBar
+                ariaLabel="Modo del simulador ejecutivo"
+                value={mode}
+                onChange={(nextMode) => {
+                  if (nextMode === 'team') {
+                    handleSelectModeAndTarget(
+                      'team',
+                      data?.teamMembers?.[3]?.id ||
+                        data?.teamMembers?.[0]?.id ||
+                        '',
                     );
-                    return isSelfTeam ? (
-                      <Link href="/perfil" title="Haz clic para cambiar tu foto de perfil" style={{ position: 'relative', textDecoration: 'none' }}>
+                  } else if (nextMode === 'faculty') {
+                    handleSelectModeAndTarget(
+                      'faculty',
+                      data?.faculties360?.[3]?.id ||
+                        data?.faculties360?.[0]?.id ||
+                        '',
+                    );
+                  } else {
+                    const firstWithInv = (
+                      data?.docentesDirectoryCompact || []
+                    ).find((d) => (d.totalInvestmentCOP || 0) > 0);
+                    handleSelectModeAndTarget(
+                      'docente',
+                      firstWithInv?.docId || firstWithInv?.id || '',
+                    );
+                  }
+                }}
+                items={[
+                  ...(isAdmin
+                    ? [
+                        {
+                          value: 'team' as PanelMode,
+                          label: 'Equipo Pub.',
+                          icon: <Users aria-hidden="true" />,
+                        },
+                      ]
+                    : []),
+                  {
+                    value: 'faculty' as PanelMode,
+                    label: '6 Facultades',
+                    icon: <Building2 aria-hidden="true" />,
+                  },
+                  {
+                    value: 'docente' as PanelMode,
+                    label: '762 Docentes',
+                    icon: <GraduationCap aria-hidden="true" />,
+                  },
+                ]}
+              />
+            </div>
+          </div>
+
+          <div className="pt-2.5 border-t border-border flex flex-col sm:flex-row sm:items-center gap-2.5 min-w-0">
+            {mode === 'team' ? (
+              <div className="w-full sm:max-w-sm min-w-0">
+                <Select
+                  value={activeTeamMember?.id || undefined}
+                  onValueChange={(val) => handleSelectTarget(val)}
+                >
+                  <SelectTrigger aria-label="Seleccionar integrante del equipo">
+                    <SelectValue placeholder="Seleccionar integrante..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(data?.teamMembers || [])
+                      .filter((m) => m.active && Boolean(m.id || m.email))
+                      .map((m) => {
+                        const itemVal = m.id || m.email;
+                        return (
+                          <SelectItem key={itemVal} value={itemVal}>
+                            {m.canonicalName}
+                          </SelectItem>
+                        );
+                      })}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
+
+            {mode === 'faculty' ? (
+              <div className="w-full sm:max-w-md min-w-0">
+                <Select
+                  value={activeFaculty?.id || undefined}
+                  onValueChange={(val) => handleSelectTarget(val)}
+                >
+                  <SelectTrigger aria-label="Seleccionar facultad oficial">
+                    <SelectValue placeholder="Seleccionar facultad..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(data?.faculties360 || [])
+                      .filter((f) => Boolean(f.id || f.facultyName))
+                      .map((f) => {
+                        const itemVal = f.id || f.facultyName;
+                        return (
+                          <SelectItem key={itemVal} value={itemVal}>
+                            {f.facultyName}
+                          </SelectItem>
+                        );
+                      })}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
+
+            {mode === 'docente' ? (
+              <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-2.5 min-w-0">
+                <MetrikSearchInput
+                  value={docenteSearch}
+                  onChange={setDocenteSearch}
+                  placeholder="Filtrar docente por nombre o cédula..."
+                  ariaLabel="Filtrar docente por nombre o cédula"
+                  className="w-full"
+                />
+                <Select
+                  value={selectedTargetId || undefined}
+                  onValueChange={(val) => handleSelectTarget(val)}
+                >
+                  <SelectTrigger aria-label="Seleccionar docente investigador">
+                    <SelectValue placeholder="Seleccionar investigador..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {filteredDocenteOptions.map((d) => {
+                      const val = String(d.docId || d.id).trim();
+                      return (
+                        <SelectItem key={d.id || val} value={val}>
+                          {d.name} ({d.docId || 'S/C'})
+                        </SelectItem>
+                      );
+                    })}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
+          </div>
+        </Card>
+      ) : null}
+
+      {/* ===================================================================== */}
+      {/* VISTA A: EXPEDIENTE VIVO DEL DOCENTE INVESTIGADOR                     */}
+      {/* ===================================================================== */}
+      {mode === 'docente' ? (
+        !docDetail || !filteredDocenteView ? (
+          <MetrikLoadingState kpiCount={6} rows={4} />
+        ) : (
+          <div className="space-y-4 sm:space-y-6 min-w-0">
+            {/* Tarjeta Principal del Investigador + Curaduría + Filtro por Año */}
+            <Card className="rounded-xl p-4 sm:p-5 space-y-4">
+              <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4 min-w-0">
+                <div className="flex items-start gap-3.5 min-w-0">
+                  {(() => {
+                    const isSelfDoc = Boolean(
+                      profile?.role === 'investigador' ||
+                        (profile?.doc_id &&
+                          docDetail.docId &&
+                          String(profile.doc_id) === String(docDetail.docId)),
+                    );
+                    const photoSrc = isSelfDoc ? profile?.avatar_url : null;
+                    const docInitials = getInitials(docDetail.name, 'DI');
+                    const avatarNode = (
+                      <Avatar
+                        size="lg"
+                        className="rounded-xl border border-primary/40 shrink-0"
+                      >
+                        {photoSrc ? (
+                          <AvatarImage src={photoSrc} alt={docDetail.name} />
+                        ) : null}
+                        <AvatarFallback className="rounded-xl bg-primary-soft text-primary font-display font-bold">
+                          {docInitials}
+                        </AvatarFallback>
+                      </Avatar>
+                    );
+                    return isSelfDoc ? (
+                      <Link
+                        href="/perfil"
+                        title="Haz clic para subir tu foto o actualizar tu perfil"
+                        className="shrink-0"
+                      >
                         {avatarNode}
                       </Link>
                     ) : (
                       avatarNode
                     );
                   })()}
-                  <div>
-                    <span style={{ fontSize: '11px', fontWeight: 800, color: '#1D4ED8', textTransform: 'uppercase' }}>
-                      Panel Operativo del Equipo de Publicaciones
-                    </span>
-                    <h3 style={{ margin: '4px 0', fontSize: '22px', fontWeight: 900, color: '#0F172A' }}>
-                      {activeTeamMember.canonicalName}
-                    </h3>
-                    <div style={{ fontSize: '13px', color: '#475569' }}>
-                      {activeTeamMember.positionTitle} · <code>{activeTeamMember.email}</code>
+
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="font-mono text-[10.5px] uppercase tracking-widest text-primary font-semibold">
+                      Expediente Académico y Editorial Unificado · Unisimón
+                    </div>
+                    <h2 className="font-display text-xl sm:text-2xl font-bold text-fg break-words">
+                      {docDetail.name}
+                    </h2>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-fg-muted">
+                      <span className="inline-flex items-center gap-1 tabular-nums">
+                        <IdCard
+                          className="size-3.5 text-fg-subtle shrink-0"
+                          aria-hidden="true"
+                        />
+                        Cédula:{' '}
+                        <strong className="font-mono text-fg">
+                          {docDetail.docId || 'N/D'}
+                        </strong>
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Building2
+                          className="size-3.5 text-fg-subtle shrink-0"
+                          aria-hidden="true"
+                        />
+                        Facultad:{' '}
+                        <strong className="text-fg">
+                          {docDetail.faculty || 'Universidad Simón Bolívar'}
+                        </strong>
+                      </span>
+                      {docDetail.mincienciasCategory ? (
+                        <Badge tone="primary" size="sm">
+                          Categoría {docDetail.mincienciasCategory}
+                        </Badge>
+                      ) : null}
+                      {docDetail.scopusAuthorId ? (
+                        <a
+                          href={`https://www.scopus.com/authid/detail.uri?authorId=${docDetail.scopusAuthorId}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 font-mono text-info hover:underline font-medium"
+                        >
+                          <span>Scopus AU-ID: {docDetail.scopusAuthorId}</span>
+                          <ExternalLink className="size-3" aria-hidden="true" />
+                        </a>
+                      ) : null}
+                      {docDetail.orcid ? (
+                        <span className="font-mono text-[11px] text-fg-muted">
+                          ORCID: {docDetail.orcid}
+                        </span>
+                      ) : null}
                     </div>
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-                  {activeTeamMember.weightedEvaluation && (
-                    <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#EFF6FF', border: '1px solid #BFDBFE', textAlign: 'right' }}>
-                      <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#1E40AF', textTransform: 'uppercase', display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end' }}>
-                        Evaluación Ponderada de tu Rol
+                <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end justify-between gap-2.5 shrink-0">
+                  <div className="rounded-lg border border-border bg-surface-muted/60 px-3.5 py-2.5 text-xs min-w-0">
+                    <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                      Gestor(a) Editorial de tu Facultad
+                    </div>
+                    <div className="font-semibold text-fg mt-0.5">
+                      {docDetail.facultyBenchmark?.assignedProfessionalName ||
+                        'Equipo Editorial Unisimón'}
+                    </div>
+                    {docDetail.facultyBenchmark?.assignedProfessionalEmail ? (
+                      <div className="inline-flex items-center gap-1.5 text-primary mt-0.5 break-all">
+                        <Mail className="size-3 shrink-0" aria-hidden="true" />
+                        <span>
+                          {docDetail.facultyBenchmark.assignedProfessionalEmail}
+                        </span>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <MetrikNativeShareButton
+                    title={`Resumen Científico 360° — ${docDetail.name}`}
+                    text={`Expediente Científico Unisimón de ${docDetail.name} (${docDetail.faculty || 'USB'}): ${filteredDocenteView.scopusPubs.length} artículos Scopus (${filteredDocenteView.scopusCites} citas), ${filteredDocenteView.apcItems.length} apoyos APC, ${filteredDocenteView.translationItems.length} traducciones ENAGO y ${filteredDocenteView.bookItems.length} libros/capítulos.`}
+                    label="Compartir resumen científico"
+                  />
+                </div>
+              </div>
+
+              {/* Barra de Curaduría Científica Unisimón */}
+              {canCurateThisDocente ? (
+                <div className="rounded-xl border border-primary/35 bg-primary-soft/25 p-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 min-w-0">
+                  <div className="space-y-1 text-xs text-fg min-w-0 max-w-2xl">
+                    <div className="flex items-center gap-1.5 font-semibold text-fg">
+                      <ShieldCheck
+                        className="size-4 text-primary shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span>Curaduría Científica Unisimón:</span>
+                    </div>
+                    <p className="text-fg-muted leading-relaxed">
+                      Incluye artículos o preprints faltantes con verificación
+                      automática en Scopus/OpenAlex o excluye cualquier obra que
+                      no te pertenezca.
+                    </p>
+                    {(scopusData?.scopusIds?.length || 0) > 1 ? (
+                      <div className="flex flex-wrap items-center gap-1.5 text-info font-medium pt-0.5">
+                        <Link2 className="size-3.5 shrink-0" aria-hidden="true" />
+                        <span>
+                          Se unificaron{' '}
+                          <strong>{scopusData!.scopusIds.length} perfiles Scopus</strong>{' '}
+                          ({scopusData!.scopusIds.join(', ')})
+                        </span>
+                        <a
+                          href="https://www.scopus.com/oko/authorProfileWizard.uri"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 underline"
+                        >
+                          <span>Solicitar fusión oficial en Scopus</span>
+                          <ExternalLink className="size-3" aria-hidden="true" />
+                        </a>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      leftIcon={<Plus aria-hidden="true" />}
+                      onClick={() =>
+                        setWizardModal({ open: true, step: 'include' })
+                      }
+                    >
+                      Incluir Producción Unisimón
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      leftIcon={<ShieldCheck aria-hidden="true" />}
+                      onClick={() =>
+                        setWizardModal({ open: true, step: 'validate' })
+                      }
+                      className="bg-surface"
+                    >
+                      Validar / Excluir Obras
+                      {(scopusData?.excludedItems?.length || 0) > 0
+                        ? ` (${scopusData!.excludedItems!.length} excl.)`
+                        : ''}
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+
+              {/* Filtro por Año con Swipe Móvil */}
+              <div className="pt-3 border-t border-border space-y-2 min-w-0">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-fg-muted">
+                  <Calendar
+                    className="size-3.5 text-primary shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>Filtrar toda mi producción y apoyos por vigencia:</span>
+                </div>
+                <MetrikChipFilterBar
+                  ariaLabel="Filtrar producción por año"
+                  items={yearChipItems}
+                  value={selectedYear}
+                  onChange={setSelectedYear}
+                />
+              </div>
+            </Card>
+
+            {/* Cinta de Filtros Activos Cross-Filtering */}
+            <MetrikActiveFilterBar
+              visible={hasDocenteActiveFilters}
+              summary={
+                <span>
+                  Filtro activo en expediente:{' '}
+                  <strong>
+                    {selectedYear === 'all'
+                      ? 'Histórico completo'
+                      : `Vigencia ${selectedYear}`}
+                  </strong>
+                  {docSectionFilter !== 'all'
+                    ? ` · Categoría: ${docSectionFilter.toUpperCase()}`
+                    : ''}
+                  {scopusCrossFilter !== 'all'
+                    ? ` · Segmento Scopus: ${
+                        scopusCrossFilter === 'oa'
+                          ? 'Open Access'
+                          : scopusCrossFilter === 'apc_funded'
+                            ? 'Financiado APC'
+                            : 'Con citas'
+                      }`
+                    : ''}
+                </span>
+              }
+              onReset={resetDocenteSubFilters}
+            />
+
+            {/* Bandeja Prioritaria: Publicaciones por Confirmar (Metadato Parcial en Origen) */}
+            {(scopusData?.pendingConfirmationWorks?.length || 0) > 0 ? (
+              <MetrikSectionCard
+                eyebrow="CURADURÍA PRIORITARIA DE AUTORÍA"
+                title={`Publicaciones por Confirmar (${scopusData!.pendingConfirmationWorks!.length}) — Metadato Parcial en Origen`}
+                description="En estas obras con filiación Universidad Simón Bolívar, la publicación original (OJS / Crossref) registró iniciales o apellido parcial sin ORCID. Confirma si te pertenecen para sumarlas a tus indicadores."
+                className="border-warning/50 bg-warning-soft/20"
+              >
+                <div className="space-y-2.5">
+                  {scopusData!.pendingConfirmationWorks!.map((pw) => {
+                    const wKey = String(pw.workKey || pw.eid || pw.title);
+                    const curKind =
+                      pw.curationKind === 'preprint' ||
+                      pw.curationKind === 'non_scopus'
+                        ? pw.curationKind
+                        : 'scopus';
+                    return (
+                      <div
+                        key={wKey}
+                        className="rounded-xl border border-border bg-surface p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0"
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge tone="warning" size="sm">
+                              {pw.year || '—'} ·{' '}
+                              {pw.journalOrServer || pw.journal || 'Publicación'}
+                            </Badge>
+                            {(Number(pw.citedByCount) || 0) > 0 ? (
+                              <Badge tone="info" size="sm">
+                                {pw.citedByCount} citas
+                              </Badge>
+                            ) : null}
+                          </div>
+                          <div className="text-xs sm:text-sm font-semibold text-fg leading-snug break-words">
+                            {pw.title}
+                          </div>
+                          {pw.originalAuthorsSummary ? (
+                            <div className="text-xs text-fg-muted break-words">
+                              <strong className="text-fg">
+                                Autores en origen:
+                              </strong>{' '}
+                              {pw.originalAuthorsSummary}
+                            </div>
+                          ) : null}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {pw.doi || pw.externalUrl ? (
+                            <Button
+                              asChild
+                              variant="outline"
+                              size="sm"
+                              rightIcon={<ExternalLink aria-hidden="true" />}
+                            >
+                              <a
+                                href={
+                                  pw.doi
+                                    ? `https://doi.org/${pw.doi}`
+                                    : String(pw.externalUrl)
+                                }
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                Ver Publicación
+                              </a>
+                            </Button>
+                          ) : null}
+                          {canCurateThisDocente ? (
+                            <>
+                              <Button
+                                type="button"
+                                variant="primary"
+                                size="sm"
+                                leftIcon={<CheckCircle2 aria-hidden="true" />}
+                                onClick={() =>
+                                  void quickConfirmItem(curKind, wKey, pw.title)
+                                }
+                              >
+                                Sí es mía
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="danger"
+                                size="sm"
+                                leftIcon={<XCircle aria-hidden="true" />}
+                                onClick={() =>
+                                  void quickExcludeItem(curKind, wKey, pw.title)
+                                }
+                              >
+                                No es mía
+                              </Button>
+                            </>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </MetrikSectionCard>
+            ) : null}
+
+            {/* 4 KPIs Bibliométricos del Autor (Scopus & OpenAlex) */}
+            {scopusData?.authorMetrics &&
+            (scopusData.authorMetrics.hIndexScopus != null ||
+              scopusData.authorMetrics.unisimonDocsTotal > 0 ||
+              scopusData.authorMetrics.hIndexOpenAlex != null) ? (
+              <MetrikSectionCard
+                eyebrow="IMPACTO CIENTÍFICO CONSOLIDADO"
+                title="Métricas de Impacto Bibliométrico del Autor (Scopus & OpenAlex)"
+                actions={
+                  scopusData.authorMetrics.scopusPubRange ? (
+                    <Badge tone="info" size="sm">
+                      Trayectoria activa Scopus:{' '}
+                      {scopusData.authorMetrics.scopusPubRange}
+                    </Badge>
+                  ) : undefined
+                }
+              >
+                {(() => {
+                  const am = scopusData.authorMetrics!;
+                  const biblioItems: MetrikKpiItem[] = [
+                    {
+                      id: 'h_index',
+                      label: 'Índice h Oficial Scopus',
+                      value: am.hIndexScopus ?? am.hIndexUnisimon,
+                      badge: {
+                        text: `h USB: ${am.hIndexUnisimon}`,
+                        tone: 'primary',
+                      },
+                      hint:
+                        am.hIndexOpenAlex != null
+                          ? `Índice h ampliado OpenAlex: ${am.hIndexOpenAlex}`
+                          : 'Consolidado multi-perfil Scopus',
+                      icon: <TrendingUp />,
+                    },
+                    {
+                      id: 'i10_index',
+                      label: 'Índice i10 (≥ 10 Citas)',
+                      value: am.i10IndexUnisimon,
+                      badge: { text: 'Artículos USB', tone: 'success' },
+                      hint:
+                        am.i10IndexOpenAlex != null
+                          ? `i10 global (OpenAlex): ${am.i10IndexOpenAlex}`
+                          : 'Obras con filiación Unisimón',
+                      icon: <Award />,
+                    },
+                    {
+                      id: 'cites_per_paper',
+                      label: 'Citas por Artículo (USB)',
+                      value: am.citesPerPaperUnisimon,
+                      hint: `${(
+                        am.scopusCitationsTotal ?? am.unisimonCitationsTotal
+                      ).toLocaleString('es-CO')} citas Scopus (${am.unisimonCitationsTotal.toLocaleString(
+                        'es-CO',
+                      )} USB)`,
+                      icon: <Globe />,
+                    },
+                    {
+                      id: 'network_oa',
+                      label: 'Coautores y Acceso Abierto',
+                      value:
+                        am.scopusCoauthorsCount != null
+                          ? `${am.scopusCoauthorsCount} coautores`
+                          : `${am.openAccessPctUnisimon}% OA`,
+                      hint: `${am.openAccessPctUnisimon}% Acceso Abierto${
+                        am.citedness2yr != null
+                          ? ` · Media 2 años: ${am.citedness2yr}`
+                          : ''
+                      }`,
+                      icon: <Users />,
+                    },
+                  ];
+                  return <MetrikKpiStrip items={biblioItems} columns={4} />;
+                })()}
+              </MetrikSectionCard>
+            ) : null}
+
+            {/* 6 KPIs de Producción e Inversión (Interactivos con Cross-Filtering) */}
+            <MetrikKpiStrip
+              columns={6}
+              items={[
+                {
+                  id: 'doc_scopus',
+                  label: `Artículos Scopus${
+                    selectedYear !== 'all' ? ` (${selectedYear})` : ''
+                  }`,
+                  value: loadingScopus
+                    ? '…'
+                    : filteredDocenteView.scopusPubs.length,
+                  hint: `${filteredDocenteView.scopusCites} citas acumuladas en Scopus`,
+                  icon: <Globe />,
+                  active: docSectionFilter === 'scopus',
+                  onClick: () =>
+                    setDocSectionFilter((prev) =>
+                      prev === 'scopus' ? 'all' : 'scopus',
+                    ),
+                },
+                {
+                  id: 'doc_inversion',
+                  label: `Inversión Recibida${
+                    selectedYear !== 'all' ? ` (${selectedYear})` : ''
+                  }`,
+                  value: fmtCOP(filteredDocenteView.totalCOP),
+                  hint: `Media facultad: ${fmtCOP(
+                    docDetail.facultyBenchmark?.avgInvestmentPerDocenteCOP || 0,
+                  )}`,
+                  icon: <Receipt />,
+                },
+                {
+                  id: 'doc_apc',
+                  label: 'Pagos APC Financiados',
+                  value: filteredDocenteView.apcItems.length,
+                  hint: fmtCOP(filteredDocenteView.apcCOP),
+                  icon: <CheckCircle2 />,
+                  active: docSectionFilter === 'apc',
+                  onClick: () =>
+                    setDocSectionFilter((prev) =>
+                      prev === 'apc' ? 'all' : 'apc',
+                    ),
+                },
+                {
+                  id: 'doc_traducciones',
+                  label: 'Traducciones ENAGO',
+                  value: filteredDocenteView.translationItems.length,
+                  hint: fmtUSD(filteredDocenteView.transUSD),
+                  icon: <Languages />,
+                  active: docSectionFilter === 'traducciones',
+                  onClick: () =>
+                    setDocSectionFilter((prev) =>
+                      prev === 'traducciones' ? 'all' : 'traducciones',
+                    ),
+                },
+                {
+                  id: 'doc_libros',
+                  label: 'Libros y Capítulos',
+                  value: filteredDocenteView.bookItems.length,
+                  hint: 'Ediciones Universidad Simón Bolívar',
+                  icon: <BookOpen />,
+                  active: docSectionFilter === 'libros',
+                  onClick: () =>
+                    setDocSectionFilter((prev) =>
+                      prev === 'libros' ? 'all' : 'libros',
+                    ),
+                },
+                {
+                  id: 'doc_certificados',
+                  label: 'Certificados y Mentorías',
+                  value:
+                    filteredDocenteView.certificatesList.length +
+                    filteredDocenteView.mentoringList.length,
+                  hint: `${filteredDocenteView.certificatesList.length} certificados · ${filteredDocenteView.mentoringList.length} mentorías`,
+                  icon: <Award />,
+                  active: docSectionFilter === 'certificados',
+                  onClick: () =>
+                    setDocSectionFilter((prev) =>
+                      prev === 'certificados' ? 'all' : 'certificados',
+                    ),
+                },
+              ]}
+            />
+
+            {/* Barra Proporcional de Inversión + Cross-Filter de Artículos Scopus */}
+            {filteredDocenteView.totalCOP > 0 ||
+            filteredDocenteView.scopusPubs.length > 0 ? (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 min-w-0">
+                {filteredDocenteView.totalCOP > 0 ? (
+                  <MetrikSectionCard
+                    eyebrow="COMPOSICIÓN FINANCIERA"
+                    title="Distribución de Apoyos Institucionales Recibidos"
+                    description="Proporción acumulada entre Fondo APC, Traducciones ENAGO y Sello Editorial Unisimón."
+                  >
+                    <MetrikSegmentedBar
+                      ariaLabel="Distribución de inversión institucional del docente"
+                      segments={[
+                        {
+                          id: 'seg_apc',
+                          label: 'Pagos APC',
+                          value: filteredDocenteView.apcCOP,
+                          tone: 'primary',
+                          detail: fmtCOP(filteredDocenteView.apcCOP),
+                        },
+                        {
+                          id: 'seg_trans',
+                          label: 'Traducciones ENAGO',
+                          value: filteredDocenteView.transCOP,
+                          tone: 'info',
+                          detail: fmtCOP(filteredDocenteView.transCOP),
+                        },
+                        {
+                          id: 'seg_books',
+                          label: 'Libros Ediciones USB',
+                          value: filteredDocenteView.booksCOP,
+                          tone: 'success',
+                          detail: fmtCOP(filteredDocenteView.booksCOP),
+                        },
+                      ]}
+                    />
+                  </MetrikSectionCard>
+                ) : null}
+
+                {filteredDocenteView.scopusPubs.length > 0 ? (
+                  <MetrikCrossFilterCard
+                    eyebrow="FILTRO INTERACTIVO SCOPUS"
+                    title="Segmentación de Artículos Indexados"
+                    icon={<Globe />}
+                    rows={scopusCrossRows}
+                    selectedId={
+                      scopusCrossFilter === 'all' ? null : scopusCrossFilter
+                    }
+                    onSelect={(id) => {
+                      const typed = id as ScopusCrossFilter;
+                      setScopusCrossFilter((prev) =>
+                        prev === typed ? 'all' : typed,
+                      );
+                    }}
+                  />
+                ) : null}
+              </div>
+            ) : null}
+
+            {/* Accesos Rápidos de Ventanilla de Servicios */}
+            <MetrikSectionCard
+              eyebrow="VENTANILLA INSTITUCIONAL"
+              title="Solicitar Servicios al Departamento de Publicaciones"
+              description="Selecciona cualquier servicio para radicar tu solicitud con tus datos institucionales autocompletados."
+              actions={
+                <Button
+                  asChild
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<ClipboardList aria-hidden="true" />}
+                >
+                  <Link href="/solicitar?servicio=mis-tramites">
+                    Ver estado de mis solicitudes
+                  </Link>
+                </Button>
+              }
+            >
+              <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                {VENTANILLA_SERVICES.map((item) => (
+                  <Link
+                    key={item.label}
+                    href={item.href}
+                    className="group rounded-xl border border-border bg-surface p-3 flex items-start gap-3 transition-colors duration-fast hover:border-primary hover:bg-surface-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-w-0"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        'size-9 rounded-lg inline-flex items-center justify-center shrink-0',
+                        item.toneClass,
+                      )}
+                    >
+                      <item.Icon className="size-4" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-semibold text-fg group-hover:text-primary leading-snug break-words">
+                        {item.label}
+                      </div>
+                      <div className="text-[11px] text-fg-muted mt-0.5 leading-tight">
+                        {item.sub}
+                      </div>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </MetrikSectionCard>
+
+            {/* 1. TABLA: Artículos Indexados en Scopus */}
+            {docSectionFilter === 'all' || docSectionFilter === 'scopus' ? (
+              <MetrikSectionCard
+                eyebrow="CATÁLOGO SCOPUS UNISIMÓN"
+                title={`Artículos Indexados en Scopus con Filiación Unisimón (${visibleScopusPubs.length}${
+                  selectedYear !== 'all' ? ` en ${selectedYear}` : ''
+                })`}
+                description={`Cruce multi-perfil (${
+                  (scopusData?.scopusIds || []).join(', ') ||
+                  'Sin AU-ID registrado'
+                }) + ORCID + Google Scholar, filtrando filiación Universidad Simón Bolívar.`}
+                actions={
+                  <>
+                    {canCurateThisDocente ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        leftIcon={<Plus aria-hidden="true" />}
+                        onClick={() =>
+                          setWizardModal({ open: true, step: 'include' })
+                        }
+                      >
+                        Incluir DOI / Cruzar Scholar
+                      </Button>
+                    ) : null}
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      loading={loadingScopus}
+                      leftIcon={<RefreshCw aria-hidden="true" />}
+                      onClick={() =>
+                        void fetchScopusPublications(
+                          docDetail.docId || docDetail.id,
+                          true,
+                        )
+                      }
+                    >
+                      {loadingScopus
+                        ? 'Sincronizando...'
+                        : 'Actualizar Cruce en Vivo'}
+                    </Button>
+                  </>
+                }
+              >
+                {loadingScopus && visibleScopusPubs.length === 0 ? (
+                  <MetrikLoadingState kpiCount={0} rows={4} />
+                ) : (
+                  <MetrikDataTable
+                    columns={scopusColumns}
+                    data={visibleScopusPubs}
+                    resetKey={`scopus-${selectedTargetId}-${selectedYear}-${scopusCrossFilter}`}
+                    pageSize={15}
+                    stackOnMobile
+                    searchPlaceholder="Buscar por título, revista, ISSN o DOI..."
+                    searchAriaLabel="Buscar artículos Scopus del investigador"
+                    searchFn={(row, q) =>
+                      `${row.title || ''} ${row.journal || ''} ${row.issn || ''} ${
+                        row.doi || ''
+                      } ${row.year || ''}`
+                        .toLowerCase()
+                        .includes(q)
+                    }
+                    emptyTitle={
+                      selectedYear !== 'all'
+                        ? `Sin artículos Scopus registrados en ${selectedYear}`
+                        : 'Aún no hay artículos asociados a un Scopus Author ID en este perfil'
+                    }
+                    emptyDescription="Usa el botón «Incluir DOI / Cruzar Scholar» para incorporar publicaciones con filiación Universidad Simón Bolívar."
+                    onClearFilters={
+                      hasDocenteActiveFilters ? resetDocenteSubFilters : undefined
+                    }
+                  />
+                )}
+              </MetrikSectionCard>
+            ) : null}
+
+            {/* 1B. Preprints Científicos con Filiación Unisimón */}
+            {(docSectionFilter === 'all' || docSectionFilter === 'scopus') &&
+            filteredDocenteView.preprints.length > 0 ? (
+              <MetrikSectionCard
+                eyebrow="REPOSITORIOS PREPRINT"
+                title={`Preprints y Repositorios Científicos con Filiación Unisimón (${filteredDocenteView.preprints.length})`}
+                description="Manuscritos depositados en servidores internacionales (Research Square, bioRxiv, medRxiv, SSRN, Authorea, arXiv) con filiación verificada Universidad Simón Bolívar."
+              >
+                <div className="space-y-2.5">
+                  {filteredDocenteView.preprints.map((pre) => {
+                    const preKey = String(pre.workKey || pre.eid || pre.title);
+                    return (
+                      <div
+                        key={preKey}
+                        className="rounded-xl border border-border bg-surface-muted/35 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0"
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge tone="warning" size="sm">
+                              {pre.journalOrServer || 'Servidor Preprint'} ·{' '}
+                              {pre.year || '—'}
+                            </Badge>
+                            {pre.convertedToPublished ? (
+                              <Badge tone="success" size="sm">
+                                Ya cuenta con versión publicada en revista
+                              </Badge>
+                            ) : (
+                              <Badge tone="info" size="sm">
+                                En Preprint / Evaluación
+                              </Badge>
+                            )}
+                          </div>
+                          <div className="text-xs sm:text-sm font-semibold text-fg leading-snug break-words">
+                            {pre.title}
+                          </div>
+                          {pre.affiliationEvidence ? (
+                            <div className="inline-flex items-center gap-1 text-xs text-fg-muted">
+                              <FlaskConical
+                                className="size-3.5 text-primary shrink-0"
+                                aria-hidden="true"
+                              />
+                              <span>{pre.affiliationEvidence}</span>
+                            </div>
+                          ) : null}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {pre.doi ? (
+                            <Button
+                              asChild
+                              variant="outline"
+                              size="sm"
+                              rightIcon={<ExternalLink aria-hidden="true" />}
+                            >
+                              <a
+                                href={`https://doi.org/${pre.doi}`}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                DOI Preprint
+                              </a>
+                            </Button>
+                          ) : null}
+                          {canCurateThisDocente ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              leftIcon={<XCircle aria-hidden="true" />}
+                              onClick={() =>
+                                void quickExcludeItem(
+                                  'preprint',
+                                  preKey,
+                                  pre.title,
+                                )
+                              }
+                              className="text-danger hover:text-danger"
+                            >
+                              No es mía
+                            </Button>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </MetrikSectionCard>
+            ) : null}
+
+            {/* 1C. Otras Publicaciones y Productos No-Scopus */}
+            {(docSectionFilter === 'all' || docSectionFilter === 'scopus') &&
+            filteredDocenteView.nonScopusWorks.length > 0 ? (
+              <MetrikSectionCard
+                eyebrow="BASES REGIONALES Y OPENALEX"
+                title={`Otras Publicaciones y Productos con Filiación Unisimón — No Scopus (${filteredDocenteView.nonScopusWorks.length})`}
+                description="Artículos en SciELO, Publindex, Latindex, capítulos externos, datasets y software identificados en OpenAlex/ORCID con filiación Universidad Simón Bolívar."
+              >
+                <div className="space-y-2.5">
+                  {filteredDocenteView.nonScopusWorks.map((nw) => {
+                    const nwKey = String(nw.workKey || nw.eid || nw.title);
+                    const hasVerif = Boolean(
+                      nw.affiliationEvidence &&
+                        /^(OJS|DOI Crossref|Repositorio Bonga)/i.test(
+                          nw.affiliationEvidence,
+                        ),
+                    );
+                    return (
+                      <div
+                        key={nwKey}
+                        className="rounded-xl border border-border bg-surface p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0"
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="text-xs sm:text-sm font-semibold text-fg leading-snug break-words">
+                            {nw.title}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs text-fg-muted tabular-nums">
+                            <span>
+                              <strong className="text-fg">
+                                {nw.year || '—'}
+                              </strong>{' '}
+                              · {nw.journalOrServer || 'Publicación'} · Tipo:{' '}
+                              {nw.subtype || 'Artículo'}
+                              {(Number(nw.citedByCount) || 0) > 0
+                                ? ` · ${nw.citedByCount} citas`
+                                : ''}
+                            </span>
+                            {hasVerif ? (
+                              <Badge
+                                tone="success"
+                                size="sm"
+                                title={
+                                  nw.originalAuthorsSummary
+                                    ? `Autores verificados: ${nw.originalAuthorsSummary}`
+                                    : String(nw.affiliationEvidence || '')
+                                }
+                              >
+                                {String(nw.affiliationEvidence).split(':')[0]}
+                              </Badge>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {nw.externalUrl ? (
+                            <Button
+                              asChild
+                              variant="outline"
+                              size="sm"
+                              rightIcon={<ExternalLink aria-hidden="true" />}
+                            >
+                              <a
+                                href={nw.externalUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                Ver Fuente
+                              </a>
+                            </Button>
+                          ) : null}
+                          {canCurateThisDocente ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              leftIcon={<XCircle aria-hidden="true" />}
+                              onClick={() =>
+                                void quickExcludeItem(
+                                  'non_scopus',
+                                  nwKey,
+                                  nw.title,
+                                )
+                              }
+                              className="text-danger hover:text-danger"
+                            >
+                              No es mía
+                            </Button>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </MetrikSectionCard>
+            ) : null}
+
+            {/* 2. TABLA: Artículos Financiados con Fondo APC */}
+            {(docSectionFilter === 'all' || docSectionFilter === 'apc') &&
+            (filteredDocenteView.apcItems.length > 0 ||
+              docSectionFilter === 'apc') ? (
+              <MetrikSectionCard
+                eyebrow="APOYO FINANCIERO APC"
+                title={`Artículos Financiados con Fondo APC (${filteredDocenteView.apcItems.length})`}
+                description={`Total invertido en APC en el periodo seleccionado: ${fmtCOP(
+                  filteredDocenteView.apcCOP,
+                )}.`}
+              >
+                <MetrikDataTable
+                  columns={apcColumns}
+                  data={filteredDocenteView.apcItems}
+                  resetKey={`apc-${selectedTargetId}-${selectedYear}`}
+                  pageSize={15}
+                  stackOnMobile
+                  searchPlaceholder="Buscar por artículo, revista o cuartil..."
+                  searchAriaLabel="Buscar pagos APC del investigador"
+                  searchFn={(row, q) =>
+                    `${row.title || ''} ${row.journal || ''} ${
+                      row.quartile || ''
+                    } ${row.year || ''}`
+                      .toLowerCase()
+                      .includes(q)
+                  }
+                  emptyTitle="Sin pagos APC registrados en este filtro"
+                  emptyDescription="Ajusta la vigencia seleccionada o consulta el histórico completo."
+                  onClearFilters={
+                    hasDocenteActiveFilters ? resetDocenteSubFilters : undefined
+                  }
+                />
+              </MetrikSectionCard>
+            ) : null}
+
+            {/* 3. TABLA: Servicios de Traducción y Edición ENAGO */}
+            {(docSectionFilter === 'all' ||
+              docSectionFilter === 'traducciones') &&
+            (filteredDocenteView.translationItems.length > 0 ||
+              docSectionFilter === 'traducciones') ? (
+              <MetrikSectionCard
+                eyebrow="CONVENIO EDITORIAL ENAGO"
+                title={`Servicios de Traducción y Edición ENAGO (${filteredDocenteView.translationItems.length})`}
+                description={`Consumo acumulado en el corte seleccionado: ${fmtUSD(
+                  filteredDocenteView.transUSD,
+                )} (${fmtCOP(filteredDocenteView.transCOP)}).`}
+              >
+                <MetrikDataTable
+                  columns={translationColumns}
+                  data={filteredDocenteView.translationItems}
+                  resetKey={`enago-${selectedTargetId}-${selectedYear}`}
+                  pageSize={15}
+                  stackOnMobile
+                  searchPlaceholder="Buscar por código, manuscrito, revista o servicio..."
+                  searchAriaLabel="Buscar encargos de traducción ENAGO"
+                  searchFn={(row, q) =>
+                    `${row.code || ''} ${row.title || ''} ${
+                      row.journal || ''
+                    } ${row.service || ''} ${row.year || ''}`
+                      .toLowerCase()
+                      .includes(q)
+                  }
+                  emptyTitle="Sin traducciones ENAGO registradas en este filtro"
+                  emptyDescription="Ajusta la vigencia seleccionada o consulta el histórico completo."
+                  onClearFilters={
+                    hasDocenteActiveFilters ? resetDocenteSubFilters : undefined
+                  }
+                />
+              </MetrikSectionCard>
+            ) : null}
+
+            {/* 4. Libros y Capítulos con Solicitud Directa de Certificado */}
+            {(docSectionFilter === 'all' || docSectionFilter === 'libros') &&
+            (filteredDocenteView.bookItems.length > 0 ||
+              docSectionFilter === 'libros') ? (
+              <MetrikSectionCard
+                eyebrow="SELLO EDITORIAL UNISIMÓN"
+                title={`Libros y Capítulos — Ediciones Universidad Simón Bolívar (${filteredDocenteView.bookItems.length})`}
+                description="Obras editoriales verificadas con acceso directo a repositorio institucional Bonga y solicitud de certificado Minciencias."
+              >
+                {filteredDocenteView.bookItems.length === 0 ? (
+                  <EmptyState
+                    icon={<BookOpen aria-hidden="true" />}
+                    title="Sin libros o capítulos en la vigencia seleccionada"
+                    description="Restablece los filtros activos para consultar el histórico completo."
+                    action={
+                      hasDocenteActiveFilters ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={resetDocenteSubFilters}
+                        >
+                          Ver histórico completo
+                        </Button>
+                      ) : undefined
+                    }
+                  />
+                ) : (
+                  <div className="space-y-2.5">
+                    {filteredDocenteView.bookItems.map((b, idx) => {
+                      const bKey = String(b.bookId || b.isbn || b.title);
+                      return (
+                        <div
+                          key={`${bKey}-${idx}`}
+                          className="rounded-xl border border-border bg-surface p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0"
+                        >
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="text-xs sm:text-sm font-semibold text-fg leading-snug break-words">
+                              {b.title}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-fg-muted tabular-nums">
+                              <span>
+                                Rol: <strong className="text-fg">{b.role || 'Autor'}</strong>{' '}
+                                · Año: {b.year || '—'}
+                                {b.isbn ? ` · ISBN: ${b.isbn}` : ''}
+                              </span>
+                              {b.bongaVerified ? (
+                                <Badge
+                                  tone="success"
+                                  size="sm"
+                                  title={
+                                    b.bongaAuthorsSummary
+                                      ? `Autores en Bonga: ${b.bongaAuthorsSummary}`
+                                      : 'Autor verificado en Repositorio Bonga'
+                                  }
+                                >
+                                  Autor verificado en Bonga
+                                </Badge>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            {b.repositoryUrl ? (
+                              <Button
+                                asChild
+                                variant="outline"
+                                size="sm"
+                                rightIcon={<ExternalLink aria-hidden="true" />}
+                              >
+                                <a
+                                  href={b.repositoryUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  Repositorio Bonga
+                                </a>
+                              </Button>
+                            ) : null}
+                            <Button
+                              asChild
+                              variant="secondary"
+                              size="sm"
+                              leftIcon={<Award aria-hidden="true" />}
+                            >
+                              <Link
+                                href={`/solicitar-certificado?origin=interno&title=${encodeURIComponent(
+                                  b.title,
+                                )}&year=${encodeURIComponent(
+                                  String(b.year || ''),
+                                )}&isbn=${encodeURIComponent(b.isbn || '')}`}
+                              >
+                                Solicitar Certificado
+                              </Link>
+                            </Button>
+                            {canCurateThisDocente ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                leftIcon={<XCircle aria-hidden="true" />}
+                                onClick={() =>
+                                  void quickExcludeItem('book', bKey, b.title)
+                                }
+                                className="text-danger hover:text-danger"
+                              >
+                                No es mía
+                              </Button>
+                            ) : null}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </MetrikSectionCard>
+            ) : null}
+
+            {/* Resumen de Certificados y Mentorías cuando se filtra ese KPI */}
+            {docSectionFilter === 'certificados' ? (
+              <MetrikSectionCard
+                eyebrow="ACOMPAÑAMIENTO Y CERTIFICACIONES"
+                title={`Certificados Emitidos (${filteredDocenteView.certificatesList.length}) y Mentorías (${filteredDocenteView.mentoringList.length})`}
+                description="Registro consolidado de sesiones de asesoría editorial y certificaciones emitidas a tu nombre."
+              >
+                {filteredDocenteView.certificatesList.length === 0 &&
+                filteredDocenteView.mentoringList.length === 0 ? (
+                  <EmptyState
+                    icon={<Award aria-hidden="true" />}
+                    title="Sin certificados ni mentorías en la vigencia seleccionada"
+                    description="Puedes agendar una mentoría o solicitar certificados desde la ventanilla superior."
+                  />
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <Card className="rounded-xl p-3.5 space-y-2">
+                      <div className="font-mono text-[10.5px] uppercase tracking-widest text-fg-subtle">
+                        Certificados Oficiales ({filteredDocenteView.certificatesList.length})
+                      </div>
+                      {filteredDocenteView.certificatesList.length === 0 ? (
+                        <p className="text-xs text-fg-muted">
+                          Sin certificados emitidos en este corte.
+                        </p>
+                      ) : (
+                        <ul className="space-y-1.5 text-xs text-fg">
+                          {filteredDocenteView.certificatesList.map((c, idx) => (
+                            <li
+                              key={String(c.id || idx)}
+                              className="flex items-start justify-between gap-2 border-b border-border pb-1.5 last:border-b-0 last:pb-0"
+                            >
+                              <span className="font-medium break-words">
+                                {c.title || c.certificate_type || 'Certificado editorial'}
+                              </span>
+                              <span className="font-mono text-[11px] text-fg-muted shrink-0 tabular-nums">
+                                {String(c.issue_date || c.created_at || '').slice(0, 10)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </Card>
+
+                    <Card className="rounded-xl p-3.5 space-y-2">
+                      <div className="font-mono text-[10.5px] uppercase tracking-widest text-fg-subtle">
+                        Mentorías Investigativas ({filteredDocenteView.mentoringList.length})
+                      </div>
+                      {filteredDocenteView.mentoringList.length === 0 ? (
+                        <p className="text-xs text-fg-muted">
+                          Sin mentorías registradas en este corte.
+                        </p>
+                      ) : (
+                        <ul className="space-y-1.5 text-xs text-fg">
+                          {filteredDocenteView.mentoringList.map((m, idx) => (
+                            <li
+                              key={String(m.id || idx)}
+                              className="flex items-start justify-between gap-2 border-b border-border pb-1.5 last:border-b-0 last:pb-0"
+                            >
+                              <span className="font-medium break-words">
+                                {m.topic || 'Sesión de asesoría editorial'}
+                              </span>
+                              <span className="font-mono text-[11px] text-fg-muted shrink-0 tabular-nums">
+                                {String(m.session_date || '').slice(0, 10)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </Card>
+                  </div>
+                )}
+              </MetrikSectionCard>
+            ) : null}
+
+            {/* Sheet de Detalle por Artículo Scopus */}
+            <MetrikResponsiveSheet
+              open={Boolean(selectedScopusPub)}
+              onOpenChange={(open) => {
+                if (!open) setSelectedScopusPub(null);
+              }}
+              eyebrow="FICHA BIBLIOGRÁFICA SCOPUS"
+              title={selectedScopusPub?.title || 'Artículo Scopus'}
+              description={
+                selectedScopusPub
+                  ? `${selectedScopusPub.year || '—'} · ${
+                      selectedScopusPub.journal || 'Revista indexada'
+                    }`
+                  : undefined
+              }
+              footer={
+                selectedScopusPub ? (
+                  <div className="w-full flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-border">
+                    <MetrikNativeShareButton
+                      title={selectedScopusPub.title}
+                      text={`${selectedScopusPub.title} (${selectedScopusPub.year || '—'}) — ${
+                        selectedScopusPub.journal || 'Scopus'
+                      }. Citas: ${selectedScopusPub.citedByCount || 0}.`}
+                      url={
+                        selectedScopusPub.doi
+                          ? `https://doi.org/${selectedScopusPub.doi}`
+                          : selectedScopusPub.scopusUrl || undefined
+                      }
+                      label="Compartir artículo"
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      {selectedScopusPub.doi ? (
+                        <Button
+                          asChild
+                          variant="outline"
+                          size="sm"
+                          rightIcon={<ExternalLink aria-hidden="true" />}
+                        >
+                          <a
+                            href={`https://doi.org/${selectedScopusPub.doi}`}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            Abrir DOI
+                          </a>
+                        </Button>
+                      ) : null}
+                      {selectedScopusPub.scopusUrl ? (
+                        <Button
+                          asChild
+                          variant="primary"
+                          size="sm"
+                          rightIcon={<ExternalLink aria-hidden="true" />}
+                        >
+                          <a
+                            href={selectedScopusPub.scopusUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            Ver en Scopus
+                          </a>
+                        </Button>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : undefined
+              }
+            >
+              {selectedScopusPub ? (
+                <div className="space-y-3 text-xs sm:text-sm">
+                  <div className="flex flex-wrap gap-1.5">
+                    <Badge tone="info" size="sm">
+                      {Number(selectedScopusPub.citedByCount) || 0} citas Scopus
+                    </Badge>
+                    {selectedScopusPub.subtypeDescription ? (
+                      <Badge tone="neutral" size="sm">
+                        {selectedScopusPub.subtypeDescription}
+                      </Badge>
+                    ) : null}
+                    {selectedScopusPub.openAccess ? (
+                      <Badge tone="warning" size="sm">
+                        Open Access
+                      </Badge>
+                    ) : null}
+                    {selectedScopusPub.eid &&
+                    filteredDocenteView.apcEids.has(selectedScopusPub.eid) ? (
+                      <Badge tone="success" size="sm">
+                        Financiado APC Unisimón
+                      </Badge>
+                    ) : null}
+                  </div>
+
+                  <Card className="rounded-xl p-3.5 space-y-2 text-xs">
+                    {selectedScopusPub.eid ? (
+                      <div className="flex justify-between gap-2">
+                        <span className="text-fg-muted">Scopus EID:</span>
+                        <code className="font-mono text-fg">
+                          {selectedScopusPub.eid}
+                        </code>
+                      </div>
+                    ) : null}
+                    {selectedScopusPub.doi ? (
+                      <div className="flex justify-between gap-2">
+                        <span className="text-fg-muted">DOI:</span>
+                        <code className="font-mono text-fg break-all">
+                          {selectedScopusPub.doi}
+                        </code>
+                      </div>
+                    ) : null}
+                    {selectedScopusPub.issn ? (
+                      <div className="flex justify-between gap-2">
+                        <span className="text-fg-muted">ISSN:</span>
+                        <code className="font-mono text-fg">
+                          {selectedScopusPub.issn}
+                        </code>
+                      </div>
+                    ) : null}
+                    {selectedScopusPub.affiliationEvidence ? (
+                      <div className="pt-2 border-t border-border space-y-1">
+                        <div className="text-fg-muted">
+                          Evidencia de filiación Unisimón:
+                        </div>
+                        <div className="font-medium text-fg break-words">
+                          {selectedScopusPub.affiliationEvidence}
+                        </div>
+                      </div>
+                    ) : null}
+                    {selectedScopusPub.originalAuthorsSummary ? (
+                      <div className="pt-2 border-t border-border space-y-1">
+                        <div className="text-fg-muted">Autores registrados:</div>
+                        <div className="text-fg break-words">
+                          {selectedScopusPub.originalAuthorsSummary}
+                        </div>
+                      </div>
+                    ) : null}
+                  </Card>
+                </div>
+              ) : null}
+            </MetrikResponsiveSheet>
+
+            {/* Asistente Dinámico de Primer Ingreso y Curaduría Científica */}
+            {canCurateThisDocente ? (
+              <DocenteFirstLoginWizard
+                isOpen={isMandatoryFirstLogin || wizardModal.open}
+                mandatoryFirstLogin={isMandatoryFirstLogin}
+                initialStep={wizardModal.step}
+                docId={String(docDetail.docId || '')}
+                docenteName={docDetail.name}
+                googleScholarUrl={
+                  scopusData?.googleScholarUrl ||
+                  profile?.google_scholar_url ||
+                  null
+                }
+                orcid={
+                  scopusData?.orcid || docDetail.orcid || profile?.orcid || null
+                }
+                scopusPubs={scopusData?.publications || []}
+                preprints={scopusData?.preprints || []}
+                nonScopusWorks={scopusData?.nonScopusWorks || []}
+                bookItems={filteredDocenteView.bookItems || []}
+                excludedItems={scopusData?.excludedItems || []}
+                onRefreshAll={async () => {
+                  invalidateInstantClientCache();
+                  await Promise.all([
+                    fetchScopusPublications(
+                      docDetail.docId || docDetail.id,
+                      false,
+                    ),
+                    fetchPanelData(true),
+                  ]);
+                }}
+                onCompleted={async () => {
+                  setOnboardingDismissedSession(true);
+                  setWizardModal({ open: false, step: 'include' });
+                  await refreshProfile();
+                  invalidateInstantClientCache();
+                  await Promise.all([
+                    fetchScopusPublications(
+                      docDetail.docId || docDetail.id,
+                      false,
+                    ),
+                    fetchPanelData(true),
+                  ]);
+                }}
+                onClose={() => setWizardModal({ open: false, step: 'include' })}
+              />
+            ) : null}
+          </div>
+        )
+      ) : null}
+
+      {/* ===================================================================== */}
+      {/* VISTA B: DESEMPEÑO INDIVIDUAL Y SLA DEL INTEGRANTE EDITORIAL          */}
+      {/* ===================================================================== */}
+      {mode === 'team' && activeTeamMember ? (
+        <div className="space-y-4 sm:space-y-6 min-w-0">
+          {/* Tarjeta Ejecutiva del Integrante + Evaluación Base 100 e Índice Grupal */}
+          <Card className="rounded-xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col xl:flex-row xl:items-start xl:justify-between gap-4 min-w-0">
+              <div className="flex items-start gap-3.5 min-w-0">
+                {(() => {
+                  const isSelfTeam = Boolean(
+                    profile?.email &&
+                      activeTeamMember.email &&
+                      profile.email.toLowerCase() ===
+                        activeTeamMember.email.toLowerCase(),
+                  );
+                  const photoSrc =
+                    (isSelfTeam && profile?.avatar_url) ||
+                    activeTeamMember.avatarUrl ||
+                    null;
+                  const initials = getInitials(
+                    activeTeamMember.canonicalName,
+                    'US',
+                  );
+                  const avatarNode = (
+                    <Avatar
+                      size="lg"
+                      className="rounded-xl border border-info/40 shrink-0"
+                    >
+                      {photoSrc ? (
+                        <AvatarImage
+                          src={photoSrc}
+                          alt={activeTeamMember.canonicalName}
+                        />
+                      ) : null}
+                      <AvatarFallback className="rounded-xl bg-info-soft text-info font-display font-bold">
+                        {initials}
+                      </AvatarFallback>
+                    </Avatar>
+                  );
+                  return isSelfTeam ? (
+                    <Link
+                      href="/perfil"
+                      title="Haz clic para cambiar tu foto de perfil"
+                      className="shrink-0"
+                    >
+                      {avatarNode}
+                    </Link>
+                  ) : (
+                    avatarNode
+                  );
+                })()}
+
+                <div className="min-w-0 space-y-1">
+                  <div className="font-mono text-[10.5px] uppercase tracking-widest text-info font-semibold">
+                    Panel Operativo del Equipo de Publicaciones
+                  </div>
+                  <h2 className="font-display text-xl sm:text-2xl font-bold text-fg break-words">
+                    {activeTeamMember.canonicalName}
+                  </h2>
+                  <div className="text-xs sm:text-sm text-fg-muted break-words">
+                    {activeTeamMember.positionTitle || 'Equipo Editorial'} ·{' '}
+                    <code className="font-mono text-xs text-fg">
+                      {activeTeamMember.email}
+                    </code>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full xl:w-auto xl:min-w-[34rem]">
+                {activeTeamMember.weightedEvaluation ? (
+                  <div className="rounded-xl border border-border bg-info-soft/35 p-3.5 space-y-2 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] uppercase tracking-widest text-info font-semibold">
+                        Evaluación Ponderada
                         <KpiHelpTooltip
                           title="Puntaje Ponderado Anual (Base 100 pts)"
                           sourceText="Suma los puntos obtenidos en los indicadores propios de tu cargo según tus registros reales de 2026 en PostgreSQL."
                           targetText="≥95 pts Sobresaliente · 80–94 Cumplimiento Sólido · 65–79 En Avance Semestral."
                           formulaText="Σ (Avance % con tope 130% × Peso del indicador)."
                         />
-                      </div>
-                      <div style={{ fontSize: '24px', fontWeight: 900, color: '#1D4ED8' }}>
-                        {activeTeamMember.weightedEvaluation.weightedScore} pts
-                      </div>
-                      <div style={{ fontSize: '11px', color: '#1E3A8A', fontWeight: 700 }}>
+                      </span>
+                      <Badge
+                        tone={
+                          activeTeamMember.weightedEvaluation.weightedScore >= 95
+                            ? 'success'
+                            : activeTeamMember.weightedEvaluation
+                                  .weightedScore >= 80
+                              ? 'info'
+                              : 'warning'
+                        }
+                        size="sm"
+                      >
                         {activeTeamMember.weightedEvaluation.tierLabel}
-                      </div>
+                      </Badge>
                     </div>
-                  )}
+                    <div className="font-display text-2xl font-bold text-fg tabular-nums">
+                      {activeTeamMember.weightedEvaluation.weightedScore} pts
+                    </div>
+                    <Progress
+                      value={Math.min(
+                        100,
+                        Math.max(
+                          0,
+                          activeTeamMember.weightedEvaluation.weightedScore,
+                        ),
+                      )}
+                      tone={
+                        activeTeamMember.weightedEvaluation.weightedScore >= 95
+                          ? 'success'
+                          : 'primary'
+                      }
+                      className="h-1.5"
+                    />
+                  </div>
+                ) : null}
 
-                  {activeTeamMember.benchmark?.isOperationalCohort && (
-                    <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#ECFDF5', border: '1px solid #A7F3D0', textAlign: 'right' }}>
-                      <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#065F46', textTransform: 'uppercase', display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end' }}>
-                        Índice vs. Media del Equipo (Base 100)
+                {activeTeamMember.benchmark?.isOperationalCohort ? (
+                  <div className="rounded-xl border border-border bg-primary-soft/30 p-3.5 space-y-2 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] uppercase tracking-widest text-primary font-semibold">
+                        Índice vs. Media Grupal
                         <KpiHelpTooltip
                           title="Índice Comparativo frente a la Media Grupal"
                           sourceText={`Tu volumen operativo 2026 (${activeTeamMember.workload.operational2026} gestiones: Mentorías + Similitud + Traducciones + APC + Expedientes + Tareas completadas) frente al promedio de los ${gm?.operationalTeamSize || 8} profesionales operativos (${gm?.operationalWorkload2026}).`}
                           targetText="100 pts equivale exactamente al promedio actual del equipo operativo."
                           formulaText={`(${activeTeamMember.workload.operational2026} ÷ ${gm?.operationalWorkload2026 || 1}) × 100 = ${activeTeamMember.benchmark.performanceIndex} pts.`}
                         />
-                      </div>
-                      <div style={{ fontSize: '24px', fontWeight: 900, color: '#09843B' }}>
-                        {activeTeamMember.benchmark.performanceIndex} pts ({activeTeamMember.benchmark.diffVsGroupMeanPct >= 0 ? `+${activeTeamMember.benchmark.diffVsGroupMeanPct}%` : `${activeTeamMember.benchmark.diffVsGroupMeanPct}%`})
-                      </div>
-                      <div style={{ fontSize: '11px', color: '#065F46' }}>
-                        Tu carga 2026: <strong>{activeTeamMember.workload.operational2026}</strong> · Media grupal: <strong>{gm?.operationalWorkload2026}</strong>
-                      </div>
+                      </span>
+                      <Badge
+                        tone={
+                          activeTeamMember.benchmark.diffVsGroupMeanPct >= 0
+                            ? 'success'
+                            : 'neutral'
+                        }
+                        size="sm"
+                      >
+                        {activeTeamMember.benchmark.diffVsGroupMeanPct >= 0
+                          ? `+${activeTeamMember.benchmark.diffVsGroupMeanPct}%`
+                          : `${activeTeamMember.benchmark.diffVsGroupMeanPct}%`}
+                      </Badge>
                     </div>
-                  )}
-                </div>
+                    <div className="font-display text-2xl font-bold text-fg tabular-nums">
+                      {activeTeamMember.benchmark.performanceIndex} pts
+                    </div>
+                    <div className="text-[11px] text-fg-muted tabular-nums">
+                      Tu carga 2026:{' '}
+                      <strong className="text-fg">
+                        {activeTeamMember.workload.operational2026}
+                      </strong>{' '}
+                      · Media grupal:{' '}
+                      <strong className="text-fg">
+                        {gm?.operationalWorkload2026 ?? '—'}
+                      </strong>
+                    </div>
+                  </div>
+                ) : null}
               </div>
             </div>
+          </Card>
 
-            <div className="stats-grid">
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#ECFDF5' }}><BookOpen size={22} color="#09843B" /></div>
-                <div className="stat-info">
-                  <h4>
-                    Revista a Cargo
+          {/* 6 KPIs Operativos con KpiHelpTooltip Integrado */}
+          <MetrikKpiStrip
+            columns={6}
+            items={[
+              {
+                id: 'team_journal',
+                label: 'Revista a Cargo',
+                value: (
+                  <span className="text-base sm:text-lg leading-tight block">
+                    {activeTeamMember.journalInfo?.name || 'Apoyo Transversal'}
+                  </span>
+                ),
+                hint: (
+                  <span>
+                    {activeTeamMember.journalInfo
+                      ? `${activeTeamMember.journalInfo.scopusQuartile || 'Indexada'} · h=${activeTeamMember.journalInfo.hIndex} · ${activeTeamMember.journalInfo.articles2026} art. 2026`
+                      : 'Sin revista individual asignada'}
                     <KpiHelpTooltip
                       title="Revista Científica Asignada"
                       sourceText="Muestra el cuartil Scopus, categoría Publindex, índice h y los artículos publicados en OJS durante 2026 en tu revista asignada."
                     />
-                  </h4>
-                  <div className="stat-value" style={{ fontSize: '16px' }}>{activeTeamMember.journalInfo?.name || 'Apoyo Transversal'}</div>
-                  <div className="stat-subtitle">
-                    {activeTeamMember.journalInfo
-                      ? `${activeTeamMember.journalInfo.scopusQuartile || 'Indexada'} · h=${activeTeamMember.journalInfo.hIndex} · ${activeTeamMember.journalInfo.articles2026} art. 2026`
-                      : 'Sin revista individual asignada'}
-                  </div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#EFF6FF' }}><Handshake size={22} color="#2563EB" /></div>
-                <div className="stat-info">
-                  <h4>
-                    Mis Mentorías (2026)
+                  </span>
+                ),
+                icon: <BookOpen />,
+              },
+              {
+                id: 'team_mentoring',
+                label: 'Mis Mentorías (2026)',
+                value: activeTeamMember.mentoring.y2026,
+                hint: (
+                  <span>
+                    {activeTeamMember.mentoring.completed} completadas · Media:{' '}
+                    {gm?.mentoring2026 ?? '—'}
                     <KpiHelpTooltip
                       title="Mentorías Investigativas 2026"
                       sourceText={`Sesiones registradas a tu nombre en el módulo Mentorías durante 2026 (${activeTeamMember.mentoring.y2026}) comparadas con el promedio del equipo operativo (${gm?.mentoring2026}).`}
                     />
-                  </h4>
-                  <div className="stat-value">{activeTeamMember.mentoring.y2026}</div>
-                  <div className="stat-subtitle">
-                    {activeTeamMember.mentoring.completed} completadas · Media equipo: {gm?.mentoring2026}
-                  </div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#F3E8FF' }}><FileSearch size={22} color="#7C3AED" /></div>
-                <div className="stat-info">
-                  <h4>
-                    Similitud Compilatio
+                  </span>
+                ),
+                icon: <Handshake />,
+              },
+              {
+                id: 'team_compilatio',
+                label: 'Similitud Compilatio',
+                value: activeTeamMember.compilatio.y2026,
+                hint: (
+                  <span>
+                    {activeTeamMember.compilatio.approvedLe20} aprobados ≤20% ·
+                    Media: {gm?.compilatio2026 ?? '—'}
                     <KpiHelpTooltip
                       title="Revisiones en Compilatio Magister+"
                       sourceText={`Informes de similitud evaluados por ti en 2026 (${activeTeamMember.compilatio.y2026}), indicando cuántos cumplieron el umbral institucional ≤20% (${activeTeamMember.compilatio.approvedLe20}).`}
                     />
-                  </h4>
-                  <div className="stat-value">{activeTeamMember.compilatio.y2026}</div>
-                  <div className="stat-subtitle">
-                    {activeTeamMember.compilatio.approvedLe20} aprobados ≤20% · Media: {gm?.compilatio2026}
-                  </div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#FEF3C7' }}><Languages size={22} color="#D97706" /></div>
-                <div className="stat-info">
-                  <h4>
-                    Traducciones ENAGO
+                  </span>
+                ),
+                icon: <FileSearch />,
+              },
+              {
+                id: 'team_translations',
+                label: 'Traducciones ENAGO',
+                value: (
+                  <span>
+                    {activeTeamMember.translationsDirect.total}{' '}
+                    <span className="text-xs font-normal text-fg-muted">
+                      hist.
+                    </span>
+                  </span>
+                ),
+                hint: (
+                  <span>
+                    Directas 2026: {activeTeamMember.translationsDirect.y2026} ·
+                    Facultad: {activeTeamMember.translationsFaculty.y2026}
                     <KpiHelpTooltip
                       title="Encargos de Traducción y Estilo ENAGO"
                       sourceText={`Total histórico gestionado directamente por ti (${activeTeamMember.translationsDirect.total}), más el desglose 2026 directo (${activeTeamMember.translationsDirect.y2026}) y de los investigadores de tu facultad asignada (${activeTeamMember.translationsFaculty.y2026}).`}
                     />
-                  </h4>
-                  <div className="stat-value">{activeTeamMember.translationsDirect.total} <span style={{ fontSize: '13px', color: '#64748B' }}>hist.</span></div>
-                  <div className="stat-subtitle">
-                    Directas 2026: {activeTeamMember.translationsDirect.y2026} · Facultad: {activeTeamMember.translationsFaculty.y2026}
-                  </div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#E0F2FE' }}><Receipt size={22} color="#0284C7" /></div>
-                <div className="stat-info">
-                  <h4>
-                    Pagos APC ({activeTeamMember.apc.scopeLabel})
+                  </span>
+                ),
+                icon: <Languages />,
+              },
+              {
+                id: 'team_apc',
+                label: `Pagos APC (${activeTeamMember.apc.scopeLabel})`,
+                value: `${activeTeamMember.apc.y2025} → ${activeTeamMember.apc.y2026}`,
+                hint: (
+                  <span>
+                    {activeTeamMember.apc.total} hist. (
+                    {activeTeamMember.apc.scopusCount} en Scopus)
                     <KpiHelpTooltip
                       title="Pagos APC (Evolución 2025 → 2026)"
                       sourceText={`Comparativo de artículos financiados con APC en ${activeTeamMember.apc.scopeLabel}: ${activeTeamMember.apc.y2025} en 2025 vs. ${activeTeamMember.apc.y2026} en 2026 (${activeTeamMember.apc.scopusCount} ya indexados en Scopus de ${activeTeamMember.apc.total} históricos).`}
                     />
-                  </h4>
-                  <div className="stat-value">{activeTeamMember.apc.y2025} → {activeTeamMember.apc.y2026}</div>
-                  <div className="stat-subtitle">
-                    {activeTeamMember.apc.total} históricos ({activeTeamMember.apc.scopusCount} en Scopus)
-                  </div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#FCE7F3' }}><Award size={22} color="#DB2777" /></div>
-                <div className="stat-info">
-                  <h4>
-                    Planificador & Evolución YoY
+                  </span>
+                ),
+                icon: <Receipt />,
+              },
+              {
+                id: 'team_planner',
+                label: 'Planificador & YoY',
+                value: (
+                  <span>
+                    {activeTeamMember.planner.completed}/
+                    {activeTeamMember.planner.total}{' '}
+                    <span className="text-xs font-normal text-fg-muted">
+                      tareas
+                    </span>
+                  </span>
+                ),
+                hint: (
+                  <span>
+                    Servicios 25→26: {activeTeamMember.workload.comparable2025}{' '}
+                    → {activeTeamMember.workload.comparable2026}
                     <KpiHelpTooltip
                       title="Tareas del Planificador y Serie Comparable"
                       sourceText={`Tareas completadas sobre asignadas en el Planificador (${activeTeamMember.planner.completed}/${activeTeamMember.planner.total}) y evolución interanual 2025→2026 de apoyos de publicación (${activeTeamMember.workload.comparable2025} → ${activeTeamMember.workload.comparable2026}).`}
                     />
-                  </h4>
-                  <div className="stat-value">
-                    {activeTeamMember.planner.completed}/{activeTeamMember.planner.total} <span style={{ fontSize: '13px', color: '#64748B' }}>tareas</span>
-                  </div>
-                  <div className="stat-subtitle">
-                    Servicios 2025→2026: {activeTeamMember.workload.comparable2025} → {activeTeamMember.workload.comparable2026}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Evaluación Ponderada por Rol + Cumplimiento SLA Propio en Días Hábiles */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: '20px' }}>
-              {activeTeamMember.weightedEvaluation && (
-                <div className="card" style={{ padding: '20px 22px', borderTop: '3px solid #1D4ED8' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap', marginBottom: '12px' }}>
-                    <div>
-                      <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '7px' }}>
-                        <Target size={17} color="#1D4ED8" /> Metas Anuales y Evaluación Ponderada de tu Rol
-                      </h4>
-                      <div style={{ fontSize: '12px', color: '#64748B', marginTop: '2px' }}>
-                        Perfil: <strong>{activeTeamMember.weightedEvaluation.profileName}</strong> (suma ponderada al 100%)
-                      </div>
-                    </div>
-                    <span style={{
-                      padding: '4px 10px',
-                      borderRadius: '999px',
-                      fontSize: '11.5px',
-                      fontWeight: 800,
-                      background: activeTeamMember.weightedEvaluation.weightedScore >= 95
-                        ? '#DCFCE7'
-                        : activeTeamMember.weightedEvaluation.weightedScore >= 80
-                          ? '#EFF6FF'
-                          : '#FEF3C7',
-                      color: activeTeamMember.weightedEvaluation.weightedScore >= 95
-                        ? '#15803D'
-                        : activeTeamMember.weightedEvaluation.weightedScore >= 80
-                          ? '#1D4ED8'
-                          : '#B45309',
-                    }}>
-                      {activeTeamMember.weightedEvaluation.weightedScore} pts · {activeTeamMember.weightedEvaluation.tierLabel}
-                    </span>
-                  </div>
-
-                  <div style={{ overflowX: 'auto' }}>
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
-                      <thead>
-                        <tr style={{ background: '#F8FAFC', borderBottom: '2px solid #E2E8F0', textAlign: 'left', fontSize: '10.5px', color: '#475569', textTransform: 'uppercase' }}>
-                          <th style={{ padding: '8px' }}>Indicador Clave (KPI)</th>
-                          <th style={{ padding: '8px', textAlign: 'center' }}>Peso</th>
-                          <th style={{ padding: '8px', textAlign: 'center' }}>Ejecutado / Meta</th>
-                          <th style={{ padding: '8px', textAlign: 'right' }}>Puntos</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(activeTeamMember.weightedEvaluation.kpiBreakdown || []).map((k: any) => (
-                          <tr key={k.key} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                            <td style={{ padding: '8px' }}>
-                              <div style={{ fontWeight: 700, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '2px' }}>
-                                <span>{k.label}</span>
-                                <KpiHelpTooltip
-                                  title={k.label}
-                                  sourceText={k.helpSource || `Registros contabilizados en 2026: ${k.actual} ${k.unit}.`}
-                                  targetText={k.helpTarget || `Meta anual definida para este perfil: ${k.target} ${k.unit}.`}
-                                  formulaText={k.helpFormula || `(${k.actual} ÷ ${k.target}) × ${k.weight} pts = ${k.weightedPoints} pts.`}
-                                />
-                              </div>
-                              <div style={{ marginTop: '4px', height: '5px', width: '100%', background: '#E2E8F0', borderRadius: '999px', overflow: 'hidden' }}>
-                                <div
-                                  style={{
-                                    height: '100%',
-                                    width: `${Math.min(100, k.achievementPct)}%`,
-                                    background: k.achievementPct >= 95 ? '#09843B' : k.achievementPct >= 75 ? '#2563EB' : '#D97706',
-                                  }}
-                                />
-                              </div>
-                            </td>
-                            <td style={{ padding: '8px', textAlign: 'center', fontWeight: 800, color: '#475569' }}>
-                              {k.weight}%
-                            </td>
-                            <td style={{ padding: '8px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                              <strong style={{ color: '#0F172A' }}>{k.actual}</strong> / {k.target} <span style={{ fontSize: '10.5px', color: '#64748B' }}>{k.unit}</span>
-                              <div style={{ fontSize: '10.5px', fontWeight: 700, color: k.achievementPct >= 90 ? '#15803D' : '#64748B' }}>
-                                ({k.achievementPct}%)
-                              </div>
-                            </td>
-                            <td style={{ padding: '8px', textAlign: 'right', fontWeight: 900, color: '#1D4ED8' }}>
-                              {k.weightedPoints}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {activeTeamMember.sla && (
-                <div className="card" style={{ padding: '20px 22px', borderTop: '3px solid #09843B' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap', marginBottom: '12px' }}>
-                    <div>
-                      <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '7px' }}>
-                        <Clock size={17} color="#09843B" /> Cumplimiento de Acuerdos de Servicio (SLA Propio)
-                      </h4>
-                      <div style={{ fontSize: '12px', color: '#64748B', marginTop: '2px' }}>
-                        Conteo oficial en días hábiles de Colombia (excluye fines de semana y festivos nacionales)
-                      </div>
-                    </div>
-
-                    <div style={{ textAlign: 'right' }}>
-                      <span style={{
-                        padding: '4px 10px',
-                        borderRadius: '999px',
-                        fontSize: '11.5px',
-                        fontWeight: 800,
-                        background: activeTeamMember.sla.compliancePct === null || activeTeamMember.sla.compliancePct >= 90
-                          ? '#DCFCE7'
-                          : activeTeamMember.sla.compliancePct >= 75
-                            ? '#FEF3C7'
-                            : '#FEE2E2',
-                        color: activeTeamMember.sla.compliancePct === null || activeTeamMember.sla.compliancePct >= 90
-                          ? '#15803D'
-                          : activeTeamMember.sla.compliancePct >= 75
-                            ? '#B45309'
-                            : '#DC2626',
-                      }}>
-                        {activeTeamMember.sla.compliancePct !== null
-                          ? `${activeTeamMember.sla.compliancePct}% en SLA (${activeTeamMember.sla.withinSlaCount}/${activeTeamMember.sla.evaluatedCount})`
-                          : 'Sin mora registrada · Meta ≥90%'}
-                      </span>
-                      {activeTeamMember.sla.avgDays !== null && (
-                        <div style={{ fontSize: '11px', color: '#475569', marginTop: '3px' }}>
-                          Promedio respuesta: <strong>{activeTeamMember.sla.avgDays} días</strong>
-                          {activeTeamMember.sla.overdueOpenCount > 0 && (
-                            <span style={{ color: '#DC2626', fontWeight: 800 }}> · {activeTeamMember.sla.overdueOpenCount} abiertos fuera de SLA</span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div style={{ overflowX: 'auto' }}>
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
-                      <thead>
-                        <tr style={{ background: '#F8FAFC', borderBottom: '2px solid #E2E8F0', textAlign: 'left', fontSize: '10.5px', color: '#475569', textTransform: 'uppercase' }}>
-                          <th style={{ padding: '8px' }}>Servicio Institucional</th>
-                          <th style={{ padding: '8px', textAlign: 'center' }}>Meta SLA</th>
-                          <th style={{ padding: '8px', textAlign: 'center' }}>Mis Casos</th>
-                          <th style={{ padding: '8px', textAlign: 'center' }}>Promedio</th>
-                          <th style={{ padding: '8px', textAlign: 'right' }}>% SLA</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(activeTeamMember.sla.byService || []).map((s: any) => (
-                          <tr key={s.serviceKey} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                            <td style={{ padding: '8px', fontWeight: 700, color: '#0F172A' }}>
-                              <span style={{ display: 'inline-flex', alignItems: 'center' }}>
-                                {s.serviceLabel}
-                                <KpiHelpTooltip
-                                  title={`SLA — ${s.serviceLabel}`}
-                                  sourceText={
-                                    s.evaluatedCount > 0
-                                      ? `Se evaluaron ${s.evaluatedCount} trámites asignados a ti o a tu facultad: ${s.withinSlaCount} cerrados dentro del plazo (promedio ${s.avgDays ?? 0} días).`
-                                      : 'Aún no registras trámites con marcas de inicio/cierre evaluables en este servicio.'
-                                  }
-                                  targetText={`Plazo máximo institucional: ≤ ${s.maxDays} ${s.unitLabel} (descontando sábados, domingos y festivos de Colombia).`}
-                                />
-                              </span>
-                            </td>
-                            <td style={{ padding: '8px', textAlign: 'center', whiteSpace: 'nowrap', color: '#334155', fontWeight: 700 }}>
-                              ≤ {s.maxDays} {s.unitLabel}
-                            </td>
-                            <td style={{ padding: '8px', textAlign: 'center', color: '#475569' }}>
-                              {s.evaluatedCount > 0 ? `${s.withinSlaCount}/${s.evaluatedCount}` : '—'}
-                            </td>
-                            <td style={{ padding: '8px', textAlign: 'center', color: '#475569' }}>
-                              {s.avgDays !== null ? `${s.avgDays} d` : '—'}
-                            </td>
-                            <td style={{ padding: '8px', textAlign: 'right', fontWeight: 800, color: s.compliancePct === null ? '#94A3B8' : s.compliancePct >= 90 ? '#09843B' : '#B45309' }}>
-                              {s.compliancePct !== null ? `${s.compliancePct}%` : '—'}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="card" style={{ padding: '20px 22px' }}>
-              <h4 style={{ margin: '0 0 10px', fontSize: '15px', fontWeight: 800 }}>Funciones y Módulos Activos a Cargo</h4>
-              <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '13px', color: '#334155', lineHeight: 1.65 }}>
-                {(activeTeamMember.responsibilities || []).map((r: string, idx: number) => (
-                  <li key={idx}>{r}</li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        )}
-
-        {/* ================================================================ */}
-        {/* VISTA C: PANEL EJECUTIVO DE FACULTAD / DECANATURA                */}
-        {/* ================================================================ */}
-        {mode === 'faculty' && activeFaculty && (
-          <div style={{ display: 'grid', gap: '20px' }}>
-            <div className="card" style={{ padding: '22px 24px', borderLeft: '5px solid #0D9488' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>
-                <div>
-                  <span style={{ fontSize: '11px', fontWeight: 800, color: '#0D9488', textTransform: 'uppercase' }}>
-                    Panel Ejecutivo de Unidad Académica Oficial
                   </span>
-                  <h3 style={{ margin: '4px 0', fontSize: '23px', fontWeight: 900, color: '#0F172A' }}>
-                    {activeFaculty.facultyName}
-                  </h3>
-                  <div style={{ fontSize: '13px', color: '#475569' }}>
-                    Gestor(a) Editorial asignado(a): <strong>{activeFaculty.assignedProfessionalName}</strong> ({activeFaculty.assignedProfessionalEmail})
-                  </div>
-                </div>
+                ),
+                icon: <Award />,
+              },
+            ]}
+          />
 
-                <div style={{ padding: '12px 16px', borderRadius: '12px', background: '#F0FDFA', border: '1px solid #99F6E4', textAlign: 'right' }}>
-                  <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#0F766E', textTransform: 'uppercase' }}>
-                    Inversión Acumulada en Docentes
+          {/* Dos Tablas Operativas en Grilla Mobile-First (1 col móvil, 2 cols xl) */}
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 sm:gap-6 min-w-0">
+            {activeTeamMember.weightedEvaluation ? (
+              <MetrikSectionCard
+                eyebrow="EVALUACIÓN ANUAL"
+                title={
+                  <span className="inline-flex items-center gap-2">
+                    <Target
+                      className="size-4 text-info shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span>Metas Anuales y Evaluación Ponderada de tu Rol</span>
+                  </span>
+                }
+                description={`Perfil: ${activeTeamMember.weightedEvaluation.profileName} (suma ponderada al 100%)`}
+                actions={
+                  <Badge
+                    tone={
+                      activeTeamMember.weightedEvaluation.weightedScore >= 95
+                        ? 'success'
+                        : activeTeamMember.weightedEvaluation.weightedScore >=
+                            80
+                          ? 'info'
+                          : 'warning'
+                    }
+                  >
+                    {activeTeamMember.weightedEvaluation.weightedScore} pts ·{' '}
+                    {activeTeamMember.weightedEvaluation.tierLabel}
+                  </Badge>
+                }
+              >
+                <MetrikDataTable
+                  columns={weightedKpiColumns}
+                  data={activeTeamMember.weightedEvaluation.kpiBreakdown || []}
+                  resetKey={`weighted-${activeTeamMember.id}`}
+                  pageSize={15}
+                  hideToolbar
+                  stackOnMobile
+                  emptyTitle="Sin indicadores ponderados asignados"
+                  emptyDescription="No se registran metas configuradas para este cargo."
+                />
+              </MetrikSectionCard>
+            ) : null}
+
+            {activeTeamMember.sla ? (
+              <MetrikSectionCard
+                eyebrow="ACUERDOS DE SERVICIO"
+                title={
+                  <span className="inline-flex items-center gap-2">
+                    <Clock
+                      className="size-4 text-primary shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span>Cumplimiento de Acuerdos de Servicio (SLA Propio)</span>
+                  </span>
+                }
+                description="Conteo oficial en días hábiles de Colombia (excluye fines de semana y festivos nacionales)."
+                actions={
+                  <div className="flex flex-col sm:items-end gap-1">
+                    <Badge
+                      tone={
+                        activeTeamMember.sla.compliancePct === null ||
+                        activeTeamMember.sla.compliancePct >= 90
+                          ? 'success'
+                          : activeTeamMember.sla.compliancePct >= 75
+                            ? 'warning'
+                            : 'danger'
+                      }
+                    >
+                      {activeTeamMember.sla.compliancePct !== null
+                        ? `${activeTeamMember.sla.compliancePct}% en SLA (${activeTeamMember.sla.withinSlaCount}/${activeTeamMember.sla.evaluatedCount})`
+                        : 'Sin mora registrada · Meta ≥90%'}
+                    </Badge>
+                    {activeTeamMember.sla.avgDays !== null ? (
+                      <span className="text-[11px] text-fg-muted tabular-nums">
+                        Promedio:{' '}
+                        <strong className="text-fg">
+                          {activeTeamMember.sla.avgDays} días
+                        </strong>
+                        {activeTeamMember.sla.overdueOpenCount > 0 ? (
+                          <span className="text-danger font-semibold">
+                            {' '}
+                            · {activeTeamMember.sla.overdueOpenCount} abiertos
+                            fuera de SLA
+                          </span>
+                        ) : null}
+                      </span>
+                    ) : null}
                   </div>
-                  <div style={{ fontSize: '22px', fontWeight: 900, color: '#0D9488' }}>
-                    {fmtCOP(activeFaculty.totalInvestmentCOP)}
-                  </div>
-                  <div style={{ fontSize: '11px', color: '#115E59' }}>
-                    {activeFaculty.vsFacultyMeanInvestmentPct >= 0 ? `+${activeFaculty.vsFacultyMeanInvestmentPct}%` : `${activeFaculty.vsFacultyMeanInvestmentPct}%`} frente a la media de las 6 facultades
-                  </div>
+                }
+              >
+                <MetrikDataTable
+                  columns={slaServiceColumns}
+                  data={activeTeamMember.sla.byService || []}
+                  resetKey={`sla-${activeTeamMember.id}`}
+                  pageSize={15}
+                  hideToolbar
+                  stackOnMobile
+                  emptyTitle="Sin mediciones de SLA registradas"
+                  emptyDescription="No hay servicios con marcas de tiempo evaluables en este corte."
+                />
+              </MetrikSectionCard>
+            ) : null}
+          </div>
+
+          {/* Responsabilidades del Rol */}
+          <MetrikSectionCard
+            eyebrow="ALCANCE FUNCIONAL"
+            title="Funciones y Módulos Activos a Cargo"
+          >
+            <ul className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs sm:text-sm text-fg">
+              {(activeTeamMember.responsibilities || []).map((r, idx) => (
+                <li
+                  key={idx}
+                  className="flex items-start gap-2 rounded-lg border border-border bg-surface-muted/40 px-3 py-2"
+                >
+                  <CheckCircle2
+                    className="size-4 text-primary shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <span className="leading-relaxed">{r}</span>
+                </li>
+              ))}
+            </ul>
+          </MetrikSectionCard>
+        </div>
+      ) : null}
+
+      {/* ===================================================================== */}
+      {/* VISTA C: TABLERO EJECUTIVO DE FACULTAD / DECANATURA                   */}
+      {/* ===================================================================== */}
+      {mode === 'faculty' && activeFaculty ? (
+        <div className="space-y-4 sm:space-y-6 min-w-0">
+          {/* Tarjeta Ejecutiva de Decanatura + Descarga 1 Clic */}
+          <Card className="rounded-xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4 min-w-0">
+              <div className="min-w-0 space-y-1.5">
+                <div className="font-mono text-[10.5px] uppercase tracking-widest text-primary font-semibold">
+                  Panel Ejecutivo de Unidad Académica Oficial
+                </div>
+                <h2 className="font-display text-xl sm:text-2xl font-bold text-fg break-words">
+                  {activeFaculty.facultyName}
+                </h2>
+                <div className="text-xs sm:text-sm text-fg-muted break-words">
+                  Gestor(a) Editorial asignado(a):{' '}
+                  <strong className="text-fg">
+                    {activeFaculty.assignedProfessionalName || '—'}
+                  </strong>{' '}
+                  {activeFaculty.assignedProfessionalEmail
+                    ? `(${activeFaculty.assignedProfessionalEmail})`
+                    : ''}
                 </div>
               </div>
 
-              {/* Barra de Descarga Oficial en 1 Clic para Decanaturas (Word, PDF, Excel) */}
-              <div style={{
-                marginTop: '14px',
-                paddingTop: '12px',
-                borderTop: '1px solid #E2E8F0',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: '10px',
-                flexWrap: 'wrap',
-              }}>
-                <span style={{ fontSize: '12px', fontWeight: 800, color: '#334155' }}>
-                  📥 Descargar Informe Ejecutivo Oficial de {activeFaculty.facultyName} (2026 vs. 2025):
+              <div className="rounded-xl border border-primary/35 bg-primary-soft/30 px-4 py-3 sm:text-right space-y-1 shrink-0">
+                <div className="font-mono text-[10px] uppercase tracking-widest text-primary font-semibold">
+                  Inversión Acumulada en Docentes
+                </div>
+                <div className="font-display text-xl sm:text-2xl font-bold text-fg tabular-nums">
+                  {fmtCOP(activeFaculty.totalInvestmentCOP)}
+                </div>
+                <div className="text-xs text-fg-muted tabular-nums">
+                  <Badge
+                    tone={
+                      activeFaculty.vsFacultyMeanInvestmentPct >= 0
+                        ? 'success'
+                        : 'neutral'
+                    }
+                    size="sm"
+                  >
+                    {activeFaculty.vsFacultyMeanInvestmentPct >= 0
+                      ? `+${activeFaculty.vsFacultyMeanInvestmentPct}%`
+                      : `${activeFaculty.vsFacultyMeanInvestmentPct}%`}
+                  </Badge>{' '}
+                  frente a la media de las 6 facultades
+                </div>
+              </div>
+            </div>
+
+            {/* Barra de Descarga Oficial en 1 Clic (Word / PDF / Excel) */}
+            <div className="pt-3.5 border-t border-border flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 min-w-0">
+              <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-fg min-w-0">
+                <Download
+                  className="size-4 text-primary shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="break-words">
+                  Descargar Informe Ejecutivo Oficial de{' '}
+                  {activeFaculty.facultyName} (2026 vs. 2025):
                 </span>
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  {([
-                    { fmt: 'docx' as const, label: 'Word Oficial (.docx)', bg: '#EFF6FF', border: '#BFDBFE', color: '#1D4ED8' },
-                    { fmt: 'pdf' as const, label: 'PDF Institucional (.pdf)', bg: '#FEF2F2', border: '#FECACA', color: '#B91C1C' },
-                    { fmt: 'xlsx' as const, label: 'Excel Ejecutivo (.xlsx)', bg: '#ECFDF5', border: '#A7F3D0', color: '#065F46' },
-                  ]).map((btn) => (
-                    <button
-                      key={btn.fmt}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {(
+                  [
+                    { fmt: 'docx' as const, label: 'Word Oficial (.docx)' },
+                    { fmt: 'pdf' as const, label: 'PDF Institucional (.pdf)' },
+                    { fmt: 'xlsx' as const, label: 'Excel Ejecutivo (.xlsx)' },
+                  ] as const
+                ).map((btn) => (
+                  <Button
+                    key={btn.fmt}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    loading={exportingFmt === btn.fmt}
+                    disabled={exportingFmt !== null && exportingFmt !== btn.fmt}
+                    leftIcon={<Download aria-hidden="true" />}
+                    onClick={() => void handleExportFacultyReport(btn.fmt)}
+                  >
+                    {btn.label}
+                  </Button>
+                ))}
+                <MetrikNativeShareButton
+                  title={`Resumen Ejecutivo — ${activeFaculty.facultyName}`}
+                  text={`${activeFaculty.facultyName}: ${activeFaculty.docentesCount} docentes adscritos, inversión acumulada ${fmtCOP(activeFaculty.totalInvestmentCOP)}, ${activeFaculty.apc.total} apoyos APC y ${activeFaculty.translations.total} traducciones ENAGO.`}
+                  label="Compartir corte"
+                />
+              </div>
+            </div>
+          </Card>
+
+          {/* 6 KPIs Ejecutivos de la Facultad */}
+          <MetrikKpiStrip
+            columns={6}
+            items={[
+              {
+                id: 'fac_docentes',
+                label: 'Docentes Adscritos',
+                value: activeFaculty.docentesCount,
+                hint: `${activeFaculty.docentesWithInvestment} con apoyo financiero · ${activeFaculty.docentesWithScopusId} con Scopus ID`,
+                icon: <Users />,
+              },
+              {
+                id: 'fac_apc',
+                label: 'Pagos APC (2025 → 2026)',
+                value: `${activeFaculty.apc.y2025} → ${activeFaculty.apc.y2026}`,
+                badge: {
+                  text:
+                    activeFaculty.apc.yoyPct >= 0
+                      ? `+${activeFaculty.apc.yoyPct}%`
+                      : `${activeFaculty.apc.yoyPct}%`,
+                  tone: activeFaculty.apc.yoyPct >= 0 ? 'success' : 'warning',
+                },
+                hint: `${activeFaculty.apc.total} históricos · ${activeFaculty.apc.scopusPct}% en Scopus (${activeFaculty.apc.citations} citas)`,
+                icon: <Receipt />,
+                active: facultyResearcherFilter === 'apc',
+                onClick: () =>
+                  setFacultyResearcherFilter((prev) =>
+                    prev === 'apc' ? 'all' : 'apc',
+                  ),
+              },
+              {
+                id: 'fac_translations',
+                label: 'Traducciones (2025 → 2026)',
+                value: `${activeFaculty.translations.y2025} → ${activeFaculty.translations.y2026}`,
+                hint: `${activeFaculty.translations.total} encargos ENAGO (${fmtUSD(
+                  activeFaculty.translations.usdTotal,
+                )})`,
+                icon: <Languages />,
+                active: facultyResearcherFilter === 'traducciones',
+                onClick: () =>
+                  setFacultyResearcherFilter((prev) =>
+                    prev === 'traducciones' ? 'all' : 'traducciones',
+                  ),
+              },
+              {
+                id: 'fac_compilatio',
+                label: 'Similitud y Mentorías',
+                value:
+                  activeFaculty.compilatioCount + activeFaculty.mentoringCount,
+                hint: `${activeFaculty.compilatioCount} revisiones Compilatio · ${activeFaculty.mentoringCount} mentorías`,
+                icon: <FileSearch />,
+              },
+              {
+                id: 'fac_jornadas',
+                label: 'Jornadas Capacitación',
+                value: `${activeFaculty.jornadas.certified}/${activeFaculty.jornadas.participants}`,
+                hint: 'Docentes certificados (≥80% asistencia)',
+                icon: <Award />,
+              },
+              {
+                id: 'fac_books',
+                label: 'Libros y Capítulos',
+                value: activeFaculty.booksFromDocentes,
+                hint: 'Participaciones editoriales de sus docentes',
+                icon: <BookOpen />,
+                active: facultyResearcherFilter === 'libros',
+                onClick: () =>
+                  setFacultyResearcherFilter((prev) =>
+                    prev === 'libros' ? 'all' : 'libros',
+                  ),
+              },
+            ]}
+          />
+
+          <MetrikActiveFilterBar
+            visible={facultyResearcherFilter !== 'all'}
+            summary={
+              <span>
+                Mostrando investigadores de{' '}
+                <strong>{activeFaculty.facultyName}</strong> con apoyo en:{' '}
+                <strong>
+                  {facultyResearcherFilter === 'apc'
+                    ? 'Artículos APC'
+                    : facultyResearcherFilter === 'traducciones'
+                      ? 'Traducciones ENAGO'
+                      : 'Libros y Capítulos'}
+                </strong>{' '}
+                ({filteredFacultyTopDocentes.length})
+              </span>
+            }
+            onReset={() => setFacultyResearcherFilter('all')}
+          />
+
+          {/* Tabla: Top Investigadores de la Facultad */}
+          <MetrikSectionCard
+            eyebrow="RANKING DE LA UNIDAD ACADÉMICA"
+            title={`Investigadores con Mayor Producción y Servicios en ${activeFaculty.facultyName}`}
+            description="Haz clic en los KPIs superiores o usa los chips para filtrar por línea de apoyo editorial."
+            actions={
+              <MetrikChipFilterBar
+                ariaLabel="Filtrar investigadores destacados por tipo de apoyo"
+                value={facultyResearcherFilter}
+                onChange={setFacultyResearcherFilter}
+                items={[
+                  {
+                    value: 'all',
+                    label: 'Todos',
+                    count: (activeFaculty.topDocentes || []).length,
+                  },
+                  { value: 'apc', label: 'Con APC' },
+                  { value: 'traducciones', label: 'Con ENAGO' },
+                  { value: 'libros', label: 'Con Libros' },
+                ]}
+              />
+            }
+          >
+            <MetrikDataTable
+              columns={facultyTopColumns}
+              data={filteredFacultyTopDocentes}
+              resetKey={`fac-top-${activeFaculty.id}-${facultyResearcherFilter}`}
+              pageSize={15}
+              stackOnMobile
+              searchPlaceholder="Buscar investigador por nombre o cédula..."
+              searchAriaLabel="Buscar investigadores destacados de la facultad"
+              searchFn={(row, q) =>
+                `${row.name || ''} ${row.docId || ''}`.toLowerCase().includes(q)
+              }
+              emptyTitle="No se encontraron investigadores con este criterio"
+              emptyDescription="Restablece el filtro activo para visualizar todos los investigadores destacados de la facultad."
+              onClearFilters={
+                facultyResearcherFilter !== 'all'
+                  ? () => setFacultyResearcherFilter('all')
+                  : undefined
+              }
+            />
+          </MetrikSectionCard>
+
+          {/* Sheet de Resumen Rápido de Investigador desde Decanatura */}
+          <MetrikResponsiveSheet
+            open={Boolean(selectedTopDocente)}
+            onOpenChange={(open) => {
+              if (!open) setSelectedTopDocente(null);
+            }}
+            eyebrow={`RESUMEN EDITORIAL · ${activeFaculty.facultyName}`}
+            title={selectedTopDocente?.name || 'Investigador'}
+            description={
+              selectedTopDocente?.docId
+                ? `Cédula: ${selectedTopDocente.docId}`
+                : 'Consolidado de apoyos recibidos en el Departamento de Publicaciones'
+            }
+            footer={
+              selectedTopDocente ? (
+                <div className="w-full flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-border">
+                  <MetrikNativeShareButton
+                    title={`Resumen Editorial — ${selectedTopDocente.name}`}
+                    text={`${selectedTopDocente.name} (${activeFaculty.facultyName}): ${
+                      selectedTopDocente.metrics?.apcCount || 0
+                    } apoyos APC, ${
+                      selectedTopDocente.metrics?.translationsCount || 0
+                    } traducciones ENAGO, ${
+                      selectedTopDocente.metrics?.booksTotal || 0
+                    } libros/capítulos · Inversión acumulada: ${fmtCOP(
+                      selectedTopDocente.metrics?.totalInvestmentCOP || 0,
+                    )}.`}
+                    label="Compartir ficha"
+                  />
+                  {isSupervisor ? (
+                    <Button
                       type="button"
-                      onClick={async () => {
-                        const res = await fetch('/api/executive-intelligence', { cache: 'no-store' });
-                        if (!res.ok) return;
-                        const intel = await res.json();
-                        const fReport =
-                          (intel.facultyReports || []).find(
-                            (x: any) => x.facultyName.toLowerCase() === activeFaculty.facultyName.toLowerCase()
-                          ) || intel.facultyReports?.[0];
-                        if (!fReport) return;
-                        const mod = await import('@/lib/executiveDocumentsExporter');
-                        await mod.exportFacultyExecutiveReport({
-                          faculty: fReport,
-                          period: 'anual',
-                          format: btn.fmt,
-                        });
-                      }}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '5px',
-                        padding: '6px 12px',
-                        borderRadius: '8px',
-                        border: `1px solid ${btn.border}`,
-                        background: btn.bg,
-                        color: btn.color,
-                        fontSize: '11.5px',
-                        fontWeight: 800,
-                        cursor: 'pointer',
+                      variant="primary"
+                      size="sm"
+                      onClick={() => {
+                        const target =
+                          selectedTopDocente.docId || selectedTopDocente.id;
+                        setSelectedTopDocente(null);
+                        handleSelectModeAndTarget('docente', target);
                       }}
                     >
-                      <Download size={13} /> {btn.label}
-                    </button>
-                  ))}
+                      Abrir Expediente 360° Completo
+                    </Button>
+                  ) : null}
                 </div>
-              </div>
-            </div>
-
-            <div className="stats-grid">
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#ECFDF5' }}><Users size={22} color="#09843B" /></div>
-                <div className="stat-info">
-                  <h4>Docentes Adscritos</h4>
-                  <div className="stat-value">{activeFaculty.docentesCount}</div>
-                  <div className="stat-subtitle">{activeFaculty.docentesWithInvestment} con apoyo financiero · {activeFaculty.docentesWithScopusId} con Scopus ID</div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#EFF6FF' }}><Receipt size={22} color="#2563EB" /></div>
-                <div className="stat-info">
-                  <h4>Pagos APC (2025 → 2026)</h4>
-                  <div className="stat-value" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    {activeFaculty.apc.y2025} → {activeFaculty.apc.y2026}
-                    <span style={{ fontSize: '12px', color: activeFaculty.apc.yoyPct >= 0 ? '#15803D' : '#B45309' }}>
-                      ({activeFaculty.apc.yoyPct >= 0 ? `+${activeFaculty.apc.yoyPct}%` : `${activeFaculty.apc.yoyPct}%`})
-                    </span>
-                  </div>
-                  <div className="stat-subtitle">{activeFaculty.apc.total} históricos · {activeFaculty.apc.scopusPct}% en Scopus ({activeFaculty.apc.citations} citas)</div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#FEF3C7' }}><Languages size={22} color="#D97706" /></div>
-                <div className="stat-info">
-                  <h4>Traducciones (2025 → 2026)</h4>
-                  <div className="stat-value">{activeFaculty.translations.y2025} → {activeFaculty.translations.y2026}</div>
-                  <div className="stat-subtitle">{activeFaculty.translations.total} encargos ENAGO ({fmtUSD(activeFaculty.translations.usdTotal)})</div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#F3E8FF' }}><FileSearch size={22} color="#7C3AED" /></div>
-                <div className="stat-info">
-                  <h4>Similitud y Mentorías</h4>
-                  <div className="stat-value">{activeFaculty.compilatioCount + activeFaculty.mentoringCount}</div>
-                  <div className="stat-subtitle">{activeFaculty.compilatioCount} revisiones Compilatio · {activeFaculty.mentoringCount} mentorías</div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#E0F2FE' }}><Award size={22} color="#0284C7" /></div>
-                <div className="stat-info">
-                  <h4>Jornadas Capacitación</h4>
-                  <div className="stat-value">{activeFaculty.jornadas.certified}/{activeFaculty.jornadas.participants}</div>
-                  <div className="stat-subtitle">Docentes certificados (≥80% asistencia)</div>
-                </div>
-              </div>
-
-              <div className="stat-card">
-                <div className="stat-icon" style={{ background: '#FCE7F3' }}><BookOpen size={22} color="#DB2777" /></div>
-                <div className="stat-info">
-                  <h4>Libros y Capítulos</h4>
-                  <div className="stat-value">{activeFaculty.booksFromDocentes}</div>
-                  <div className="stat-subtitle">Participaciones editoriales de sus docentes</div>
-                </div>
-              </div>
-            </div>
-
-            {/* Top Docentes of Faculty */}
-            <div className="card" style={{ padding: '20px 22px' }}>
-              <h4 style={{ margin: '0 0 12px', fontSize: '15.5px', fontWeight: 800 }}>
-                🏆 Investigadores con Mayor Producción y Servicios en {activeFaculty.facultyName}
-              </h4>
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
-                  <thead>
-                    <tr style={{ background: '#F8FAFC', borderBottom: '2px solid #E2E8F0', textAlign: 'left', fontSize: '11px', color: '#475569', textTransform: 'uppercase' }}>
-                      <th style={{ padding: '9px' }}>Investigador</th>
-                      <th style={{ padding: '9px' }}>Cédula</th>
-                      <th style={{ padding: '9px', textAlign: 'center' }}>Artículos APC</th>
-                      <th style={{ padding: '9px', textAlign: 'center' }}>Traducciones</th>
-                      <th style={{ padding: '9px', textAlign: 'center' }}>Libros / Cap.</th>
-                      <th style={{ padding: '9px', textAlign: 'right' }}>Inversión Total COP</th>
-                      {isSupervisor && <th style={{ padding: '9px', textAlign: 'right' }}>Expediente</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(activeFaculty.topDocentes || []).map((d: any) => (
-                      <tr key={d.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                        <td style={{ padding: '9px', fontWeight: 700, color: '#0F172A' }}>{d.name}</td>
-                        <td style={{ padding: '9px' }}><code>{d.docId || '—'}</code></td>
-                        <td style={{ padding: '9px', textAlign: 'center', fontWeight: 700 }}>{d.metrics?.apcCount || 0}</td>
-                        <td style={{ padding: '9px', textAlign: 'center', fontWeight: 700 }}>{d.metrics?.translationsCount || 0}</td>
-                        <td style={{ padding: '9px', textAlign: 'center', fontWeight: 700 }}>{d.metrics?.booksTotal || 0}</td>
-                        <td style={{ padding: '9px', textAlign: 'right', fontWeight: 800, color: '#09843B' }}>
-                          {fmtCOP(d.metrics?.totalInvestmentCOP || 0)}
-                        </td>
-                        {isSupervisor && (
-                          <td style={{ padding: '9px', textAlign: 'right' }}>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setMode('docente');
-                                setSelectedTargetId(d.docId || d.id);
-                              }}
-                              style={{ padding: '4px 9px', borderRadius: '6px', border: '1px solid #CBD5E1', background: 'white', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}
-                            >
-                              Ver Panel →
-                            </button>
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+              ) : undefined
+            }
+          >
+            {selectedTopDocente ? (
+              <MetrikKpiStrip
+                columns={2}
+                items={[
+                  {
+                    id: 'sheet_inv',
+                    label: 'Inversión Acumulada',
+                    value: fmtCOP(
+                      selectedTopDocente.metrics?.totalInvestmentCOP || 0,
+                    ),
+                  },
+                  {
+                    id: 'sheet_apc',
+                    label: 'Artículos APC',
+                    value: selectedTopDocente.metrics?.apcCount || 0,
+                  },
+                  {
+                    id: 'sheet_enago',
+                    label: 'Traducciones ENAGO',
+                    value: selectedTopDocente.metrics?.translationsCount || 0,
+                  },
+                  {
+                    id: 'sheet_books',
+                    label: 'Libros y Capítulos',
+                    value: selectedTopDocente.metrics?.booksTotal || 0,
+                  },
+                ]}
+              />
+            ) : null}
+          </MetrikResponsiveSheet>
+        </div>
+      ) : null}
+    </MetrikPageShell>
   );
 }
 
 export default function MiPanelPage() {
   return (
-    <Suspense fallback={<div className="page-content">Cargando panel...</div>}>
+    <Suspense
+      fallback={
+        <MetrikPageShell>
+          <MetrikLoadingState kpiCount={6} rows={5} />
+        </MetrikPageShell>
+      }
+    >
       <MiPanelInner />
     </Suspense>
   );

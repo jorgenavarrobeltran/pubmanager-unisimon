@@ -1,9 +1,30 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Award, BookOpen, CornerDownRight, Globe } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import {
+  Badge,
+  EmptyState,
+  MetrikLoadingState,
+  MetrikScrollableTabsList,
+  MetrikSectionCard,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  Tabs,
+  TabsContent,
+  TabsTrigger,
+  cn,
+  type MetrikBadgeTone,
+} from '@/components/ui/metrik-patterns';
 
-interface Indexation {
+export type IndexerKind = 'publindex' | 'scopus';
+
+interface IndexationRecord {
   journal_id: string;
   journal_name: string;
   indexer: string;
@@ -12,231 +33,332 @@ interface Indexation {
   subject_category: string | null;
 }
 
-interface Props {
-  indexer: 'publindex' | 'scopus';
+export interface IndexationTimelineProps {
+  indexer?: IndexerKind;
+  onIndexerChange?: (next: IndexerKind) => void;
 }
 
-const PUBLINDEX_COLORS: Record<string, { bg: string; fg: string }> = {
-  A1: { bg: '#1565C0', fg: '#fff' },
-  A2: { bg: '#42A5F5', fg: '#fff' },
-  B: { bg: '#FFA726', fg: '#fff' },
-  C: { bg: '#EF5350', fg: '#fff' },
+interface CategoryVisual {
+  tone: MetrikBadgeTone;
+  legend: string;
+}
+
+const PUBLINDEX_CATEGORIES: Record<string, CategoryVisual> = {
+  A1: { tone: 'primary', legend: 'Más alta (A1)' },
+  A2: { tone: 'info', legend: 'Alta (A2)' },
+  B: { tone: 'warning', legend: 'Media (B)' },
+  C: { tone: 'danger', legend: 'Básica (C)' },
 };
 
-const SCOPUS_COLORS: Record<string, { bg: string; fg: string }> = {
-  Q1: { bg: '#1565C0', fg: '#fff' },
-  Q2: { bg: '#43A047', fg: '#fff' },
-  Q3: { bg: '#FFA726', fg: '#fff' },
-  Q4: { bg: '#EF5350', fg: '#fff' },
+const SCOPUS_CATEGORIES: Record<string, CategoryVisual> = {
+  Q1: { tone: 'primary', legend: 'Top 25% (Q1)' },
+  Q2: { tone: 'success', legend: 'Top 50% (Q2)' },
+  Q3: { tone: 'warning', legend: 'Top 75% (Q3)' },
+  Q4: { tone: 'danger', legend: 'Top 100% (Q4)' },
 };
 
-export default function IndexationTimeline({ indexer }: Props) {
-  const [data, setData] = useState<Indexation[]>([]);
-  const [loading, setLoading] = useState(true);
+interface MatrixRowItem {
+  key: string;
+  journalId: string;
+  label: string;
+  subLabel?: string;
+}
 
-  useEffect(() => {
-    async function load() {
-      const supabase = createClient();
-      const { data: raw } = await supabase
-        .from('journal_indexations')
-        .select('journal_id, category, year, subject_category, indexer, journals!inner(name)')
-        .eq('indexer', indexer)
-        .order('year', { ascending: true });
+interface IndexationMatrixProps {
+  indexer: IndexerKind;
+  records: IndexationRecord[];
+}
 
-      setData((raw || []).map((r: any) => ({
-        journal_id: r.journal_id,
-        journal_name: r.journals?.name || '?',
-        indexer: r.indexer,
-        category: r.category,
-        year: r.year,
-        subject_category: r.subject_category,
-      })));
-      setLoading(false);
+function IndexationMatrix({ indexer, records }: IndexationMatrixProps) {
+  const palette = indexer === 'publindex' ? PUBLINDEX_CATEGORIES : SCOPUS_CATEGORIES;
+
+  const { years, rows, cellMap } = useMemo(() => {
+    const yearSet = new Set<number>();
+    const rowMap = new Map<string, MatrixRowItem>();
+    const lookup = new Map<string, string>();
+
+    for (const d of records) {
+      yearSet.add(d.year);
+
+      if (indexer === 'scopus') {
+        const sub = d.subject_category || 'General';
+        const rKey = `${d.journal_id}|${sub}`;
+        if (!rowMap.has(rKey)) {
+          rowMap.set(rKey, {
+            key: rKey,
+            journalId: d.journal_id,
+            label: d.journal_name,
+            subLabel: sub,
+          });
+        }
+        lookup.set(`${rKey}::${d.year}`, d.category);
+      } else {
+        const rKey = d.journal_id;
+        if (!rowMap.has(rKey)) {
+          rowMap.set(rKey, {
+            key: rKey,
+            journalId: d.journal_id,
+            label: d.journal_name,
+          });
+        }
+        lookup.set(`${rKey}::${d.year}`, d.category);
+      }
     }
-    load();
-  }, [indexer]);
 
-  if (loading) return <p style={{ padding: '20px', color: 'var(--gray-400)', fontSize: '13px' }}>Cargando histórico...</p>;
-  if (data.length === 0) return <p style={{ padding: '20px', color: 'var(--gray-400)', fontSize: '13px' }}>Sin datos de {indexer === 'publindex' ? 'Publindex' : 'Scopus'}</p>;
+    const sortedYears = Array.from(yearSet).sort((a, b) => a - b);
+    const sortedRows = Array.from(rowMap.values()).sort(
+      (a, b) =>
+        a.label.localeCompare(b.label) ||
+        (a.subLabel || '').localeCompare(b.subLabel || ''),
+    );
 
-  const colors = indexer === 'publindex' ? PUBLINDEX_COLORS : SCOPUS_COLORS;
+    return { years: sortedYears, rows: sortedRows, cellMap: lookup };
+  }, [indexer, records]);
 
-  // Get unique years and journals
-  const years = [...new Set(data.map(d => d.year))].sort();
-  
-  // For Scopus, group by journal + subject_category (best quartile per journal per year)
-  // For Publindex, just journal
-  let rowKeys: { label: string; journalId: string; subLabel?: string }[];
-  
-  if (indexer === 'scopus') {
-    // Group by journal + subject_category
-    const groups = new Map<string, { label: string; journalId: string; subLabel: string }>();
-    data.forEach(d => {
-      const key = `${d.journal_id}|${d.subject_category || 'General'}`;
-      if (!groups.has(key)) {
-        groups.set(key, {
-          label: d.journal_name,
-          journalId: d.journal_id,
-          subLabel: d.subject_category || 'General',
-        });
-      }
-    });
-    rowKeys = [...groups.values()].sort((a, b) => a.label.localeCompare(b.label) || a.subLabel.localeCompare(b.subLabel));
-  } else {
-    const journals = new Map<string, { label: string; journalId: string }>();
-    data.forEach(d => {
-      if (!journals.has(d.journal_id)) {
-        journals.set(d.journal_id, { label: d.journal_name, journalId: d.journal_id });
-      }
-    });
-    rowKeys = [...journals.values()].sort((a, b) => a.label.localeCompare(b.label));
+  if (records.length === 0) {
+    return (
+      <EmptyState
+        icon={<BookOpen aria-hidden="true" />}
+        title={`Sin registros históricos en ${indexer === 'publindex' ? 'Publindex' : 'Scopus'}`}
+        description="Aún no se han registrado categorías históricas para este sistema de indexación."
+      />
+    );
   }
 
-  // Lookup function
-  const getCell = (row: typeof rowKeys[0], year: number): string | null => {
-    if (indexer === 'scopus') {
-      const match = data.find(d =>
-        d.journal_id === row.journalId &&
-        d.year === year &&
-        (d.subject_category || 'General') === row.subLabel
-      );
-      return match?.category || null;
-    } else {
-      const match = data.find(d => d.journal_id === row.journalId && d.year === year);
-      return match?.category || null;
-    }
-  };
-
   return (
-    <div style={{ overflowX: 'auto' }}>
-      <table style={{
-        width: '100%',
-        borderCollapse: 'separate',
-        borderSpacing: '2px',
-        fontSize: '12px',
-      }}>
-        <thead>
-          <tr>
-            <th style={{
-              position: 'sticky', left: 0, zIndex: 2,
-              background: 'white', padding: '8px 12px',
-              textAlign: 'left', fontWeight: 700,
-              fontSize: '11px', color: 'var(--gray-500)',
-              borderBottom: '2px solid var(--gray-200)',
-              minWidth: indexer === 'scopus' ? '220px' : '180px',
-            }}>
+    <div className="space-y-4 min-w-0">
+      <Table stackable containerClassName="rounded-xl border border-border bg-surface">
+        <TableHeader>
+          <TableRow>
+            <TableHead
+              className={cn(
+                'sm:sticky sm:left-0 sm:z-10 sm:bg-surface font-mono text-[11px] uppercase tracking-wider text-fg-subtle',
+                indexer === 'scopus' ? 'sm:min-w-[230px]' : 'sm:min-w-[190px]',
+              )}
+            >
               {indexer === 'scopus' ? 'Revista / Subject Category' : 'Revista'}
-            </th>
-            {years.map(y => (
-              <th key={y} style={{
-                padding: '8px 4px',
-                textAlign: 'center',
-                fontWeight: 600,
-                fontSize: '11px',
-                color: 'var(--gray-600)',
-                borderBottom: '2px solid var(--gray-200)',
-                minWidth: '48px',
-              }}>
+            </TableHead>
+            {years.map((y) => (
+              <TableHead
+                key={y}
+                className="text-center font-mono text-xs tabular-nums text-fg-muted sm:min-w-[56px]"
+              >
                 {y}
-              </th>
+              </TableHead>
             ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rowKeys.map((row, i) => {
-            // Check if this is the first row of a journal group (for Scopus)
-            const isFirstInGroup = indexer === 'scopus' && (i === 0 || rowKeys[i - 1].journalId !== row.journalId);
-            const groupSize = indexer === 'scopus' ? rowKeys.filter(r => r.journalId === row.journalId).length : 1;
+          </TableRow>
+        </TableHeader>
+
+        <TableBody>
+          {rows.map((row, idx) => {
+            const isFirstInGroup =
+              indexer === 'scopus' &&
+              (idx === 0 || rows[idx - 1].journalId !== row.journalId);
 
             return (
-              <tr key={`${row.journalId}-${row.subLabel || ''}`}>
-                <td style={{
-                  position: 'sticky', left: 0, zIndex: 1,
-                  background: 'white',
-                  padding: '6px 12px',
-                  borderTop: isFirstInGroup && i > 0 ? '2px solid var(--gray-200)' : undefined,
-                }}>
+              <TableRow
+                key={row.key}
+                className={cn(
+                  isFirstInGroup && idx > 0 && 'sm:border-t-2 sm:border-t-border-strong/60',
+                )}
+              >
+                <TableCell
+                  label={indexer === 'scopus' ? 'Revista / Categoría' : 'Revista'}
+                  className="sm:sticky sm:left-0 sm:z-10 sm:bg-surface font-medium text-fg"
+                >
                   {indexer === 'scopus' ? (
-                    <div>
-                      {isFirstInGroup && (
-                        <div style={{ fontWeight: 700, color: 'var(--gray-800)', fontSize: '12px', marginBottom: '2px' }}>
-                          {row.label}
-                        </div>
-                      )}
-                      <div style={{ fontSize: '10px', color: 'var(--gray-500)', paddingLeft: isFirstInGroup ? 0 : '0px' }}>
-                        ↳ {row.subLabel}
+                    <div className="min-w-0 space-y-0.5 text-right sm:text-left">
+                      <div
+                        className={cn(
+                          'text-xs font-semibold text-fg',
+                          !isFirstInGroup && 'sm:text-fg-muted sm:font-medium',
+                        )}
+                      >
+                        {row.label}
+                      </div>
+                      <div className="inline-flex items-center gap-1 text-[11px] text-fg-muted">
+                        <CornerDownRight
+                          className="size-3 shrink-0 text-fg-subtle"
+                          aria-hidden="true"
+                        />
+                        <span>{row.subLabel}</span>
                       </div>
                     </div>
                   ) : (
-                    <span style={{ fontWeight: 600, color: 'var(--gray-800)' }}>{row.label}</span>
+                    <span className="text-xs sm:text-sm font-semibold text-fg">
+                      {row.label}
+                    </span>
                   )}
-                </td>
-                {years.map(y => {
-                  const cat = getCell(row, y);
-                  const c = cat ? colors[cat] : null;
+                </TableCell>
+
+                {years.map((y) => {
+                  const cat = cellMap.get(`${row.key}::${y}`) ?? null;
+                  const meta = cat ? palette[cat] : undefined;
+
                   return (
-                    <td key={y} style={{
-                      padding: '4px',
-                      textAlign: 'center',
-                      borderTop: isFirstInGroup && i > 0 ? '2px solid var(--gray-200)' : undefined,
-                    }}>
+                    <TableCell
+                      key={y}
+                      label={String(y)}
+                      className="sm:text-center tabular-nums"
+                    >
                       {cat ? (
-                        <div style={{
-                          background: c?.bg || 'var(--gray-300)',
-                          color: c?.fg || '#fff',
-                          borderRadius: '6px',
-                          padding: '4px 8px',
-                          fontWeight: 800,
-                          fontSize: '12px',
-                          display: 'inline-block',
-                          minWidth: '36px',
-                          transition: 'transform 0.15s',
-                          cursor: 'default',
-                          boxShadow: '0 1px 3px rgba(0,0,0,0.12)',
-                        }}
+                        <Badge
+                          tone={meta?.tone ?? 'neutral'}
+                          size="sm"
                           title={`${row.label}${row.subLabel ? ` — ${row.subLabel}` : ''}: ${cat} (${y})`}
-                          onMouseEnter={e => (e.currentTarget.style.transform = 'scale(1.15)')}
-                          onMouseLeave={e => (e.currentTarget.style.transform = 'scale(1)')}
+                          className="font-mono font-bold tabular-nums"
                         >
                           {cat}
-                        </div>
+                        </Badge>
                       ) : (
-                        <span style={{ color: 'var(--gray-200)', fontSize: '16px' }}>·</span>
+                        <span
+                          aria-label={`Sin registro en ${y}`}
+                          className="font-mono text-xs text-fg-subtle"
+                        >
+                          —
+                        </span>
                       )}
-                    </td>
+                    </TableCell>
                   );
                 })}
-              </tr>
+              </TableRow>
             );
           })}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
 
-      {/* Legend */}
-      <div style={{
-        display: 'flex', gap: '12px', justifyContent: 'center',
-        marginTop: '16px', paddingTop: '12px',
-        borderTop: '1px solid var(--gray-100)',
-      }}>
-        {Object.entries(colors).map(([cat, c]) => (
-          <div key={cat} style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px' }}>
-            <div style={{
-              width: '24px', height: '20px', borderRadius: '4px',
-              background: c.bg, color: c.fg,
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontWeight: 800, fontSize: '10px',
-            }}>
+      <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 pt-2 border-t border-border text-xs text-fg-muted">
+        {Object.entries(palette).map(([cat, info]) => (
+          <div key={cat} className="inline-flex items-center gap-1.5">
+            <Badge tone={info.tone} size="sm" className="font-mono font-bold">
               {cat}
-            </div>
-            <span style={{ color: 'var(--gray-500)' }}>
-              {indexer === 'publindex'
-                ? (cat === 'A1' ? 'Más alta' : cat === 'A2' ? 'Alta' : cat === 'B' ? 'Media' : 'Básica')
-                : (cat === 'Q1' ? 'Top 25%' : cat === 'Q2' ? 'Top 50%' : cat === 'Q3' ? 'Top 75%' : 'Top 100%')
-              }
-            </span>
+            </Badge>
+            <span>{info.legend}</span>
           </div>
         ))}
       </div>
     </div>
+  );
+}
+
+interface RawIndexationRow {
+  journal_id: string;
+  category: string;
+  year: number | string;
+  subject_category: string | null;
+  indexer: string;
+  journals?: { name?: string } | Array<{ name?: string }> | null;
+}
+
+export default function IndexationTimeline({
+  indexer,
+  onIndexerChange,
+}: IndexationTimelineProps) {
+  const [internalIndexer, setInternalIndexer] = useState<IndexerKind>(
+    indexer ?? 'publindex',
+  );
+  const [allData, setAllData] = useState<IndexationRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const activeIndexer: IndexerKind =
+    onIndexerChange && indexer ? indexer : internalIndexer;
+
+  const handleTabChange = (val: string) => {
+    const next: IndexerKind = val === 'scopus' ? 'scopus' : 'publindex';
+    setInternalIndexer(next);
+    onIndexerChange?.(next);
+  };
+
+  useEffect(() => {
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const supabase = createClient();
+          const { data: raw } = await supabase
+            .from('journal_indexations')
+            .select(
+              'journal_id, category, year, subject_category, indexer, journals!inner(name)',
+            )
+            .order('year', { ascending: true });
+
+          if (!active) return;
+
+          const rowsRaw = (raw || []) as unknown as RawIndexationRow[];
+          const mapped: IndexationRecord[] = rowsRaw.map((r) => {
+            const jRel = Array.isArray(r.journals) ? r.journals[0] : r.journals;
+            return {
+              journal_id: r.journal_id,
+              journal_name: jRel?.name || 'Revista',
+              indexer: r.indexer,
+              category: r.category,
+              year: Number(r.year),
+              subject_category: r.subject_category ?? null,
+            };
+          });
+          setAllData(mapped);
+        } finally {
+          if (active) setLoading(false);
+        }
+      })();
+    }, 0);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, []);
+
+  const { publindexRecords, scopusRecords } = useMemo(() => {
+    const pub: IndexationRecord[] = [];
+    const sco: IndexationRecord[] = [];
+    for (const r of allData) {
+      if (r.indexer === 'publindex') pub.push(r);
+      else if (r.indexer === 'scopus') sco.push(r);
+    }
+    return { publindexRecords: pub, scopusRecords: sco };
+  }, [allData]);
+
+  if (loading) {
+    return <MetrikLoadingState kpiCount={2} rows={5} />;
+  }
+
+  return (
+    <MetrikSectionCard
+      eyebrow="TRAZABILIDAD HISTÓRICA"
+      title={
+        activeIndexer === 'publindex'
+          ? 'Histórico Publindex (Minciencias) — Todas las Revistas'
+          : 'Histórico Scopus / SCImago SJR — Cuartiles por Subject Category'
+      }
+      description="Evolución multianual de clasificación nacional e internacional verificada por corte oficial."
+    >
+      <Tabs value={activeIndexer} onValueChange={handleTabChange} className="space-y-4">
+        <MetrikScrollableTabsList>
+          <TabsTrigger value="publindex">
+            <Award className="size-4 mr-1.5" aria-hidden="true" />
+            <span>Publindex Minciencias</span>
+            <span className="ml-1.5 font-mono text-[11px] tabular-nums text-fg-subtle">
+              ({publindexRecords.length})
+            </span>
+          </TabsTrigger>
+          <TabsTrigger value="scopus">
+            <Globe className="size-4 mr-1.5" aria-hidden="true" />
+            <span>Scopus / SCImago SJR</span>
+            <span className="ml-1.5 font-mono text-[11px] tabular-nums text-fg-subtle">
+              ({scopusRecords.length})
+            </span>
+          </TabsTrigger>
+        </MetrikScrollableTabsList>
+
+        <TabsContent value="publindex">
+          <IndexationMatrix indexer="publindex" records={publindexRecords} />
+        </TabsContent>
+
+        <TabsContent value="scopus">
+          <IndexationMatrix indexer="scopus" records={scopusRecords} />
+        </TabsContent>
+      </Tabs>
+    </MetrikSectionCard>
   );
 }

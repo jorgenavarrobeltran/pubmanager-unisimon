@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ShieldAlert, LogOut } from 'lucide-react';
@@ -9,7 +9,15 @@ import Sidebar from '@/components/Sidebar';
 import AIChatWidget from '@/components/AIChatWidget';
 import GlobalCommandPalette from '@/components/GlobalCommandPalette';
 import NotificationBellBar from '@/components/NotificationBellBar';
+import MobileBottomDock from '@/components/MobileBottomDock';
 import { fetchAndCacheJson, readInstantClientCache } from '@/lib/clientFastCache';
+import {
+  Button,
+  Card,
+  CardContent,
+  Spinner,
+  cn,
+} from '@/components/ui/metrik-patterns';
 
 function resolveModuleFromPath(pathname: string): string | null {
   if (pathname === '/') return 'dashboard';
@@ -41,9 +49,11 @@ function resolveModuleFromPath(pathname: string): string | null {
   return null;
 }
 
-function ProtectedLayout({ children }: { children: React.ReactNode }) {
+function ProtectedLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { user, profile, loading, hasAccess, signOut } = useAuth();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
 
   // Idle background warmup of PostgreSQL SWR caches for heavy modules so navigation opens in 0 ms
   useEffect(() => {
@@ -54,7 +64,11 @@ function ProtectedLayout({ children }: { children: React.ReactNode }) {
       if (hasAccess('dashboard') && !readInstantClientCache(`command-center:${uid}`)) {
         warmQueue.push([`command-center:${uid}`, '/api/command-center']);
       }
-      if ((hasAccess('team') || hasAccess('mi-panel')) && !['investigador', 'director'].includes(profile.role) && !readInstantClientCache(`team-360:main:${uid}`)) {
+      if (
+        (hasAccess('team') || hasAccess('mi-panel')) &&
+        !['investigador', 'director'].includes(profile.role) &&
+        !readInstantClientCache(`team-360:main:${uid}`)
+      ) {
         warmQueue.push([`team-360:main:${uid}`, '/api/team-360']);
       }
       if (hasAccess('docentes') && !readInstantClientCache('docentes-360')) {
@@ -63,10 +77,17 @@ function ProtectedLayout({ children }: { children: React.ReactNode }) {
       if (hasAccess('scopus') && !readInstantClientCache('scopus-catalog')) {
         warmQueue.push(['scopus-catalog', '/api/scopus-catalog']);
       }
-      if (hasAccess('reports') && profile.role !== 'coord_proyectos' && !readInstantClientCache(`exec-intel:${uid}`)) {
+      if (
+        hasAccess('reports') &&
+        profile.role !== 'coord_proyectos' &&
+        !readInstantClientCache(`exec-intel:${uid}`)
+      ) {
         warmQueue.push([`exec-intel:${uid}`, '/api/executive-intelligence']);
       }
-      if (hasAccess('editors-school') && !readInstantClientCache('cloud-store:editors-school')) {
+      if (
+        hasAccess('editors-school') &&
+        !readInstantClientCache('cloud-store:editors-school')
+      ) {
         warmQueue.push(['cloud-store:editors-school', '/api/cloud-store?module=editors-school']);
       }
 
@@ -89,10 +110,29 @@ function ProtectedLayout({ children }: { children: React.ReactNode }) {
 
   if (loading) {
     return (
-      <div className="app-layout">
-        <Sidebar />
-        <main className="main-content" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '80vh' }}>
-          <p style={{ color: 'var(--gray-500)', fontSize: '14px' }}>Verificando permisos...</p>
+      <div className={cn('app-layout', sidebarCollapsed && 'sidebar-is-collapsed')}>
+        <Sidebar
+          mobileOpen={mobileMenuOpen}
+          onCloseMobile={() => setMobileMenuOpen(false)}
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+        />
+        {mobileMenuOpen ? (
+          <div
+            className="sidebar-backdrop"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-hidden="true"
+          />
+        ) : null}
+        <main className="main-content metrik-scope bg-bg text-fg flex items-center justify-center min-h-[80dvh] p-6">
+          <Card className="w-full max-w-xs rounded-xl">
+            <CardContent className="pt-7 pb-6 px-6 flex flex-col items-center justify-center gap-3 text-center">
+              <Spinner size="lg" label="Verificando permisos" />
+              <p className="text-sm font-medium text-fg-muted">
+                Verificando permisos...
+              </p>
+            </CardContent>
+          </Card>
         </main>
       </div>
     );
@@ -100,22 +140,31 @@ function ProtectedLayout({ children }: { children: React.ReactNode }) {
 
   if (profile && profile.active === false) {
     return (
-      <div style={{
-        minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center',
-        background: 'var(--gray-50)', padding: '24px',
-      }}>
-        <div className="card" style={{ maxWidth: '440px', width: '100%', textAlign: 'center', padding: '36px 28px' }}>
-          <ShieldAlert size={48} color="#E53935" style={{ margin: '0 auto 16px' }} />
-          <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--gray-900)', marginBottom: '8px' }}>
-            Cuenta inactiva
-          </h2>
-          <p style={{ fontSize: '14px', color: 'var(--gray-500)', marginBottom: '24px', lineHeight: 1.6 }}>
-            Tu cuenta se encuentra temporalmente desactivada. Comunícate con la Jefatura del Departamento de Publicaciones para habilitar el acceso.
-          </p>
-          <button className="btn btn-primary" onClick={signOut} style={{ width: '100%', justifyContent: 'center' }}>
-            <LogOut size={16} /> Cerrar sesión
-          </button>
-        </div>
+      <div className="metrik-scope min-h-[100dvh] bg-bg text-fg flex items-center justify-center p-6">
+        <Card className="w-full max-w-md rounded-xl shadow-sm">
+          <CardContent className="pt-8 pb-7 px-7 flex flex-col items-center text-center">
+            <div className="size-12 rounded-full bg-danger-soft text-danger flex items-center justify-center mb-4">
+              <ShieldAlert className="size-6" aria-hidden="true" />
+            </div>
+            <h2 className="font-display text-xl font-bold text-fg tracking-tight mb-2">
+              Cuenta inactiva
+            </h2>
+            <p className="text-sm text-fg-muted leading-relaxed mb-6">
+              Tu cuenta se encuentra temporalmente desactivada. Comunícate con la Jefatura del Departamento de Publicaciones para habilitar el acceso.
+            </p>
+            <Button
+              type="button"
+              variant="primary"
+              fullWidth
+              leftIcon={<LogOut className="size-4" aria-hidden="true" />}
+              onClick={() => {
+                void signOut();
+              }}
+            >
+              Cerrar sesión
+            </Button>
+          </CardContent>
+        </Card>
       </div>
     );
   }
@@ -146,10 +195,10 @@ function ProtectedLayout({ children }: { children: React.ReactNode }) {
     Boolean(profile.journal_id) &&
     journalSubId !== profile.journal_id;
 
-  const isJournalEvaluatorBlocked =
-    pathname.startsWith('/verificar-revista') && profile?.role === 'coord_proyectos';
+  const isJournalEvaluatorBlocked = false;
 
-  const isNatalyDirector = (profile?.email || '').toLowerCase().trim() === 'nataly.galan@unisimon.edu.co';
+  const isNatalyDirector =
+    (profile?.email || '').toLowerCase().trim() === 'nataly.galan@unisimon.edu.co';
 
   // Allow any authenticated user to access /solicitar-certificado even if they also have /certificates,
   // and allow Dra. Nataly Galán (Directora de Investigación) to access /aprobaciones for ENAGO & APC VoBo
@@ -165,36 +214,55 @@ function ProtectedLayout({ children }: { children: React.ReactNode }) {
   const isDenied = !effectiveAccess || isOtherJournalBlocked || isJournalEvaluatorBlocked;
 
   return (
-    <div className="app-layout">
-      <Sidebar />
+    <div className={cn('app-layout', sidebarCollapsed && 'sidebar-is-collapsed')}>
+      <Sidebar
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+      />
+      {mobileMenuOpen ? (
+        <div
+          className="sidebar-backdrop"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      ) : null}
       <main className="main-content">
-        <NotificationBellBar />
+        <NotificationBellBar onOpenMobileMenu={() => setMobileMenuOpen(true)} />
         {isDenied ? (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '75vh', padding: '24px' }}>
-            <div className="card" style={{ maxWidth: '460px', width: '100%', textAlign: 'center', padding: '36px 28px' }}>
-              <ShieldAlert size={48} color="#F57C00" style={{ margin: '0 auto 16px' }} />
-              <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--gray-900)', marginBottom: '8px' }}>
-                Acceso restringido
-              </h2>
-              <p style={{ fontSize: '14px', color: 'var(--gray-500)', marginBottom: '24px', lineHeight: 1.6 }}>
-                Tu perfil actual no incluye acceso a este módulo interno. Puedes regresar a tu panel personalizado.
-              </p>
-              <Link href="/mi-panel" className="btn btn-primary" style={{ justifyContent: 'center' }}>
-                Ir a Mi Panel 360°
-              </Link>
-            </div>
+          <div className="metrik-scope flex items-center justify-center min-h-[75dvh] p-6">
+            <Card className="w-full max-w-md rounded-xl shadow-sm">
+              <CardContent className="pt-8 pb-7 px-7 flex flex-col items-center text-center">
+                <div className="size-12 rounded-full bg-warning-soft text-warning flex items-center justify-center mb-4">
+                  <ShieldAlert className="size-6" aria-hidden="true" />
+                </div>
+                <h2 className="font-display text-xl font-bold text-fg tracking-tight mb-2">
+                  Acceso restringido
+                </h2>
+                <p className="text-sm text-fg-muted leading-relaxed mb-6">
+                  Tu perfil actual no incluye acceso a este módulo interno. Puedes regresar a tu panel personalizado.
+                </p>
+                <Button asChild variant="primary" fullWidth>
+                  <Link href="/mi-panel" className="no-underline">
+                    Ir a Mi Panel 360°
+                  </Link>
+                </Button>
+              </CardContent>
+            </Card>
           </div>
         ) : (
           children
         )}
       </main>
+      <MobileBottomDock onOpenMenu={() => setMobileMenuOpen(true)} />
       <GlobalCommandPalette />
-      {profile?.role === 'admin' && <AIChatWidget />}
+      {profile?.role === 'admin' ? <AIChatWidget /> : null}
     </div>
   );
 }
 
-export default function AppShell({ children }: { children: React.ReactNode }) {
+export default function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const isAlwaysStandalone =
     pathname.startsWith('/login') ||

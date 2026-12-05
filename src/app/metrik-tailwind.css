@@ -1,0 +1,128 @@
+@layer theme, base, legacy, components, utilities;
+@import "tailwindcss";
+
+@source "../**/*.{ts,tsx}";
+@source "../../node_modules/@juanarenas31/metrik-ui/dist/**/*.js";
+
+@theme inline {
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Hanken Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-bg: var(--metrik-bg);
+  --color-surface: var(--metrik-surface);
+  --color-surface-muted: var(--metrik-surface-muted);
+  --color-surface-elev: var(--metrik-surface-elev);
+  --color-border: var(--metrik-border);
+  --color-border-strong: var(--metrik-border-strong);
+  --color-fg: var(--metrik-fg);
+  --color-fg-muted: var(--metrik-fg-muted);
+  --color-fg-subtle: var(--metrik-fg-subtle);
+
+  --color-primary: var(--metrik-primary);
+  --color-primary-hover: var(--metrik-primary-hover);
+  --color-primary-soft: var(--metrik-primary-soft);
+  --color-primary-fg: var(--metrik-primary-fg);
+
+  --color-accent: var(--metrik-accent);
+  --color-accent-hover: var(--metrik-accent-hover);
+  --color-accent-soft: var(--metrik-accent-soft);
+  --color-accent-fg: var(--metrik-accent-fg);
+
+  --color-success: var(--metrik-success);
+  --color-success-soft: var(--metrik-success-soft);
+  --color-danger: var(--metrik-danger);
+  --color-danger-soft: var(--metrik-danger-soft);
+  --color-warning: var(--metrik-warning);
+  --color-warning-soft: var(--metrik-warning-soft);
+  --color-info: var(--metrik-info);
+  --color-info-soft: var(--metrik-info-soft);
+  --color-info-fg: var(--metrik-info-fg);
+  --color-ring: var(--metrik-ring);
+
+  --color-teal-50: var(--metrik-teal-50);
+  --color-teal-100: var(--metrik-teal-100);
+  --color-teal-200: var(--metrik-teal-200);
+  --color-teal-300: var(--metrik-teal-300);
+  --color-teal-400: var(--metrik-teal-400);
+  --color-teal-500: var(--metrik-teal-500);
+  --color-teal-600: var(--metrik-teal-600);
+  --color-teal-700: var(--metrik-teal-700);
+  --color-teal-800: var(--metrik-teal-800);
+  --color-teal-900: var(--metrik-teal-900);
+  --color-teal-950: var(--metrik-teal-950);
+
+  --color-coral-50: var(--metrik-coral-50);
+  --color-coral-100: var(--metrik-coral-100);
+  --color-coral-200: var(--metrik-coral-200);
+  --color-coral-300: var(--metrik-coral-300);
+  --color-coral-400: var(--metrik-coral-400);
+  --color-coral-500: var(--metrik-coral-500);
+  --color-coral-600: var(--metrik-coral-600);
+  --color-coral-700: var(--metrik-coral-700);
+  --color-coral-800: var(--metrik-coral-800);
+  --color-coral-900: var(--metrik-coral-900);
+  --color-coral-950: var(--metrik-coral-950);
+
+  --color-blue-50: var(--metrik-blue-50);
+  --color-blue-100: var(--metrik-blue-100);
+  --color-blue-200: var(--metrik-blue-200);
+  --color-blue-300: var(--metrik-blue-300);
+  --color-blue-400: var(--metrik-blue-400);
+  --color-blue-500: var(--metrik-blue-500);
+  --color-blue-600: var(--metrik-blue-600);
+  --color-blue-700: var(--metrik-blue-700);
+  --color-blue-800: var(--metrik-blue-800);
+  --color-blue-900: var(--metrik-blue-900);
+  --color-blue-950: var(--metrik-blue-950);
+
+  --radius-sm: var(--metrik-radius-sm);
+  --radius-md: var(--metrik-radius-md);
+  --radius-lg: var(--metrik-radius-lg);
+  --radius-xl: var(--metrik-radius-xl);
+  --radius-full: var(--metrik-radius-full);
+
+  --shadow-xs: var(--metrik-shadow-xs);
+  --shadow-sm: var(--metrik-shadow-sm);
+  --shadow-md: var(--metrik-shadow-md);
+  --shadow-lg: var(--metrik-shadow-lg);
+
+  --animate-fade-in: metrik-fade-in var(--metrik-duration-base) var(--metrik-ease);
+  --animate-fade-out: metrik-fade-out var(--metrik-duration-base) var(--metrik-ease);
+  --animate-zoom-in: metrik-zoom-in var(--metrik-duration-base) var(--metrik-ease);
+  --animate-zoom-out: metrik-zoom-out var(--metrik-duration-base) var(--metrik-ease);
+  --animate-slide-in-right: metrik-slide-in-right var(--metrik-duration-slow) var(--metrik-ease);
+  --animate-slide-out-right: metrik-slide-out-right var(--metrik-duration-slow) var(--metrik-ease);
+  --animate-slide-in-left: metrik-slide-in-left var(--metrik-duration-slow) var(--metrik-ease);
+  --animate-slide-out-left: metrik-slide-out-left var(--metrik-duration-slow) var(--metrik-ease);
+  --animate-slide-in-top: metrik-slide-in-top var(--metrik-duration-slow) var(--metrik-ease);
+  --animate-slide-out-top: metrik-slide-out-top var(--metrik-duration-slow) var(--metrik-ease);
+  --animate-slide-in-bottom: metrik-slide-in-bottom var(--metrik-duration-slow) var(--metrik-ease);
+  --animate-slide-out-bottom: metrik-slide-out-bottom var(--metrik-duration-slow) var(--metrik-ease);
+  --animate-spin: metrik-spin 1s linear infinite;
+}
+
+@keyframes metrik-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes metrik-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes metrik-zoom-in { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: scale(1); } }
+@keyframes metrik-zoom-out { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(.96); } }
+@keyframes metrik-slide-in-right { from { transform: translateX(100%); } to { transform: translateX(0); } }
+@keyframes metrik-slide-out-right { from { transform: translateX(0); } to { transform: translateX(100%); } }
+@keyframes metrik-slide-in-left { from { transform: translateX(-100%); } to { transform: translateX(0); } }
+@keyframes metrik-slide-out-left { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+@keyframes metrik-slide-in-top { from { transform: translateY(-100%); } to { transform: translateY(0); } }
+@keyframes metrik-slide-out-top { from { transform: translateY(0); } to { transform: translateY(-100%); } }
+@keyframes metrik-slide-in-bottom { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes metrik-slide-out-bottom { from { transform: translateY(0); } to { transform: translateY(100%); } }
+@keyframes metrik-spin { to { transform: rotate(360deg); } }
+@keyframes metrik-shimmer { to { transform: translateX(100%); } }
+
+@utility z-sticky { z-index: var(--metrik-z-sticky); }
+@utility z-dropdown { z-index: var(--metrik-z-dropdown); }
+@utility z-overlay { z-index: var(--metrik-z-overlay); }
+@utility z-modal { z-index: var(--metrik-z-modal); }
+@utility z-toast { z-index: var(--metrik-z-toast); }
+@utility duration-fast { transition-duration: var(--metrik-duration-fast); }
+@utility duration-base { transition-duration: var(--metrik-duration-base); }
+@utility duration-slow { transition-duration: var(--metrik-duration-slow); }
+@utility ease-metrik { transition-timing-function: var(--metrik-ease); }

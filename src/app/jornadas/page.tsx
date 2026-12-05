@@ -1,63 +1,201 @@
 'use client';
 
-import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
-  BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid,
-  Tooltip, ResponsiveContainer, Legend,
+  useState,
+  useEffect,
+  useMemo,
+  useCallback,
+  useRef,
+  type FormEvent,
+  type ChangeEvent,
+} from 'react';
+import {
+  BarChart,
+  Bar,
+  PieChart,
+  Pie,
+  Cell,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip as RechartsTooltip,
+  ResponsiveContainer,
+  Legend,
 } from 'recharts';
 import {
-  Presentation, Plus, Download, Upload, Search, Award, Users, Calendar,
-  Clock, CheckCircle2, Star, Sparkles, Building2, FileSpreadsheet,
-  FileText, Image as ImageIcon, ExternalLink, TrendingUp, BookOpen, X, Loader2, Lightbulb,
+  Presentation,
+  Plus,
+  Download,
+  Upload,
+  Award,
+  Users,
+  Calendar,
+  Clock,
+  CheckCircle2,
+  AlertTriangle,
+  Star,
+  Sparkles,
+  Building2,
+  MapPin,
+  FileSpreadsheet,
+  FileText,
+  Image as ImageIcon,
+  ExternalLink,
+  TrendingUp,
+  Lightbulb,
+  Mic,
+  Eye,
+  Loader2,
+  MessageSquare,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { OFFICIAL_UNISIMON_FACULTIES, TRANSVERSAL_INSTITUTIONAL_UNITS, normalizeUnisimonFaculty } from '@/lib/unisimonFaculties';
 import {
-  parseJornadaRelacionExcel,
-  parseJornadaSurveyExcel,
-  exportJornadaReportExcel,
-  type JornadaEdition,
-  type JornadaSession,
-  type JornadaParticipant,
+  OFFICIAL_UNISIMON_FACULTIES,
+  TRANSVERSAL_INSTITUTIONAL_UNITS,
+  normalizeUnisimonFaculty,
+} from '@/lib/unisimonFaculties';
+import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
+import type {
+  JornadaEdition,
+  JornadaSession,
+  JornadaParticipant,
+  SurveyMetricItem,
 } from '@/lib/jornadasExcelTools';
+import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Checkbox,
+  EmptyState,
+  Input,
+  Label,
+  MetrikActiveFilterBar,
+  MetrikChipFilterBar,
+  MetrikCrossFilterCard,
+  MetrikErrorState,
+  MetrikKpiStrip,
+  MetrikLoadingState,
+  MetrikNativeShareButton,
+  MetrikPageHeader,
+  MetrikPageShell,
+  MetrikResponsiveSheet,
+  MetrikScrollableTabsList,
+  MetrikSearchInput,
+  MetrikSectionCard,
+  MetrikSegmentedBar,
+  MetrikShareViewButton,
+  METRIK_CHART_AXIS_TICK,
+  METRIK_CHART_COLORS,
+  METRIK_CHART_TOOLTIP_STYLE,
+  Progress,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Tabs,
+  TabsContent,
+  TabsTrigger,
+  Textarea,
+  cn,
+  toast,
+  type MetrikBadgeTone,
+  type MetrikKpiItem,
+  type MetrikCrossFilterRow,
+} from '@/components/ui/metrik-patterns';
 
-const COLORS = ['#09843B', '#2563EB', '#7C3AED', '#EA580C', '#0891B2', '#DB2777', '#CA8A04'];
-const PAGE_SIZE = 18;
+const ALLOWED_TABS = ['metricas', 'agenda', 'participantes', 'encuesta', 'archivos'] as const;
+type JornadaTab = (typeof ALLOWED_TABS)[number];
 
-const shortFac = (f: string) =>
-  normalizeUnisimonFaculty(f, '', { allowTransversal: true, fallback: f });
+const ALLOWED_CERT_FILTERS = ['all', 'si', 'no'] as const;
+type CertFilter = (typeof ALLOWED_CERT_FILTERS)[number];
+
+const EDITION_STATUS_OPTIONS: readonly JornadaEdition['status'][] = [
+  'En planeación',
+  'Inscripciones abiertas',
+  'En curso',
+  'Finalizada',
+];
+
+const SESSION_TYPE_OPTIONS: readonly { value: JornadaSession['type']; label: string }[] = [
+  { value: 'ponencia', label: 'Ponencia / Conferencia' },
+  { value: 'taller', label: 'Taller práctico' },
+  { value: 'panel', label: 'Panel / Conversatorio' },
+  { value: 'apertura', label: 'Apertura / Bloque institucional' },
+];
+
+const shortFac = (f: string): string =>
+  normalizeUnisimonFaculty(f, '', { allowTransversal: true, fallback: f || 'Sin especificar' });
+
+const truncateAxisLabel = (value: string): string => {
+  const clean = String(value ?? '').trim();
+  return clean.length > 15 ? `${clean.slice(0, 14)}…` : clean;
+};
+
+function getEditionStatusTone(status: JornadaEdition['status']): MetrikBadgeTone {
+  switch (status) {
+    case 'Finalizada':
+      return 'success';
+    case 'En curso':
+      return 'primary';
+    case 'Inscripciones abiertas':
+      return 'info';
+    default:
+      return 'warning';
+  }
+}
 
 export default function JornadasCapacitacionPage() {
   const { isReadOnly } = useAuth();
   const canEdit = !isReadOnly('jornadas');
 
   const [editions, setEditions] = useState<JornadaEdition[]>([]);
-  const [selectedEditionId, setSelectedEditionId] = useState<string>('');
-  const [activeTab, setActiveTab] = useState<'metricas' | 'agenda' | 'participantes' | 'encuesta' | 'archivos'>('metricas');
-  const [showHistoricalCompare, setShowHistoricalCompare] = useState(false);
-  const [savingCloud, setSavingCloud] = useState(false);
-  const [statusBanner, setStatusBanner] = useState('');
+  const [loading, setLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Modals
-  const [showNewEditionModal, setShowNewEditionModal] = useState(false);
-  const [showAddSessionModal, setShowAddSessionModal] = useState(false);
-  const [showAddParticipantModal, setShowAddParticipantModal] = useState(false);
+  // URL-synchronized view & cross-filter states
+  const [selectedEditionId, setSelectedEditionId] = useState<string>(() =>
+    readInitialUrlParam('ed', ''),
+  );
+  const [activeTab, setActiveTab] = useState<JornadaTab>(() =>
+    readInitialUrlParam('tab', 'metricas', ALLOWED_TABS),
+  );
+  const [facFilter, setFacFilter] = useState<string>(() => readInitialUrlParam('fac', 'all'));
+  const [sedeFilter, setSedeFilter] = useState<string>(() => readInitialUrlParam('sede', 'all'));
+  const [rolFilter, setRolFilter] = useState<string>(() => readInitialUrlParam('rol', 'all'));
+  const [certFilter, setCertFilter] = useState<CertFilter>(() =>
+    readInitialUrlParam('cert', 'all', ALLOWED_CERT_FILTERS),
+  );
 
-  // Filters for Participants tab
-  const [partSearch, setPartSearch] = useState('');
-  const [sedeFilter, setSedeFilter] = useState('all');
-  const [facFilter, setFacFilter] = useState('all');
-  const [rolFilter, setRolFilter] = useState('all');
-  const [certFilter, setCertFilter] = useState<'all' | 'si' | 'no'>('all');
-  const [page, setPage] = useState(1);
+  const [showHistoricalCompare, setShowHistoricalCompare] = useState<boolean>(false);
+  const [savingCloud, setSavingCloud] = useState<boolean>(false);
+  const [exportingExcel, setExportingExcel] = useState<boolean>(false);
+  const [importingRelacion, setImportingRelacion] = useState<boolean>(false);
+  const [importingSurvey, setImportingSurvey] = useState<boolean>(false);
+  const [statusBanner, setStatusBanner] = useState<string>('');
+
+  // Responsive Sheets (3 creation forms + 1 participant detail ficha)
+  const [showNewEditionModal, setShowNewEditionModal] = useState<boolean>(false);
+  const [showAddSessionModal, setShowAddSessionModal] = useState<boolean>(false);
+  const [showAddParticipantModal, setShowAddParticipantModal] = useState<boolean>(false);
+  const [selectedParticipant, setSelectedParticipant] = useState<JornadaParticipant | null>(null);
 
   // Search for Open Topics in Survey tab
-  const [topicSearch, setTopicSearch] = useState('');
+  const [topicSearch, setTopicSearch] = useState<string>('');
+
+  // Hidden file input refs
+  const relacionInputRef = useRef<HTMLInputElement | null>(null);
+  const surveyInputRef = useRef<HTMLInputElement | null>(null);
+  const posterInputRef = useRef<HTMLInputElement | null>(null);
+  const agendaPdfInputRef = useRef<HTMLInputElement | null>(null);
 
   // New Edition form state
   const nextEdNum = useMemo(
-    () => Math.max(0, ...editions.map(e => e.editionNumber || 0)) + 1,
-    [editions]
+    () => Math.max(0, ...editions.map((e) => e.editionNumber || 0)) + 1,
+    [editions],
   );
   const [newEdForm, setNewEdForm] = useState({
     editionNumber: 4,
@@ -71,7 +209,8 @@ export default function JornadasCapacitacionPage() {
     totalHours: 9,
     minHoursRequired: 6,
     coordinators: 'PhD. Nataly Galán, MSc. Jorge Navarro, Esp. Heidy Borja',
-    purpose: 'Fortalecer las competencias investigativas, éticas y editoriales de los docentes e investigadores de la Universidad Simón Bolívar.',
+    purpose:
+      'Fortalecer las competencias investigativas, éticas y editoriales de los docentes e investigadores de la Universidad Simón Bolívar.',
   });
 
   // New Session form state
@@ -100,19 +239,42 @@ export default function JornadasCapacitacionPage() {
     puntajeEvaluacion: '20',
   });
 
-  // Load persisted editions from Supabase Cloud Storage on mount
-  useEffect(() => {
-    fetch('/api/jornadas')
-      .then(r => (r.ok ? r.json() : null))
-      .then(data => {
-        if (data && Array.isArray(data.editions) && data.editions.length > 0) {
-          const sorted = [...data.editions].sort((a: JornadaEdition, b: JornadaEdition) => b.editionNumber - a.editionNumber);
-          setEditions(sorted);
-          setSelectedEditionId(sorted[0].id);
-        }
-      })
-      .catch(() => {});
+  const loadJornadas = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const res = await fetch('/api/jornadas');
+      if (!res.ok) {
+        throw new Error('No fue posible consultar las ediciones de Jornadas desde el servidor.');
+      }
+      const data = (await res.json()) as { editions?: JornadaEdition[] } | null;
+      if (data && Array.isArray(data.editions) && data.editions.length > 0) {
+        const sorted = [...data.editions].sort((a, b) => b.editionNumber - a.editionNumber);
+        setEditions(sorted);
+        setSelectedEditionId((prev) =>
+          prev && sorted.some((e) => e.id === prev) ? prev : sorted[0].id,
+        );
+      } else {
+        setEditions([]);
+      }
+    } catch (err) {
+      setLoadError(
+        err instanceof Error
+          ? err.message
+          : 'Error inesperado al cargar las Jornadas Institucionales.',
+      );
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  // Deferred initial load on mount (react-hooks/set-state-in-effect safe)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadJornadas();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadJornadas]);
 
   const persistEditions = useCallback(async (nextList: JornadaEdition[], msg?: string) => {
     const sorted = [...nextList].sort((a, b) => b.editionNumber - a.editionNumber);
@@ -124,130 +286,295 @@ export default function JornadasCapacitacionPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ editions: sorted }),
       });
-      if (res.ok && msg) {
-        setStatusBanner(msg);
-        setTimeout(() => setStatusBanner(''), 4000);
+      if (res.ok) {
+        if (msg) {
+          toast.success(msg);
+          setStatusBanner(msg);
+          window.setTimeout(() => setStatusBanner(''), 4000);
+        }
+      } else {
+        const errJson = (await res.json().catch(() => null)) as { error?: string } | null;
+        toast.error(errJson?.error || 'No se pudieron guardar los cambios en el servidor.');
       }
+    } catch {
+      toast.error('Error de red al guardar en la nube.');
     } finally {
       setSavingCloud(false);
     }
   }, []);
 
   const currentEdition = useMemo(
-    () => editions.find(e => e.id === selectedEditionId) || editions[0],
-    [editions, selectedEditionId]
+    () => editions.find((e) => e.id === selectedEditionId) || editions[0] || null,
+    [editions, selectedEditionId],
   );
 
-  // Reset pagination when filters or edition change
+  const defaultEditionId = editions[0]?.id ?? '';
+
+  // Sync active tab, edition and cross-filters to URL (?tab=...&ed=...&fac=...&sede=...&rol=...&cert=...)
   useEffect(() => {
-    setPage(1);
-  }, [partSearch, sedeFilter, facFilter, rolFilter, certFilter, selectedEditionId]);
+    if (!currentEdition) return;
+    syncParamsToUrl(
+      {
+        tab: activeTab,
+        ed: currentEdition.id,
+        fac: facFilter,
+        sede: sedeFilter,
+        rol: rolFilter,
+        cert: certFilter,
+      },
+      {
+        tab: 'metricas',
+        ed: defaultEditionId,
+        fac: 'all',
+        sede: 'all',
+        rol: 'all',
+        cert: 'all',
+      },
+    );
+  }, [activeTab, currentEdition, defaultEditionId, facFilter, sedeFilter, rolFilter, certFilter]);
 
-  const hasParticipantFilters = Boolean(
-    partSearch.trim() ||
+  const hasCrossFilters = Boolean(
     sedeFilter !== 'all' ||
-    facFilter !== 'all' ||
-    rolFilter !== 'all' ||
-    certFilter !== 'all'
+      facFilter !== 'all' ||
+      rolFilter !== 'all' ||
+      certFilter !== 'all',
   );
 
-  // Filtered participants for table & reactive KPIs
+  const handleResetFilters = useCallback(() => {
+    setFacFilter('all');
+    setSedeFilter('all');
+    setRolFilter('all');
+    setCertFilter('all');
+  }, []);
+
+  const openNewEditionSheet = useCallback(() => {
+    setNewEdForm((prev) => ({
+      ...prev,
+      editionNumber: nextEdNum,
+      year: new Date().getFullYear() + 1,
+      title: `${nextEdNum}.ª Jornada de Fortalecimiento de la Investigación y Divulgación Científica`,
+    }));
+    setShowNewEditionModal(true);
+  }, [nextEdNum]);
+
+  // Cross-filtered participants
   const filteredParticipants = useMemo(() => {
     if (!currentEdition) return [];
-    const q = partSearch.toLowerCase().trim();
-    return currentEdition.participants.filter(p => {
-      const matchQ =
-        !q ||
-        p.nombre.toLowerCase().includes(q) ||
-        p.documento.toLowerCase().includes(q) ||
-        p.correo.toLowerCase().includes(q) ||
-        p.grupo.toLowerCase().includes(q);
-      const matchSede = sedeFilter === 'all' || p.sede === sedeFilter;
-      const matchFac = facFilter === 'all' || shortFac(p.facultad) === facFilter;
-      const matchRol = rolFilter === 'all' || p.rol === rolFilter;
+    const base = currentEdition.participants || [];
+    if (!hasCrossFilters) return base;
+    return base.filter((p) => {
+      const pSede = p.sede || 'Barranquilla';
+      const pFac = shortFac(p.facultad);
+      const pRol = p.rol || 'Profesor';
+      const matchSede = sedeFilter === 'all' || pSede === sedeFilter;
+      const matchFac = facFilter === 'all' || pFac === facFilter;
+      const matchRol = rolFilter === 'all' || pRol === rolFilter;
       const matchCert =
         certFilter === 'all' ||
         (certFilter === 'si' && p.cumpleCertificacion) ||
         (certFilter === 'no' && !p.cumpleCertificacion);
-      return matchQ && matchSede && matchFac && matchRol && matchCert;
+      return matchSede && matchFac && matchRol && matchCert;
     });
-  }, [currentEdition, partSearch, sedeFilter, facFilter, rolFilter, certFilter]);
+  }, [currentEdition, hasCrossFilters, sedeFilter, facFilter, rolFilter, certFilter]);
 
-  // Derived analytics for selected edition (reactive to Faculty, Sede, Role, Cert & Search filters)
+  // Single-pass derived analytics + cross-filter facets (js-combine-iterations)
   const analytics = useMemo(() => {
     if (!currentEdition) return null;
-    const parts = hasParticipantFilters ? filteredParticipants : (currentEdition.participants || []);
+    const allParts = currentEdition.participants || [];
+    const parts = hasCrossFilters ? filteredParticipants : allParts;
     const total = parts.length;
-    const certificables = parts.filter(p => p.cumpleCertificacion).length;
-    const certRate = total > 0 ? Number(((certificables / total) * 100).toFixed(1)) : 0;
 
-    const sc = currentEdition.summaryCounts;
-    const dia1Count = hasParticipantFilters ? parts.filter(p => p.asistenciaDia1).length : (sc.asistenciaDia1 || parts.filter(p => p.asistenciaDia1).length);
-    const dia2Count = hasParticipantFilters ? parts.filter(p => p.asistenciaDia2).length : (sc.asistenciaDia2 || parts.filter(p => p.asistenciaDia2).length);
-    const asistEfectivos = hasParticipantFilters ? parts.filter(p => p.asistenciaDia1 || p.asistenciaDia2).length : (sc.asistentesEfectivos || parts.filter(p => p.asistenciaDia1 || p.asistenciaDia2).length);
-    const evaluadosCount = hasParticipantFilters ? parts.filter(p => p.evaluacionCompletada).length : (sc.evaluados || parts.filter(p => p.evaluacionCompletada).length);
-    const preinscritosCount = hasParticipantFilters ? parts.filter(p => p.preinscrito !== false).length : (sc.preinscritos || total);
-    const scoredParts = parts.filter(p => typeof p.puntajeEvaluacion === 'number' && p.puntajeEvaluacion > 0);
-    const promEval = hasParticipantFilters
-      ? (scoredParts.length > 0 ? Number((scoredParts.reduce((s, p) => s + (p.puntajeEvaluacion || 0), 0) / scoredParts.length).toFixed(1)) : sc.promedioEvaluacion)
+    let certificables = 0;
+    let dia1Calc = 0;
+    let dia2Calc = 0;
+    let asistEfectivosCalc = 0;
+    let evaluadosCalc = 0;
+    let preinscritosCalc = 0;
+    let evalScoreSum = 0;
+    let evalScoreCount = 0;
+
+    const facMap = new Map<
+      string,
+      { facultad: string; short: string; participantes: number; certificados: number }
+    >();
+    const sedeMap = new Map<string, { name: string; value: number; certificados: number }>();
+    const rolMap = new Map<string, { name: string; value: number; certificados: number }>();
+    const grpMap = new Map<string, { grupo: string; total: number; certificados: number }>();
+
+    for (const p of parts) {
+      if (p.cumpleCertificacion) certificables++;
+      if (p.asistenciaDia1) dia1Calc++;
+      if (p.asistenciaDia2) dia2Calc++;
+      if (p.asistenciaDia1 || p.asistenciaDia2) asistEfectivosCalc++;
+      if (p.evaluacionCompletada) evaluadosCalc++;
+      if (p.preinscrito !== false) preinscritosCalc++;
+      if (typeof p.puntajeEvaluacion === 'number' && p.puntajeEvaluacion > 0) {
+        evalScoreSum += p.puntajeEvaluacion;
+        evalScoreCount++;
+      }
+
+      const f = p.facultad ? shortFac(p.facultad) : 'Sin especificar';
+      const facEntry = facMap.get(f) ?? {
+        facultad: f,
+        short: f,
+        participantes: 0,
+        certificados: 0,
+      };
+      facEntry.participantes++;
+      if (p.cumpleCertificacion) facEntry.certificados++;
+      facMap.set(f, facEntry);
+
+      const s = p.sede || 'Barranquilla';
+      const sedeEntry = sedeMap.get(s) ?? { name: s, value: 0, certificados: 0 };
+      sedeEntry.value++;
+      if (p.cumpleCertificacion) sedeEntry.certificados++;
+      sedeMap.set(s, sedeEntry);
+
+      const r = p.rol || 'Profesor';
+      const rolEntry = rolMap.get(r) ?? { name: r, value: 0, certificados: 0 };
+      rolEntry.value++;
+      if (p.cumpleCertificacion) rolEntry.certificados++;
+      rolMap.set(r, rolEntry);
+
+      if (p.grupo && p.grupo !== 'Sin grupo adscrito') {
+        const grpEntry = grpMap.get(p.grupo) ?? { grupo: p.grupo, total: 0, certificados: 0 };
+        grpEntry.total++;
+        if (p.cumpleCertificacion) grpEntry.certificados++;
+        grpMap.set(p.grupo, grpEntry);
+      }
+    }
+
+    // Single-pass cross-filter facets over allParts so unselected items remain clickable
+    let editionTotalCertificables = 0;
+    const facFacetMap = new Map<string, { label: string; total: number; certificados: number }>();
+    const sedeFacetMap = new Map<string, { label: string; total: number; certificados: number }>();
+    const rolFacetMap = new Map<string, { label: string; total: number; certificados: number }>();
+
+    for (const p of allParts) {
+      if (p.cumpleCertificacion) editionTotalCertificables++;
+      const f = p.facultad ? shortFac(p.facultad) : 'Sin especificar';
+      const s = p.sede || 'Barranquilla';
+      const r = p.rol || 'Profesor';
+
+      const mFac = facFilter === 'all' || f === facFilter;
+      const mSede = sedeFilter === 'all' || s === sedeFilter;
+      const mRol = rolFilter === 'all' || r === rolFilter;
+      const mCert =
+        certFilter === 'all' ||
+        (certFilter === 'si' ? p.cumpleCertificacion : !p.cumpleCertificacion);
+
+      if (mSede && mRol && mCert) {
+        const cur = facFacetMap.get(f) ?? { label: f, total: 0, certificados: 0 };
+        cur.total++;
+        if (p.cumpleCertificacion) cur.certificados++;
+        facFacetMap.set(f, cur);
+      }
+      if (mFac && mRol && mCert) {
+        const cur = sedeFacetMap.get(s) ?? { label: s, total: 0, certificados: 0 };
+        cur.total++;
+        if (p.cumpleCertificacion) cur.certificados++;
+        sedeFacetMap.set(s, cur);
+      }
+      if (mFac && mSede && mCert) {
+        const cur = rolFacetMap.get(r) ?? { label: r, total: 0, certificados: 0 };
+        cur.total++;
+        if (p.cumpleCertificacion) cur.certificados++;
+        rolFacetMap.set(r, cur);
+      }
+    }
+
+    const certRate = total > 0 ? Number(((certificables / total) * 100).toFixed(1)) : 0;
+    const sc = currentEdition.summaryCounts || {
+      preinscritos: 0,
+      asistenciaDia1: 0,
+      asistenciaDia2: 0,
+      asistentesEfectivos: 0,
+      participantesConsolidados: 0,
+      evaluados: 0,
+      promedioEvaluacion: 0,
+      escalaEvaluacion: 20,
+      certificables: 0,
+      encuestasRespondidas: 0,
+      satisfaccionGeneralPct: 0,
+    };
+
+    const dia1Count = hasCrossFilters ? dia1Calc : sc.asistenciaDia1 || dia1Calc;
+    const dia2Count = hasCrossFilters ? dia2Calc : sc.asistenciaDia2 || dia2Calc;
+    const asistEfectivos = hasCrossFilters
+      ? asistEfectivosCalc
+      : sc.asistentesEfectivos || asistEfectivosCalc;
+    const evaluadosCount = hasCrossFilters ? evaluadosCalc : sc.evaluados || evaluadosCalc;
+    const preinscritosCount = hasCrossFilters ? preinscritosCalc : sc.preinscritos || total;
+    const promEval = hasCrossFilters
+      ? evalScoreCount > 0
+        ? Number((evalScoreSum / evalScoreCount).toFixed(1))
+        : sc.promedioEvaluacion
       : sc.promedioEvaluacion;
 
     const funnelData = [
-      { etapa: 'Preinscritos', cantidad: preinscritosCount, fill: '#64748B' },
-      { etapa: 'Asistentes Totales', cantidad: asistEfectivos, fill: '#2563EB' },
-      { etapa: 'Asistencia Día 1', cantidad: dia1Count, fill: '#0891B2' },
-      { etapa: 'Asistencia Día 2', cantidad: dia2Count, fill: '#7C3AED' },
-      { etapa: 'Evaluación Aprobada', cantidad: evaluadosCount, fill: '#D97706' },
-      { etapa: 'Certificados (≥80%)', cantidad: certificables, fill: '#09843B' },
+      { etapa: 'Preinscritos', cantidad: preinscritosCount, fill: METRIK_CHART_COLORS.slate },
+      { etapa: 'Asistentes Sala', cantidad: asistEfectivos, fill: METRIK_CHART_COLORS.blue },
+      { etapa: 'Asistencia Día 1', cantidad: dia1Count, fill: METRIK_CHART_COLORS.blueDark },
+      { etapa: 'Asistencia Día 2', cantidad: dia2Count, fill: METRIK_CHART_COLORS.tealDark },
+      { etapa: 'Evaluados', cantidad: evaluadosCount, fill: METRIK_CHART_COLORS.amber },
+      { etapa: 'Certificados', cantidad: certificables, fill: METRIK_CHART_COLORS.teal },
     ];
 
-    // Faculty breakdown
-    const facMap = new Map<string, { facultad: string; short: string; participantes: number; certificados: number }>();
-    for (const p of parts) {
-      const f = p.facultad ? normalizeUnisimonFaculty(p.facultad, '', { allowTransversal: true, fallback: p.facultad }) : 'Sin especificar';
-      const entry = facMap.get(f) || { facultad: f, short: f, participantes: 0, certificados: 0 };
-      entry.participantes++;
-      if (p.cumpleCertificacion) entry.certificados++;
-      facMap.set(f, entry);
-    }
-    const facultyData = Array.from(facMap.values()).sort((a, b) => b.participantes - a.participantes);
+    const facultyData = Array.from(facMap.values()).sort(
+      (a, b) => b.participantes - a.participantes,
+    );
+    const sedeData = Array.from(sedeMap.values()).sort((a, b) => b.value - a.value);
+    const rolData = Array.from(rolMap.values()).sort((a, b) => b.value - a.value);
+    const topGroups = Array.from(grpMap.values())
+      .sort((a, b) => b.total - a.total)
+      .slice(0, 12);
 
-    // Sede breakdown
-    const sedeMap = new Map<string, { name: string; value: number; certificados: number }>();
-    for (const p of parts) {
-      const s = p.sede || 'Barranquilla';
-      const entry = sedeMap.get(s) || { name: s, value: 0, certificados: 0 };
-      entry.value++;
-      if (p.cumpleCertificacion) entry.certificados++;
-      sedeMap.set(s, entry);
-    }
-    const sedeData = Array.from(sedeMap.values());
+    const facFacetSorted = Array.from(facFacetMap.values()).sort((a, b) => b.total - a.total);
+    const facFacetMax = Math.max(1, facFacetSorted[0]?.total ?? 1);
+    const facCrossRows: MetrikCrossFilterRow[] = facFacetSorted.map((item) => ({
+      id: item.label,
+      label: item.label,
+      primaryMetric: `${item.total} part.`,
+      secondaryLeft: `${item.certificados} certificados`,
+      secondaryRight: `${Math.round((item.certificados / Math.max(1, item.total)) * 100)}% cert.`,
+      sharePct: Math.round((item.total / facFacetMax) * 100),
+      tone: 'primary',
+    }));
 
-    // Role breakdown
-    const rolMap = new Map<string, { name: string; value: number; certificados: number }>();
-    for (const p of parts) {
-      const r = p.rol || 'Profesor';
-      const entry = rolMap.get(r) || { name: r, value: 0, certificados: 0 };
-      entry.value++;
-      if (p.cumpleCertificacion) entry.certificados++;
-      rolMap.set(r, entry);
-    }
-    const rolData = Array.from(rolMap.values());
+    const sedeFacetSorted = Array.from(sedeFacetMap.values()).sort((a, b) => b.total - a.total);
+    const sedeFacetTotal = Math.max(
+      1,
+      sedeFacetSorted.reduce((acc, s) => acc + s.total, 0),
+    );
+    const sedeCrossRows: MetrikCrossFilterRow[] = sedeFacetSorted.map((item) => ({
+      id: item.label,
+      label: `Sede ${item.label}`,
+      primaryMetric: `${item.total} part.`,
+      secondaryLeft: `${Math.round((item.total / sedeFacetTotal) * 100)}% participación`,
+      secondaryRight: `${item.certificados} cert. (${Math.round((item.certificados / Math.max(1, item.total)) * 100)}%)`,
+      sharePct: Math.round((item.total / sedeFacetTotal) * 100),
+      tone: 'info',
+    }));
 
-    // Top Research Groups
-    const grpMap = new Map<string, { grupo: string; total: number; certificados: number }>();
-    for (const p of parts) {
-      if (!p.grupo || p.grupo === 'Sin grupo adscrito') continue;
-      const g = grpMap.get(p.grupo) || { grupo: p.grupo, total: 0, certificados: 0 };
-      g.total++;
-      if (p.cumpleCertificacion) g.certificados++;
-      grpMap.set(p.grupo, g);
-    }
-    const topGroups = Array.from(grpMap.values()).sort((a, b) => b.total - a.total).slice(0, 12);
-    const uniqueGroupsCount = grpMap.size;
+    const rolFacetSorted = Array.from(rolFacetMap.values()).sort((a, b) => b.total - a.total);
+    const rolFacetTotal = Math.max(
+      1,
+      rolFacetSorted.reduce((acc, r) => acc + r.total, 0),
+    );
+    const rolCrossRows: MetrikCrossFilterRow[] = rolFacetSorted.map((item) => ({
+      id: item.label,
+      label: item.label,
+      primaryMetric: `${item.total} part.`,
+      secondaryLeft: `${Math.round((item.total / rolFacetTotal) * 100)}% del total`,
+      secondaryRight: `${item.certificados} cert.`,
+      sharePct: Math.round((item.total / rolFacetTotal) * 100),
+      tone: 'success',
+    }));
 
     return {
       total,
+      editionTotalParticipants: allParts.length,
+      editionTotalCertificables,
       certificables,
       certRate,
       preinscritosCount,
@@ -261,15 +588,98 @@ export default function JornadasCapacitacionPage() {
       sedeData,
       rolData,
       topGroups,
-      uniqueGroupsCount,
+      uniqueGroupsCount: grpMap.size,
+      facCrossRows,
+      sedeCrossRows,
+      rolCrossRows,
     };
-  }, [currentEdition, filteredParticipants, hasParticipantFilters]);
+  }, [currentEdition, filteredParticipants, hasCrossFilters, facFilter, sedeFilter, rolFilter, certFilter]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredParticipants.length / PAGE_SIZE));
-  const pagedParticipants = filteredParticipants.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  // Handlers for Excel lazy-loaded imports/exports
+  const handleExportExcel = useCallback(
+    async (onlyCertifiable: boolean) => {
+      if (!currentEdition) return;
+      setExportingExcel(true);
+      try {
+        const { exportJornadaReportExcel } = await import('@/lib/jornadasExcelTools');
+        await exportJornadaReportExcel(currentEdition, onlyCertifiable);
+        toast.success(
+          onlyCertifiable
+            ? 'Listado de participantes certificables descargado en Excel.'
+            : 'Reporte consolidado de la jornada descargado en Excel.',
+        );
+      } catch {
+        toast.error('No se pudo exportar el archivo Excel.');
+      } finally {
+        setExportingExcel(false);
+      }
+    },
+    [currentEdition],
+  );
 
-  // Handlers for creating future editions & importing data
-  const handleCreateEdition = async (e: React.FormEvent) => {
+  const handleImportRelacionExcel = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !currentEdition) return;
+    setImportingRelacion(true);
+    try {
+      const buffer = await file.arrayBuffer();
+      const { parseJornadaRelacionExcel } = await import('@/lib/jornadasExcelTools');
+      const parsed = await parseJornadaRelacionExcel(buffer, currentEdition.minHoursRequired || 6);
+      const updated: JornadaEdition = {
+        ...currentEdition,
+        participants: parsed.participants,
+        summaryCounts: {
+          ...currentEdition.summaryCounts,
+          ...parsed.counts,
+        },
+      };
+      const nextList = editions.map((ed) => (ed.id === currentEdition.id ? updated : ed));
+      await persistEditions(
+        nextList,
+        `Importados ${parsed.participants.length} participantes en ${currentEdition.editionLabel}.`,
+      );
+    } catch {
+      toast.error('No se pudo procesar el archivo Excel de asistencia.');
+    } finally {
+      setImportingRelacion(false);
+    }
+  };
+
+  const handleImportSurveyExcel = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !currentEdition) return;
+    setImportingSurvey(true);
+    try {
+      const buffer = await file.arrayBuffer();
+      const { parseJornadaSurveyExcel } = await import('@/lib/jornadasExcelTools');
+      const parsed = await parseJornadaSurveyExcel(buffer);
+      const updated: JornadaEdition = {
+        ...currentEdition,
+        surveyMetrics: parsed.surveyMetrics,
+        topicClusters: parsed.topicClusters,
+        futureTopics: parsed.futureTopics,
+        suggestions: parsed.suggestions,
+        summaryCounts: {
+          ...currentEdition.summaryCounts,
+          encuestasRespondidas: parsed.totalResponses,
+          satisfaccionGeneralPct: parsed.satisfaccionGeneralPct,
+        },
+      };
+      const nextList = editions.map((ed) => (ed.id === currentEdition.id ? updated : ed));
+      await persistEditions(
+        nextList,
+        `Importadas ${parsed.totalResponses} encuestas de satisfacción en ${currentEdition.editionLabel}.`,
+      );
+    } catch {
+      toast.error('No se pudo procesar el archivo Excel de la encuesta.');
+    } finally {
+      setImportingSurvey(false);
+    }
+  };
+
+  const handleCreateEdition = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const id = `edicion-${newEdForm.editionNumber}-${newEdForm.year}-${Date.now().toString().slice(-4)}`;
     const created: JornadaEdition = {
@@ -287,8 +697,12 @@ export default function JornadasCapacitacionPage() {
       minHoursRequired: Number(newEdForm.minHoursRequired) || 6,
       minAttendancePct: 80,
       pedagogyLine: 'Aprendizaje',
-      organizers: 'Vicerrectoría de Investigación, Extensión e Innovación · Departamento de Publicaciones',
-      coordinators: newEdForm.coordinators.split(',').map(s => s.trim()).filter(Boolean),
+      organizers:
+        'Vicerrectoría de Investigación, Extensión e Innovación · Departamento de Publicaciones',
+      coordinators: newEdForm.coordinators
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
       purpose: newEdForm.purpose.trim(),
       summaryCounts: {
         preinscritos: 0,
@@ -312,56 +726,23 @@ export default function JornadasCapacitacionPage() {
     };
 
     const nextList = [...editions, created];
-    await persistEditions(nextList, `¡${created.editionLabel} (${created.year}) creada exitosamente!`);
+    await persistEditions(
+      nextList,
+      `${created.editionLabel} (${created.year}) creada exitosamente.`,
+    );
     setSelectedEditionId(created.id);
     setShowNewEditionModal(false);
   };
 
-  const handleImportRelacionExcel = async (file: File) => {
-    if (!currentEdition) return;
-    const buffer = await file.arrayBuffer();
-    const parsed = parseJornadaRelacionExcel(buffer, currentEdition.minHoursRequired || 6);
-    const updated: JornadaEdition = {
-      ...currentEdition,
-      participants: parsed.participants,
-      summaryCounts: {
-        ...currentEdition.summaryCounts,
-        ...parsed.counts,
-      },
-    };
-    const nextList = editions.map(ed => (ed.id === currentEdition.id ? updated : ed));
-    await persistEditions(nextList, `¡Importados ${parsed.participants.length} participantes en ${currentEdition.editionLabel}!`);
-  };
-
-  const handleImportSurveyExcel = async (file: File) => {
-    if (!currentEdition) return;
-    const buffer = await file.arrayBuffer();
-    const parsed = parseJornadaSurveyExcel(buffer);
-    const updated: JornadaEdition = {
-      ...currentEdition,
-      surveyMetrics: parsed.surveyMetrics,
-      topicClusters: parsed.topicClusters,
-      futureTopics: parsed.futureTopics,
-      suggestions: parsed.suggestions,
-      summaryCounts: {
-        ...currentEdition.summaryCounts,
-        encuestasRespondidas: parsed.totalResponses,
-        satisfaccionGeneralPct: parsed.satisfaccionGeneralPct,
-      },
-    };
-    const nextList = editions.map(ed => (ed.id === currentEdition.id ? updated : ed));
-    await persistEditions(nextList, `¡Importadas ${parsed.totalResponses} encuestas de satisfacción en ${currentEdition.editionLabel}!`);
-  };
-
-  const handleAddSession = async (e: React.FormEvent) => {
+  const handleAddSession = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!currentEdition || !newSessionForm.title.trim()) return;
-    const ponenciasCount = currentEdition.sessions.filter(s => s.type === 'ponencia').length;
+    const ponenciasCount = currentEdition.sessions.filter((s) => s.type === 'ponencia').length;
     const newSess: JornadaSession = {
       id: `sess-${Date.now()}`,
       sessionNumber: newSessionForm.type === 'ponencia' ? ponenciasCount + 1 : undefined,
-      day: newSessionForm.day,
-      time: newSessionForm.time,
+      day: newSessionForm.day.trim() || 'Día 1',
+      time: newSessionForm.time.trim(),
       title: newSessionForm.title.trim(),
       speaker: newSessionForm.speaker.trim(),
       speakerRole: newSessionForm.speakerRole.trim(),
@@ -373,14 +754,22 @@ export default function JornadasCapacitacionPage() {
       sessions: [...currentEdition.sessions, newSess],
     };
     await persistEditions(
-      editions.map(ed => (ed.id === currentEdition.id ? updated : ed)),
-      'Actividad agregada a la agenda académica.'
+      editions.map((ed) => (ed.id === currentEdition.id ? updated : ed)),
+      'Actividad agregada a la agenda académica.',
     );
-    setNewSessionForm({ day: newSessionForm.day, time: '', title: '', speaker: '', speakerRole: '', type: 'ponencia', objective: '' });
+    setNewSessionForm({
+      day: newSessionForm.day,
+      time: '',
+      title: '',
+      speaker: '',
+      speakerRole: '',
+      type: 'ponencia',
+      objective: '',
+    });
     setShowAddSessionModal(false);
   };
 
-  const handleAddManualParticipant = async (e: React.FormEvent) => {
+  const handleAddManualParticipant = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!currentEdition || !newPartForm.nombre.trim()) return;
     const hrs =
@@ -403,7 +792,7 @@ export default function JornadasCapacitacionPage() {
       asistenciaDia1: newPartForm.asistenciaDia1,
       asistenciaDia2: newPartForm.asistenciaDia2,
       evaluacionCompletada: newPartForm.evaluacionCompletada,
-      puntajeEvaluacion: scoreNum !== null && !isNaN(scoreNum) ? scoreNum : null,
+      puntajeEvaluacion: scoreNum !== null && !Number.isNaN(scoreNum) ? scoreNum : null,
       horasAcumuladas: hrs,
       cumpleCertificacion: cumple,
     };
@@ -415,21 +804,23 @@ export default function JornadasCapacitacionPage() {
       summaryCounts: {
         ...currentEdition.summaryCounts,
         participantesConsolidados: nextParts.length,
-        certificables: nextParts.filter(p => p.cumpleCertificacion).length,
-        asistenciaDia1: nextParts.filter(p => p.asistenciaDia1).length,
-        asistenciaDia2: nextParts.filter(p => p.asistenciaDia2).length,
-        evaluados: nextParts.filter(p => p.evaluacionCompletada).length,
+        certificables: nextParts.filter((p) => p.cumpleCertificacion).length,
+        asistenciaDia1: nextParts.filter((p) => p.asistenciaDia1).length,
+        asistenciaDia2: nextParts.filter((p) => p.asistenciaDia2).length,
+        evaluados: nextParts.filter((p) => p.evaluacionCompletada).length,
       },
     };
     await persistEditions(
-      editions.map(ed => (ed.id === currentEdition.id ? updated : ed)),
-      'Participante registrado correctamente.'
+      editions.map((ed) => (ed.id === currentEdition.id ? updated : ed)),
+      'Participante registrado correctamente.',
     );
     setShowAddParticipantModal(false);
   };
 
-  const handleUploadAsset = async (kind: 'poster' | 'agenda', file: File) => {
-    if (!currentEdition) return;
+  const handleUploadAsset = async (kind: 'poster' | 'agenda', e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !currentEdition) return;
     setSavingCloud(true);
     try {
       const fd = new FormData();
@@ -437,1283 +828,2155 @@ export default function JornadasCapacitacionPage() {
       fd.append('kind', kind);
       fd.append('file', file);
       const res = await fetch('/api/jornadas', { method: 'POST', body: fd });
-      const json = await res.json();
+      const json = (await res.json()) as { url?: string; error?: string };
       if (res.ok && json.url) {
         const updated: JornadaEdition = {
           ...currentEdition,
           ...(kind === 'poster' ? { posterUrl: json.url } : { agendaPdfUrl: json.url }),
         };
         await persistEditions(
-          editions.map(ed => (ed.id === currentEdition.id ? updated : ed)),
-          kind === 'poster' ? 'Afiche oficial actualizado.' : 'Programación PDF actualizada.'
+          editions.map((ed) => (ed.id === currentEdition.id ? updated : ed)),
+          kind === 'poster' ? 'Afiche oficial actualizado.' : 'Programación PDF actualizada.',
         );
+      } else {
+        toast.error(json.error || 'No se pudo cargar el archivo.');
       }
+    } catch {
+      toast.error('Error de red al subir el archivo.');
     } finally {
       setSavingCloud(false);
     }
   };
 
-  if (!currentEdition || !analytics) return null;
+  /* ─── DataTable Columns (DataTable-First + Mobile-First) ─────────────────── */
 
-  const sc = currentEdition.summaryCounts;
+  const sortedHistoricalEditions = useMemo(
+    () => [...editions].sort((a, b) => a.editionNumber - b.editionNumber),
+    [editions],
+  );
+
+  const historicalColumns = useMemo<ColumnDef<JornadaEdition>[]>(
+    () => [
+      {
+        id: 'edicion',
+        header: 'Edición / Año',
+        accessorFn: (ed) => ed.editionNumber,
+        cell: ({ row }) => {
+          const ed = row.original;
+          return (
+            <div className="space-y-0.5">
+              <div className="font-semibold text-fg">
+                {ed.editionLabel} ({ed.year})
+              </div>
+              <Badge tone={getEditionStatusTone(ed.status)} size="sm">
+                {ed.status}
+              </Badge>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'eje_tematico',
+        header: 'Eje Temático',
+        accessorFn: (ed) => ed.subtitle || ed.title,
+        cell: ({ row }) => (
+          <div className="text-xs sm:text-sm text-fg-muted max-w-md">
+            {row.original.subtitle || row.original.title}
+          </div>
+        ),
+      },
+      {
+        id: 'preinscritos',
+        header: 'Preinscritos',
+        accessorFn: (ed) => ed.summaryCounts?.preinscritos || 0,
+        cell: ({ row }) => (
+          <span className="font-mono tabular-nums text-fg">
+            {(row.original.summaryCounts?.preinscritos || 0).toLocaleString('es-CO')}
+          </span>
+        ),
+      },
+      {
+        id: 'consolidados',
+        header: 'Consolidados',
+        accessorFn: (ed) => ed.participants.length,
+        cell: ({ row }) => (
+          <span className="font-mono font-semibold tabular-nums text-fg">
+            {row.original.participants.length.toLocaleString('es-CO')}
+          </span>
+        ),
+      },
+      {
+        id: 'certificados',
+        header: 'Certificados (≥80%)',
+        accessorFn: (ed) => ed.participants.filter((p) => p.cumpleCertificacion).length,
+        cell: ({ row }) => {
+          const certs = row.original.participants.filter((p) => p.cumpleCertificacion).length;
+          const total = row.original.participants.length;
+          const pct = total > 0 ? Math.round((certs / total) * 100) : 0;
+          return (
+            <div className="flex items-center gap-1.5 tabular-nums">
+              <span className="font-mono font-semibold text-primary">
+                {certs.toLocaleString('es-CO')}
+              </span>
+              {total > 0 ? (
+                <Badge tone="success" size="sm">
+                  {pct}%
+                </Badge>
+              ) : null}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'promedio_eval',
+        header: 'Prom. Evaluación',
+        accessorFn: (ed) => ed.summaryCounts?.promedioEvaluacion || 0,
+        cell: ({ row }) => {
+          const prom = row.original.summaryCounts?.promedioEvaluacion;
+          const escala = row.original.summaryCounts?.escalaEvaluacion || 20;
+          return (
+            <span className="font-mono tabular-nums text-fg">
+              {prom ? `${prom} / ${escala}` : '—'}
+            </span>
+          );
+        },
+      },
+      {
+        id: 'satisfaccion',
+        header: '% Satisfacción',
+        accessorFn: (ed) => ed.summaryCounts?.satisfaccionGeneralPct || 0,
+        cell: ({ row }) => {
+          const sat = row.original.summaryCounts?.satisfaccionGeneralPct;
+          return sat ? (
+            <Badge tone="success" size="sm">
+              <span className="tabular-nums">{sat}%</span>
+            </Badge>
+          ) : (
+            <span className="text-fg-subtle">—</span>
+          );
+        },
+      },
+    ],
+    [],
+  );
+
+  const participantColumns = useMemo<ColumnDef<JornadaParticipant>[]>(
+    () => [
+      {
+        id: 'participante',
+        header: 'Participante',
+        accessorFn: (p) => p.nombre,
+        cell: ({ row }) => {
+          const p = row.original;
+          return (
+            <div className="min-w-0 space-y-0.5">
+              <div className="font-semibold text-fg break-words">{p.nombre}</div>
+              <div className="font-mono text-[11px] text-fg-muted break-all">
+                Doc: {p.documento || '—'}
+                {p.correo ? ` · ${p.correo}` : ''}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'rol_sede',
+        header: 'Rol / Sede',
+        accessorFn: (p) => `${p.rol} ${p.sede}`,
+        cell: ({ row }) => {
+          const p = row.original;
+          return (
+            <div className="space-y-0.5">
+              <div className="text-xs font-medium text-fg">{p.rol || 'Profesor'}</div>
+              <div className="text-[11px] text-fg-muted">{p.sede || 'Barranquilla'}</div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'facultad_grupo',
+        header: 'Facultad y Grupo',
+        accessorFn: (p) => shortFac(p.facultad),
+        cell: ({ row }) => {
+          const p = row.original;
+          return (
+            <div className="min-w-0 sm:max-w-[250px] space-y-0.5">
+              <div className="text-xs font-medium text-fg break-words">
+                {shortFac(p.facultad)}
+              </div>
+              <div className="text-[11px] text-fg-muted line-clamp-1">{p.grupo}</div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'dia_1',
+        header: 'Día 1 (3h)',
+        accessorFn: (p) => (p.asistenciaDia1 ? 1 : 0),
+        cell: ({ row }) =>
+          row.original.asistenciaDia1 ? (
+            <Badge tone="success" size="sm">
+              Sí
+            </Badge>
+          ) : (
+            <span className="text-fg-subtle">—</span>
+          ),
+      },
+      {
+        id: 'dia_2',
+        header: 'Día 2 (3h)',
+        accessorFn: (p) => (p.asistenciaDia2 ? 1 : 0),
+        cell: ({ row }) =>
+          row.original.asistenciaDia2 ? (
+            <Badge tone="success" size="sm">
+              Sí
+            </Badge>
+          ) : (
+            <span className="text-fg-subtle">—</span>
+          ),
+      },
+      {
+        id: 'evaluacion',
+        header: 'Evaluación',
+        accessorFn: (p) => p.puntajeEvaluacion ?? (p.evaluacionCompletada ? 0 : -1),
+        cell: ({ row }) => {
+          const p = row.original;
+          if (!p.evaluacionCompletada) {
+            return <span className="text-fg-subtle">—</span>;
+          }
+          return (
+            <span className="font-mono text-xs font-semibold text-info tabular-nums">
+              {p.puntajeEvaluacion !== null ? `${p.puntajeEvaluacion}/20` : 'Aprobada'}
+            </span>
+          );
+        },
+      },
+      {
+        id: 'horas',
+        header: 'Horas',
+        accessorFn: (p) => p.horasAcumuladas,
+        cell: ({ row }) => (
+          <span className="font-mono font-semibold tabular-nums text-fg">
+            {row.original.horasAcumuladas}h
+          </span>
+        ),
+      },
+      {
+        id: 'certificacion',
+        header: 'Certificación',
+        accessorFn: (p) => (p.cumpleCertificacion ? 1 : 0),
+        cell: ({ row }) =>
+          row.original.cumpleCertificacion ? (
+            <Badge tone="success" size="sm" dot>
+              Certificable
+            </Badge>
+          ) : (
+            <Badge tone="danger" size="sm">
+              No cumple
+            </Badge>
+          ),
+      },
+      {
+        id: 'ficha',
+        header: 'Acciones',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div data-stack-full="true" className="w-full flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              leftIcon={<Eye className="size-3.5" aria-hidden="true" />}
+              onClick={() => setSelectedParticipant(row.original)}
+            >
+              Ficha
+            </Button>
+          </div>
+        ),
+      },
+    ],
+    [],
+  );
+
+  const surveyColumns = useMemo<ColumnDef<SurveyMetricItem>[]>(
+    () => [
+      {
+        id: 'dimension',
+        header: 'Dimensión',
+        accessorFn: (m) => m.category,
+        cell: ({ row }) => (
+          <Badge tone="info" size="sm">
+            {row.original.category}
+          </Badge>
+        ),
+      },
+      {
+        id: 'indicador',
+        header: 'Indicador / Conferencia Evaluada',
+        accessorFn: (m) => m.label,
+        cell: ({ row }) => (
+          <div className="text-xs sm:text-sm font-medium text-fg break-words">
+            {row.original.label}
+          </div>
+        ),
+      },
+      {
+        id: 'muy_satisfecho',
+        header: 'Muy Satisfecho',
+        accessorFn: (m) => m.muySatisfecho,
+        cell: ({ row }) => (
+          <span className="font-mono font-semibold tabular-nums text-primary">
+            {row.original.muySatisfecho}
+          </span>
+        ),
+      },
+      {
+        id: 'satisfecho',
+        header: 'Satisfecho',
+        accessorFn: (m) => m.satisfecho,
+        cell: ({ row }) => (
+          <span className="font-mono tabular-nums text-info">{row.original.satisfecho}</span>
+        ),
+      },
+      {
+        id: 'neutral',
+        header: 'Neutral',
+        accessorFn: (m) => m.neutral,
+        cell: ({ row }) => (
+          <span className="font-mono tabular-nums text-fg-muted">{row.original.neutral}</span>
+        ),
+      },
+      {
+        id: 'insatisfecho',
+        header: 'Insatisfecho',
+        accessorFn: (m) => m.insatisfecho + m.muyInsatisfecho,
+        cell: ({ row }) => (
+          <span className="font-mono tabular-nums text-fg-muted">
+            {row.original.insatisfecho + row.original.muyInsatisfecho}
+          </span>
+        ),
+      },
+      {
+        id: 'positivo_pct',
+        header: '% Positivo',
+        accessorFn: (m) => m.positivePct,
+        cell: ({ row }) => {
+          const pct = row.original.positivePct;
+          return (
+            <Badge
+              tone={pct >= 85 ? 'success' : pct >= 70 ? 'info' : 'warning'}
+              size="sm"
+            >
+              <span className="tabular-nums">{pct}%</span>
+            </Badge>
+          );
+        },
+      },
+    ],
+    [],
+  );
+
+  /* ─── Reusable Sheet: Create New Edition (works even when 0 editions exist) ─ */
+
+  const newEditionSheet = (
+    <MetrikResponsiveSheet
+      open={showNewEditionModal}
+      onOpenChange={setShowNewEditionModal}
+      eyebrow="GESTIÓN DE EDICIONES"
+      title="Registrar Nueva Edición de la Jornada"
+      description="Configura los parámetros académicos, intensidad horaria y criterios de certificación."
+      desktopClassName="sm:max-w-xl"
+      footer={
+        <>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setShowNewEditionModal(false)}
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="submit"
+            form="new-edition-form"
+            variant="primary"
+            loading={savingCloud}
+          >
+            Crear Edición
+          </Button>
+        </>
+      }
+    >
+      <form id="new-edition-form" onSubmit={handleCreateEdition} className="space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="ed-number" required>
+              N.º Edición
+            </Label>
+            <Input
+              id="ed-number"
+              type="number"
+              required
+              min={1}
+              value={newEdForm.editionNumber}
+              onChange={(e) =>
+                setNewEdForm({ ...newEdForm, editionNumber: Number(e.target.value) })
+              }
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="ed-year" required>
+              Año
+            </Label>
+            <Input
+              id="ed-year"
+              type="number"
+              required
+              min={2020}
+              max={2100}
+              value={newEdForm.year}
+              onChange={(e) => setNewEdForm({ ...newEdForm, year: Number(e.target.value) })}
+            />
+          </div>
+
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label htmlFor="ed-status" required>
+              Estado de la edición
+            </Label>
+            <Select
+              value={newEdForm.status}
+              onValueChange={(val) =>
+                setNewEdForm({ ...newEdForm, status: val as JornadaEdition['status'] })
+              }
+            >
+              <SelectTrigger id="ed-status">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {EDITION_STATUS_OPTIONS.map((st) => (
+                  <SelectItem key={st} value={st}>
+                    {st}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="ed-title" required>
+            Nombre oficial de la jornada
+          </Label>
+          <Input
+            id="ed-title"
+            required
+            value={newEdForm.title}
+            onChange={(e) => setNewEdForm({ ...newEdForm, title: e.target.value })}
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="ed-subtitle">Subtítulo / Eje temático</Label>
+          <Input
+            id="ed-subtitle"
+            value={newEdForm.subtitle}
+            onChange={(e) => setNewEdForm({ ...newEdForm, subtitle: e.target.value })}
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="ed-dates">Fechas (ej. 17 y 18 de junio)</Label>
+            <Input
+              id="ed-dates"
+              value={newEdForm.datesLabel}
+              onChange={(e) => setNewEdForm({ ...newEdForm, datesLabel: e.target.value })}
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="ed-schedule">Horario</Label>
+            <Input
+              id="ed-schedule"
+              value={newEdForm.scheduleLabel}
+              onChange={(e) => setNewEdForm({ ...newEdForm, scheduleLabel: e.target.value })}
+            />
+          </div>
+
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label htmlFor="ed-modality">Modalidad</Label>
+            <Input
+              id="ed-modality"
+              value={newEdForm.modality}
+              onChange={(e) => setNewEdForm({ ...newEdForm, modality: e.target.value })}
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="ed-total-hours">Horas totales</Label>
+            <Input
+              id="ed-total-hours"
+              type="number"
+              min={1}
+              value={newEdForm.totalHours}
+              onChange={(e) =>
+                setNewEdForm({ ...newEdForm, totalHours: Number(e.target.value) })
+              }
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="ed-min-hours">Horas mínimas para certificar</Label>
+            <Input
+              id="ed-min-hours"
+              type="number"
+              min={1}
+              value={newEdForm.minHoursRequired}
+              onChange={(e) =>
+                setNewEdForm({ ...newEdForm, minHoursRequired: Number(e.target.value) })
+              }
+            />
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="ed-coordinators">Coordinadores (separados por coma)</Label>
+          <Input
+            id="ed-coordinators"
+            value={newEdForm.coordinators}
+            onChange={(e) => setNewEdForm({ ...newEdForm, coordinators: e.target.value })}
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="ed-purpose">Propósito formativo</Label>
+          <Textarea
+            id="ed-purpose"
+            rows={3}
+            value={newEdForm.purpose}
+            onChange={(e) => setNewEdForm({ ...newEdForm, purpose: e.target.value })}
+          />
+        </div>
+      </form>
+    </MetrikResponsiveSheet>
+  );
+
+  /* ─── Loading / Error / Empty Shell States ───────────────────────────────── */
+
+  if (loading && editions.length === 0) {
+    return (
+      <MetrikPageShell>
+        <MetrikLoadingState kpiCount={6} rows={6} />
+      </MetrikPageShell>
+    );
+  }
+
+  if (loadError && editions.length === 0) {
+    return (
+      <MetrikPageShell>
+        <MetrikErrorState
+          title="Error al cargar las Jornadas Institucionales"
+          message={loadError}
+          onRetry={() => void loadJornadas()}
+        />
+      </MetrikPageShell>
+    );
+  }
+
+  if (!currentEdition || !analytics) {
+    return (
+      <MetrikPageShell>
+        <MetrikPageHeader
+          eyebrow="FORMACIÓN DOCENTE E INVESTIGATIVA · UNISIMÓN"
+          title="Jornadas de Capacitación Docente e Investigativa"
+          description="Gestión integral de ediciones, agenda académica, asistencia, evaluación y certificación institucional."
+          actions={
+            canEdit ? (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                leftIcon={<Plus className="size-4" aria-hidden="true" />}
+                onClick={openNewEditionSheet}
+              >
+                Nueva Edición
+              </Button>
+            ) : null
+          }
+        />
+        <EmptyState
+          icon={<Presentation aria-hidden="true" />}
+          title="No hay ediciones registradas"
+          description="Crea una edición de las Jornadas de Capacitación Editorial y Científica para iniciar el registro de agenda y participantes."
+          action={
+            canEdit ? (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                leftIcon={<Plus className="size-4" aria-hidden="true" />}
+                onClick={openNewEditionSheet}
+              >
+                Registrar Primera Edición
+              </Button>
+            ) : undefined
+          }
+        />
+        {newEditionSheet}
+      </MetrikPageShell>
+    );
+  }
+
+  const sc = currentEdition.summaryCounts || {
+    preinscritos: 0,
+    asistenciaDia1: 0,
+    asistenciaDia2: 0,
+    asistentesEfectivos: 0,
+    participantesConsolidados: 0,
+    evaluados: 0,
+    promedioEvaluacion: 0,
+    escalaEvaluacion: 20,
+    certificables: 0,
+    encuestasRespondidas: 0,
+    satisfaccionGeneralPct: 0,
+  };
+
   const uniqueFaculties = Array.from(
     new Set([
       ...OFFICIAL_UNISIMON_FACULTIES,
-      ...currentEdition.participants.map(p => shortFac(p.facultad)).filter(Boolean),
-    ])
+      ...currentEdition.participants.map((p) => shortFac(p.facultad)).filter(Boolean),
+    ]),
   );
-  const uniqueSedes = Array.from(new Set(currentEdition.participants.map(p => p.sede))).sort();
+  const uniqueSedes = Array.from(
+    new Set(currentEdition.participants.map((p) => p.sede || 'Barranquilla').filter(Boolean)),
+  ).sort();
+  const uniqueRoles = Array.from(
+    new Set([
+      'Profesor',
+      'Administrativo',
+      ...currentEdition.participants.map((p) => p.rol).filter(Boolean),
+    ]),
+  );
 
-  const inputStyle: React.CSSProperties = {
-    width: '100%', padding: '9px 12px', borderRadius: '9px',
-    border: '1.5px solid #CBD5E1', fontSize: '13px', outline: 'none',
-  };
+  const ponenciasCount = currentEdition.sessions.filter((s) => s.type === 'ponencia').length;
+  const sessionDays = Array.from(new Set(currentEdition.sessions.map((s) => s.day)));
+
+  const kpiItems: MetrikKpiItem[] = [
+    {
+      id: 'participantes',
+      label: hasCrossFilters ? 'Participantes Filtrados' : 'Participantes Únicos',
+      value: analytics.total.toLocaleString('es-CO'),
+      hint: `${analytics.preinscritosCount} preinscritos · ${analytics.asistEfectivos} en sala`,
+      icon: <Users />,
+      active: hasCrossFilters && certFilter === 'all',
+      onClick: hasCrossFilters ? handleResetFilters : undefined,
+    },
+    {
+      id: 'certificables',
+      label: 'Cumplen Certificación',
+      value: analytics.certificables.toLocaleString('es-CO'),
+      badge: { text: `${analytics.certRate}%`, tone: 'success' },
+      hint: `Mín. ${currentEdition.minHoursRequired}h de ${currentEdition.totalHours}h`,
+      active: certFilter === 'si',
+      onClick: () => setCertFilter((prev) => (prev === 'si' ? 'all' : 'si')),
+    },
+    {
+      id: 'promedio_eval',
+      label: 'Promedio Evaluación',
+      value: analytics.promEval ? `${analytics.promEval} / ${sc.escalaEvaluacion || 20}` : '—',
+      hint: `${analytics.evaluadosCount} evaluaciones calificadas`,
+      icon: <Award />,
+    },
+    {
+      id: 'satisfaccion',
+      label: 'Satisfacción General',
+      value: sc.satisfaccionGeneralPct ? `${sc.satisfaccionGeneralPct}%` : '—',
+      hint: `${sc.encuestasRespondidas || 0} encuestas anónimas`,
+      icon: <Star />,
+      onClick: () => setActiveTab('encuesta'),
+    },
+    {
+      id: 'retencion',
+      label: 'Retención por Sesión',
+      value: `${analytics.dia1Count} → ${analytics.dia2Count}`,
+      hint: `Sostenimiento ${analytics.dia1Count > 0 ? Math.round((analytics.dia2Count / analytics.dia1Count) * 100) : 0}%`,
+      icon: <Clock />,
+    },
+    {
+      id: 'cobertura',
+      label: 'Cobertura Académica',
+      value: `${analytics.facultyData.length} Fac.`,
+      hint: `${analytics.uniqueGroupsCount} grupos · ${analytics.sedeData.length} sedes`,
+      icon: <Building2 />,
+    },
+  ];
+
+  const activeFilterParts: string[] = [];
+  if (facFilter !== 'all') activeFilterParts.push(`Facultad: ${facFilter}`);
+  if (sedeFilter !== 'all') activeFilterParts.push(`Sede: ${sedeFilter}`);
+  if (rolFilter !== 'all') activeFilterParts.push(`Rol: ${rolFilter}`);
+  if (certFilter === 'si') activeFilterParts.push('Estado: Certificables');
+  if (certFilter === 'no') activeFilterParts.push('Estado: Pendientes de requisito');
+
+  const filteredFutureTopics = currentEdition.futureTopics
+    .filter((t) => !topicSearch.trim() || t.toLowerCase().includes(topicSearch.toLowerCase()))
+    .slice(0, 40);
+  const filteredSuggestions = (currentEdition.suggestions || [])
+    .filter((s) => !topicSearch.trim() || s.toLowerCase().includes(topicSearch.toLowerCase()))
+    .slice(0, 20);
 
   return (
-    <div className="page-container">
-      {/* ─── BANNER HERO INSTITUCIONAL ESMERALDA UNISIMÓN ─── */}
-      <div
-        style={{
-          background: 'linear-gradient(135deg, #04391B 0%, #09843B 48%, #0E7490 100%)',
-          borderRadius: '20px',
-          padding: '28px 32px',
-          color: 'white',
-          marginBottom: '22px',
-          boxShadow: '0 14px 34px -10px rgba(6, 78, 36, 0.38)',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '24px',
-          position: 'relative',
-          overflow: 'hidden',
-        }}
-      >
-        <div style={{ position: 'absolute', right: '-35px', top: '-40px', opacity: 0.09, pointerEvents: 'none' }}>
-          <Presentation size={265} />
-        </div>
-
-        <div style={{ zIndex: 1, maxWidth: '660px' }}>
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              background: 'rgba(255,255,255,0.16)',
-              backdropFilter: 'blur(8px)',
-              padding: '5px 14px',
-              borderRadius: '30px',
-              fontSize: '11.5px',
-              fontWeight: 700,
-              letterSpacing: '0.5px',
-              marginBottom: '12px',
-              border: '1px solid rgba(255,255,255,0.26)',
-            }}
-          >
-            <Presentation size={14} /> FORMACIÓN DOCENTE E INVESTIGATIVA · {currentEdition.editionLabel.toUpperCase()} ({currentEdition.year})
-          </div>
-          <h1 style={{ fontSize: '28px', fontWeight: 800, margin: '0 0 8px 0', lineHeight: 1.2, letterSpacing: '-0.4px' }}>
-            Jornadas de Capacitación Docente e Investigativa
-          </h1>
-          <p style={{ fontSize: '13.5px', color: 'rgba(255,255,255,0.92)', margin: 0, lineHeight: 1.55 }}>
-            <strong>{currentEdition.title}</strong> · {currentEdition.datesLabel} · {currentEdition.scheduleLabel} · Intensidad: {currentEdition.totalHours}h (mín. {currentEdition.minHoursRequired}h / {currentEdition.minAttendancePct}% para certificar).
-          </p>
-        </div>
-
-        {/* Tarjeta Coordinación de Jornadas */}
-        <div
-          style={{
-            zIndex: 1,
-            background: 'rgba(255, 255, 255, 0.14)',
-            backdropFilter: 'blur(12px)',
-            border: '1px solid rgba(255, 255, 255, 0.28)',
-            borderRadius: '16px',
-            padding: '16px 20px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '15px',
-            minWidth: '320px',
-          }}
-        >
-          <div
-            style={{
-              width: '48px',
-              height: '48px',
-              borderRadius: '12px',
-              background: '#FFFFFF',
-              color: '#09843B',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontWeight: 800,
-              fontSize: '17px',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
-              flexShrink: 0,
-            }}
-          >
-            HB
-          </div>
-          <div style={{ flex: 1 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '2px' }}>
-              <span
-                style={{
-                  fontSize: '10px',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.8px',
-                  background: '#09843B',
-                  color: 'white',
-                  padding: '2px 8px',
-                  borderRadius: '12px',
-                  fontWeight: 700,
-                }}
-              >
-                COORDINACIÓN DE JORNADAS
+    <MetrikPageShell>
+      {/* ─── 1. CABECERA INSTITUCIONAL METRI-K ──────────────────────────────── */}
+      <MetrikPageHeader
+        eyebrow={`FORMACIÓN DOCENTE E INVESTIGATIVA · ${currentEdition.editionLabel.toUpperCase()} (${currentEdition.year})`}
+        badgeText={currentEdition.status}
+        badgeTone={getEditionStatusTone(currentEdition.status)}
+        title="Jornadas de Capacitación Docente e Investigativa"
+        description={
+          <span>
+            <strong className="font-semibold text-fg">{currentEdition.title}</strong>
+            {' · '}
+            {currentEdition.datesLabel}
+            {' · '}
+            {currentEdition.scheduleLabel}
+            {' · '}
+            Intensidad: <span className="tabular-nums">{currentEdition.totalHours}h</span> (mín.{' '}
+            <span className="tabular-nums">{currentEdition.minHoursRequired}h</span> /{' '}
+            <span className="tabular-nums">{currentEdition.minAttendancePct}%</span> para certificar).
+          </span>
+        }
+        metadata={
+          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+            <span>Coordinación: Heidy Milena Borja Vargas (heidy.borja@unisimon.edu.co)</span>
+            {savingCloud ? (
+              <span className="inline-flex items-center gap-1 text-primary font-semibold">
+                <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                Guardando...
               </span>
-            </div>
-            <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#FFFFFF' }}>
-              Heidy Milena Borja Vargas
-            </div>
-            <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.86)' }}>
-              Coordinadora de Jornadas · {currentEdition.status}
-            </div>
-            <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.72)', marginTop: '2px' }}>
-              heidy.borja@unisimon.edu.co
-            </div>
+            ) : null}
           </div>
-        </div>
-      </div>
+        }
+        actions={
+          <>
+            <MetrikShareViewButton
+              title={`${currentEdition.editionLabel} (${currentEdition.year}) — Jornadas Unisimón`}
+              summaryText={`${currentEdition.title} · ${analytics.total} participantes · ${analytics.certificables} certificables (${analytics.certRate}%).`}
+            />
 
-      {/* ─── PESTAÑAS SEGMENTADAS + ACCIONES OPERATIVAS ─── */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '14px', marginBottom: '16px' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', background: 'var(--gray-100)', padding: '4px', borderRadius: '12px', gap: '4px' }}>
-          {[
-            { id: 'metricas', label: 'Métricas e Impacto' },
-            { id: 'agenda', label: `Agenda (${currentEdition.sessions.filter(s => s.type === 'ponencia').length})` },
-            { id: 'participantes', label: `Participantes (${analytics.total})` },
-            { id: 'encuesta', label: `Satisfacción (${sc.encuestasRespondidas || 0})` },
-            { id: 'archivos', label: 'Afiche y Memorias' },
-          ].map(t => {
-            const active = activeTab === t.id;
-            return (
-              <button
-                key={t.id}
+            {editions.length > 1 ? (
+              <Button
                 type="button"
-                onClick={() => setActiveTab(t.id as any)}
-                style={{
-                  padding: '8.5px 15px',
-                  borderRadius: '9px',
-                  border: 'none',
-                  cursor: 'pointer',
-                  fontSize: '13px',
-                  fontWeight: active ? 700 : 600,
-                  background: active ? 'white' : 'transparent',
-                  color: active ? '#09843B' : 'var(--gray-600)',
-                  boxShadow: active ? '0 2px 8px rgba(0,0,0,0.08)' : 'none',
-                  transition: 'all 0.15s ease',
-                }}
+                variant={showHistoricalCompare ? 'secondary' : 'outline'}
+                size="sm"
+                leftIcon={<TrendingUp className="size-4" aria-hidden="true" />}
+                onClick={() => setShowHistoricalCompare((prev) => !prev)}
+                className={cn(
+                  showHistoricalCompare && 'border-primary bg-primary-soft text-teal-800',
+                )}
               >
-                {t.label}
-              </button>
-            );
-          })}
-        </div>
+                Comparativo Histórico ({editions.length})
+              </Button>
+            ) : null}
 
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-          {editions.length > 1 && (
-            <button
-              type="button"
-              onClick={() => setShowHistoricalCompare(!showHistoricalCompare)}
-              style={{
-                display: 'inline-flex', alignItems: 'center', gap: '6px',
-                padding: '8.5px 13px', borderRadius: '10px',
-                border: showHistoricalCompare ? '1.5px solid #09843B' : '1px solid #CBD5E1',
-                background: showHistoricalCompare ? '#ECFDF5' : 'white',
-                color: showHistoricalCompare ? '#065F46' : '#0F172A',
-                fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
-              }}
-            >
-              <TrendingUp size={15} color="#09843B" /> Comparativo ({editions.length})
-            </button>
-          )}
+            {currentEdition.agendaPdfUrl ? (
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                leftIcon={<FileText className="size-4" aria-hidden="true" />}
+              >
+                <a href={currentEdition.agendaPdfUrl} target="_blank" rel="noopener noreferrer">
+                  Programación PDF
+                </a>
+              </Button>
+            ) : null}
 
-          {currentEdition.agendaPdfUrl && (
-            <a
-              href={currentEdition.agendaPdfUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{
-                display: 'inline-flex', alignItems: 'center', gap: '6px',
-                padding: '8.5px 13px', borderRadius: '10px', border: '1px solid #CBD5E1',
-                background: 'white', color: '#0F172A', textDecoration: 'none',
-                fontSize: '12.5px', fontWeight: 700,
-              }}
-            >
-              <FileText size={15} color="#475569" /> Programación PDF
-            </a>
-          )}
-
-          {currentEdition.participants.length > 0 && (
-            <button
-              type="button"
-              onClick={() => exportJornadaReportExcel(currentEdition, true)}
-              style={{
-                display: 'inline-flex', alignItems: 'center', gap: '6px',
-                padding: '8.5px 13px', borderRadius: '10px', border: '1px solid #CBD5E1',
-                background: 'white', color: '#0F172A', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
-              }}
-            >
-              <Download size={15} color="#059669" /> Certificables ({analytics.certificables})
-            </button>
-          )}
-
-          {canEdit && (
-            <button
-              type="button"
-              onClick={() => {
-                setNewEdForm(prev => ({
-                  ...prev,
-                  editionNumber: nextEdNum,
-                  year: new Date().getFullYear() + 1,
-                  title: `${nextEdNum}.ª Jornada de Fortalecimiento de la Investigación y Divulgación Científica`,
-                }));
-                setShowNewEditionModal(true);
-              }}
-              style={{
-                display: 'inline-flex', alignItems: 'center', gap: '6px',
-                padding: '9px 15px', borderRadius: '10px', border: 'none',
-                background: '#09843B', color: 'white', fontSize: '13px', fontWeight: 700,
-                cursor: 'pointer', boxShadow: '0 4px 12px rgba(9,132,59,0.22)',
-              }}
-            >
-              <Plus size={16} /> Nueva Edición
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div>
-        {statusBanner && (
-          <div style={{
-            marginBottom: '16px', padding: '12px 18px', borderRadius: '12px',
-            background: '#DCFCE7', border: '1px solid #86EFAC', color: '#14532D',
-            fontWeight: 700, fontSize: '13px', display: 'flex', alignItems: 'center', gap: '8px',
-          }}>
-            <CheckCircle2 size={17} /> {statusBanner}
-          </div>
-        )}
-
-        {/* Píldoras de Edición Homologadas */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap', marginBottom: '18px' }}>
-          {editions.map(ed => {
-            const active = ed.id === currentEdition.id;
-            return (
-              <button
-                key={ed.id}
+            {currentEdition.participants.length > 0 ? (
+              <Button
                 type="button"
-                onClick={() => setSelectedEditionId(ed.id)}
-                style={{
-                  padding: '6.5px 14px', borderRadius: '999px', cursor: 'pointer',
-                  border: active ? '1.5px solid #09843B' : '1px solid #CBD5E1',
-                  background: active ? '#ECFDF5' : 'white',
-                  color: active ? '#065F46' : '#475569',
-                  fontWeight: active ? 800 : 600, fontSize: '12.5px', display: 'inline-flex', alignItems: 'center', gap: '7px',
-                }}
+                variant="outline"
+                size="sm"
+                loading={exportingExcel}
+                leftIcon={<Download className="size-4" aria-hidden="true" />}
+                onClick={() => void handleExportExcel(false)}
               >
-                <span>{ed.editionLabel} · {ed.year}</span>
-                <span style={{
-                  padding: '1px 7px', borderRadius: '999px', fontSize: '10.5px',
-                  background: active ? '#D1FAE5' : '#F1F5F9',
-                  color: active ? '#065F46' : '#475569',
-                }}>
-                  {ed.participants.length} part.
-                </span>
-              </button>
-            );
-          })}
-          {savingCloud && (
-            <span style={{ fontSize: '12px', color: '#09843B', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-              <Loader2 size={14} /> Guardando en nube...
-            </span>
-          )}
-        </div>
+                Exportar Excel
+              </Button>
+            ) : null}
 
-        {/* Multi-Edition Historical Comparison Table */}
-        {showHistoricalCompare && editions.length > 1 && (
-          <div className="card mb-6" style={{ padding: '20px 24px', borderLeft: '4px solid #09843B', borderRadius: '16px' }}>
-            <h3 style={{ margin: '0 0 12px', fontSize: '15.5px', fontWeight: 800, color: '#065F46' }}>
-              📊 Evolución Histórica entre Ediciones de la Jornada
-            </h3>
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-                <thead>
-                  <tr style={{ background: '#F8FAFC', borderBottom: '2px solid #E2E8F0', textAlign: 'left' }}>
-                    <th style={{ padding: '10px 12px' }}>Edición / Año</th>
-                    <th style={{ padding: '10px 12px' }}>Eje Temático</th>
-                    <th style={{ padding: '10px 12px', textAlign: 'center' }}>Preinscritos</th>
-                    <th style={{ padding: '10px 12px', textAlign: 'center' }}>Consolidados</th>
-                    <th style={{ padding: '10px 12px', textAlign: 'center' }}>Certificados (≥80%)</th>
-                    <th style={{ padding: '10px 12px', textAlign: 'center' }}>Prom. Evaluación</th>
-                    <th style={{ padding: '10px 12px', textAlign: 'center' }}>% Satisfacción</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...editions].sort((a, b) => a.editionNumber - b.editionNumber).map(ed => (
-                    <tr key={ed.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                      <td style={{ padding: '10px 12px', fontWeight: 800 }}>{ed.editionLabel} ({ed.year})</td>
-                      <td style={{ padding: '10px 12px', color: '#475569' }}>{ed.subtitle || ed.title}</td>
-                      <td style={{ padding: '10px 12px', textAlign: 'center', fontWeight: 600 }}>{ed.summaryCounts.preinscritos}</td>
-                      <td style={{ padding: '10px 12px', textAlign: 'center', fontWeight: 700 }}>{ed.participants.length}</td>
-                      <td style={{ padding: '10px 12px', textAlign: 'center', color: '#09843B', fontWeight: 800 }}>
-                        {ed.participants.filter(p => p.cumpleCertificacion).length}
-                      </td>
-                      <td style={{ padding: '10px 12px', textAlign: 'center', fontWeight: 700 }}>
-                        {ed.summaryCounts.promedioEvaluacion || '—'} / {ed.summaryCounts.escalaEvaluacion || 20}
-                      </td>
-                      <td style={{ padding: '10px 12px', textAlign: 'center', color: '#09843B', fontWeight: 800 }}>
-                        {ed.summaryCounts.satisfaccionGeneralPct ? `${ed.summaryCounts.satisfaccionGeneralPct}%` : '—'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
+            {canEdit ? (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                leftIcon={<Plus className="size-4" aria-hidden="true" />}
+                onClick={openNewEditionSheet}
+              >
+                Nueva Edición
+              </Button>
+            ) : null}
+          </>
+        }
+      />
 
-        {/* ─── FRANJA EJECUTIVA DE 6 KPIs DE LA JORNADA ─── */}
-        <div
-          style={{
-            background: 'white',
-            borderRadius: '18px',
-            border: '1px solid var(--gray-200)',
-            padding: '20px 24px',
-            marginBottom: '20px',
-            boxShadow: '0 4px 20px rgba(0,0,0,0.035)',
-          }}
+      {statusBanner ? (
+        <Alert tone="success">
+          <AlertTitle>Actualización sincronizada</AlertTitle>
+          <AlertDescription>{statusBanner}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {/* ─── 2. SELECTOR DE EDICIÓN (SWIPE TÁCTIL EN MÓVIL) ─────────────────── */}
+      <MetrikChipFilterBar
+        ariaLabel="Seleccionar edición de la jornada"
+        value={currentEdition.id}
+        onChange={setSelectedEditionId}
+        items={editions.map((ed) => ({
+          value: ed.id,
+          label: `${ed.editionLabel} · ${ed.year}`,
+          count: ed.participants.length,
+        }))}
+      />
+
+      {/* ─── 3. COMPARATIVO HISTÓRICO ENTRE EDICIONES ───────────────────────── */}
+      {showHistoricalCompare && editions.length > 1 ? (
+        <MetrikSectionCard
+          eyebrow="TRAZABILIDAD MULTIANUAL"
+          title="Evolución Histórica entre Ediciones de la Jornada"
+          description="Comparativo consolidado de participación, evaluación diagnóstica, certificación y satisfacción docente."
         >
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: '13px' }}>
-            <div style={{ padding: '14px 15px', background: '#F8FAFC', borderRadius: '12px', borderLeft: '4px solid #0F172A' }}>
-              <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                {hasParticipantFilters ? 'Participantes Filtrados' : 'Participantes Únicos'}
-              </div>
-              <div style={{ fontSize: '24px', fontWeight: 900, color: '#0F172A', marginTop: '4px', lineHeight: 1.1 }}>
-                {analytics.total}
-              </div>
-              <div style={{ fontSize: '11px', color: '#475569', marginTop: '5px', fontWeight: 600 }}>
-                {analytics.preinscritosCount} preinscritos · {analytics.asistEfectivos} en sala
-              </div>
-            </div>
+          <MetrikDataTable
+            columns={historicalColumns}
+            data={sortedHistoricalEditions}
+            pageSize={10}
+            hideToolbar={sortedHistoricalEditions.length <= 5}
+            stackOnMobile
+            resetKey={sortedHistoricalEditions.length}
+          />
+        </MetrikSectionCard>
+      ) : null}
 
-            <div style={{ padding: '14px 15px', background: '#F0FDF4', borderRadius: '12px', borderLeft: '4px solid #09843B' }}>
-              <div style={{ fontSize: '11px', fontWeight: 700, color: '#166534', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                Cumplen Certificación
-              </div>
-              <div style={{ fontSize: '24px', fontWeight: 900, color: '#09843B', marginTop: '4px', lineHeight: 1.1 }}>
-                {analytics.certificables}{' '}
-                <span style={{ fontSize: '13px', fontWeight: 800, color: '#15803D' }}>({analytics.certRate}%)</span>
-              </div>
-              <div style={{ fontSize: '11px', color: '#166534', marginTop: '5px', fontWeight: 600 }}>
-                Mín. {currentEdition.minHoursRequired}h de {currentEdition.totalHours}h
-              </div>
-            </div>
+      {/* ─── 4. TIRA DE 6 KPIs REACTIVOS + CINTA DE FILTROS ACTIVOS ─────────── */}
+      <MetrikKpiStrip items={kpiItems} columns={6} />
 
-            <div style={{ padding: '14px 15px', background: '#FFFBEB', borderRadius: '12px', borderLeft: '4px solid #D97706' }}>
-              <div style={{ fontSize: '11px', fontWeight: 700, color: '#92400E', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                Promedio Evaluación
-              </div>
-              <div style={{ fontSize: '24px', fontWeight: 900, color: '#B45309', marginTop: '4px', lineHeight: 1.1 }}>
-                {analytics.promEval || '—'}{' '}
-                <span style={{ fontSize: '12.5px', color: '#92400E' }}>/ {sc.escalaEvaluacion || 20}</span>
-              </div>
-              <div style={{ fontSize: '11px', color: '#92400E', marginTop: '5px', fontWeight: 600 }}>
-                {analytics.evaluadosCount} evaluaciones calificadas
-              </div>
-            </div>
+      <MetrikActiveFilterBar
+        visible={hasCrossFilters}
+        summary={
+          <span>
+            Mostrando <strong className="font-semibold">{analytics.total}</strong> de{' '}
+            <strong className="font-semibold">{analytics.editionTotalParticipants}</strong>{' '}
+            participantes ({activeFilterParts.join(' · ')})
+          </span>
+        }
+        onReset={handleResetFilters}
+      />
 
-            <div style={{ padding: '14px 15px', background: '#EEF2FF', borderRadius: '12px', borderLeft: '4px solid #4F46E5' }}>
-              <div style={{ fontSize: '11px', fontWeight: 700, color: '#3730A3', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                Satisfacción General
-              </div>
-              <div style={{ fontSize: '24px', fontWeight: 900, color: '#4338CA', marginTop: '4px', lineHeight: 1.1 }}>
-                {sc.satisfaccionGeneralPct ? `${sc.satisfaccionGeneralPct}%` : '—'}
-              </div>
-              <div style={{ fontSize: '11px', color: '#4338CA', marginTop: '5px', fontWeight: 600 }}>
-                {sc.encuestasRespondidas} encuestas anónimas
-              </div>
-            </div>
-
-            <div style={{ padding: '14px 15px', background: '#ECFEFF', borderRadius: '12px', borderLeft: '4px solid #0891B2' }}>
-              <div style={{ fontSize: '11px', fontWeight: 700, color: '#0E7490', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                Retención por Sesión
-              </div>
-              <div style={{ fontSize: '24px', fontWeight: 900, color: '#0E7490', marginTop: '4px', lineHeight: 1.1 }}>
-                {analytics.dia1Count} → {analytics.dia2Count}
-              </div>
-              <div style={{ fontSize: '11px', color: '#155E75', marginTop: '5px', fontWeight: 600 }}>
-                Sostenimiento {analytics.dia1Count ? Math.round((analytics.dia2Count / analytics.dia1Count) * 100) : 0}%
-              </div>
-            </div>
-
-            <div style={{ padding: '14px 15px', background: '#FFF7ED', borderRadius: '12px', borderLeft: '4px solid #EA580C' }}>
-              <div style={{ fontSize: '11px', fontWeight: 700, color: '#9A3412', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                Cobertura Académica
-              </div>
-              <div style={{ fontSize: '24px', fontWeight: 900, color: '#C2410C', marginTop: '4px', lineHeight: 1.1 }}>
-                {analytics.facultyData.length} Fac.
-              </div>
-              <div style={{ fontSize: '11px', color: '#9A3412', marginTop: '5px', fontWeight: 600 }}>
-                {analytics.uniqueGroupsCount} grupos · {analytics.sedeData.length} sedes
-              </div>
-            </div>
-          </div>
-        </div>
+      {/* ─── 5. NAVEGACIÓN PRINCIPAL EN 5 PESTAÑAS ──────────────────────────── */}
+      <Tabs
+        value={activeTab}
+        onValueChange={(val) => setActiveTab(val as JornadaTab)}
+        className="w-full min-w-0 space-y-4"
+      >
+        <MetrikScrollableTabsList>
+          <TabsTrigger value="metricas" className="inline-flex items-center gap-1.5">
+            <TrendingUp className="size-4" aria-hidden="true" />
+            <span>Métricas e Impacto</span>
+          </TabsTrigger>
+          <TabsTrigger value="agenda" className="inline-flex items-center gap-1.5">
+            <Calendar className="size-4" aria-hidden="true" />
+            <span className="tabular-nums">Agenda ({ponenciasCount})</span>
+          </TabsTrigger>
+          <TabsTrigger value="participantes" className="inline-flex items-center gap-1.5">
+            <Users className="size-4" aria-hidden="true" />
+            <span className="tabular-nums">Participantes ({analytics.total})</span>
+          </TabsTrigger>
+          <TabsTrigger value="encuesta" className="inline-flex items-center gap-1.5">
+            <Star className="size-4" aria-hidden="true" />
+            <span className="tabular-nums">Satisfacción ({sc.encuestasRespondidas || 0})</span>
+          </TabsTrigger>
+          <TabsTrigger value="archivos" className="inline-flex items-center gap-1.5">
+            <ImageIcon className="size-4" aria-hidden="true" />
+            <span>Afiche y Memorias</span>
+          </TabsTrigger>
+        </MetrikScrollableTabsList>
 
         {/* ================================================================ */}
         {/* TAB 1: MÉTRICAS E IMPACTO                                        */}
         {/* ================================================================ */}
-        {activeTab === 'metricas' && (
-          <div style={{ display: 'grid', gap: '20px' }}>
+        <TabsContent value="metricas" className="space-y-4">
+          {analytics.editionTotalParticipants === 0 ? (
+            <MetrikSectionCard
+              eyebrow="ESTADO DE CARGA"
+              title="Edición lista para cargar registros"
+              description="Importa los datos de asistencia o evaluación de satisfacción para activar los tableros analíticos."
+            >
+              <EmptyState
+                icon={<FileSpreadsheet aria-hidden="true" />}
+                title="Sin participantes consolidados aún"
+                description="Dirígete a la pestaña Participantes para importar el archivo JORNADA_RELACION.xlsx o a Satisfacción para cargar las respuestas de Microsoft Forms."
+                action={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setActiveTab('participantes')}
+                  >
+                    Ir a Participantes
+                  </Button>
+                }
+              />
+            </MetrikSectionCard>
+          ) : (
+            <>
+              {/* Barra proporcional de cumplimiento de certificación */}
+              <MetrikSectionCard
+                eyebrow="BALANCE DE CERTIFICACIÓN"
+                title="Proporción de Cumplimiento Académico"
+                description={`Criterio institucional: mínimo ${currentEdition.minHoursRequired}h acumuladas sobre ${currentEdition.totalHours}h totales (${currentEdition.minAttendancePct}%).`}
+              >
+                <MetrikSegmentedBar
+                  ariaLabel="Proporción de participantes certificables frente a pendientes"
+                  segments={[
+                    {
+                      id: 'certificables',
+                      label: 'Cumplen certificación',
+                      value: analytics.certificables,
+                      tone: 'success',
+                      detail: `${analytics.certificables} (${analytics.certRate}%)`,
+                    },
+                    {
+                      id: 'pendientes',
+                      label: 'Pendientes de requisito',
+                      value: Math.max(0, analytics.total - analytics.certificables),
+                      tone: 'warning',
+                      detail: `${Math.max(0, analytics.total - analytics.certificables)} (${(100 - analytics.certRate).toFixed(1)}%)`,
+                    },
+                  ]}
+                />
+              </MetrikSectionCard>
 
-            {analytics.total === 0 ? (
-              <div className="card" style={{ padding: '44px 24px', textAlign: 'center' }}>
-                <FileSpreadsheet size={40} color="#09843B" style={{ margin: '0 auto 12px' }} />
-                <h3 style={{ margin: '0 0 6px', fontSize: '17px', fontWeight: 800 }}>Edición lista para cargar datos</h3>
-                <p style={{ margin: '0 0 18px', fontSize: '13.5px', color: '#64748B', maxWidth: '520px', marginInline: 'auto' }}>
-                  Ve a la pestaña <strong>Participantes y Certificación</strong> para importar el archivo <code>JORNADA_RELACION.xlsx</code> o a <strong>Satisfacción</strong> para importar las respuestas de Microsoft Forms.
-                </p>
+              {/* Tarjetas interactivas de Cross-Filtering: Facultad, Sede y Rol */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                <MetrikCrossFilterCard
+                  eyebrow="FILTRO INTERACTIVO"
+                  title="Participación por Facultad / Unidad"
+                  icon={<Building2 />}
+                  rows={analytics.facCrossRows}
+                  selectedId={facFilter === 'all' ? null : facFilter}
+                  onSelect={(id) => setFacFilter((prev) => (prev === id ? 'all' : id))}
+                />
+
+                <MetrikCrossFilterCard
+                  eyebrow="FILTRO INTERACTIVO"
+                  title="Distribución por Sede"
+                  icon={<MapPin />}
+                  rows={analytics.sedeCrossRows}
+                  selectedId={sedeFilter === 'all' ? null : sedeFilter}
+                  onSelect={(id) => setSedeFilter((prev) => (prev === id ? 'all' : id))}
+                />
+
+                <MetrikCrossFilterCard
+                  eyebrow="FILTRO INTERACTIVO"
+                  title="Distribución por Rol Institucional"
+                  icon={<Users />}
+                  rows={analytics.rolCrossRows}
+                  selectedId={rolFilter === 'all' ? null : rolFilter}
+                  onSelect={(id) => setRolFilter((prev) => (prev === id ? 'all' : id))}
+                />
               </div>
-            ) : (
-              <>
-                {/* Row 1 Charts: Funnel + Faculty Participation */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '18px' }}>
-                  <div className="card" style={{ padding: '20px 22px' }}>
-                    <h4 style={{ margin: '0 0 4px', fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
-                      Embudo de Participación, Asistencia y Certificación
-                    </h4>
-                    <p style={{ margin: '0 0 14px', fontSize: '12px', color: '#64748B' }}>
-                      Trazabilidad desde preinscripción hasta cumplimiento del mínimo de {currentEdition.minHoursRequired} horas
-                    </p>
-                    <div style={{ width: '100%', height: 270 }}>
-                      <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
-                        <BarChart data={analytics.funnelData} layout="vertical" margin={{ left: 20, right: 24 }}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
-                          <XAxis type="number" fontSize={11} />
-                          <YAxis type="category" dataKey="etapa" width={135} fontSize={11.5} />
-                          <Tooltip />
-                          <Bar dataKey="cantidad" name="Participantes" radius={[0, 6, 6, 0]}>
-                            {analytics.funnelData.map((entry, index) => (
-                              <Cell key={index} fill={entry.fill} />
-                            ))}
-                          </Bar>
-                        </BarChart>
-                      </ResponsiveContainer>
-                    </div>
+
+              {/* Gráficos principales: Embudo + Participación por Facultad */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <MetrikSectionCard
+                  eyebrow="TRAZABILIDAD DE ASISTENCIA"
+                  title="Embudo de Participación y Certificación"
+                  description={`Recorrido desde preinscripción hasta cumplimiento del mínimo de ${currentEdition.minHoursRequired} horas.`}
+                >
+                  <div className="h-64 sm:h-72 w-full min-w-0">
+                    <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                      <BarChart
+                        data={analytics.funnelData}
+                        layout="vertical"
+                        margin={{ top: 4, right: 16, left: 4, bottom: 4 }}
+                      >
+                        <CartesianGrid
+                          strokeDasharray="3 3"
+                          stroke={METRIK_CHART_COLORS.border}
+                        />
+                        <XAxis type="number" tick={METRIK_CHART_AXIS_TICK} />
+                        <YAxis
+                          type="category"
+                          dataKey="etapa"
+                          width={112}
+                          tick={METRIK_CHART_AXIS_TICK}
+                          tickFormatter={truncateAxisLabel}
+                        />
+                        <RechartsTooltip contentStyle={METRIK_CHART_TOOLTIP_STYLE} />
+                        <Bar dataKey="cantidad" name="Participantes" radius={[0, 6, 6, 0]}>
+                          {analytics.funnelData.map((entry, idx) => (
+                            <Cell key={idx} fill={entry.fill} />
+                          ))}
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
                   </div>
+                </MetrikSectionCard>
 
-                  <div className="card" style={{ padding: '20px 22px' }}>
-                    <h4 style={{ margin: '0 0 4px', fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
-                      Participantes y Certificados por Facultad / Unidad
-                    </h4>
-                    <p style={{ margin: '0 0 14px', fontSize: '12px', color: '#64748B' }}>
-                      Comparativo de asistencia consolidada frente a investigadores certificados
-                    </p>
-                    <div style={{ width: '100%', height: 300 }}>
-                      <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
-                        <BarChart data={analytics.facultyData} layout="vertical" margin={{ left: 10, right: 20 }}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
-                          <XAxis type="number" fontSize={11} />
-                          <YAxis type="category" dataKey="short" width={235} fontSize={11} />
-                          <Tooltip />
-                          <Legend wrapperStyle={{ fontSize: '12px' }} />
-                          <Bar dataKey="participantes" name="Total Participantes" fill="#93C5FD" radius={[0, 5, 5, 0]} />
-                          <Bar dataKey="certificados" name="Certificados (≥80%)" fill="#09843B" radius={[0, 5, 5, 0]} />
-                        </BarChart>
-                      </ResponsiveContainer>
-                    </div>
+                <MetrikSectionCard
+                  eyebrow="COBERTURA POR FACULTAD"
+                  title="Participantes vs. Certificados por Unidad"
+                  description="Comparativo de asistencia consolidada frente a investigadores certificados."
+                >
+                  <div className="h-64 sm:h-72 w-full min-w-0">
+                    <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                      <BarChart
+                        data={analytics.facultyData}
+                        layout="vertical"
+                        margin={{ top: 4, right: 16, left: 4, bottom: 4 }}
+                      >
+                        <CartesianGrid
+                          strokeDasharray="3 3"
+                          stroke={METRIK_CHART_COLORS.border}
+                        />
+                        <XAxis type="number" tick={METRIK_CHART_AXIS_TICK} />
+                        <YAxis
+                          type="category"
+                          dataKey="short"
+                          width={112}
+                          tick={METRIK_CHART_AXIS_TICK}
+                          tickFormatter={truncateAxisLabel}
+                        />
+                        <RechartsTooltip contentStyle={METRIK_CHART_TOOLTIP_STYLE} />
+                        <Legend />
+                        <Bar
+                          dataKey="participantes"
+                          name="Total Participantes"
+                          fill={METRIK_CHART_COLORS.blue}
+                          radius={[0, 4, 4, 0]}
+                        />
+                        <Bar
+                          dataKey="certificados"
+                          name="Certificados (≥80%)"
+                          fill={METRIK_CHART_COLORS.teal}
+                          radius={[0, 4, 4, 0]}
+                        />
+                      </BarChart>
+                    </ResponsiveContainer>
                   </div>
-                </div>
+                </MetrikSectionCard>
+              </div>
 
-                {/* Row 2: Sede + Rol + Top Research Groups */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '18px' }}>
-                  <div className="card" style={{ padding: '20px 22px' }}>
-                    <h4 style={{ margin: '0 0 12px', fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
-                      Distribución por Sede y Rol Institucional
-                    </h4>
-                    <div style={{ width: '100%', height: 190 }}>
-                      <ResponsiveContainer initialDimension={{ width: 520, height: 260 }} minWidth={0}>
-                        <PieChart>
-                          <Pie
-                            data={analytics.sedeData}
-                            dataKey="value"
-                            nameKey="name"
-                            cx="50%"
-                            cy="50%"
-                            innerRadius={42}
-                            outerRadius={72}
-                            label={({ name, value }) => `${name}: ${value}`}
-                          >
-                            {analytics.sedeData.map((_, i) => (
-                              <Cell key={i} fill={COLORS[i % COLORS.length]} />
-                            ))}
-                          </Pie>
-                          <Tooltip />
-                        </PieChart>
-                      </ResponsiveContainer>
-                    </div>
-
-                    <div style={{ display: 'grid', gap: '8px', marginTop: '8px', borderTop: '1px solid #F1F5F9', paddingTop: '12px' }}>
-                      {analytics.sedeData.map((s, idx) => (
-                        <div key={s.name} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px' }}>
-                          <span style={{ fontWeight: 700, color: COLORS[idx % COLORS.length] }}>📍 Sede {s.name}</span>
-                          <span><strong>{s.value}</strong> part. · <strong>{s.certificados}</strong> cert. ({Math.round((s.certificados / s.value) * 100)}%)</span>
-                        </div>
-                      ))}
-                      <div style={{ height: '1px', background: '#F1F5F9', margin: '4px 0' }} />
-                      {analytics.rolData.map(r => (
-                        <div key={r.name} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', color: '#334155' }}>
-                          <span style={{ fontWeight: 700 }}>👤 {r.name}</span>
-                          <span><strong>{r.value}</strong> ({Math.round((r.value / analytics.total) * 100)}%) · <strong>{r.certificados}</strong> cert.</span>
-                        </div>
-                      ))}
-                    </div>
+              {/* Segunda fila analítica: Composición por Sede + Top Grupos de Investigación */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <MetrikSectionCard
+                  eyebrow="COMPOSICIÓN REGIONAL"
+                  title="Proporción por Sede Institucional"
+                  description="Participación consolidada entre Barranquilla y Cúcuta."
+                >
+                  <div className="h-60 sm:h-64 w-full min-w-0">
+                    <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                      <PieChart>
+                        <Pie
+                          data={analytics.sedeData}
+                          dataKey="value"
+                          nameKey="name"
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={44}
+                          outerRadius={76}
+                          label={({ name, value }) => `${name}: ${value}`}
+                        >
+                          {analytics.sedeData.map((_, idx) => (
+                            <Cell
+                              key={idx}
+                              fill={
+                                METRIK_CHART_COLORS.categorical[
+                                  idx % METRIK_CHART_COLORS.categorical.length
+                                ]
+                              }
+                            />
+                          ))}
+                        </Pie>
+                        <RechartsTooltip contentStyle={METRIK_CHART_TOOLTIP_STYLE} />
+                      </PieChart>
+                    </ResponsiveContainer>
                   </div>
+                </MetrikSectionCard>
 
-                  <div className="card" style={{ padding: '20px 22px', gridColumn: 'span 1' }}>
-                    <h4 style={{ margin: '0 0 4px', fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
-                      Top Grupos de Investigación Participantes ({analytics.uniqueGroupsCount} grupos activos)
-                    </h4>
-                    <p style={{ margin: '0 0 12px', fontSize: '12px', color: '#64748B' }}>
-                      Investigadores participantes y certificados por grupo de investigación Unisimón
-                    </p>
-                    <div style={{ display: 'grid', gap: '8px', maxHeight: '295px', overflowY: 'auto', paddingRight: '4px' }}>
-                      {analytics.topGroups.map((g, i) => {
-                        const pct = Math.round((g.total / (analytics.topGroups[0]?.total || 1)) * 100);
+                <MetrikSectionCard
+                  eyebrow="ECOSISTEMA DE INVESTIGACIÓN"
+                  title={`Top Grupos de Investigación (${analytics.uniqueGroupsCount} activos)`}
+                  description="Investigadores participantes y certificados por grupo de investigación Unisimón."
+                >
+                  {analytics.topGroups.length === 0 ? (
+                    <EmptyState
+                      icon={<Users aria-hidden="true" />}
+                      title="Sin grupos adscritos en este filtro"
+                      description="Los participantes filtrados no registran grupo de investigación adscrito."
+                    />
+                  ) : (
+                    <div className="max-h-72 overflow-y-auto pr-1 space-y-2.5">
+                      {analytics.topGroups.map((g, idx) => {
+                        const maxGroup = Math.max(1, analytics.topGroups[0]?.total ?? 1);
+                        const pct = Math.round((g.total / maxGroup) * 100);
                         return (
-                          <div key={g.grupo} style={{ fontSize: '12px' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '3px', gap: '8px' }}>
-                              <span style={{ fontWeight: 700, color: '#1E293B', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                {i + 1}. {g.grupo}
+                          <div key={g.grupo} className="space-y-1">
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="font-medium text-fg truncate">
+                                <span className="font-mono text-fg-subtle mr-1">{idx + 1}.</span>
+                                {g.grupo}
                               </span>
-                              <span style={{ flexShrink: 0, color: '#09843B', fontWeight: 800 }}>
+                              <span className="font-mono font-semibold text-primary shrink-0 tabular-nums">
                                 {g.total} part. ({g.certificados} cert.)
                               </span>
                             </div>
-                            <div style={{ height: '6px', background: '#F1F5F9', borderRadius: '999px', overflow: 'hidden' }}>
-                              <div style={{ width: `${pct}%`, height: '100%', background: '#09843B', borderRadius: '999px' }} />
-                            </div>
+                            <Progress value={pct} tone="primary" />
                           </div>
                         );
                       })}
                     </div>
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
-        )}
+                  )}
+                </MetrikSectionCard>
+              </div>
+            </>
+          )}
+        </TabsContent>
 
         {/* ================================================================ */}
         {/* TAB 2: AGENDA ACADÉMICA Y PONENTES                               */}
         {/* ================================================================ */}
-        {activeTab === 'agenda' && (
-          <div style={{ display: 'grid', gap: '18px' }}>
-            <div className="card" style={{ padding: '18px 22px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-              <div>
-                <h3 style={{ margin: '0 0 3px', fontSize: '16px', fontWeight: 800 }}>Programación Oficial y Perfiles de Facilitadores</h3>
-                <p style={{ margin: 0, fontSize: '12.5px', color: '#64748B' }}>{currentEdition.purpose}</p>
-              </div>
-              {canEdit && (
-                <button
-                  type="button"
-                  onClick={() => setShowAddSessionModal(true)}
-                  className="btn btn-primary btn-sm"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                >
-                  <Plus size={15} /> Agregar Conferencia / Bloque
-                </button>
-              )}
-            </div>
-
-            {Array.from(new Set(currentEdition.sessions.map(s => s.day))).map(dayLabel => (
-              <div key={dayLabel} className="card" style={{ padding: '20px 24px' }}>
-                <h4 style={{
-                  margin: '0 0 14px', fontSize: '15px', fontWeight: 800, color: '#4C1D95',
-                  paddingBottom: '8px', borderBottom: '2px solid #EDE9FE', display: 'flex', alignItems: 'center', gap: '8px',
-                }}>
-                  <Calendar size={17} /> {dayLabel}
-                </h4>
-
-                <div style={{ display: 'grid', gap: '12px' }}>
-                  {currentEdition.sessions.filter(s => s.day === dayLabel).map(sess => (
-                    <div
-                      key={sess.id}
-                      style={{
-                        padding: '14px 18px', borderRadius: '12px',
-                        background: sess.type === 'apertura' ? '#F8FAFC' : '#FFFFFF',
-                        border: sess.type === 'apertura' ? '1px dashed #CBD5E1' : '1.5px solid #E2E8F0',
-                        display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '14px', flexWrap: 'wrap',
-                      }}
+        <TabsContent value="agenda" className="space-y-4">
+          <MetrikSectionCard
+            eyebrow="PROGRAMACIÓN ACADÉMICA"
+            title="Programación Oficial y Perfiles de Facilitadores"
+            description={currentEdition.purpose}
+            actions={
+              <>
+                <MetrikNativeShareButton
+                  title={`Agenda ${currentEdition.editionLabel} (${currentEdition.year}) — Unisimón`}
+                  text={`${currentEdition.title}\n${currentEdition.datesLabel} · ${currentEdition.scheduleLabel}\nModalidad: ${currentEdition.modality}\nSesiones programadas: ${currentEdition.sessions.length}`}
+                  label="Compartir agenda"
+                />
+                {canEdit ? (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    leftIcon={<Plus className="size-4" aria-hidden="true" />}
+                    onClick={() => setShowAddSessionModal(true)}
+                  >
+                    Agregar Conferencia / Bloque
+                  </Button>
+                ) : null}
+              </>
+            }
+          >
+            {sessionDays.length === 0 ? (
+              <EmptyState
+                icon={<Calendar aria-hidden="true" />}
+                title="Sin bloques programados en esta edición"
+                description="Registra las conferencias, talleres o paneles de la jornada académica."
+                action={
+                  canEdit ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      leftIcon={<Plus className="size-4" aria-hidden="true" />}
+                      onClick={() => setShowAddSessionModal(true)}
                     >
-                      <div style={{ flex: 1, minWidth: '250px' }}>
-                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '5px' }}>
-                          <span style={{
-                            display: 'inline-flex', alignItems: 'center', gap: '4px',
-                            padding: '2px 9px', borderRadius: '6px', background: '#EDE9FE', color: '#5B21B6',
-                            fontSize: '11.5px', fontWeight: 800,
-                          }}>
-                            <Clock size={12} /> {sess.time}
-                          </span>
-                          {sess.sessionNumber && (
-                            <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#09843B' }}>
-                              Conferencia #{sess.sessionNumber}
-                            </span>
-                          )}
-                        </div>
-
-                        <div style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A', marginBottom: '4px' }}>
-                          {sess.title}
-                        </div>
-                        <div style={{ fontSize: '13px', fontWeight: 700, color: '#1E40AF' }}>
-                          🎤 {sess.speaker}
-                        </div>
-                        {sess.speakerRole && (
-                          <div style={{ fontSize: '12px', color: '#475569', marginTop: '2px' }}>{sess.speakerRole}</div>
-                        )}
-                        {sess.objective && (
-                          <p style={{ margin: '8px 0 0', fontSize: '12.5px', color: '#64748B', lineHeight: 1.5 }}>
-                            <strong>Objetivo:</strong> {sess.objective}
-                          </p>
-                        )}
-                      </div>
-
-                      {sess.satisfactionPct && (
-                        <div style={{
-                          padding: '8px 14px', borderRadius: '12px', background: '#F0FDF4',
-                          border: '1px solid #BBF7D0', textAlign: 'center', flexShrink: 0,
-                        }}>
-                          <div style={{ fontSize: '10.5px', fontWeight: 700, color: '#166534' }}>SATISFACCIÓN</div>
-                          <div style={{ fontSize: '18px', fontWeight: 900, color: '#15803D' }}>{sess.satisfactionPct}%</div>
-                        </div>
-                      )}
+                      Registrar primera actividad
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ) : (
+              <div className="space-y-5">
+                {sessionDays.map((dayLabel) => (
+                  <div key={dayLabel} className="space-y-3">
+                    <div className="flex items-center gap-2 pb-2 border-b border-border">
+                      <Calendar className="size-4 text-primary shrink-0" aria-hidden="true" />
+                      <h3 className="font-display text-base font-semibold text-fg">{dayLabel}</h3>
                     </div>
-                  ))}
-                </div>
+
+                    <div className="grid grid-cols-1 gap-3">
+                      {currentEdition.sessions
+                        .filter((s) => s.day === dayLabel)
+                        .map((sess) => (
+                          <div
+                            key={sess.id}
+                            className={cn(
+                              'rounded-xl border p-4 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 transition-colors duration-fast',
+                              sess.type === 'apertura'
+                                ? 'border-dashed border-border-strong bg-surface-muted/40'
+                                : 'border-border bg-surface hover:bg-surface-muted/40',
+                            )}
+                          >
+                            <div className="min-w-0 flex-1 space-y-1.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <Badge tone="info" size="sm">
+                                  <Clock className="size-3 mr-1" aria-hidden="true" />
+                                  <span>{sess.time}</span>
+                                </Badge>
+                                {sess.sessionNumber ? (
+                                  <Badge tone="primary" size="sm">
+                                    Conferencia #{sess.sessionNumber}
+                                  </Badge>
+                                ) : (
+                                  <Badge tone="neutral" size="sm">
+                                    {sess.type}
+                                  </Badge>
+                                )}
+                              </div>
+
+                              <h4 className="font-display text-sm sm:text-base font-semibold text-fg break-words">
+                                {sess.title}
+                              </h4>
+
+                              {sess.speaker ? (
+                                <div className="flex items-center gap-1.5 text-xs sm:text-sm font-medium text-info">
+                                  <Mic className="size-3.5 shrink-0" aria-hidden="true" />
+                                  <span>{sess.speaker}</span>
+                                </div>
+                              ) : null}
+
+                              {sess.speakerRole ? (
+                                <div className="text-xs text-fg-muted">{sess.speakerRole}</div>
+                              ) : null}
+
+                              {sess.objective ? (
+                                <p className="text-xs text-fg-muted leading-relaxed pt-1">
+                                  <strong className="font-semibold text-fg">Objetivo:</strong>{' '}
+                                  {sess.objective}
+                                </p>
+                              ) : null}
+                            </div>
+
+                            <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-start gap-2 shrink-0">
+                              {sess.satisfactionPct != null ? (
+                                <div className="rounded-lg border border-primary/30 bg-primary-soft/40 px-3 py-1.5 text-center tabular-nums">
+                                  <div className="font-mono text-[10px] uppercase tracking-wider text-teal-800">
+                                    Satisfacción
+                                  </div>
+                                  <div className="font-display text-base font-bold text-primary">
+                                    {sess.satisfactionPct}%
+                                  </div>
+                                </div>
+                              ) : null}
+
+                              <MetrikNativeShareButton
+                                size="sm"
+                                variant="ghost"
+                                label="Compartir"
+                                title={sess.title}
+                                text={`${sess.title} — ${sess.speaker} (${sess.day}, ${sess.time}) · ${currentEdition.editionLabel} (${currentEdition.year})`}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        )}
+            )}
+          </MetrikSectionCard>
+        </TabsContent>
 
         {/* ================================================================ */}
         {/* TAB 3: PARTICIPANTES, ASISTENCIA Y CERTIFICACIÓN                 */}
         {/* ================================================================ */}
-        {activeTab === 'participantes' && (
-          <div className="card" style={{ padding: '20px 24px' }}>
-            {/* Action bar */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '16px' }}>
-              <div style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
-                Registro Consolidado de Asistencia, Evaluación y Cumplimiento ({filteredParticipants.length})
-              </div>
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                {canEdit && (
+        <TabsContent value="participantes" className="space-y-4">
+          <MetrikSectionCard
+            eyebrow="REGISTRO NOMINAL Y ACREDITACIÓN"
+            title={`Asistencia, Evaluación y Cumplimiento (${filteredParticipants.length.toLocaleString('es-CO')})`}
+            description={`Control de asistencia por sesión, calificación diagnóstica y verificación del mínimo de ${currentEdition.minHoursRequired}h certificables.`}
+            actions={
+              <>
+                {canEdit ? (
                   <>
-                    <label style={{
-                      display: 'inline-flex', alignItems: 'center', gap: '6px',
-                      padding: '8px 13px', borderRadius: '9px', border: '1.5px solid #09843B',
-                      background: '#F0FDF4', color: '#09843B', fontSize: '12px', fontWeight: 700, cursor: 'pointer',
-                    }}>
-                      <Upload size={14} /> Importar Excel Relación/Asistencia
-                      <input
-                        type="file"
-                        accept=".xlsx,.xls"
-                        onChange={e => {
-                          const f = e.target.files?.[0];
-                          if (f) handleImportRelacionExcel(f);
-                        }}
-                        style={{ display: 'none' }}
-                      />
-                    </label>
-                    <button
+                    <input
+                      ref={relacionInputRef}
+                      type="file"
+                      accept=".xlsx,.xls"
+                      onChange={handleImportRelacionExcel}
+                      className="sr-only"
+                      aria-label="Importar archivo Excel de relación y asistencia"
+                    />
+                    <Button
                       type="button"
-                      onClick={() => setShowAddParticipantModal(true)}
-                      style={{
-                        display: 'inline-flex', alignItems: 'center', gap: '5px',
-                        padding: '8px 13px', borderRadius: '9px', border: '1px solid #CBD5E1',
-                        background: 'white', color: '#0F172A', fontSize: '12px', fontWeight: 700, cursor: 'pointer',
-                      }}
+                      variant="outline"
+                      size="sm"
+                      loading={importingRelacion}
+                      leftIcon={<Upload className="size-4" aria-hidden="true" />}
+                      onClick={() => relacionInputRef.current?.click()}
                     >
-                      <Plus size={14} /> Registrar Manual
-                    </button>
+                      Importar Relación Excel
+                    </Button>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      leftIcon={<Plus className="size-4" aria-hidden="true" />}
+                      onClick={() => setShowAddParticipantModal(true)}
+                    >
+                      Registrar Manual
+                    </Button>
                   </>
-                )}
+                ) : null}
 
-                {currentEdition.participants.length > 0 && (
-                  <button
+                {currentEdition.participants.length > 0 ? (
+                  <Button
                     type="button"
-                    onClick={() => exportJornadaReportExcel(currentEdition, false)}
-                    style={{
-                      display: 'inline-flex', alignItems: 'center', gap: '5px',
-                      padding: '8px 13px', borderRadius: '9px', border: 'none',
-                      background: '#0F172A', color: 'white', fontSize: '12px', fontWeight: 700, cursor: 'pointer',
-                    }}
+                    variant="secondary"
+                    size="sm"
+                    loading={exportingExcel}
+                    leftIcon={<Award className="size-4" aria-hidden="true" />}
+                    onClick={() => void handleExportExcel(true)}
                   >
-                    <Download size={14} /> Exportar Excel Completo
-                  </button>
-                )}
-              </div>
-            </div>
+                    Certificables ({analytics.editionTotalCertificables})
+                  </Button>
+                ) : null}
+              </>
+            }
+          >
+            <div className="space-y-4">
+              {/* Filtro rápido por estado de certificación */}
+              <MetrikChipFilterBar
+                ariaLabel="Filtrar por estado de certificación"
+                value={certFilter}
+                onChange={setCertFilter}
+                items={[
+                  {
+                    value: 'all',
+                    label: 'Todos',
+                    count: analytics.editionTotalParticipants,
+                  },
+                  {
+                    value: 'si',
+                    label: `Certificables ≥${currentEdition.minHoursRequired}h`,
+                    count: analytics.editionTotalCertificables,
+                    icon: <CheckCircle2 className="size-3.5" aria-hidden="true" />,
+                  },
+                  {
+                    value: 'no',
+                    label: 'No cumple requisito',
+                    count: Math.max(
+                      0,
+                      analytics.editionTotalParticipants - analytics.editionTotalCertificables,
+                    ),
+                    icon: <AlertTriangle className="size-3.5" aria-hidden="true" />,
+                  },
+                ]}
+              />
 
-            {/* Filters */}
-            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '16px' }}>
-              <div style={{ flex: 1, minWidth: '220px', position: 'relative' }}>
-                <Search size={15} color="#64748B" style={{ position: 'absolute', left: '11px', top: '50%', transform: 'translateY(-50%)' }} />
-                <input
-                  value={partSearch}
-                  onChange={e => setPartSearch(e.target.value)}
-                  placeholder="Buscar por nombre, documento, correo o grupo..."
-                  style={{ ...inputStyle, paddingLeft: '34px' }}
-                />
-              </div>
+              {/* Selectores secundarios responsive */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-1 min-w-0">
+                  <Label htmlFor="filter-sede">Sede institucional</Label>
+                  <Select value={sedeFilter} onValueChange={setSedeFilter}>
+                    <SelectTrigger id="filter-sede">
+                      <SelectValue placeholder="Todas las sedes" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todas las sedes</SelectItem>
+                      {uniqueSedes.map((s) => (
+                        <SelectItem key={s} value={s}>
+                          {s}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
 
-              <select value={certFilter} onChange={e => setCertFilter(e.target.value as any)} style={{ ...inputStyle, width: 'auto' }}>
-                <option value="all">Todos ({currentEdition.participants.length})</option>
-                <option value="si">✅ Certificables ≥{currentEdition.minHoursRequired}h ({analytics.certificables})</option>
-                <option value="no">⚠️ No cumple requisito ({analytics.total - analytics.certificables})</option>
-              </select>
+                <div className="space-y-1 min-w-0">
+                  <Label htmlFor="filter-facultad">Facultad / Unidad</Label>
+                  <Select value={facFilter} onValueChange={setFacFilter}>
+                    <SelectTrigger id="filter-facultad">
+                      <SelectValue placeholder="Todas las facultades" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todas las facultades</SelectItem>
+                      {uniqueFaculties.map((f) => (
+                        <SelectItem key={f} value={f}>
+                          {shortFac(f)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
 
-              <select value={sedeFilter} onChange={e => setSedeFilter(e.target.value)} style={{ ...inputStyle, width: 'auto' }}>
-                <option value="all">Todas las sedes</option>
-                {uniqueSedes.map(s => <option key={s} value={s}>{s}</option>)}
-              </select>
-
-              <select value={facFilter} onChange={e => setFacFilter(e.target.value)} style={{ ...inputStyle, width: 'auto', maxWidth: '230px' }}>
-                <option value="all">Todas las facultades</option>
-                {uniqueFaculties.map(f => <option key={f} value={f}>{shortFac(f)}</option>)}
-              </select>
-
-              <select value={rolFilter} onChange={e => setRolFilter(e.target.value)} style={{ ...inputStyle, width: 'auto' }}>
-                <option value="all">Todos los roles</option>
-                <option value="Profesor">Profesor</option>
-                <option value="Administrativo">Administrativo</option>
-              </select>
-            </div>
-
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
-                <thead>
-                  <tr style={{ background: '#F8FAFC', borderBottom: '2px solid #E2E8F0', textAlign: 'left', color: '#475569', fontSize: '11px', textTransform: 'uppercase' }}>
-                    <th style={{ padding: '10px' }}>Participante</th>
-                    <th style={{ padding: '10px' }}>Rol / Sede</th>
-                    <th style={{ padding: '10px' }}>Facultad y Grupo</th>
-                    <th style={{ padding: '10px', textAlign: 'center' }}>Día 1 (3h)</th>
-                    <th style={{ padding: '10px', textAlign: 'center' }}>Día 2 (3h)</th>
-                    <th style={{ padding: '10px', textAlign: 'center' }}>Evaluación</th>
-                    <th style={{ padding: '10px', textAlign: 'center' }}>Horas</th>
-                    <th style={{ padding: '10px', textAlign: 'center' }}>Certificación</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pagedParticipants.map(p => (
-                    <tr key={p.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                      <td style={{ padding: '10px' }}>
-                        <div style={{ fontWeight: 700, color: '#0F172A' }}>{p.nombre}</div>
-                        <div style={{ fontSize: '11px', color: '#64748B' }}>Doc: {p.documento} · {p.correo}</div>
-                      </td>
-                      <td style={{ padding: '10px' }}>
-                        <div style={{ fontWeight: 600 }}>{p.rol}</div>
-                        <div style={{ fontSize: '11px', color: '#64748B' }}>{p.sede}</div>
-                      </td>
-                      <td style={{ padding: '10px', maxWidth: '250px' }}>
-                        <div style={{ fontWeight: 600, color: '#1E293B' }}>{shortFac(p.facultad)}</div>
-                        <div style={{ fontSize: '11px', color: '#64748B', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {p.grupo}
-                        </div>
-                      </td>
-                      <td style={{ padding: '10px', textAlign: 'center' }}>
-                        <span style={{ color: p.asistenciaDia1 ? '#15803D' : '#CBD5E1', fontWeight: 800 }}>
-                          {p.asistenciaDia1 ? '✔ Sí' : '—'}
-                        </span>
-                      </td>
-                      <td style={{ padding: '10px', textAlign: 'center' }}>
-                        <span style={{ color: p.asistenciaDia2 ? '#15803D' : '#CBD5E1', fontWeight: 800 }}>
-                          {p.asistenciaDia2 ? '✔ Sí' : '—'}
-                        </span>
-                      </td>
-                      <td style={{ padding: '10px', textAlign: 'center' }}>
-                        {p.evaluacionCompletada ? (
-                          <span style={{ fontWeight: 800, color: '#1D4ED8' }}>
-                            {p.puntajeEvaluacion !== null ? `${p.puntajeEvaluacion}/20` : '✔ Sí'}
-                          </span>
-                        ) : (
-                          <span style={{ color: '#CBD5E1' }}>—</span>
-                        )}
-                      </td>
-                      <td style={{ padding: '10px', textAlign: 'center', fontWeight: 800 }}>
-                        {p.horasAcumuladas}h
-                      </td>
-                      <td style={{ padding: '10px', textAlign: 'center' }}>
-                        <span style={{
-                          padding: '3px 10px', borderRadius: '999px', fontSize: '11px', fontWeight: 800,
-                          background: p.cumpleCertificacion ? '#DCFCE7' : '#FEE2E2',
-                          color: p.cumpleCertificacion ? '#15803D' : '#B91C1C',
-                        }}>
-                          {p.cumpleCertificacion ? 'CERTIFICABLE' : 'NO CUMPLE'}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {totalPages > 1 && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '14px', fontSize: '12.5px', color: '#64748B' }}>
-                <span>Página {page} de {totalPages} ({filteredParticipants.length} registros)</span>
-                <div style={{ display: 'flex', gap: '6px' }}>
-                  <button
-                    type="button"
-                    disabled={page <= 1}
-                    onClick={() => setPage(p => Math.max(1, p - 1))}
-                    style={{ padding: '6px 12px', borderRadius: '8px', border: '1px solid #CBD5E1', background: 'white', cursor: page <= 1 ? 'not-allowed' : 'pointer' }}
-                  >
-                    Anterior
-                  </button>
-                  <button
-                    type="button"
-                    disabled={page >= totalPages}
-                    onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-                    style={{ padding: '6px 12px', borderRadius: '8px', border: '1px solid #CBD5E1', background: 'white', cursor: page >= totalPages ? 'not-allowed' : 'pointer' }}
-                  >
-                    Siguiente
-                  </button>
+                <div className="space-y-1 min-w-0">
+                  <Label htmlFor="filter-rol">Rol institucional</Label>
+                  <Select value={rolFilter} onValueChange={setRolFilter}>
+                    <SelectTrigger id="filter-rol">
+                      <SelectValue placeholder="Todos los roles" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todos los roles</SelectItem>
+                      {uniqueRoles.map((r) => (
+                        <SelectItem key={r} value={r}>
+                          {r}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
-            )}
-          </div>
-        )}
+
+              {/* Tabla principal operativa */}
+              <MetrikDataTable
+                columns={participantColumns}
+                data={filteredParticipants}
+                pageSize={20}
+                stackOnMobile
+                resetKey={`${currentEdition.id}::${certFilter}::${sedeFilter}::${facFilter}::${rolFilter}`}
+                searchFn={(p, q) =>
+                  p.nombre.toLowerCase().includes(q) ||
+                  p.documento.toLowerCase().includes(q) ||
+                  p.correo.toLowerCase().includes(q) ||
+                  p.grupo.toLowerCase().includes(q) ||
+                  shortFac(p.facultad).toLowerCase().includes(q)
+                }
+                searchPlaceholder="Buscar por nombre, documento, correo, facultad o grupo..."
+                searchAriaLabel="Buscar participante en la tabla"
+                emptyTitle="No se encontraron participantes"
+                emptyDescription="Ajusta la búsqueda o restablece los filtros activos de facultad, sede o certificación."
+                onClearFilters={hasCrossFilters ? handleResetFilters : undefined}
+              />
+            </div>
+          </MetrikSectionCard>
+        </TabsContent>
 
         {/* ================================================================ */}
         {/* TAB 4: ENCUESTA DE SATISFACCIÓN E INSUMOS PARA FUTURAS JORNADAS  */}
         {/* ================================================================ */}
-        {activeTab === 'encuesta' && (
-          <div style={{ display: 'grid', gap: '18px' }}>
-            <div className="card" style={{ padding: '18px 22px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-              <div>
-                <h3 style={{ margin: '0 0 3px', fontSize: '16px', fontWeight: 800 }}>
-                  Evaluación de Satisfacción Docente ({sc.encuestasRespondidas} respuestas) e Insumos para Próxima Edición
-                </h3>
-                <p style={{ margin: 0, fontSize: '12.5px', color: '#64748B' }}>
-                  Resultados consolidados de percepción logística, pertinencia, valoración individual de ponencias y demandas temáticas.
-                </p>
-              </div>
-              {canEdit && (
-                <label style={{
-                  display: 'inline-flex', alignItems: 'center', gap: '6px',
-                  padding: '8px 14px', borderRadius: '9px', border: '1.5px solid #7C3AED',
-                  background: '#F5F3FF', color: '#6D28D9', fontSize: '12px', fontWeight: 700, cursor: 'pointer',
-                }}>
-                  <Upload size={14} /> Importar Excel Encuesta Forms
+        <TabsContent value="encuesta" className="space-y-4">
+          <MetrikSectionCard
+            eyebrow="PERCEPCIÓN Y MEJORA CONTINUA"
+            title={`Evaluación de Satisfacción Docente (${sc.encuestasRespondidas || 0} respuestas)`}
+            description="Resultados consolidados de percepción logística, pertinencia académica, valoración de ponencias y demandas temáticas."
+            actions={
+              canEdit ? (
+                <>
                   <input
+                    ref={surveyInputRef}
                     type="file"
                     accept=".xlsx,.xls"
-                    onChange={e => {
-                      const f = e.target.files?.[0];
-                      if (f) handleImportSurveyExcel(f);
-                    }}
-                    style={{ display: 'none' }}
+                    onChange={handleImportSurveyExcel}
+                    className="sr-only"
+                    aria-label="Importar archivo Excel de encuesta Microsoft Forms"
                   />
-                </label>
-              )}
-            </div>
-
-            {currentEdition.surveyMetrics.length > 0 && (
-              <div className="card" style={{ padding: '20px 24px' }}>
-                <h4 style={{ margin: '0 0 12px', fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
-                  Matriz Completa de Indicadores Evaluados ({currentEdition.surveyMetrics.length} ítems Likert)
-                </h4>
-                <div style={{ overflowX: 'auto' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
-                    <thead>
-                      <tr style={{ background: '#F8FAFC', borderBottom: '2px solid #E2E8F0', textAlign: 'left' }}>
-                        <th style={{ padding: '9px 10px' }}>Dimensión</th>
-                        <th style={{ padding: '9px 10px' }}>Indicador / Conferencia Evaluada</th>
-                        <th style={{ padding: '9px 10px', textAlign: 'center', color: '#15803D' }}>Muy Satisfecho</th>
-                        <th style={{ padding: '9px 10px', textAlign: 'center', color: '#0284C7' }}>Satisfecho</th>
-                        <th style={{ padding: '9px 10px', textAlign: 'center', color: '#64748B' }}>Neutral</th>
-                        <th style={{ padding: '9px 10px', textAlign: 'center' }}>% Positivo</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {currentEdition.surveyMetrics.map(m => (
-                        <tr key={m.key} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                          <td style={{ padding: '9px 10px', fontSize: '11px', fontWeight: 700, color: '#6D28D9' }}>{m.category}</td>
-                          <td style={{ padding: '9px 10px', fontWeight: 600, color: '#1E293B' }}>{m.label}</td>
-                          <td style={{ padding: '9px 10px', textAlign: 'center', fontWeight: 700, color: '#15803D' }}>{m.muySatisfecho}</td>
-                          <td style={{ padding: '9px 10px', textAlign: 'center', fontWeight: 600, color: '#0284C7' }}>{m.satisfecho}</td>
-                          <td style={{ padding: '9px 10px', textAlign: 'center', color: '#64748B' }}>{m.neutral}</td>
-                          <td style={{ padding: '9px 10px', textAlign: 'center' }}>
-                            <span style={{
-                              padding: '3px 9px', borderRadius: '999px', fontWeight: 800, fontSize: '11.5px',
-                              background: '#DCFCE7', color: '#15803D',
-                            }}>
-                              {m.positivePct}%
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    loading={importingSurvey}
+                    leftIcon={<Upload className="size-4" aria-hidden="true" />}
+                    onClick={() => surveyInputRef.current?.click()}
+                  >
+                    Importar Encuesta Forms
+                  </Button>
+                </>
+              ) : null
+            }
+          >
+            {currentEdition.surveyMetrics.length === 0 &&
+            currentEdition.topicClusters.length === 0 ? (
+              <EmptyState
+                icon={<Star aria-hidden="true" />}
+                title="Sin resultados de encuesta registrados"
+                description="Importa el archivo Excel exportado desde Microsoft Forms para visualizar la matriz Likert y el radar temático."
+              />
+            ) : (
+              <div className="space-y-4">
+                {currentEdition.surveyMetrics.length > 0 ? (
+                  <MetrikDataTable
+                    columns={surveyColumns}
+                    data={currentEdition.surveyMetrics}
+                    pageSize={15}
+                    stackOnMobile
+                    resetKey={currentEdition.id}
+                    searchFn={(m, q) =>
+                      m.label.toLowerCase().includes(q) || m.category.toLowerCase().includes(q)
+                    }
+                    searchPlaceholder="Buscar indicador o dimensión evaluada..."
+                    searchAriaLabel="Buscar indicador de satisfacción"
+                  />
+                ) : null}
               </div>
             )}
+          </MetrikSectionCard>
 
-            {/* Thematic Radar for Next Edition */}
-            {currentEdition.topicClusters.length > 0 && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '18px' }}>
-                <div className="card" style={{ padding: '20px 24px', borderLeft: '4px solid #F59E0B' }}>
-                  <h4 style={{ margin: '0 0 6px', fontSize: '15px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '7px' }}>
-                    <Lightbulb size={18} color="#D97706" /> Radar de Temas Más Solicitados para la Próxima Jornada
-                  </h4>
-                  <p style={{ margin: '0 0 14px', fontSize: '12px', color: '#64748B' }}>
-                    Agrupación automática de las propuestas abiertas de los investigadores para diseñar la agenda del próximo año:
-                  </p>
-                  <div style={{ display: 'grid', gap: '10px' }}>
-                    {currentEdition.topicClusters.map(tc => {
-                      const max = currentEdition.topicClusters[0]?.count || 1;
-                      return (
-                        <div key={tc.topic}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', marginBottom: '3px' }}>
-                            <span style={{ fontWeight: 700, color: '#1E293B' }}>{tc.topic}</span>
-                            <span style={{ fontWeight: 800, color: '#B45309' }}>{tc.count} menciones</span>
-                          </div>
-                          <div style={{ height: '7px', background: '#FEF3C7', borderRadius: '999px', overflow: 'hidden' }}>
-                            <div style={{ width: `${Math.round((tc.count / max) * 100)}%`, height: '100%', background: '#F59E0B', borderRadius: '999px' }} />
-                          </div>
+          {currentEdition.topicClusters.length > 0 ? (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <MetrikSectionCard
+                eyebrow="DEMANDA FORMATIVA"
+                title="Radar de Temas Más Solicitados para la Próxima Jornada"
+                description="Agrupación temática automática de las propuestas abiertas de los investigadores."
+              >
+                <div className="space-y-3">
+                  {currentEdition.topicClusters.map((tc) => {
+                    const max = Math.max(1, currentEdition.topicClusters[0]?.count ?? 1);
+                    const pct = Math.round((tc.count / max) * 100);
+                    return (
+                      <div key={tc.topic} className="space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-medium text-fg break-words">{tc.topic}</span>
+                          <span className="font-mono font-semibold text-fg-muted shrink-0 tabular-nums">
+                            {tc.count} menciones
+                          </span>
                         </div>
-                      );
-                    })}
-                  </div>
+                        <Progress value={pct} tone="warning" />
+                      </div>
+                    );
+                  })}
                 </div>
+              </MetrikSectionCard>
 
-                <div className="card" style={{ padding: '20px 24px' }}>
-                  <h4 style={{ margin: '0 0 8px', fontSize: '15px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '7px' }}>
-                    <Sparkles size={17} color="#7C3AED" /> Voz de los Docentes: Temas Propuestos y Sugerencias
-                  </h4>
-                  <input
+              <MetrikSectionCard
+                eyebrow="INSUMOS CUALITATIVOS"
+                title="Voz de los Docentes: Temas Propuestos y Sugerencias"
+                description="Propuestas temáticas y recomendaciones abiertas registradas por los asistentes."
+              >
+                <div className="space-y-3">
+                  <MetrikSearchInput
                     value={topicSearch}
-                    onChange={e => setTopicSearch(e.target.value)}
+                    onChange={setTopicSearch}
                     placeholder="Filtrar propuestas (ej. IA, patentes, Scopus, flexibilidad)..."
-                    style={{ ...inputStyle, marginBottom: '10px' }}
+                    ariaLabel="Filtrar propuestas temáticas y sugerencias"
                   />
-                  <div style={{ maxHeight: '250px', overflowY: 'auto', display: 'grid', gap: '7px' }}>
-                    {currentEdition.futureTopics
-                      .filter(t => !topicSearch.trim() || t.toLowerCase().includes(topicSearch.toLowerCase()))
-                      .slice(0, 40)
-                      .map((t, idx) => (
-                        <div key={idx} style={{
-                          padding: '8px 12px', borderRadius: '8px', background: '#F8FAFC',
-                          border: '1px solid #E2E8F0', fontSize: '12px', color: '#334155',
-                        }}>
-                          💡 {t}
-                        </div>
-                      ))}
+
+                  <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
+                    {filteredFutureTopics.map((topic, idx) => (
+                      <div
+                        key={`topic-${idx}`}
+                        className="flex items-start gap-2 rounded-lg border border-border bg-bg/70 px-3 py-2 text-xs text-fg"
+                      >
+                        <Lightbulb
+                          className="size-3.5 text-amber-600 shrink-0 mt-0.5"
+                          aria-hidden="true"
+                        />
+                        <span className="break-words">{topic}</span>
+                      </div>
+                    ))}
+
+                    {filteredSuggestions.map((sugg, idx) => (
+                      <div
+                        key={`sugg-${idx}`}
+                        className="flex items-start gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-xs text-fg-muted"
+                      >
+                        <MessageSquare
+                          className="size-3.5 text-info shrink-0 mt-0.5"
+                          aria-hidden="true"
+                        />
+                        <span className="break-words">{sugg}</span>
+                      </div>
+                    ))}
+
+                    {filteredFutureTopics.length === 0 && filteredSuggestions.length === 0 ? (
+                      <EmptyState
+                        icon={<Sparkles aria-hidden="true" />}
+                        title="Sin coincidencias"
+                        description="Ninguna propuesta coincide con el término buscado."
+                      />
+                    ) : null}
                   </div>
                 </div>
-              </div>
-            )}
-          </div>
-        )}
+              </MetrikSectionCard>
+            </div>
+          ) : null}
+        </TabsContent>
 
         {/* ================================================================ */}
         {/* TAB 5: PIEZAS GRÁFICAS, AFICHE OFICIAL Y PROGRAMACIÓN PDF        */}
         {/* ================================================================ */}
-        {activeTab === 'archivos' && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '20px' }}>
-            <div className="card" style={{ padding: '22px 24px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-                <h4 style={{ margin: 0, fontSize: '15.5px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '7px' }}>
-                  <ImageIcon size={18} color="#7C3AED" /> Pieza Gráfica / Invitación Oficial
-                </h4>
-                {canEdit && (
-                  <label style={{
-                    padding: '6px 12px', borderRadius: '8px', background: '#F5F3FF', color: '#6D28D9',
-                    fontSize: '11.5px', fontWeight: 700, cursor: 'pointer',
-                  }}>
-                    Subir Afiche
+        <TabsContent value="archivos" className="space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <MetrikSectionCard
+              eyebrow="IDENTIDAD VISUAL"
+              title="Pieza Gráfica / Invitación Oficial"
+              description="Afiche institucional de convocatoria y divulgación de la edición."
+              actions={
+                canEdit ? (
+                  <>
                     <input
+                      ref={posterInputRef}
                       type="file"
                       accept="image/*"
-                      onChange={e => {
-                        const f = e.target.files?.[0];
-                        if (f) handleUploadAsset('poster', f);
-                      }}
-                      style={{ display: 'none' }}
+                      onChange={(e) => void handleUploadAsset('poster', e)}
+                      className="sr-only"
+                      aria-label="Subir afiche oficial de la edición"
                     />
-                  </label>
-                )}
-              </div>
-
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      loading={savingCloud}
+                      leftIcon={<Upload className="size-4" aria-hidden="true" />}
+                      onClick={() => posterInputRef.current?.click()}
+                    >
+                      Subir Afiche
+                    </Button>
+                  </>
+                ) : null
+              }
+            >
               {currentEdition.posterUrl ? (
-                <div style={{ textAlign: 'center' }}>
+                <div className="flex flex-col items-center gap-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={currentEdition.posterUrl}
                     alt={`Invitación ${currentEdition.title}`}
-                    style={{ maxWidth: '100%', maxHeight: '540px', borderRadius: '12px', border: '1px solid #E2E8F0' }}
+                    className="max-w-full max-h-[540px] w-auto rounded-lg border border-border object-contain"
                   />
                 </div>
               ) : (
-                <div style={{ padding: '48px 20px', textAlign: 'center', color: '#64748B', background: '#F8FAFC', borderRadius: '12px' }}>
-                  Aún no se ha cargado el afiche gráfico de esta edición.
-                </div>
+                <EmptyState
+                  icon={<ImageIcon aria-hidden="true" />}
+                  title="Sin afiche cargado"
+                  description="Aún no se ha cargado el afiche gráfico para esta edición."
+                />
               )}
-            </div>
+            </MetrikSectionCard>
 
-            <div className="card" style={{ padding: '22px 24px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-                <h4 style={{ margin: 0, fontSize: '15.5px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '7px' }}>
-                  <FileText size={18} color="#09843B" /> Documento Oficial de Programación y Ponentes (PDF)
-                </h4>
-                {canEdit && (
-                  <label style={{
-                    padding: '6px 12px', borderRadius: '8px', background: '#F0FDF4', color: '#09843B',
-                    fontSize: '11.5px', fontWeight: 700, cursor: 'pointer',
-                  }}>
-                    Subir PDF
+            <MetrikSectionCard
+              eyebrow="MEMORIA DOCUMENTAL"
+              title="Documento Oficial de Programación y Ponentes (PDF)"
+              description="Agenda oficial descargable y perfiles académicos de los conferencistas."
+              actions={
+                canEdit ? (
+                  <>
                     <input
+                      ref={agendaPdfInputRef}
                       type="file"
                       accept=".pdf"
-                      onChange={e => {
-                        const f = e.target.files?.[0];
-                        if (f) handleUploadAsset('agenda', f);
-                      }}
-                      style={{ display: 'none' }}
+                      onChange={(e) => void handleUploadAsset('agenda', e)}
+                      className="sr-only"
+                      aria-label="Subir programación PDF de la edición"
                     />
-                  </label>
-                )}
-              </div>
-
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      loading={savingCloud}
+                      leftIcon={<Upload className="size-4" aria-hidden="true" />}
+                      onClick={() => agendaPdfInputRef.current?.click()}
+                    >
+                      Subir PDF
+                    </Button>
+                  </>
+                ) : null
+              }
+            >
               {currentEdition.agendaPdfUrl ? (
-                <div>
+                <div className="space-y-3">
                   <iframe
                     src={currentEdition.agendaPdfUrl}
                     title="Programación PDF"
-                    style={{ width: '100%', height: '490px', border: '1px solid #E2E8F0', borderRadius: '12px' }}
+                    className="w-full h-[490px] rounded-lg border border-border"
                   />
-                  <div style={{ marginTop: '10px', textAlign: 'right' }}>
-                    <a
-                      href={currentEdition.agendaPdfUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{ color: '#09843B', fontWeight: 700, fontSize: '12.5px', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                  <div className="flex justify-end">
+                    <Button
+                      asChild
+                      variant="outline"
+                      size="sm"
+                      rightIcon={<ExternalLink className="size-3.5" aria-hidden="true" />}
                     >
-                      Abrir PDF en pestaña nueva <ExternalLink size={13} />
-                    </a>
+                      <a
+                        href={currentEdition.agendaPdfUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Abrir PDF en pestaña nueva
+                      </a>
+                    </Button>
                   </div>
                 </div>
               ) : (
-                <div style={{ padding: '48px 20px', textAlign: 'center', color: '#64748B', background: '#F8FAFC', borderRadius: '12px' }}>
-                  Aún no se ha cargado el PDF de agenda para esta edición.
-                </div>
+                <EmptyState
+                  icon={<FileText aria-hidden="true" />}
+                  title="Sin PDF de programación"
+                  description="Aún no se ha cargado el PDF de agenda para esta edición."
+                />
               )}
+            </MetrikSectionCard>
+          </div>
+        </TabsContent>
+      </Tabs>
+
+      {/* ==================================================================== */}
+      {/* SHEET 1: CREAR NUEVA EDICIÓN                                         */}
+      {/* ==================================================================== */}
+      {newEditionSheet}
+
+      {/* ==================================================================== */}
+      {/* SHEET 2: AGREGAR CONFERENCIA O ACTIVIDAD EN AGENDA                   */}
+      {/* ==================================================================== */}
+      <MetrikResponsiveSheet
+        open={showAddSessionModal}
+        onOpenChange={setShowAddSessionModal}
+        eyebrow={currentEdition.editionLabel.toUpperCase()}
+        title="Agregar Conferencia o Actividad"
+        description="Incorpora un bloque académico a la programación oficial de la jornada."
+        desktopClassName="sm:max-w-lg"
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setShowAddSessionModal(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              form="add-session-form"
+              variant="primary"
+              loading={savingCloud}
+            >
+              Guardar en Agenda
+            </Button>
+          </>
+        }
+      >
+        <form id="add-session-form" onSubmit={handleAddSession} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="sess-day" required>
+                Día
+              </Label>
+              <Input
+                id="sess-day"
+                required
+                placeholder="Ej: Día 1 — 18 de junio"
+                value={newSessionForm.day}
+                onChange={(e) => setNewSessionForm({ ...newSessionForm, day: e.target.value })}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="sess-time" required>
+                Horario
+              </Label>
+              <Input
+                id="sess-time"
+                required
+                placeholder="9:00 a.m. – 10:00 a.m."
+                value={newSessionForm.time}
+                onChange={(e) => setNewSessionForm({ ...newSessionForm, time: e.target.value })}
+              />
+            </div>
+
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor="sess-type">Tipo de bloque</Label>
+              <Select
+                value={newSessionForm.type}
+                onValueChange={(val) =>
+                  setNewSessionForm({
+                    ...newSessionForm,
+                    type: val as JornadaSession['type'],
+                  })
+                }
+              >
+                <SelectTrigger id="sess-type">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {SESSION_TYPE_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
-        )}
-      </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="sess-title" required>
+              Título de la conferencia / actividad
+            </Label>
+            <Input
+              id="sess-title"
+              required
+              value={newSessionForm.title}
+              onChange={(e) => setNewSessionForm({ ...newSessionForm, title: e.target.value })}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="sess-speaker" required>
+                Ponente(s) / Facilitador(es)
+              </Label>
+              <Input
+                id="sess-speaker"
+                required
+                value={newSessionForm.speaker}
+                onChange={(e) => setNewSessionForm({ ...newSessionForm, speaker: e.target.value })}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="sess-speaker-role">Perfil breve del ponente</Label>
+              <Input
+                id="sess-speaker-role"
+                value={newSessionForm.speakerRole}
+                onChange={(e) =>
+                  setNewSessionForm({ ...newSessionForm, speakerRole: e.target.value })
+                }
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="sess-objective">Objetivo formativo</Label>
+            <Textarea
+              id="sess-objective"
+              rows={3}
+              value={newSessionForm.objective}
+              onChange={(e) =>
+                setNewSessionForm({ ...newSessionForm, objective: e.target.value })
+              }
+            />
+          </div>
+        </form>
+      </MetrikResponsiveSheet>
 
       {/* ==================================================================== */}
-      {/* MODAL: CREATE NEW EDITION (e.g. 4.ª Edición / 1.ª / 2.ª Edición)    */}
+      {/* SHEET 3: REGISTRAR PARTICIPANTE MANUAL                               */}
       {/* ==================================================================== */}
-      {showNewEditionModal && (
-        <div style={{
-          position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', backdropFilter: 'blur(4px)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1050, padding: '16px',
-        }}>
-          <form onSubmit={handleCreateEdition} style={{
-            background: 'white', borderRadius: '18px', width: '100%', maxWidth: '620px',
-            padding: '24px', display: 'grid', gap: '14px', maxHeight: '90vh', overflowY: 'auto',
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 800 }}>Registrar Nueva Edición de la Jornada</h3>
-              <button type="button" onClick={() => setShowNewEditionModal(false)} style={{ border: 'none', background: '#F1F5F9', borderRadius: '8px', padding: '6px', cursor: 'pointer' }}>
-                <X size={17} />
-              </button>
+      <MetrikResponsiveSheet
+        open={showAddParticipantModal}
+        onOpenChange={setShowAddParticipantModal}
+        eyebrow={currentEdition.editionLabel.toUpperCase()}
+        title="Registrar Participante"
+        description="Registro nominal de asistencia, evaluación y horas acreditables."
+        desktopClassName="sm:max-w-lg"
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setShowAddParticipantModal(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              form="add-participant-form"
+              variant="primary"
+              loading={savingCloud}
+            >
+              Guardar Participante
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="add-participant-form"
+          onSubmit={handleAddManualParticipant}
+          className="space-y-4"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="part-doc" required>
+                Documento de identidad
+              </Label>
+              <Input
+                id="part-doc"
+                required
+                value={newPartForm.documento}
+                onChange={(e) => setNewPartForm({ ...newPartForm, documento: e.target.value })}
+              />
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px' }}>
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: 700 }}>N.º Edición *</label>
-                <input type="number" required value={newEdForm.editionNumber} onChange={e => setNewEdForm({ ...newEdForm, editionNumber: Number(e.target.value) })} style={inputStyle} />
+            <div className="space-y-1.5">
+              <Label htmlFor="part-rol" required>
+                Rol institucional
+              </Label>
+              <Select
+                value={newPartForm.rol}
+                onValueChange={(val) => setNewPartForm({ ...newPartForm, rol: val })}
+              >
+                <SelectTrigger id="part-rol">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Profesor">Profesor</SelectItem>
+                  <SelectItem value="Administrativo">Administrativo</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="part-name" required>
+              Nombre completo
+            </Label>
+            <Input
+              id="part-name"
+              required
+              value={newPartForm.nombre}
+              onChange={(e) => setNewPartForm({ ...newPartForm, nombre: e.target.value })}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="part-email" required>
+                Correo institucional
+              </Label>
+              <Input
+                id="part-email"
+                type="email"
+                required
+                value={newPartForm.correo}
+                onChange={(e) => setNewPartForm({ ...newPartForm, correo: e.target.value })}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="part-sede" required>
+                Sede
+              </Label>
+              <Select
+                value={newPartForm.sede}
+                onValueChange={(val) => setNewPartForm({ ...newPartForm, sede: val })}
+              >
+                <SelectTrigger id="part-sede">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Barranquilla">Barranquilla</SelectItem>
+                  <SelectItem value="Cúcuta">Cúcuta</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor="part-facultad">Facultad / Unidad Oficial</Label>
+              <Select
+                value={newPartForm.facultad}
+                onValueChange={(val) => setNewPartForm({ ...newPartForm, facultad: val })}
+              >
+                <SelectTrigger id="part-facultad">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {OFFICIAL_UNISIMON_FACULTIES.map((f) => (
+                    <SelectItem key={f} value={f}>
+                      {f}
+                    </SelectItem>
+                  ))}
+                  {TRANSVERSAL_INSTITUTIONAL_UNITS.map((u) => (
+                    <SelectItem key={u} value={u}>
+                      {u}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="part-grupo">Grupo de investigación</Label>
+              <Input
+                id="part-grupo"
+                value={newPartForm.grupo}
+                onChange={(e) => setNewPartForm({ ...newPartForm, grupo: e.target.value })}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="part-score">Puntaje evaluación (/20)</Label>
+              <Input
+                id="part-score"
+                type="number"
+                min={0}
+                max={20}
+                step="0.1"
+                value={newPartForm.puntajeEvaluacion}
+                onChange={(e) =>
+                  setNewPartForm({ ...newPartForm, puntajeEvaluacion: e.target.value })
+                }
+              />
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-border bg-bg p-3.5 space-y-2.5">
+            <div className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+              Acreditación de bloques horarios
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="chk-dia1"
+                  checked={newPartForm.asistenciaDia1}
+                  onCheckedChange={(checked) =>
+                    setNewPartForm({ ...newPartForm, asistenciaDia1: checked === true })
+                  }
+                />
+                <Label htmlFor="chk-dia1" className="cursor-pointer">
+                  Día 1 (3h)
+                </Label>
               </div>
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: 700 }}>Año *</label>
-                <input type="number" required value={newEdForm.year} onChange={e => setNewEdForm({ ...newEdForm, year: Number(e.target.value) })} style={inputStyle} />
+
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="chk-dia2"
+                  checked={newPartForm.asistenciaDia2}
+                  onCheckedChange={(checked) =>
+                    setNewPartForm({ ...newPartForm, asistenciaDia2: checked === true })
+                  }
+                />
+                <Label htmlFor="chk-dia2" className="cursor-pointer">
+                  Día 2 (3h)
+                </Label>
               </div>
+
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="chk-eval"
+                  checked={newPartForm.evaluacionCompletada}
+                  onCheckedChange={(checked) =>
+                    setNewPartForm({ ...newPartForm, evaluacionCompletada: checked === true })
+                  }
+                />
+                <Label htmlFor="chk-eval" className="cursor-pointer">
+                  Evaluación (3h)
+                </Label>
+              </div>
+            </div>
+          </div>
+        </form>
+      </MetrikResponsiveSheet>
+
+      {/* ==================================================================== */}
+      {/* SHEET 4: FICHA DETALLE DE PARTICIPANTE                               */}
+      {/* ==================================================================== */}
+      <MetrikResponsiveSheet
+        open={Boolean(selectedParticipant)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedParticipant(null);
+        }}
+        eyebrow={`${currentEdition.editionLabel.toUpperCase()} (${currentEdition.year})`}
+        title={selectedParticipant?.nombre ?? 'Ficha de Participante'}
+        description={
+          selectedParticipant
+            ? `${selectedParticipant.rol} · Sede ${selectedParticipant.sede}`
+            : undefined
+        }
+        desktopClassName="sm:max-w-md"
+        footer={
+          selectedParticipant ? (
+            <>
+              <MetrikNativeShareButton
+                title={`Acreditación ${selectedParticipant.nombre} — ${currentEdition.editionLabel}`}
+                text={[
+                  `Participante: ${selectedParticipant.nombre} (Doc: ${selectedParticipant.documento})`,
+                  `Edición: ${currentEdition.editionLabel} (${currentEdition.year})`,
+                  `Facultad: ${shortFac(selectedParticipant.facultad)} · Sede ${selectedParticipant.sede}`,
+                  `Horas acreditadas: ${selectedParticipant.horasAcumuladas}h / ${currentEdition.totalHours}h`,
+                  `Estado: ${selectedParticipant.cumpleCertificacion ? 'CERTIFICABLE' : 'PENDIENTE DE REQUISITO'}`,
+                ].join('\n')}
+                label="Compartir ficha"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setSelectedParticipant(null)}
+              >
+                Cerrar
+              </Button>
+            </>
+          ) : null
+        }
+      >
+        {selectedParticipant ? (
+          <div className="space-y-4 text-sm">
+            <div className="flex items-center justify-between rounded-xl border border-border bg-bg p-3.5">
               <div>
-                <label style={{ fontSize: '12px', fontWeight: 700 }}>Estado *</label>
-                <select value={newEdForm.status} onChange={e => setNewEdForm({ ...newEdForm, status: e.target.value as any })} style={inputStyle}>
-                  <option value="En planeación">En planeación</option>
-                  <option value="Inscripciones abiertas">Inscripciones abiertas</option>
-                  <option value="En curso">En curso</option>
-                  <option value="Finalizada">Finalizada</option>
-                </select>
+                <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                  Estado de Certificación
+                </div>
+                <div className="font-display text-lg font-bold tabular-nums text-fg mt-0.5">
+                  {selectedParticipant.horasAcumuladas}h acumuladas
+                </div>
+              </div>
+              <Badge
+                tone={selectedParticipant.cumpleCertificacion ? 'success' : 'danger'}
+                size="md"
+                dot
+              >
+                {selectedParticipant.cumpleCertificacion ? 'Certificable' : 'No cumple'}
+              </Badge>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="rounded-lg border border-border p-3">
+                <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                  Documento
+                </div>
+                <div className="font-mono text-xs font-semibold text-fg mt-1">
+                  {selectedParticipant.documento || '—'}
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-border p-3">
+                <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                  Correo Institucional
+                </div>
+                <div className="font-mono text-xs text-fg break-all mt-1">
+                  {selectedParticipant.correo || '—'}
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-border p-3 sm:col-span-2">
+                <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                  Facultad y Grupo de Investigación
+                </div>
+                <div className="font-medium text-fg mt-1">
+                  {shortFac(selectedParticipant.facultad)}
+                </div>
+                <div className="text-xs text-fg-muted mt-0.5">{selectedParticipant.grupo}</div>
               </div>
             </div>
 
-            <div>
-              <label style={{ fontSize: '12px', fontWeight: 700 }}>Nombre oficial de la jornada *</label>
-              <input required value={newEdForm.title} onChange={e => setNewEdForm({ ...newEdForm, title: e.target.value })} style={inputStyle} />
-            </div>
-
-            <div>
-              <label style={{ fontSize: '12px', fontWeight: 700 }}>Subtítulo / Eje temático</label>
-              <input value={newEdForm.subtitle} onChange={e => setNewEdForm({ ...newEdForm, subtitle: e.target.value })} style={inputStyle} />
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: 700 }}>Fechas (ej. 17 y 18 de junio)</label>
-                <input value={newEdForm.datesLabel} onChange={e => setNewEdForm({ ...newEdForm, datesLabel: e.target.value })} style={inputStyle} />
+            <div className="rounded-xl border border-border p-3.5 space-y-2">
+              <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                Desglose de Asistencia y Evaluación
               </div>
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: 700 }}>Modalidad</label>
-                <input value={newEdForm.modality} onChange={e => setNewEdForm({ ...newEdForm, modality: e.target.value })} style={inputStyle} />
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-fg-muted">Asistencia Día 1 (3h)</span>
+                <Badge tone={selectedParticipant.asistenciaDia1 ? 'success' : 'neutral'} size="sm">
+                  {selectedParticipant.asistenciaDia1 ? 'Registrada' : 'No registra'}
+                </Badge>
               </div>
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: 700 }}>Horas totales</label>
-                <input type="number" value={newEdForm.totalHours} onChange={e => setNewEdForm({ ...newEdForm, totalHours: Number(e.target.value) })} style={inputStyle} />
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-fg-muted">Asistencia Día 2 (3h)</span>
+                <Badge tone={selectedParticipant.asistenciaDia2 ? 'success' : 'neutral'} size="sm">
+                  {selectedParticipant.asistenciaDia2 ? 'Registrada' : 'No registra'}
+                </Badge>
               </div>
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: 700 }}>Horas mínimas para certificar</label>
-                <input type="number" value={newEdForm.minHoursRequired} onChange={e => setNewEdForm({ ...newEdForm, minHoursRequired: Number(e.target.value) })} style={inputStyle} />
-              </div>
-            </div>
-
-            <div>
-              <label style={{ fontSize: '12px', fontWeight: 700 }}>Coordinadores (separados por coma)</label>
-              <input value={newEdForm.coordinators} onChange={e => setNewEdForm({ ...newEdForm, coordinators: e.target.value })} style={inputStyle} />
-            </div>
-
-            <div>
-              <label style={{ fontSize: '12px', fontWeight: 700 }}>Propósito formativo</label>
-              <textarea rows={2} value={newEdForm.purpose} onChange={e => setNewEdForm({ ...newEdForm, purpose: e.target.value })} style={inputStyle} />
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '6px' }}>
-              <button type="button" onClick={() => setShowNewEditionModal(false)} style={{ padding: '9px 16px', borderRadius: '9px', border: '1px solid #CBD5E1', background: 'white', cursor: 'pointer', fontWeight: 600 }}>
-                Cancelar
-              </button>
-              <button type="submit" className="btn btn-primary">
-                Crear Edición
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* MODAL: ADD SESSION */}
-      {showAddSessionModal && (
-        <div style={{
-          position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1050, padding: '16px',
-        }}>
-          <form onSubmit={handleAddSession} style={{ background: 'white', borderRadius: '18px', width: '100%', maxWidth: '540px', padding: '24px', display: 'grid', gap: '12px' }}>
-            <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 800 }}>Agregar Conferencia o Actividad ({currentEdition.editionLabel})</h3>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: 700 }}>Día *</label>
-                <input required value={newSessionForm.day} onChange={e => setNewSessionForm({ ...newSessionForm, day: e.target.value })} placeholder="Ej: Día 1 — 18 de junio" style={inputStyle} />
-              </div>
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: 700 }}>Horario *</label>
-                <input required value={newSessionForm.time} onChange={e => setNewSessionForm({ ...newSessionForm, time: e.target.value })} placeholder="9:00 a.m. – 10:00 a.m." style={inputStyle} />
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-fg-muted">Evaluación Diagnóstica (3h)</span>
+                <Badge
+                  tone={selectedParticipant.evaluacionCompletada ? 'info' : 'neutral'}
+                  size="sm"
+                >
+                  {selectedParticipant.evaluacionCompletada
+                    ? selectedParticipant.puntajeEvaluacion !== null
+                      ? `${selectedParticipant.puntajeEvaluacion} / 20`
+                      : 'Completada'
+                    : 'Pendiente'}
+                </Badge>
               </div>
             </div>
-            <div>
-              <label style={{ fontSize: '12px', fontWeight: 700 }}>Título de la conferencia / actividad *</label>
-              <input required value={newSessionForm.title} onChange={e => setNewSessionForm({ ...newSessionForm, title: e.target.value })} style={inputStyle} />
-            </div>
-            <div>
-              <label style={{ fontSize: '12px', fontWeight: 700 }}>Ponente(s) / Facilitador(es) *</label>
-              <input required value={newSessionForm.speaker} onChange={e => setNewSessionForm({ ...newSessionForm, speaker: e.target.value })} style={inputStyle} />
-            </div>
-            <div>
-              <label style={{ fontSize: '12px', fontWeight: 700 }}>Perfil breve del ponente</label>
-              <input value={newSessionForm.speakerRole} onChange={e => setNewSessionForm({ ...newSessionForm, speakerRole: e.target.value })} style={inputStyle} />
-            </div>
-            <div>
-              <label style={{ fontSize: '12px', fontWeight: 700 }}>Objetivo formativo</label>
-              <textarea rows={2} value={newSessionForm.objective} onChange={e => setNewSessionForm({ ...newSessionForm, objective: e.target.value })} style={inputStyle} />
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-              <button type="button" onClick={() => setShowAddSessionModal(false)} style={{ padding: '8px 16px', borderRadius: '9px', border: '1px solid #CBD5E1', background: 'white', cursor: 'pointer' }}>Cancelar</button>
-              <button type="submit" className="btn btn-primary">Guardar en Agenda</button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* MODAL: ADD MANUAL PARTICIPANT */}
-      {showAddParticipantModal && (
-        <div style={{
-          position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1050, padding: '16px',
-        }}>
-          <form onSubmit={handleAddManualParticipant} style={{ background: 'white', borderRadius: '18px', width: '100%', maxWidth: '540px', padding: '24px', display: 'grid', gap: '12px' }}>
-            <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 800 }}>Registrar Participante ({currentEdition.editionLabel})</h3>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: 700 }}>Documento *</label>
-                <input required value={newPartForm.documento} onChange={e => setNewPartForm({ ...newPartForm, documento: e.target.value })} style={inputStyle} />
-              </div>
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: 700 }}>Rol *</label>
-                <select value={newPartForm.rol} onChange={e => setNewPartForm({ ...newPartForm, rol: e.target.value })} style={inputStyle}>
-                  <option value="Profesor">Profesor</option>
-                  <option value="Administrativo">Administrativo</option>
-                </select>
-              </div>
-            </div>
-            <div>
-              <label style={{ fontSize: '12px', fontWeight: 700 }}>Nombre completo *</label>
-              <input required value={newPartForm.nombre} onChange={e => setNewPartForm({ ...newPartForm, nombre: e.target.value })} style={inputStyle} />
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: 700 }}>Correo institucional *</label>
-                <input required type="email" value={newPartForm.correo} onChange={e => setNewPartForm({ ...newPartForm, correo: e.target.value })} style={inputStyle} />
-              </div>
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: 700 }}>Sede *</label>
-                <select value={newPartForm.sede} onChange={e => setNewPartForm({ ...newPartForm, sede: e.target.value })} style={inputStyle}>
-                  <option value="Barranquilla">Barranquilla</option>
-                  <option value="Cúcuta">Cúcuta</option>
-                </select>
-              </div>
-            </div>
-            <div>
-              <label style={{ fontSize: '12px', fontWeight: 700 }}>Facultad / Departamento Oficial</label>
-              <select value={newPartForm.facultad} onChange={e => setNewPartForm({ ...newPartForm, facultad: e.target.value })} style={inputStyle}>
-                {OFFICIAL_UNISIMON_FACULTIES.map(f => <option key={f} value={f}>{f}</option>)}
-                {TRANSVERSAL_INSTITUTIONAL_UNITS.map(u => <option key={u} value={u}>{u}</option>)}
-              </select>
-            </div>
-            <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', padding: '10px', background: '#F8FAFC', borderRadius: '10px' }}>
-              <label style={{ fontSize: '12.5px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <input type="checkbox" checked={newPartForm.asistenciaDia1} onChange={e => setNewPartForm({ ...newPartForm, asistenciaDia1: e.target.checked })} /> Día 1 (3h)
-              </label>
-              <label style={{ fontSize: '12.5px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <input type="checkbox" checked={newPartForm.asistenciaDia2} onChange={e => setNewPartForm({ ...newPartForm, asistenciaDia2: e.target.checked })} /> Día 2 (3h)
-              </label>
-              <label style={{ fontSize: '12.5px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <input type="checkbox" checked={newPartForm.evaluacionCompletada} onChange={e => setNewPartForm({ ...newPartForm, evaluacionCompletada: e.target.checked })} /> Evaluación (3h)
-              </label>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-              <button type="button" onClick={() => setShowAddParticipantModal(false)} style={{ padding: '8px 16px', borderRadius: '9px', border: '1px solid #CBD5E1', background: 'white', cursor: 'pointer' }}>Cancelar</button>
-              <button type="submit" className="btn btn-primary">Guardar Participante</button>
-            </div>
-          </form>
-        </div>
-      )}
-    </div>
+          </div>
+        ) : null}
+      </MetrikResponsiveSheet>
+    </MetrikPageShell>
   );
 }

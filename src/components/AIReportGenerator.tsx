@@ -1,99 +1,255 @@
 'use client';
 
-import { useState, useRef, useEffect, useCallback } from 'react';
 import {
-  Sparkles, X, Calendar, Send, Download, Copy, Check,
-  BookOpen, Library, DollarSign, BarChart3, MessageSquare,
-  Loader2, FileText, GraduationCap, Award, Users, Receipt, Languages, Presentation,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from 'react';
+import {
+  Award,
+  BarChart3,
+  BookOpen,
+  Calendar,
+  Check,
+  Copy,
+  DollarSign,
+  Download,
+  FileText,
+  GraduationCap,
+  Languages,
+  Library,
+  MessageSquare,
+  Presentation,
+  Receipt,
+  Sparkles,
+  Users,
+  X,
 } from 'lucide-react';
-import { exportReportToWord } from '@/lib/reportWordGenerator';
 import { useAuth } from '@/contexts/AuthContext';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  Label,
+  MetrikNativeShareButton,
+  MetrikResponsiveSheet,
+  Spinner,
+  Textarea,
+  cn,
+  toast,
+} from '@/components/ui/metrik-patterns';
 
-/* ─── Types ─── */
-interface ReportType {
+interface ReportTypeConfig {
   key: string;
   label: string;
-  icon: React.ReactNode;
+  Icon: ComponentType<{ className?: string }>;
   description: string;
-  color: string;
 }
 
-const REPORT_TYPES: ReportType[] = [
-  { key: 'articulos', label: 'Trazabilidad de Artículos y Metas', icon: <FileText size={20} />, description: 'Similitud ≤20%, test revistas depredadoras, cotizaciones ENAGO, APC, coautoría estudiantil y consolidado Metri-K', color: '#0F766E' },
-  { key: 'apc', label: 'Informe de Pagos APC', icon: <Receipt size={20} />, description: 'Bolsa presupuestal anual, artículos APC financiados, cuartiles e investigadores líderes', color: '#09843B' },
-  { key: 'translations', label: 'Informe de Traducciones', icon: <Languages size={20} />, description: 'Depósito prepagado ENAGO: saldo, cierre anual, servicios, investigadores y cuartiles (USD)', color: '#3730A3' },
-  { key: 'books', label: 'Informe de Libros', icon: <Library size={20} />, description: 'Producción de libros, capítulos, autores, tipos y tendencias', color: '#1B5E20' },
-  { key: 'journals', label: 'Informe de Revistas', icon: <BookOpen size={20} />, description: 'Estado de indexación, cuartiles Scopus, categorías Publindex', color: '#1565C0' },
-  { key: 'mentoring', label: 'Informe de Mentorías', icon: <GraduationCap size={20} />, description: 'Sesiones de acompañamiento por mentor, facultad y grupo', color: '#00695C' },
-  { key: 'jornadas', label: 'Informe de Jornadas Académicas', icon: <Presentation size={20} />, description: 'Ediciones anuales, embudo de asistencia, certificación (≥80%), evaluación de ponencias y radar temático', color: '#5B21B6' },
-  { key: 'finances', label: 'Informe Financiero', icon: <DollarSign size={20} />, description: 'Balance de gastos por categoría y período', color: '#E65100' },
-  { key: 'certificates', label: 'Informe de Certificados', icon: <Award size={20} />, description: 'Certificados emitidos por tipo, destinatario y período', color: '#4E342E' },
-  { key: 'team', label: 'Equipo Editorial', icon: <Users size={20} />, description: 'Composición de roles, editores de revistas y personal activo', color: '#00838F' },
-  { key: 'editors_school', label: 'Escuela de Editores', icon: <FileText size={20} />, description: 'Formación editorial: módulos, asistencia y evaluaciones', color: '#283593' },
-  { key: 'executive', label: 'Informe Ejecutivo', icon: <BarChart3 size={20} />, description: 'Resumen holístico integral de toda la gestión editorial', color: '#6A1B9A' },
-  { key: 'custom', label: 'Análisis Personalizado', icon: <MessageSquare size={20} />, description: 'Escribe tu propia pregunta sobre los datos', color: '#37474F' },
+const REPORT_TYPES: ReportTypeConfig[] = [
+  {
+    key: 'articulos',
+    label: 'Trazabilidad de Artículos y Metas',
+    Icon: FileText,
+    description:
+      'Similitud <= 20%, evaluación de revistas, cotizaciones ENAGO, APC, coautoría estudiantil y consolidado Metri-K',
+  },
+  {
+    key: 'apc',
+    label: 'Informe de Pagos APC',
+    Icon: Receipt,
+    description:
+      'Bolsa presupuestal anual, artículos APC financiados, cuartiles e investigadores líderes',
+  },
+  {
+    key: 'translations',
+    label: 'Informe de Traducciones',
+    Icon: Languages,
+    description:
+      'Depósito prepagado ENAGO: saldo, cierre anual, servicios, investigadores y cuartiles (USD)',
+  },
+  {
+    key: 'books',
+    label: 'Informe de Libros',
+    Icon: Library,
+    description:
+      'Producción de libros, capítulos, autores, tipologías y tendencias editoriales',
+  },
+  {
+    key: 'journals',
+    label: 'Informe de Revistas',
+    Icon: BookOpen,
+    description:
+      'Estado de indexación, cuartiles Scopus, categorías Publindex y visibilidad OJS',
+  },
+  {
+    key: 'mentoring',
+    label: 'Informe de Mentorías',
+    Icon: GraduationCap,
+    description:
+      'Sesiones de acompañamiento por mentor, facultad y grupo de investigación',
+  },
+  {
+    key: 'jornadas',
+    label: 'Informe de Jornadas Académicas',
+    Icon: Presentation,
+    description:
+      'Ediciones anuales, embudo de asistencia, certificación (>= 80%), evaluación de ponencias y radar temático',
+  },
+  {
+    key: 'finances',
+    label: 'Informe Financiero',
+    Icon: DollarSign,
+    description:
+      'Balance de ejecución presupuestal DataWave por categoría y período',
+  },
+  {
+    key: 'certificates',
+    label: 'Informe de Certificados',
+    Icon: Award,
+    description:
+      'Certificados y avales emitidos por tipología, destinatario y período',
+  },
+  {
+    key: 'team',
+    label: 'Equipo Editorial',
+    Icon: Users,
+    description:
+      'Composición de roles, editores de revistas, SLA y personal activo',
+  },
+  {
+    key: 'editors_school',
+    label: 'Escuela de Editores',
+    Icon: GraduationCap,
+    description:
+      'Formación editorial PEC — SI2: cohortes, asistencia y pasantías',
+  },
+  {
+    key: 'executive',
+    label: 'Informe Ejecutivo',
+    Icon: BarChart3,
+    description: 'Resumen holístico integral de toda la gestión editorial',
+  },
+  {
+    key: 'custom',
+    label: 'Análisis Personalizado',
+    Icon: MessageSquare,
+    description: 'Formula tu propia consulta estratégica sobre los datos',
+  },
 ];
 
 const PERIOD_PRESETS = [
-  { label: '📅 Año en curso (2026)', years: 1 },
+  { label: 'Año en curso (2026)', years: 1 },
   { label: '3 años', years: 3 },
   { label: '5 años', years: 5 },
   { label: '10 años', years: 10 },
   { label: 'Todo el histórico', years: 0 },
-];
+] as const;
 
 const LENGTH_PRESETS = [
-  { key: 'brief', label: '📋 Breve', desc: '~300 palabras, solo cifras clave' },
-  { key: 'executive', label: '📊 Ejecutivo', desc: '~600 palabras, hallazgos y recomendaciones' },
-  { key: 'detailed', label: '📖 Detallado', desc: '~1500 palabras, análisis profundo' },
-];
+  {
+    key: 'brief',
+    label: 'Breve',
+    desc: '~300 palabras, solo cifras clave',
+  },
+  {
+    key: 'executive',
+    label: 'Ejecutivo',
+    desc: '~600 palabras, hallazgos y recomendaciones',
+  },
+  {
+    key: 'detailed',
+    label: 'Detallado',
+    desc: '~1500 palabras, análisis profundo',
+  },
+] as const;
 
-/* ─── Simple markdown renderer ─── */
-function renderMarkdown(md: string) {
+function inlineFormat(text: string): string {
+  return text
+    .replace(
+      /\*\*(.+?)\*\*/g,
+      '<strong class="font-semibold text-fg">$1</strong>',
+    )
+    .replace(/\*(.+?)\*/g, '<em class="italic">$1</em>')
+    .replace(
+      /`(.+?)`/g,
+      '<code class="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-xs text-fg">$1</code>',
+    );
+}
+
+function renderMarkdown(md: string): ReactNode[] {
   const lines = md.split('\n');
-  const elements: React.ReactNode[] = [];
+  const elements: ReactNode[] = [];
   let inTable = false;
   let tableRows: string[] = [];
   let inList = false;
-  let listItems: React.ReactNode[] = [];
+  let listItems: ReactNode[] = [];
   let inCodeBlock = false;
   let codeLines: string[] = [];
 
   function flushTable() {
-    if (tableRows.length < 2) return;
-    const headerCells = tableRows[0].split('|').map(c => c.trim()).filter(Boolean);
-    const bodyRows = tableRows.slice(2); // skip separator
+    if (tableRows.length < 2) {
+      tableRows = [];
+      inTable = false;
+      return;
+    }
+    const headerCells = tableRows[0]
+      .split('|')
+      .map((c) => c.trim())
+      .filter(Boolean);
+    const bodyRows = tableRows.slice(2);
     elements.push(
-      <div key={`t${elements.length}`} style={{ overflowX: 'auto', margin: '16px 0' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+      <div
+        key={`t${elements.length}`}
+        className="my-4 w-full max-w-full overflow-x-auto rounded-lg border border-border"
+      >
+        <table className="w-full border-collapse text-xs sm:text-sm tabular-nums">
           <thead>
-            <tr>
-              {headerCells.map((cell, i) => (
-                <th key={i} style={{
-                  padding: '8px 12px', textAlign: 'left', fontWeight: 700,
-                  borderBottom: '2px solid var(--gray-200)', color: 'var(--gray-700)',
-                  background: 'var(--gray-50)', fontSize: '12px',
-                }}>{cell}</th>
+            <tr className="bg-surface-muted border-b border-border">
+              {headerCells.map((cell, idx) => (
+                <th
+                  key={idx}
+                  className="px-3 py-2 text-left font-semibold text-fg sm:whitespace-nowrap"
+                >
+                  {cell}
+                </th>
               ))}
             </tr>
           </thead>
-          <tbody>
+          <tbody className="divide-y divide-border">
             {bodyRows.map((row, ri) => {
-              const cells = row.split('|').map(c => c.trim()).filter(Boolean);
+              const cells = row
+                .split('|')
+                .map((c) => c.trim())
+                .filter(Boolean);
               return (
-                <tr key={ri} style={{ background: ri % 2 === 0 ? 'transparent' : 'var(--gray-50)' }}>
+                <tr
+                  key={ri}
+                  className={
+                    ri % 2 === 1 ? 'bg-surface-muted/35' : 'bg-surface'
+                  }
+                >
                   {cells.map((cell, ci) => (
-                    <td key={ci} style={{
-                      padding: '7px 12px', borderBottom: '1px solid var(--gray-100)',
-                      color: 'var(--gray-600)',
-                    }} dangerouslySetInnerHTML={{ __html: inlineFormat(cell) }} />
+                    <td
+                      key={ci}
+                      className="px-3 py-2 text-fg-muted align-top"
+                      dangerouslySetInnerHTML={{ __html: inlineFormat(cell) }}
+                    />
                   ))}
                 </tr>
               );
             })}
           </tbody>
         </table>
-      </div>
+      </div>,
     );
     tableRows = [];
     inTable = false;
@@ -101,102 +257,134 @@ function renderMarkdown(md: string) {
 
   function flushList() {
     if (listItems.length === 0) return;
-    elements.push(<ul key={`ul${elements.length}`} style={{ margin: '8px 0', paddingLeft: '24px' }}>{listItems}</ul>);
+    elements.push(
+      <ul
+        key={`ul${elements.length}`}
+        className="my-2 list-disc pl-5 space-y-1"
+      >
+        {listItems}
+      </ul>,
+    );
     listItems = [];
     inList = false;
   }
 
   function flushCode() {
     elements.push(
-      <pre key={`code${elements.length}`} style={{
-        background: 'var(--gray-50)', border: '1px solid var(--gray-200)',
-        borderRadius: '8px', padding: '14px', fontSize: '12px', overflowX: 'auto',
-        margin: '12px 0', lineHeight: 1.6,
-      }}>
+      <pre
+        key={`code${elements.length}`}
+        className="my-3 overflow-x-auto rounded-lg border border-border bg-surface-muted p-3.5 font-mono text-xs leading-relaxed text-fg"
+      >
         <code>{codeLines.join('\n')}</code>
-      </pre>
+      </pre>,
     );
     codeLines = [];
     inCodeBlock = false;
   }
 
-  function inlineFormat(text: string): string {
-    return text
-      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-      .replace(/\*(.+?)\*/g, '<em>$1</em>')
-      .replace(/`(.+?)`/g, '<code style="background:var(--gray-100);padding:2px 5px;border-radius:3px;font-size:12px">$1</code>');
-  }
-
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
 
-    // Code blocks
     if (line.trim().startsWith('```')) {
-      if (inCodeBlock) { flushCode(); continue; }
+      if (inCodeBlock) {
+        flushCode();
+        continue;
+      }
       if (inTable) flushTable();
       if (inList) flushList();
       inCodeBlock = true;
       continue;
     }
-    if (inCodeBlock) { codeLines.push(line); continue; }
+    if (inCodeBlock) {
+      codeLines.push(line);
+      continue;
+    }
 
-    // Table lines
     if (line.trim().startsWith('|') && line.trim().endsWith('|')) {
-      if (!inTable) { if (inList) flushList(); inTable = true; }
+      if (!inTable) {
+        if (inList) flushList();
+        inTable = true;
+      }
       tableRows.push(line);
       continue;
     } else if (inTable) {
       flushTable();
     }
 
-    // List items
     if (/^(\s*[-*•]\s|^\s*\d+\.\s)/.test(line)) {
       if (!inList) inList = true;
       const text = line.replace(/^\s*[-*•]\s+|^\s*\d+\.\s+/, '');
       listItems.push(
-        <li key={`li${elements.length}-${listItems.length}`} style={{
-          marginBottom: '4px', fontSize: '14px', color: 'var(--gray-700)', lineHeight: 1.6,
-        }} dangerouslySetInnerHTML={{ __html: inlineFormat(text) }} />
+        <li
+          key={`li${elements.length}-${listItems.length}`}
+          className="text-sm text-fg-muted leading-relaxed"
+          dangerouslySetInnerHTML={{ __html: inlineFormat(text) }}
+        />,
       );
       continue;
     } else if (inList) {
       flushList();
     }
 
-    // Empty line
     if (line.trim() === '') {
-      elements.push(<div key={`br${i}`} style={{ height: '8px' }} />);
+      elements.push(<div key={`br${i}`} className="h-2" />);
       continue;
     }
 
-    // Headings
     if (line.startsWith('#### ')) {
-      elements.push(<h5 key={`h4${i}`} style={{ fontSize: '14px', fontWeight: 700, color: 'var(--gray-700)', margin: '16px 0 6px' }} dangerouslySetInnerHTML={{ __html: inlineFormat(line.slice(5)) }} />);
+      elements.push(
+        <h5
+          key={`h4${i}`}
+          className="font-display text-sm font-semibold text-fg mt-4 mb-1.5"
+          dangerouslySetInnerHTML={{ __html: inlineFormat(line.slice(5)) }}
+        />,
+      );
       continue;
     }
     if (line.startsWith('### ')) {
-      elements.push(<h4 key={`h3${i}`} style={{ fontSize: '15px', fontWeight: 700, color: 'var(--gray-800)', margin: '20px 0 8px' }} dangerouslySetInnerHTML={{ __html: inlineFormat(line.slice(4)) }} />);
+      elements.push(
+        <h4
+          key={`h3${i}`}
+          className="font-display text-base font-semibold text-fg mt-5 mb-2"
+          dangerouslySetInnerHTML={{ __html: inlineFormat(line.slice(4)) }}
+        />,
+      );
       continue;
     }
     if (line.startsWith('## ')) {
-      elements.push(<h3 key={`h2${i}`} style={{ fontSize: '17px', fontWeight: 800, color: 'var(--primary)', margin: '24px 0 10px', paddingBottom: '6px', borderBottom: '1px solid var(--gray-200)' }} dangerouslySetInnerHTML={{ __html: inlineFormat(line.slice(3)) }} />);
+      elements.push(
+        <h3
+          key={`h2${i}`}
+          className="font-display text-lg font-bold text-primary mt-6 mb-2.5 pb-1.5 border-b border-border"
+          dangerouslySetInnerHTML={{ __html: inlineFormat(line.slice(3)) }}
+        />,
+      );
       continue;
     }
     if (line.startsWith('# ')) {
-      elements.push(<h2 key={`h1${i}`} style={{ fontSize: '20px', fontWeight: 800, color: 'var(--gray-900)', margin: '0 0 12px' }} dangerouslySetInnerHTML={{ __html: inlineFormat(line.slice(2)) }} />);
+      elements.push(
+        <h2
+          key={`h1${i}`}
+          className="font-display text-xl font-bold text-fg mb-3"
+          dangerouslySetInnerHTML={{ __html: inlineFormat(line.slice(2)) }}
+        />,
+      );
       continue;
     }
 
-    // Horizontal rule
     if (/^---+$/.test(line.trim())) {
-      elements.push(<hr key={`hr${i}`} style={{ border: 'none', borderTop: '1px solid var(--gray-200)', margin: '16px 0' }} />);
+      elements.push(
+        <hr key={`hr${i}`} className="my-4 border-0 border-t border-border" />,
+      );
       continue;
     }
 
-    // Paragraph
     elements.push(
-      <p key={`p${i}`} style={{ fontSize: '14px', color: 'var(--gray-700)', lineHeight: 1.7, margin: '4px 0' }}
-        dangerouslySetInnerHTML={{ __html: inlineFormat(line) }} />
+      <p
+        key={`p${i}`}
+        className="text-sm text-fg-muted leading-relaxed my-1"
+        dangerouslySetInnerHTML={{ __html: inlineFormat(line) }}
+      />,
     );
   }
 
@@ -207,46 +395,74 @@ function renderMarkdown(md: string) {
   return elements;
 }
 
-/* ─── Main component ─── */
-interface AIReportGeneratorProps {
+function markdownToHtml(md: string): string {
+  return md
+    .replace(/^#### (.+)$/gm, '<h4>$1</h4>')
+    .replace(/^### (.+)$/gm, '<h3>$1</h3>')
+    .replace(/^## (.+)$/gm, '<h2>$1</h2>')
+    .replace(/^# (.+)$/gm, '<h1>$1</h1>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(.+?)\*/g, '<em>$1</em>')
+    .replace(/`(.+?)`/g, '<code>$1</code>')
+    .replace(/^[-*] (.+)$/gm, '<li>$1</li>')
+    .replace(/(<li>.*<\/li>\n?)+/g, '<ul>$&</ul>')
+    .replace(/^---+$/gm, '<hr/>')
+    .replace(/\n{2,}/g, '</p><p>')
+    .replace(/\|(.+)\|/g, (match) => {
+      if (/^[\s|:-]+$/.test(match)) return '';
+      const cells = match
+        .split('|')
+        .filter(Boolean)
+        .map((c) => c.trim());
+      return '<tr>' + cells.map((c) => `<td>${c}</td>`).join('') + '</tr>';
+    })
+    .replace(/(<tr>.*<\/tr>\n?)+/g, '<table>$&</table>')
+    .replace(/^(?!<[hluot])/gm, '<p>')
+    .replace(/<p>\s*$/gm, '');
+}
+
+export interface AIReportGeneratorProps {
   isOpen: boolean;
   onClose: () => void;
   initialType?: string;
   initialPeriodYears?: number;
 }
 
-export default function AIReportGenerator({ isOpen, onClose, initialType = 'books', initialPeriodYears = 1 }: AIReportGeneratorProps) {
+export default function AIReportGenerator({
+  isOpen,
+  onClose,
+  initialType = 'books',
+  initialPeriodYears = 1,
+}: AIReportGeneratorProps) {
   const { allowedReportTypes } = useAuth();
   const currentYear = new Date().getFullYear();
-  const [selectedTypes, setSelectedTypes] = useState<Set<string>>(new Set([initialType]));
-  const [periodYears, setPeriodYears] = useState(initialPeriodYears);
 
-  useEffect(() => {
-    if (isOpen) {
-      if (initialType) setSelectedTypes(new Set([initialType]));
-      if (initialPeriodYears !== undefined) setPeriodYears(initialPeriodYears);
-    }
-  }, [isOpen, initialType, initialPeriodYears]);
+  const sessionKey = `${isOpen ? 'open' : 'closed'}:${initialType}:${initialPeriodYears}`;
+  const [sessionOverrides, setSessionOverrides] = useState<{
+    key: string;
+    selectedTypes: Set<string>;
+    periodYears: number;
+  }>(() => ({
+    key: sessionKey,
+    selectedTypes: new Set([initialType]),
+    periodYears: initialPeriodYears,
+  }));
 
-  const toggleType = (key: string) => {
-    setSelectedTypes(prev => {
-      const next = new Set(prev);
-      if (next.has(key)) {
-        if (next.size > 1) next.delete(key); // keep at least 1
-      } else {
-        // executive/custom are exclusive
-        if (key === 'executive' || key === 'custom') {
-          return new Set([key]);
-        }
-        next.delete('executive');
-        next.delete('custom');
-        next.add(key);
-      }
-      return next;
-    });
-  };
+  const selectedTypes = useMemo(
+    () =>
+      sessionOverrides.key === sessionKey
+        ? sessionOverrides.selectedTypes
+        : new Set([initialType]),
+    [sessionOverrides, sessionKey, initialType],
+  );
+
+  const periodYears =
+    sessionOverrides.key === sessionKey
+      ? sessionOverrides.periodYears
+      : initialPeriodYears;
+
   const [customPrompt, setCustomPrompt] = useState('');
-  const [reportLength, setReportLength] = useState('executive');
+  const [reportLength, setReportLength] = useState<string>('executive');
   const [generating, setGenerating] = useState(false);
   const [report, setReport] = useState('');
   const [copied, setCopied] = useState(false);
@@ -255,10 +471,45 @@ export default function AIReportGenerator({ isOpen, onClose, initialType = 'book
   const contentRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
+  const allowedTypesList = useMemo(
+    () => REPORT_TYPES.filter((type) => allowedReportTypes.includes(type.key)),
+    [allowedReportTypes],
+  );
+
   const yearFrom = periodYears === 0 ? 1997 : currentYear - periodYears + 1;
   const yearTo = currentYear;
 
-  // Auto-scroll as content streams
+  const toggleType = (key: string) => {
+    const next = new Set(selectedTypes);
+    if (next.has(key)) {
+      if (next.size > 1) next.delete(key);
+    } else if (key === 'executive' || key === 'custom') {
+      setSessionOverrides({
+        key: sessionKey,
+        selectedTypes: new Set([key]),
+        periodYears,
+      });
+      return;
+    } else {
+      next.delete('executive');
+      next.delete('custom');
+      next.add(key);
+    }
+    setSessionOverrides({
+      key: sessionKey,
+      selectedTypes: next,
+      periodYears,
+    });
+  };
+
+  const handlePeriodChange = (years: number) => {
+    setSessionOverrides({
+      key: sessionKey,
+      selectedTypes: new Set(selectedTypes),
+      periodYears: years,
+    });
+  };
+
   useEffect(() => {
     if (contentRef.current && generating) {
       contentRef.current.scrollTop = contentRef.current.scrollHeight;
@@ -286,7 +537,11 @@ export default function AIReportGenerator({ isOpen, onClose, initialType = 'book
       });
 
       if (!res.ok) {
-        const errData = await res.json().catch(() => ({ error: 'Error desconocido' }));
+        const errData = (await res
+          .json()
+          .catch(() => ({ error: 'Error desconocido' }))) as {
+          error?: string;
+        };
         throw new Error(errData.error || `HTTP ${res.status}`);
       }
 
@@ -303,9 +558,11 @@ export default function AIReportGenerator({ isOpen, onClose, initialType = 'book
           setReport(fullText);
         }
       }
-    } catch (err: any) {
-      if (err.name === 'AbortError') return;
-      setError(err.message || 'Error al generar el informe');
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === 'AbortError') return;
+      setError(
+        err instanceof Error ? err.message : 'Error al generar el informe',
+      );
     } finally {
       setGenerating(false);
     }
@@ -316,42 +573,63 @@ export default function AIReportGenerator({ isOpen, onClose, initialType = 'book
     setGenerating(false);
   };
 
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) {
+      if (generating) {
+        abortRef.current?.abort();
+        setGenerating(false);
+      }
+      onClose();
+    }
+  };
+
+  const reportTitle = useMemo(() => {
+    const selectedList = REPORT_TYPES.filter((t) => selectedTypes.has(t.key));
+    if (selectedList.length === 1) return selectedList[0].label;
+    if (selectedTypes.has('executive')) return 'Informe Ejecutivo General';
+    return 'Informe Editorial Integrado';
+  }, [selectedTypes]);
+
   const handleCopy = async () => {
-    await navigator.clipboard.writeText(report);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(report);
+      setCopied(true);
+      toast.success('Informe copiado al portapapeles.');
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast.error('No se pudo copiar el texto al portapapeles.');
+    }
   };
 
   const handleExportPDF = () => {
     const win = window.open('', '_blank');
     if (!win) return;
-    const selectedList = REPORT_TYPES.filter(t => selectedTypes.has(t.key));
-    const title = selectedList.length === 1
-      ? selectedList[0].label
-      : (selectedTypes.has('executive') ? 'Informe Ejecutivo General' : `Informe Editorial`);
     win.document.write(`
       <!DOCTYPE html>
-      <html><head>
-        <title>${title} - PubManager</title>
+      <html lang="es"><head>
+        <meta charset="utf-8" />
+        <title>${reportTitle} - PubManager</title>
         <style>
-          body { font-family: 'Segoe UI', system-ui, sans-serif; max-width: 800px; margin: 40px auto; padding: 0 24px; color: #333; line-height: 1.7; font-size: 14px; }
-          h1 { color: #1B5E20; border-bottom: 2px solid #1B5E20; padding-bottom: 8px; }
-          h2 { color: #2E7D32; border-bottom: 1px solid #eee; padding-bottom: 6px; margin-top: 28px; }
-          h3 { color: #333; margin-top: 20px; }
-          table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 13px; }
-          th { background: #f5f5f5; padding: 8px 12px; text-align: left; border-bottom: 2px solid #ddd; font-weight: 700; }
-          td { padding: 7px 12px; border-bottom: 1px solid #eee; }
-          tr:nth-child(even) { background: #fafafa; }
+          body { font-family: 'Segoe UI', system-ui, sans-serif; max-width: 800px; margin: 40px auto; padding: 0 24px; color: rgb(30, 41, 59); line-height: 1.7; font-size: 14px; }
+          h1 { color: rgb(10, 72, 56); border-bottom: 2px solid rgb(0, 159, 151); padding-bottom: 8px; }
+          h2 { color: rgb(0, 159, 151); border-bottom: 1px solid rgb(226, 232, 240); padding-bottom: 6px; margin-top: 28px; }
+          h3 { color: rgb(30, 41, 59); margin-top: 20px; }
+          table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+          th { background: rgb(241, 245, 249); padding: 8px 12px; text-align: left; border-bottom: 2px solid rgb(203, 213, 225); font-weight: 700; }
+          td { padding: 7px 12px; border-bottom: 1px solid rgb(226, 232, 240); }
+          tr:nth-child(even) { background: rgb(248, 250, 252); }
           ul { padding-left: 24px; }
           li { margin-bottom: 4px; }
-          strong { color: #111; }
-          code { background: #f5f5f5; padding: 2px 5px; border-radius: 3px; font-size: 12px; }
-          .footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid #eee; font-size: 11px; color: #999; text-align: center; }
+          strong { color: rgb(15, 23, 42); }
+          code { background: rgb(241, 245, 249); padding: 2px 5px; border-radius: 3px; font-size: 12px; }
+          .print-bar { margin-bottom: 20px; text-align: right; }
+          .print-btn { padding: 8px 20px; background: rgb(0, 159, 151); color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; }
+          .footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid rgb(226, 232, 240); font-size: 11px; color: rgb(100, 116, 139); text-align: center; }
           @media print { body { margin: 20px; } .no-print { display: none; } }
         </style>
       </head><body>
-        <div class="no-print" style="margin-bottom:20px; text-align:right;">
-          <button onclick="window.print()" style="padding:8px 20px; background:#1B5E20; color:#fff; border:none; border-radius:6px; cursor:pointer; font-weight:600;">🖨️ Imprimir / Guardar PDF</button>
+        <div class="no-print print-bar">
+          <button onclick="window.print()" class="print-btn">Imprimir / Guardar PDF</button>
         </div>
         ${markdownToHtml(report)}
         <div class="footer">
@@ -366,356 +644,350 @@ export default function AIReportGenerator({ isOpen, onClose, initialType = 'book
     if (!report) return;
     setExportingWord(true);
     try {
-      const selectedList = REPORT_TYPES.filter(t => selectedTypes.has(t.key));
-      const title = selectedList.length === 1
-        ? selectedList[0].label
-        : (selectedTypes.has('executive') ? 'Informe Ejecutivo General' : `Informe Editorial`);
-
+      const { exportReportToWord } = await import('@/lib/reportWordGenerator');
       await exportReportToWord({
-        title,
+        title: reportTitle,
         reportMarkdown: report,
-        period: yearFrom === yearTo ? `Año ${yearTo} (en curso)` : `${yearFrom}–${yearTo}`,
-        fileName: `${title.replace(/\s+/g, '_')}_${yearFrom === yearTo ? yearTo : `${yearFrom}-${yearTo}`}.docx`,
+        period:
+          yearFrom === yearTo
+            ? `Año ${yearTo} (en curso)`
+            : `${yearFrom}–${yearTo}`,
+        fileName: `${reportTitle.replace(/\s+/g, '_')}_${yearFrom === yearTo ? yearTo : `${yearFrom}-${yearTo}`}.docx`,
       });
-    } catch (err: any) {
-      console.error('Error al exportar Word:', err);
-      alert('Error al generar el archivo de Word: ' + (err.message || err));
+      toast.success('Documento Word (.docx) descargado.');
+    } catch (err: unknown) {
+      toast.error(
+        'Error al generar el archivo de Word: ' +
+          (err instanceof Error ? err.message : String(err)),
+      );
     } finally {
       setExportingWord(false);
     }
   };
 
-  if (!isOpen) return null;
+  const hasOutputPanel = Boolean(report || generating);
 
   return (
-    <div style={{
-      position: 'fixed', inset: 0, zIndex: 1000,
-      background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      padding: '20px',
-    }} onClick={e => { if (e.target === e.currentTarget && !generating) onClose(); }}>
-      <div style={{
-        background: '#ffffff', borderRadius: '16px',
-        width: '100%', maxWidth: report ? '1100px' : '700px',
-        maxHeight: '90vh', display: 'flex', flexDirection: 'column',
-        boxShadow: '0 25px 50px rgba(0,0,0,0.25)',
-        transition: 'max-width 0.3s ease',
-        overflow: 'hidden',
-      }}>
-        {/* Header */}
-        <div style={{
-          padding: '20px 24px', borderBottom: '1px solid var(--gray-200)',
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div style={{
-              width: '36px', height: '36px', borderRadius: '10px',
-              background: 'linear-gradient(135deg, #1B5E20, #43A047)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-            }}>
-              <Sparkles size={18} color="#fff" />
-            </div>
-            <div>
-              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: 'var(--gray-900)' }}>
-                Informes con Inteligencia Artificial
-              </h3>
-              <p style={{ margin: 0, fontSize: '12px', color: 'var(--gray-500)' }}>
-                Powered by Gemini · Datos en tiempo real de PubManager
-              </p>
-            </div>
-          </div>
-          <button onClick={generating ? handleStop : onClose} style={{
-            background: 'none', border: 'none', cursor: 'pointer',
-            padding: '6px', borderRadius: '6px', color: 'var(--gray-500)',
-          }}>
-            <X size={20} />
-          </button>
-        </div>
-
-        <div style={{ display: 'flex', flex: 1, overflow: 'hidden', minHeight: 0 }}>
-          {/* Left panel: config */}
-          <div style={{
-            width: report ? '300px' : '100%', padding: '20px',
-            borderRight: report ? '1px solid var(--gray-200)' : 'none',
-            overflowY: 'auto', transition: 'width 0.3s ease',
-            flexShrink: 0,
-          }}>
-            {/* Report type selector */}
-            <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--gray-500)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-              Tipo de Informe
-            </label>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '8px' }}>
-              <div style={{ fontSize: '10px', color: 'var(--gray-400)', marginBottom: '2px' }}>Puedes seleccionar varios módulos a la vez</div>
-              {REPORT_TYPES.filter(type => allowedReportTypes.includes(type.key)).map(type => {
-                const isSelected = selectedTypes.has(type.key);
-                const isMulti = type.key !== 'executive' && type.key !== 'custom';
-                return (
-                  <button
-                    key={type.key}
-                    onClick={() => toggleType(type.key)}
-                    style={{
-                      display: 'flex', alignItems: 'center', gap: '10px',
-                      padding: '10px 14px', borderRadius: '10px',
-                      border: isSelected ? `2px solid ${type.color}` : '2px solid var(--gray-200)',
-                      background: isSelected ? `${type.color}10` : 'transparent',
-                      cursor: 'pointer', textAlign: 'left', transition: 'all 0.15s',
-                    }}
-                  >
-                    {/* Checkbox indicator */}
-                    <div style={{
-                      width: '18px', height: '18px', borderRadius: isMulti ? '4px' : '50%',
-                      border: isSelected ? `2px solid ${type.color}` : '2px solid var(--gray-300)',
-                      background: isSelected ? type.color : 'transparent',
-                      display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      flexShrink: 0, transition: 'all 0.15s',
-                    }}>
-                      {isSelected && (
-                        <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
-                          <path d="M2 5L4 7L8 3" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
-                      )}
-                    </div>
-                    <div style={{ color: isSelected ? type.color : 'var(--gray-400)', flexShrink: 0 }}>
-                      {type.icon}
-                    </div>
-                    <div>
-                      <div style={{ fontSize: '13px', fontWeight: 600, color: isSelected ? type.color : 'var(--gray-700)' }}>
-                        {type.label}
-                      </div>
-                      {!report && (
-                        <div style={{ fontSize: '11px', color: 'var(--gray-400)', marginTop: '2px' }}>
-                          {type.description}
-                        </div>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
+    <MetrikResponsiveSheet
+      open={isOpen}
+      onOpenChange={handleOpenChange}
+      eyebrow="GENERADOR ASISTIDO POR IA · GEMINI"
+      title="Informes Ejecutivos con Inteligencia Artificial"
+      description="Selecciona uno o varios módulos institucionales, define el horizonte temporal y genera un informe estructurado con cifras reales de PubManager."
+      desktopClassName={
+        hasOutputPanel
+          ? 'max-w-6xl sm:max-w-6xl'
+          : 'max-w-2xl sm:max-w-2xl'
+      }
+    >
+      <div className="flex flex-col lg:flex-row gap-5 min-w-0">
+        {/* Panel izquierdo / superior: Configuración */}
+        <div
+          className={cn(
+            'w-full min-w-0 space-y-5',
+            hasOutputPanel && 'lg:w-80 lg:shrink-0',
+          )}
+        >
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+                Tipo de informe
+              </span>
+              <span className="text-[11px] text-fg-muted">
+                Selección múltiple activa
+              </span>
             </div>
 
-            {/* Period */}
-            <div style={{ marginTop: '20px' }}>
-              <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--gray-500)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                <Calendar size={12} style={{ marginRight: '4px', verticalAlign: '-1px' }} />
-                Período
-              </label>
-              <div style={{ display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' }}>
-                {PERIOD_PRESETS.map(p => (
-                  <button
-                    key={p.years}
-                    onClick={() => setPeriodYears(p.years)}
-                    style={{
-                      padding: '6px 14px', borderRadius: '6px', fontSize: '12px', fontWeight: 600,
-                      border: 'none', cursor: 'pointer',
-                      background: periodYears === p.years ? 'var(--primary)' : 'var(--gray-100)',
-                      color: periodYears === p.years ? '#fff' : 'var(--gray-600)',
-                    }}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-              <div style={{ fontSize: '11px', color: 'var(--gray-500)', marginTop: '6px' }}>
-                Analizando: <strong>{yearFrom === yearTo ? `Año ${yearTo} (Vigencia en curso)` : `${yearFrom}–${yearTo}`}</strong>
-              </div>
-            </div>
-
-            {/* Report length */}
-            <div style={{ marginTop: '20px' }}>
-              <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--gray-500)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                ✏️ Extensión
-              </label>
-              <div style={{ display: 'flex', gap: '6px', marginTop: '8px' }}>
-                {LENGTH_PRESETS.map(l => (
-                  <button
-                    key={l.key}
-                    onClick={() => setReportLength(l.key)}
-                    title={l.desc}
-                    style={{
-                      flex: 1, padding: '7px 8px', borderRadius: '6px', fontSize: '11px', fontWeight: 600,
-                      border: 'none', cursor: 'pointer',
-                      background: reportLength === l.key ? 'var(--primary)' : 'var(--gray-100)',
-                      color: reportLength === l.key ? '#fff' : 'var(--gray-600)',
-                      transition: 'all 0.15s',
-                    }}
-                  >
-                    {l.label}
-                  </button>
-                ))}
-              </div>
-              <div style={{ fontSize: '10px', color: 'var(--gray-400)', marginTop: '4px' }}>
-                {LENGTH_PRESETS.find(l => l.key === reportLength)?.desc}
-              </div>
-            </div>
-
-            {/* Custom focus */}
-            <div style={{ marginTop: '20px' }}>
-              <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--gray-500)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                {selectedTypes.has('custom') ? '¿Qué quieres analizar?' : 'Enfoque especial (opcional)'}
-              </label>
-              <textarea
-                value={customPrompt}
-                onChange={e => setCustomPrompt(e.target.value)}
-                placeholder={selectedTypes.has('custom')
-                  ? 'Ej: "¿Cuáles son las revistas con mejor posicionamiento?"'
-                  : 'Ej: "Comparar 2024 vs 2023", "Enfocarse en libros compilatorios"'
-                }
-                style={{
-                  width: '100%', marginTop: '8px', padding: '10px 12px',
-                  borderRadius: '8px', border: '1px solid var(--gray-300)',
-                  fontSize: '13px', resize: 'vertical', minHeight: '60px',
-                  fontFamily: 'inherit', color: 'var(--gray-700)',
-                  background: '#ffffff',
-                }}
+            {allowedTypesList.length === 0 ? (
+              <EmptyState
+                icon={<Sparkles aria-hidden="true" />}
+                title="Sin módulos habilitados"
+                description="Tu rol actual no tiene tipos de informe IA disponibles."
               />
-            </div>
+            ) : (
+              <div className="space-y-2 max-h-72 lg:max-h-80 overflow-y-auto pr-0.5">
+                {allowedTypesList.map((type) => {
+                  const isSelected = selectedTypes.has(type.key);
+                  const isMulti =
+                    type.key !== 'executive' && type.key !== 'custom';
+                  const Icon = type.Icon;
+                  return (
+                    <button
+                      key={type.key}
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => toggleType(type.key)}
+                      className={cn(
+                        'w-full flex items-start gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors duration-fast',
+                        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        isSelected
+                          ? 'border-primary bg-primary-soft/35'
+                          : 'border-border bg-surface hover:bg-surface-muted/60',
+                      )}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          'mt-0.5 inline-flex size-4 shrink-0 items-center justify-center border transition-colors duration-fast',
+                          isMulti ? 'rounded-sm' : 'rounded-full',
+                          isSelected
+                            ? 'border-primary bg-primary text-white'
+                            : 'border-border-strong bg-surface',
+                        )}
+                      >
+                        {isSelected ? <Check className="size-3" /> : null}
+                      </span>
 
-            {/* Generate button */}
-            <button
-              onClick={generating ? handleStop : handleGenerate}
-              disabled={selectedTypes.has('custom') && !customPrompt.trim()}
-              style={{
-                width: '100%', marginTop: '20px', padding: '12px',
-                borderRadius: '10px', border: 'none', cursor: 'pointer',
-                fontSize: '14px', fontWeight: 700,
-                background: generating
-                  ? 'var(--error)'
-                  : 'linear-gradient(135deg, #1B5E20, #2E7D32)',
-                color: '#fff',
-                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
-                opacity: selectedTypes.has('custom') && !customPrompt.trim() ? 0.5 : 1,
-                transition: 'all 0.2s',
-              }}
-            >
-              {generating ? (
-                <><Loader2 size={16} className="spin" /> Detener generación</>
-              ) : (
-                <><Sparkles size={16} /> Generar Informe con IA</>
-              )}
-            </button>
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          'mt-0.5 shrink-0',
+                          isSelected ? 'text-primary' : 'text-fg-subtle',
+                        )}
+                      >
+                        <Icon className="size-4" />
+                      </span>
 
-            {error && (
-              <div style={{
-                marginTop: '12px', padding: '10px 14px', borderRadius: '8px',
-                background: '#FEF2F2', border: '1px solid #FECACA',
-                fontSize: '12px', color: '#DC2626',
-              }}>
-                ⚠️ {error}
+                      <span className="min-w-0 flex-1">
+                        <span
+                          className={cn(
+                            'block text-xs sm:text-sm font-semibold leading-snug',
+                            isSelected ? 'text-fg' : 'text-fg',
+                          )}
+                        >
+                          {type.label}
+                        </span>
+                        {!hasOutputPanel ? (
+                          <span className="block text-xs text-fg-muted mt-0.5 leading-relaxed">
+                            {type.description}
+                          </span>
+                        ) : null}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
 
-          {/* Right panel: report output */}
-          {report && (
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-              {/* Toolbar */}
-              <div style={{
-                padding: '10px 16px', borderBottom: '1px solid var(--gray-200)',
-                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                background: 'var(--gray-50)', flexShrink: 0,
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <FileText size={14} color="var(--gray-500)" />
-                  <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--gray-600)' }}>
-                    {REPORT_TYPES.filter(t => selectedTypes.has(t.key)).map(t => t.label).join(' + ')}
-                  </span>
-                  {generating && (
-                    <span style={{
-                      fontSize: '10px', color: 'var(--primary)', fontWeight: 600,
-                      display: 'flex', alignItems: 'center', gap: '4px',
-                    }}>
-                      <Loader2 size={10} className="spin" /> Generando...
-                    </span>
-                  )}
-                </div>
-                <div style={{ display: 'flex', gap: '6px' }}>
-                  <button onClick={handleCopy} className="btn btn-ghost btn-sm" style={{ fontSize: '11px' }}>
-                    {copied ? <><Check size={12} /> Copiado</> : <><Copy size={12} /> Copiar</>}
-                  </button>
-                  <button
+          {/* Período */}
+          <div className="space-y-2">
+            <div className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+              <Calendar className="size-3.5" aria-hidden="true" />
+              <span>Período de análisis</span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {PERIOD_PRESETS.map((p) => {
+                const active = periodYears === p.years;
+                return (
+                  <Button
+                    key={p.years}
+                    type="button"
+                    size="sm"
+                    variant={active ? 'secondary' : 'outline'}
+                    aria-pressed={active}
+                    onClick={() => handlePeriodChange(p.years)}
+                    className={cn(
+                      active && 'border-primary bg-primary-soft text-fg',
+                    )}
+                  >
+                    {p.label}
+                  </Button>
+                );
+              })}
+            </div>
+            <div className="text-xs text-fg-muted tabular-nums">
+              Cobertura:{' '}
+              <strong className="font-semibold text-fg">
+                {yearFrom === yearTo
+                  ? `Año ${yearTo} (Vigencia en curso)`
+                  : `${yearFrom}–${yearTo}`}
+              </strong>
+            </div>
+          </div>
+
+          {/* Extensión */}
+          <div className="space-y-2">
+            <div className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+              Extensión del informe
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {LENGTH_PRESETS.map((l) => {
+                const active = reportLength === l.key;
+                return (
+                  <Button
+                    key={l.key}
+                    type="button"
+                    size="sm"
+                    variant={active ? 'secondary' : 'outline'}
+                    aria-pressed={active}
+                    title={l.desc}
+                    onClick={() => setReportLength(l.key)}
+                    className={cn(
+                      'w-full',
+                      active && 'border-primary bg-primary-soft text-fg',
+                    )}
+                  >
+                    {l.label}
+                  </Button>
+                );
+              })}
+            </div>
+            <div className="text-xs text-fg-muted">
+              {LENGTH_PRESETS.find((l) => l.key === reportLength)?.desc}
+            </div>
+          </div>
+
+          {/* Enfoque especial */}
+          <div className="space-y-2">
+            <Label
+              htmlFor="ai-report-custom-prompt"
+              required={selectedTypes.has('custom')}
+            >
+              {selectedTypes.has('custom')
+                ? '¿Qué deseas analizar?'
+                : 'Enfoque especial (opcional)'}
+            </Label>
+            <Textarea
+              id="ai-report-custom-prompt"
+              value={customPrompt}
+              onChange={(e) => setCustomPrompt(e.target.value)}
+              rows={3}
+              placeholder={
+                selectedTypes.has('custom')
+                  ? 'Ej.: ¿Cuáles son las revistas con mayor brecha hacia Q2 y qué acciones priorizar?'
+                  : 'Ej.: Comparar 2026 vs. 2025 o enfatizar coautoría y cuartiles Q1/Q2'
+              }
+            />
+          </div>
+
+          <Button
+            type="button"
+            variant={generating ? 'danger' : 'primary'}
+            size="md"
+            fullWidth
+            disabled={
+              !generating &&
+              selectedTypes.has('custom') &&
+              !customPrompt.trim()
+            }
+            leftIcon={
+              generating ? (
+                <X aria-hidden="true" />
+              ) : (
+                <Sparkles aria-hidden="true" />
+              )
+            }
+            onClick={generating ? handleStop : handleGenerate}
+          >
+            {generating ? 'Detener generación' : 'Generar Informe con IA'}
+          </Button>
+
+          {error ? (
+            <Alert tone="danger">
+              <div>
+                <AlertTitle>Error en la generación</AlertTitle>
+                <AlertDescription>{error}</AlertDescription>
+              </div>
+            </Alert>
+          ) : null}
+        </div>
+
+        {/* Panel derecho / inferior: Visor streaming y acciones */}
+        {hasOutputPanel ? (
+          <Card className="flex-1 min-w-0 flex flex-col rounded-xl border border-border bg-surface overflow-hidden shadow-xs">
+            <div className="px-4 py-3 border-b border-border bg-surface-muted/50 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <FileText
+                  className="size-4 text-primary shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="text-xs sm:text-sm font-semibold text-fg truncate">
+                  {REPORT_TYPES.filter((t) => selectedTypes.has(t.key))
+                    .map((t) => t.label)
+                    .join(' + ')}
+                </span>
+                {generating ? (
+                  <Badge tone="primary" size="sm" dot>
+                    Redactando en vivo...
+                  </Badge>
+                ) : null}
+              </div>
+
+              {report ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    leftIcon={
+                      copied ? (
+                        <Check aria-hidden="true" />
+                      ) : (
+                        <Copy aria-hidden="true" />
+                      )
+                    }
+                    onClick={handleCopy}
+                  >
+                    {copied ? 'Copiado' : 'Copiar'}
+                  </Button>
+                  <MetrikNativeShareButton
+                    title={`${reportTitle} — PubManager Unisimón`}
+                    text={report.slice(0, 600)}
+                    label="Compartir"
+                    variant="outline"
+                    size="sm"
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    loading={exportingWord}
+                    leftIcon={<FileText aria-hidden="true" />}
                     onClick={handleExportWord}
-                    disabled={exportingWord}
-                    className="btn btn-secondary btn-sm"
-                    style={{
-                      fontSize: '11px',
-                      background: '#2B579A15',
-                      color: '#2B579A',
-                      borderColor: '#2B579A30',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                      fontWeight: 600,
-                    }}
                     title="Exportar informe editable en formato Microsoft Word (.docx)"
                   >
-                    {exportingWord ? (
-                      <><Loader2 size={12} className="spin" /> Word...</>
-                    ) : (
-                      <>
-                        <FileText size={12} color="#2B579A" />
-                        Word (.docx)
-                      </>
-                    )}
-                  </button>
-                  <button onClick={handleExportPDF} className="btn btn-secondary btn-sm" style={{ fontSize: '11px' }}>
-                    <Download size={12} /> PDF
-                  </button>
+                    {exportingWord ? 'Word...' : 'Word (.docx)'}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    leftIcon={<Download aria-hidden="true" />}
+                    onClick={handleExportPDF}
+                  >
+                    PDF
+                  </Button>
                 </div>
-              </div>
-
-              {/* Content */}
-              <div
-                ref={contentRef}
-                style={{
-                  flex: 1, padding: '24px 28px', overflowY: 'auto',
-                  lineHeight: 1.7,
-                }}
-              >
-                {renderMarkdown(report)}
-                {generating && (
-                  <span style={{
-                    display: 'inline-block', width: '8px', height: '18px',
-                    background: 'var(--primary)', borderRadius: '2px',
-                    animation: 'blink 1s infinite', verticalAlign: 'text-bottom',
-                    marginLeft: '2px',
-                  }} />
-                )}
-              </div>
+              ) : null}
             </div>
-          )}
-        </div>
+
+            <div
+              ref={contentRef}
+              className="p-4 sm:p-6 max-h-[62dvh] lg:max-h-[72dvh] overflow-y-auto min-w-0"
+            >
+              {generating && !report ? (
+                <div className="py-12 flex flex-col items-center justify-center gap-3 text-center text-sm text-fg-muted">
+                  <Spinner size="md" />
+                  <span>
+                    Consolidando cifras institucionales en tiempo real y
+                    redactando informe ejecutivo...
+                  </span>
+                </div>
+              ) : null}
+
+              {report ? renderMarkdown(report) : null}
+
+              {generating && report ? (
+                <span
+                  aria-hidden="true"
+                  className="inline-block w-2 h-4 ml-1 align-text-bottom rounded-xs bg-primary animate-pulse"
+                />
+              ) : null}
+            </div>
+          </Card>
+        ) : null}
       </div>
-
-      <style>{`
-        @keyframes blink { 0%, 50% { opacity: 1; } 51%, 100% { opacity: 0; } }
-        .spin { animation: spin 1s linear infinite; }
-        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-      `}</style>
-    </div>
+    </MetrikResponsiveSheet>
   );
-}
-
-/* ─── Markdown to HTML (for PDF export) ─── */
-function markdownToHtml(md: string): string {
-  return md
-    .replace(/^#### (.+)$/gm, '<h4>$1</h4>')
-    .replace(/^### (.+)$/gm, '<h3>$1</h3>')
-    .replace(/^## (.+)$/gm, '<h2>$1</h2>')
-    .replace(/^# (.+)$/gm, '<h1>$1</h1>')
-    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*(.+?)\*/g, '<em>$1</em>')
-    .replace(/`(.+?)`/g, '<code>$1</code>')
-    .replace(/^[-*] (.+)$/gm, '<li>$1</li>')
-    .replace(/(<li>.*<\/li>\n?)+/g, '<ul>$&</ul>')
-    .replace(/^---+$/gm, '<hr/>')
-    .replace(/\n{2,}/g, '</p><p>')
-    .replace(/\|(.+)\|/g, (match) => {
-      if (/^[\s|:-]+$/.test(match)) return '';
-      const cells = match.split('|').filter(Boolean).map(c => c.trim());
-      return '<tr>' + cells.map(c => `<td>${c}</td>`).join('') + '</tr>';
-    })
-    .replace(/(<tr>.*<\/tr>\n?)+/g, '<table>$&</table>')
-    .replace(/^(?!<[hluot])/gm, '<p>')
-    .replace(/<p>\s*$/gm, '')
-    ;
 }
