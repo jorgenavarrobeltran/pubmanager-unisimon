@@ -608,7 +608,7 @@ export default function AIReportGenerator({
       <!DOCTYPE html>
       <html lang="es"><head>
         <meta charset="utf-8" />
-        <title>${reportTitle} - PubManager</title>
+        <title>${reportTitle} - SIGED</title>
         <style>
           body { font-family: 'Segoe UI', system-ui, sans-serif; max-width: 800px; margin: 40px auto; padding: 0 24px; color: rgb(30, 41, 59); line-height: 1.7; font-size: 14px; }
           h1 { color: rgb(10, 72, 56); border-bottom: 2px solid rgb(0, 159, 151); padding-bottom: 8px; }
@@ -633,7 +633,7 @@ export default function AIReportGenerator({
         </div>
         ${markdownToHtml(report)}
         <div class="footer">
-          Generado por PubManager AI · Universidad Simón Bolívar · ${new Date().toLocaleDateString('es-CO', { year: 'numeric', month: 'long', day: 'numeric' })}
+          Generado por SIGED AI · Universidad Simón Bolívar · ${new Date().toLocaleDateString('es-CO', { year: 'numeric', month: 'long', day: 'numeric' })}
         </div>
       </body></html>
     `);
@@ -673,7 +673,7 @@ export default function AIReportGenerator({
       onOpenChange={handleOpenChange}
       eyebrow="GENERADOR ASISTIDO POR IA · GEMINI"
       title="Informes Ejecutivos con Inteligencia Artificial"
-      description="Selecciona uno o varios módulos institucionales, define el horizonte temporal y genera un informe estructurado con cifras reales de PubManager."
+      description="Selecciona uno o varios módulos institucionales, define el horizonte temporal y genera un informe estructurado con cifras reales de SIGED."
       desktopClassName={
         hasOutputPanel
           ? 'max-w-6xl sm:max-w-6xl'
@@ -932,7 +932,7 @@ export default function AIReportGenerator({
                     {copied ? 'Copiado' : 'Copiar'}
                   </Button>
                   <MetrikNativeShareButton
-                    title={`${reportTitle} — PubManager Unisimón`}
+                    title={`${reportTitle} — SIGED Unisimón`}
                     text={report.slice(0, 600)}
                     label="Compartir"
                     variant="outline"

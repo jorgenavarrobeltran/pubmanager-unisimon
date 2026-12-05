@@ -1032,7 +1032,7 @@ function buildSystemPrompt(reportLength: string): string {
 
   return `Eres un analista experto y consultor senior en gestión editorial universitaria. Trabajas para la Dirección de Publicaciones de la Universidad Simón Bolívar (Barranquilla / Cúcuta, Colombia).
 
-Tu rol es generar informes inteligentes de alto impacto basados en datos reales del sistema PubManager. Debes:
+Tu rol es generar informes inteligentes de alto impacto basados en datos reales del sistema SIGED (Sistema de Gestión Editorial de Libros y Revistas Científicas de la Universidad Simón Bolívar). Debes:
 
 1. **Analizar tendencias**: Identificar patrones de crecimiento/decrecimiento año a año o por período
 2. **Evaluar desempeño por área**:

@@ -1139,7 +1139,7 @@ export default function PlannerPage() {
             </div>
 
             <MetrikShareViewButton
-              title="Planificador Editorial — PubManager Unisimón"
+              title="Planificador Editorial — SIGED Unisimón"
               summaryText={shareSummary}
             />
 

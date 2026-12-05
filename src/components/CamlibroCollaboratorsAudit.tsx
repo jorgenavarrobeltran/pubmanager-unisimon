@@ -142,17 +142,17 @@ const STATUS_META: Record<
     tone: 'success',
   },
   zero_in_db: {
-    label: 'Sin autores en PubManager (0)',
+    label: 'Sin autores en SIGED (0)',
     shortLabel: '0 autores en DB',
     tone: 'danger',
   },
   missing_in_db: {
-    label: 'Autor/Editor de menos en PubManager',
+    label: 'Autor/Editor de menos en SIGED',
     shortLabel: 'Falta en DB',
     tone: 'warning',
   },
   extra_in_db: {
-    label: 'Autor de más / Duplicado en PubManager',
+    label: 'Autor de más / Duplicado en SIGED',
     shortLabel: 'Sobra / Duplicado',
     tone: 'accent',
   },
@@ -347,7 +347,7 @@ export default function CamlibroCollaboratorsAudit({
         });
         const data = await res.json();
         if (res.ok) {
-          const msg = `Se incluyeron ${data.importedBooks} obra(s) seleccionada(s) en PubManager junto con ${data.linkedCollaborators} vínculo(s) de autores/compiladores.`;
+          const msg = `Se incluyeron ${data.importedBooks} obra(s) seleccionada(s) en SIGED junto con ${data.linkedCollaborators} vínculo(s) de autores/compiladores.`;
           setBanner({ tone: 'success', message: msg });
           toast.success(msg);
           setSelectedKeys((prev) => {
@@ -455,9 +455,9 @@ export default function CamlibroCollaboratorsAudit({
         'ISBN Digital': it.isbnDigital || '',
         'ISBN Impreso': it.isbnPrint || '',
         'Total Cámara del Libro': it.camCollaborators.length,
-        'Total PubManager (Libro)': it.dbAuthors.length,
+        'Total SIGED (Libro)': it.dbAuthors.length,
         'Autores en Capítulos': it.chapterAuthorsCount,
-        'Faltan en PubManager (Autor de menos)': it.camCollaborators
+        'Faltan en SIGED (Autor de menos)': it.camCollaborators
           .filter((col) => col.state === 'missing')
           .map((col) => `${col.fullName} (${col.mappedRole})`)
           .join('; '),
@@ -465,18 +465,18 @@ export default function CamlibroCollaboratorsAudit({
           .filter((col) => col.state === 'in_chapter_only')
           .map((col) => `${col.fullName} (${col.mappedRole})`)
           .join('; '),
-        'Sobran o Duplicados en PubManager (Autor de más)': it.dbAuthors
+        'Sobran o Duplicados en SIGED (Autor de más)': it.dbAuthors
           .filter((d) => d.state === 'extra' || d.state === 'duplicate_in_db')
           .map((d) => `${d.fullName} (${d.role}${d.state === 'duplicate_in_db' ? ' - DUPLICADO' : ''})`)
           .join('; '),
         'Diferencias de Rol Editorial': it.dbAuthors
           .filter((d) => d.state === 'role_diff')
-          .map((d) => `${d.fullName}: PubManager="${d.role}" vs Cámara="${d.expectedRole}"`)
+          .map((d) => `${d.fullName}: SIGED="${d.role}" vs Cámara="${d.expectedRole}"`)
           .join('; '),
         'Lista Completa Cámara del Libro': it.camCollaborators
           .map((col) => `${col.fullName} (${col.camRole})`)
           .join('; '),
-        'Lista Completa PubManager': it.dbAuthors
+        'Lista Completa SIGED': it.dbAuthors
           .map((d) => `${d.fullName} (${d.role})`)
           .join('; '),
       }));
@@ -486,7 +486,7 @@ export default function CamlibroCollaboratorsAudit({
       XLSX.utils.book_append_sheet(wb, ws, 'Auditoría Autores ISBN');
       XLSX.writeFile(
         wb,
-        `Auditoria_Autores_CamaraLibro_vs_PubManager_${new Date().toISOString().slice(0, 10)}.xlsx`,
+        `Auditoria_Autores_CamaraLibro_vs_SIGED_${new Date().toISOString().slice(0, 10)}.xlsx`,
       );
       toast.success('Reporte Excel de auditoría ISBN descargado.');
     } finally {
@@ -589,7 +589,7 @@ export default function CamlibroCollaboratorsAudit({
       },
       {
         id: 'pubmanager',
-        header: 'PubManager (Libro)',
+        header: 'SIGED (Libro)',
         accessorFn: (row) => row.dbAuthors.length,
         cell: ({ row }) => {
           const item = row.original;
@@ -826,7 +826,7 @@ export default function CamlibroCollaboratorsAudit({
                 leftIcon={<Plus aria-hidden="true" />}
                 onClick={() => void handleImportWorks([w.workKey])}
               >
-                Incluir en PubManager
+                Incluir en SIGED
               </Button>
             </div>
           );
@@ -892,7 +892,7 @@ export default function CamlibroCollaboratorsAudit({
       id: 'extra',
       label: 'Autor de más / Duplicado',
       value: totalExtraBooks.toLocaleString('es-CO'),
-      hint: 'En PubManager pero no en Cámara',
+      hint: 'En SIGED pero no en Cámara',
       badge:
         totalExtraBooks > 0
           ? { text: 'Por depurar', tone: 'danger' }
@@ -1006,7 +1006,7 @@ export default function CamlibroCollaboratorsAudit({
         }
         badgeTone={totalDiffs === 0 ? 'success' : 'warning'}
         title="Conciliación de Autores, Roles Editoriales e ISBNs Pendientes"
-        description="Contrasta el registro oficial de camlibro.com.co frente al catálogo de PubManager para alinear coautorías, roles editoriales e incorporar obras faltantes bajo criterio curatorial."
+        description="Contrasta el registro oficial de camlibro.com.co frente al catálogo de SIGED para alinear coautorías, roles editoriales e incorporar obras faltantes bajo criterio curatorial."
         actions={
           <>
             <Button
@@ -1083,7 +1083,7 @@ export default function CamlibroCollaboratorsAudit({
             <div className="space-y-2 min-w-0">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
-                  Alineación Editorial Cámara del Libro vs. PubManager
+                  Alineación Editorial Cámara del Libro vs. SIGED
                 </span>
                 <span className="font-mono text-xs font-semibold tabular-nums text-fg">
                   {c.exact.toLocaleString('es-CO')} / {c.totalCrossedBooks.toLocaleString('es-CO')}{' '}
@@ -1145,7 +1145,7 @@ export default function CamlibroCollaboratorsAudit({
             <AlertTitle>Importación manual bajo criterio curatorial</AlertTitle>
             <AlertDescription>
               Aquí aparecen las obras registradas en el archivo oficial de la Cámara Colombiana del
-              Libro que aún no están en el catálogo de PubManager. Se identifican preventivamente
+              Libro que aún no están en el catálogo de SIGED. Se identifican preventivamente
               las que perfilan como <strong>Cartillas, Folletos o Guías Ondas</strong> (menos de 49
               páginas, formato folleto/cuaderno o público escolar) para incorporar únicamente libros
               académicos y científicos pertinentes.
@@ -1370,7 +1370,7 @@ export default function CamlibroCollaboratorsAudit({
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-semibold text-fg">
                   <Database className="size-4 text-primary shrink-0" aria-hidden="true" />
-                  <span>PubManager — Nivel Libro</span>
+                  <span>SIGED — Nivel Libro</span>
                 </div>
                 <Badge tone="neutral" size="sm" className="tabular-nums">
                   {activeAuditItem.dbAuthors.length}
@@ -1380,7 +1380,7 @@ export default function CamlibroCollaboratorsAudit({
               {activeAuditItem.dbAuthors.length === 0 ? (
                 <Alert tone="danger">
                   <AlertDescription>
-                    Ningún autor o editor vinculado a nivel de libro en PubManager.
+                    Ningún autor o editor vinculado a nivel de libro en SIGED.
                   </AlertDescription>
                 </Alert>
               ) : (

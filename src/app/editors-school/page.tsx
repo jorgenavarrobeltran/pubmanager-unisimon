@@ -1906,7 +1906,7 @@ export default function EditorsSchoolPage() {
           <>
             <MetrikShareViewButton
               title={`Escuela de Editores USB — ${currentCohort.cohortLabel}`}
-              summaryText={`Corte analítico ${currentCohort.cohortLabel} (${currentCohort.period}) · ${filteredParticipants.length} integrantes registrados en PubManager Unisimón.`}
+              summaryText={`Corte analítico ${currentCohort.cohortLabel} (${currentCohort.period}) · ${filteredParticipants.length} integrantes registrados en SIGED Unisimón.`}
             />
 
             <Button

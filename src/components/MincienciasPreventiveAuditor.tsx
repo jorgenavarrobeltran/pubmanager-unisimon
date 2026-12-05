@@ -765,7 +765,7 @@ export default function MincienciasPreventiveAuditor({
               Re-evaluar catálogo
             </Button>
             <MetrikNativeShareButton
-              title="Auditor Preventivo Minciencias — PubManager Unisimón"
+              title="Auditor Preventivo Minciencias — SIGED Unisimón"
               text={`Semáforo Preventivo Minciencias: ${kpis.total.toLocaleString('es-CO')} productos auditados · ${kpis.ready.toLocaleString('es-CO')} listos (${kpis.pct}%) · ${kpis.warn.toLocaleString('es-CO')} subsanables · ${kpis.block.toLocaleString('es-CO')} con bloqueo.`}
               label="Compartir corte"
             />

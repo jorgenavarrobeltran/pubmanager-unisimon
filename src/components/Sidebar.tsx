@@ -47,6 +47,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { createClient } from '@/lib/supabase/client';
+import SigedLogo from '@/components/SigedLogo';
 import {
   Alert,
   AlertDescription,
@@ -498,7 +499,7 @@ export default function Sidebar({
           mobileOpen && 'open',
         )}
       >
-        {/* Cabecera de marca institucional (LOGO-MANIFEST.md: PM + PubManager + Universidad Simón Bolívar) */}
+        {/* Cabecera de marca institucional (LOGO-MANIFEST.md: SIGED + Universidad Simón Bolívar) */}
         <div
           className={cn(
             'min-h-[60px] border-b border-border flex items-center',
@@ -507,14 +508,15 @@ export default function Sidebar({
               : 'justify-between gap-2.5 px-3.5 py-3',
           )}
         >
-          <div className="sidebar-logo size-9 rounded-lg bg-primary text-primary-fg font-display text-base font-extrabold tracking-tight flex items-center justify-center shrink-0 shadow-xs">
-            PM
-          </div>
+          <SigedLogo
+            className="sidebar-logo size-9 shadow-xs"
+            title="SIGED — Universidad Simón Bolívar"
+          />
 
           {!isCollapsedView ? (
             <div className="sidebar-title min-w-0 flex-1">
               <h1 className="font-display text-[15px] font-bold tracking-tight text-fg truncate leading-tight">
-                PubManager
+                SIGED
               </h1>
               <span className="text-[11px] text-fg-muted truncate block leading-tight">
                 Universidad Simón Bolívar

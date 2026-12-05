@@ -194,7 +194,7 @@ export async function POST(request: NextRequest) {
       return Response.json(
         {
           error:
-            'Este correo ya cuenta con un perfil activo en PubManager. Use la pestaña "Iniciar Sesión con Clave" o recupere su acceso con el administrador.',
+            'Este correo ya cuenta con un perfil activo en SIGED. Use la pestaña "Iniciar Sesión con Clave" o recupere su acceso con el administrador.',
         },
         { status: 409 }
       );

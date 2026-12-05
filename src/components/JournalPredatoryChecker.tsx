@@ -317,7 +317,7 @@ export default function JournalPredatoryChecker({
       `Resultado: ${statusLine}`,
       `Criterios favorables: ${evaluation.favorableCount}/${totalQuestions} · Cláusula aceptada: ${responsibilityAccepted ? 'Sí' : 'Pendiente'}`,
       ...(alertsSummary.length > 0 ? ['Observaciones:', ...alertsSummary] : []),
-      'Generado desde PubManager — Universidad Simón Bolívar',
+      'Generado desde SIGED — Universidad Simón Bolívar',
     ].join('\n');
   }, [
     answeredCount,

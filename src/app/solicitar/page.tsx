@@ -1475,7 +1475,7 @@ export default function SolicitarServiciosPage() {
             {lastRadicadoCode ? (
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <MetrikNativeShareButton
-                  title={`Radicado ${lastRadicadoCode} — PubManager Unisimón`}
+                  title={`Radicado ${lastRadicadoCode} — SIGED Unisimón`}
                   text={`${successMsg}\nCódigo de radicado: ${lastRadicadoCode}`}
                   label="Compartir radicado"
                 />

@@ -1439,7 +1439,7 @@ export default function CertificatesPage() {
         actions={
           <>
             <MetrikShareViewButton
-              title="Certificados y Avales Bibliográficos — PubManager Unisimón"
+              title="Certificados y Avales Bibliográficos — SIGED Unisimón"
               summaryText={`Corte documental: ${analytics.kpiSourceCerts.length} expedientes (${analytics.reportTotals.atendidas} atendidos, ${analytics.globalEnFirmaCount} en firma Vicerrectoría).`}
             />
 

@@ -251,7 +251,7 @@ export default function NotificationBellBar({
       setPushPerm(perm);
       if (perm === 'granted' && swRegRef.current) {
         swRegRef.current
-          .showNotification('PubManager Unisimón — Alertas Activas', {
+          .showNotification('SIGED Unisimón — Alertas Activas', {
             body: 'Recibirás avisos inmediatos en este dispositivo cuando ingrese un VoBo o trámite urgente.',
             icon: '/boletin/monograma-unisimon.png',
             badge: '/boletin/monograma-unisimon.png',
@@ -293,7 +293,7 @@ export default function NotificationBellBar({
               (Boolean(targetMail) && targetMail === myMail) ||
               (Boolean(targetRole) && targetRole === profile?.role);
             if (isForMe) {
-              const title = String(row.title || 'Nueva alerta en PubManager');
+              const title = String(row.title || 'Nueva alerta en SIGED');
               const body = String(row.message || '');
               const url = String(row.action_url || '/');
               if (swRegRef.current) {

@@ -53,7 +53,7 @@ function finalizePdfFooters(doc: jsPDF) {
     doc.setFontSize(8);
     doc.setTextColor(100, 116, 139);
     doc.text(
-      'PubManager 360° · Vicerrectoría de Investigación, Extensión e Innovación · Universidad Simón Bolívar',
+      'SIGED · Departamento de Publicaciones · Universidad Simón Bolívar',
       14,
       pageHeight - 8
     );

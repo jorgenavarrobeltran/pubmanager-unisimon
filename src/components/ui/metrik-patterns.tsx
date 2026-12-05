@@ -1042,7 +1042,7 @@ export interface MetrikShareViewButtonProps {
 
 export function MetrikShareViewButton({
   title,
-  summaryText = 'Corte analítico filtrado desde PubManager — Universidad Simón Bolívar.',
+  summaryText = 'Corte analítico filtrado desde SIGED — Universidad Simón Bolívar.',
   label = 'Compartir vista',
   className,
 }: MetrikShareViewButtonProps) {

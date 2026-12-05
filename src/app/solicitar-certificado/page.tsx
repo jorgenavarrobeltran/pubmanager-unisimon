@@ -946,7 +946,7 @@ export default function SolicitarCertificadoPage() {
 
                       <MetrikNativeShareButton
                         title={`Radicado ${submittedResult.trackingCode} — Unisimón`}
-                        text={`Solicitud de certificado editorial radicada en PubManager Unisimón.\nCódigo de seguimiento: ${submittedResult.trackingCode}\nObra: ${submittedResult.productTitle}`}
+                        text={`Solicitud de certificado editorial radicada en SIGED Unisimón.\nCódigo de seguimiento: ${submittedResult.trackingCode}\nObra: ${submittedResult.productTitle}`}
                         url={
                           typeof window !== 'undefined'
                             ? `${window.location.origin}/solicitar-certificado?tab=consultar&radicado=${encodeURIComponent(submittedResult.trackingCode)}`

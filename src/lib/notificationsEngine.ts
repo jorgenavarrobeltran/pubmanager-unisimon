@@ -55,11 +55,11 @@ function buildInstitutionalEmailHtml(input: EmitNotificationInput): string {
         <p style="margin:0 0 18px;">${input.message}</p>
         ${input.actorName ? `<p style="margin:0 0 18px;font-size:12.5px;color:#64748B;">Gestionado por: <strong>${input.actorName}</strong></p>` : ''}
         <a href="${ctaHref}" style="display:inline-block;padding:11px 20px;border-radius:10px;background:#09843B;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:13.5px;">
-          Abrir en PubManager Unisimón →
+          Abrir en SIGED Unisimón →
         </a>
       </div>
       <div style="padding:14px 26px;background:#F8FAFC;border-top:1px solid #E2E8F0;font-size:11.5px;color:#64748B;">
-        Notificación automática transaccional de PubManager — Vicerrectoría de Investigación, Extensión e Innovación.
+        Notificación automática transaccional de SIGED — Departamento de Publicaciones · Universidad Simón Bolívar.
       </div>
     </div>
   `.trim();
@@ -89,7 +89,7 @@ async function dispatchTransactionalEmail(
   }
 
   const resendKey = (process.env.RESEND_API_KEY || '').trim();
-  const fromAddress = (process.env.INSTITUTIONAL_EMAIL_FROM || 'PubManager Unisimón <onboarding@resend.dev>').trim();
+  const fromAddress = (process.env.INSTITUTIONAL_EMAIL_FROM || 'SIGED Unisimón <onboarding@resend.dev>').trim();
   const webhookUrl = (process.env.EMAIL_WEBHOOK_URL || '').trim();
   const html = buildInstitutionalEmailHtml(input);
 
@@ -104,7 +104,7 @@ async function dispatchTransactionalEmail(
         body: JSON.stringify({
           from: fromAddress,
           to: toEmails,
-          subject: `[PubManager Unisimón] ${input.title}`,
+          subject: `[SIGED Unisimón] ${input.title}`,
           html,
         }),
       });
@@ -123,7 +123,7 @@ async function dispatchTransactionalEmail(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           to: toEmails,
-          subject: `[PubManager Unisimón] ${input.title}`,
+          subject: `[SIGED Unisimón] ${input.title}`,
           html,
           category: input.category,
           entityCode: input.entityCode || null,

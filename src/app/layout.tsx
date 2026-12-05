@@ -13,12 +13,12 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "PubManager — Universidad Simón Bolívar",
+  title: "SIGED — Universidad Simón Bolívar",
   description:
-    "Sistema de gestión editorial de la Universidad Simón Bolívar. Gestión de revistas científicas, libros, capítulos, certificados e informes.",
+    "Sistema de Gestión Editorial de Libros y Revistas Científicas de la Universidad Simón Bolívar. Departamento de Publicaciones.",
   appleWebApp: {
     capable: true,
-    title: "PubManager",
+    title: "SIGED",
     statusBarStyle: "black-translucent",
   },
   formatDetection: {

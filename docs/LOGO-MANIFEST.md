@@ -20,10 +20,13 @@
 | `public/jornadas/edicion-3/invitacion-oficial.png` | 832,675 B | `3651E52730AD58B4` | Afiche oficial 3.ª Jornada de Publicaciones |
 | `src/app/favicon.ico` | 25,931 B | `2B8AD2D33455A8F7` | Favicon oficial de la aplicación |
 
-## 2. Bloques de código que renderizan logos / marcas oficiales
+## 2. Identidad oficial del software (`SIGED`) y bloques de marca
 
-- `src/components/Sidebar.tsx:269-275` — Emblema `PM` + `PubManager` + `Universidad Simón Bolívar`
-- `src/app/login/page.tsx:102-123` — Emblema `PM` + `PubManager 360°` + `Universidad Simón Bolívar`
+- **Nombre oficial corto:** `SIGED`
+- **Denominación oficial completa:** `Sistema de Gestión Editorial de Libros y Revistas Científicas de la Universidad Simón Bolívar` (propiedad 100 % del Departamento de Publicaciones — Universidad Simón Bolívar).
+- **Activos vectoriales oficiales `SIGED`:** `public/siged-logo.svg`, `src/app/icon.svg` y `src/components/SigedLogo.tsx` (Isotipo *Corona de 5 Hojas + Libro Maestro*).
+- `src/components/Sidebar.tsx` — `<SigedLogo />` + `SIGED` + `Universidad Simón Bolívar`
+- `src/app/login/page.tsx` — `<SigedLogo />` + `SIGED` + `Sistema de Gestión Editorial de Libros y Revistas Científicas · Universidad Simón Bolívar`
 - `src/components/BoletinEditorial2026.tsx:578-621, 1166-1174, 1345-1350, 1995-2002` — Monograma, cabezote Alta Calidad y QRs oficiales (intocable además por reglas `@media print` en `342-389`)
 - `src/components/CertificateSignatureModal.tsx:1315-1328, 1481-1549` — Membrete y sello de verificación de certificados
 - `src/lib/certificateGenerator.ts:714-731, 915-933` — Generador PDF con membrete oficial USB

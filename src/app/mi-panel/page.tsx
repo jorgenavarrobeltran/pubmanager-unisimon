@@ -1713,8 +1713,8 @@ function MiPanelInner() {
         actions={
           <>
             <MetrikShareViewButton
-              title="Mi Panel 360° — PubManager Unisimón"
-              summaryText="Corte analítico personalizado desde PubManager — Universidad Simón Bolívar."
+              title="Mi Panel 360° — SIGED Unisimón"
+              summaryText="Corte analítico personalizado desde SIGED — Universidad Simón Bolívar."
             />
             {mode === 'docente' ? (
               <>

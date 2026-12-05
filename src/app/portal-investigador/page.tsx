@@ -23,7 +23,7 @@ export default function PortalInvestigadorPage() {
           actions={
             <>
               <MetrikShareViewButton
-                title="Portal del Investigador — PubManager Unisimón"
+                title="Portal del Investigador — SIGED Unisimón"
                 summaryText="Ventanilla única para trazabilidad de artículos científicos, servicios editoriales y reporte de producción — Universidad Simón Bolívar."
                 label="Compartir portal"
               />
@@ -49,7 +49,7 @@ export default function PortalInvestigadorPage() {
                 size="sm"
                 leftIcon={<ArrowLeft aria-hidden="true" />}
               >
-                <Link href="/login">Acceso Equipo PubManager</Link>
+                <Link href="/login">Acceso Equipo SIGED</Link>
               </Button>
             </>
           }

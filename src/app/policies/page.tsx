@@ -643,7 +643,7 @@ export default function PoliciesPage() {
         actions={
           <>
             <MetrikShareViewButton
-              title="Políticas y Lineamientos — PubManager Unisimón"
+              title="Políticas y Lineamientos — SIGED Unisimón"
               summaryText={shareSummary}
             />
             {!isReadOnly ? (
@@ -838,7 +838,7 @@ export default function PoliciesPage() {
                   <div className="flex items-center gap-1">
                     <MetrikNativeShareButton
                       title={policy.title}
-                      text={`${policy.title}${policy.version ? ` (Versión ${policy.version})` : ''} — ${catCfg.label} · Repositorio Oficial PubManager Unisimón.`}
+                      text={`${policy.title}${policy.version ? ` (Versión ${policy.version})` : ''} — ${catCfg.label} · Repositorio Oficial SIGED Unisimón.`}
                       url={policy.file_url}
                       variant="ghost"
                       size="sm"

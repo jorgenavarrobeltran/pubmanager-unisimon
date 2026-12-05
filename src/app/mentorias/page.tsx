@@ -1994,7 +1994,7 @@ function MentoriasPageContent() {
         actions={
           <>
             <MetrikShareViewButton
-              title="Mentorías de Investigación y Publicación — PubManager Unisimón"
+              title="Mentorías de Investigación y Publicación — SIGED Unisimón"
               summaryText={shareSummaryText}
             />
             <Button

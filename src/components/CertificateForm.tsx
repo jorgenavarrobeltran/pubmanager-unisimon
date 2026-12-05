@@ -1932,7 +1932,7 @@ export default function CertificateForm({
 
           <div className="space-y-2">
             <Label className="text-xs font-semibold text-fg">
-              Ruta de Firma del Expediente en PubManager
+              Ruta de Firma del Expediente en SIGED
             </Label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button

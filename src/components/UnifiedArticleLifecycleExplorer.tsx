@@ -214,7 +214,7 @@ function buildDossierShareText(d: ArticleLifecycleDossier): string {
     `2. ${transLine}`,
     `3. ${apcLine}`,
     `4. ${scopusLine}`,
-    'PubManager — Universidad Simón Bolívar',
+    'SIGED — Universidad Simón Bolívar',
   ].join('\n');
 }
 

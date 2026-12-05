@@ -495,7 +495,7 @@ async function executeWriteAction(supabase: any, action: string, args: any): Pro
 }
 
 /* ─── System prompt ─── */
-const SYSTEM_PROMPT = `Eres el asistente IA de **PubManager**, el sistema de gestión editorial de la Universidad Simón Bolívar (Barranquilla, Colombia).
+const SYSTEM_PROMPT = `Eres el asistente IA de **SIGED** (Sistema de Gestión Editorial de Libros y Revistas Científicas de la Universidad Simón Bolívar, Departamento de Publicaciones, Barranquilla y Cúcuta, Colombia).
 
 Tu rol es ayudar al Director de Publicaciones. Puedes consultar datos Y crear registros nuevos.
 

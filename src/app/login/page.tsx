@@ -13,6 +13,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import SigedLogo from '@/components/SigedLogo';
 import {
   Alert,
   AlertDescription,
@@ -112,14 +113,15 @@ export default function LoginPage() {
       <div className="w-full max-w-md min-w-0 space-y-6">
         {/* Bloque oficial de marca institucional — docs/LOGO-MANIFEST.md */}
         <div className="text-center space-y-1">
-          <div className="size-16 rounded-2xl mx-auto mb-3.5 bg-primary text-white flex items-center justify-center font-display text-[26px] font-extrabold tracking-tight shadow-sm">
-            PM
-          </div>
+          <SigedLogo
+            className="size-16 mx-auto mb-3.5 shadow-sm"
+            title="SIGED — Universidad Simón Bolívar"
+          />
           <h1 className="font-display text-2xl sm:text-[27px] font-extrabold tracking-tight text-fg">
-            PubManager 360°
+            SIGED
           </h1>
           <p className="text-xs sm:text-[13px] font-medium text-fg-muted">
-            Universidad Simón Bolívar — Docentes · Equipo Editorial · Facultades
+            Sistema de Gestión Editorial de Libros y Revistas Científicas · Universidad Simón Bolívar
           </p>
         </div>
 

@@ -500,7 +500,7 @@ export default function UsersPage() {
   const copyCredentialsList = async () => {
     if (!provisionResults) return;
     const lines = [
-      'ACCESOS PUBMANAGER — UNIVERSIDAD SIMÓN BOLÍVAR',
+      'ACCESOS SIGED — UNIVERSIDAD SIMÓN BOLÍVAR',
       '====================================================',
       ...provisionResults
         .filter((r) => r.success)

@@ -372,7 +372,7 @@ export default function SettingsPage() {
         badgeText="PostgreSQL + Cron 02:00 AM"
         badgeTone="primary"
         title="Configuración General y Sincronización"
-        description="Panel central de gobierno técnico de PubManager: conectores externos en vivo (Scopus, Scholar, OJS, Bonga, Scienti, Superfinanciera), automatización nocturna Cron y control RBAC."
+        description="Panel central de gobierno técnico de SIGED: conectores externos en vivo (Scopus, Scholar, OJS, Bonga, Scienti, Superfinanciera), automatización nocturna Cron y control RBAC."
         metadata={
           <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-fg-muted">
             <ShieldCheck className="size-3.5 text-primary shrink-0" aria-hidden="true" />

@@ -864,7 +864,7 @@ export default function AyudaPage() {
       },
       {
         id: 'interpretacion',
-        header: 'Cálculo e Interpretación en PubManager',
+        header: 'Cálculo e Interpretación en SIGED',
         accessorFn: (row) => row.interpretation,
         cell: ({ row }) => (
           <span className="text-sm text-fg leading-relaxed">{row.original.interpretation}</span>
@@ -1050,8 +1050,8 @@ export default function AyudaPage() {
         description="Guía interactiva personalizada según tu rol institucional, criterios técnicos de evaluación (Minciencias, Scopus, Compilatio, TRM y tiempos SLA), flujos paso a paso y buzón directo de retroalimentación."
         actions={
           <MetrikShareViewButton
-            title="Centro Institucional de Ayuda — PubManager Unisimón"
-            summaryText="Consulta la guía de módulos, metodología bibliométrica, políticas SLA y preguntas frecuentes en PubManager."
+            title="Centro Institucional de Ayuda — SIGED Unisimón"
+            summaryText="Consulta la guía de módulos, metodología bibliométrica, políticas SLA y preguntas frecuentes en SIGED."
           />
         }
       />
@@ -1234,7 +1234,7 @@ export default function AyudaPage() {
           <MetrikSectionCard
             eyebrow="Modelo Nacional de Medición"
             title="1. Metodología del Semáforo Preventivo Minciencias (Existencia y Calidad — Metri-K)"
-            description="PubManager evalúa preventivamente cada libro, capítulo y artículo frente al Modelo Nacional de Medición de Grupos e Investigadores de Minciencias, clasificándolos en tres estados antes del cierre de ventana."
+            description="SIGED evalúa preventivamente cada libro, capítulo y artículo frente al Modelo Nacional de Medición de Grupos e Investigadores de Minciencias, clasificándolos en tres estados antes del cierre de ventana."
           >
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 min-w-0">
               <div className="rounded-xl border border-primary/35 bg-primary-soft/30 p-4 space-y-2 min-w-0">

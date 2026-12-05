@@ -742,7 +742,7 @@ export default function AIChatWidget() {
           type="button"
           onClick={handleOpenChat}
           aria-label="Abrir asistente IA"
-          title="Asistente IA PubManager"
+          title="Asistente IA SIGED"
           className="fixed right-4 sm:right-6 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] sm:bottom-6 z-40 bg-primary hover:bg-primary-hover text-primary-fg rounded-full size-12 sm:size-13 shadow-md flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
           <Sparkles className="size-5 sm:size-6" aria-hidden="true" />
@@ -757,7 +757,7 @@ export default function AIChatWidget() {
 
       {isOpen ? (
         <section
-          aria-label="Asistente IA PubManager"
+          aria-label="Asistente IA SIGED"
           className="fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] sm:inset-x-auto sm:right-6 sm:bottom-6 z-50 sm:w-[26rem] h-[min(35rem,calc(100dvh-6.5rem))] sm:h-[min(38rem,calc(100dvh-3rem))] bg-surface border border-border rounded-xl shadow-lg flex flex-col overflow-hidden"
         >
           {/* Header */}
@@ -768,7 +768,7 @@ export default function AIChatWidget() {
               </div>
               <div className="min-w-0">
                 <h2 className="font-display text-sm font-semibold text-fg truncate">
-                  Asistente PubManager
+                  Asistente SIGED
                 </h2>
                 <div className="flex items-center gap-1.5 text-[11px] text-fg-muted">
                   <span

@@ -29,7 +29,7 @@ export default function VerificarRevistaPublicPage() {
           actions={
             <>
               <MetrikShareViewButton
-                title="Evaluador de Revistas Científicas — PubManager Unisimón"
+                title="Evaluador de Revistas Científicas — SIGED Unisimón"
                 summaryText="Consulta de cobertura activa en Scopus, SCImago, DOAJ y protocolo de 15 criterios anti-depredadoras — Universidad Simón Bolívar."
                 label="Compartir evaluador"
               />

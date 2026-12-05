@@ -124,11 +124,11 @@ async function runEditorialScheduledPipeline(opts: {
         recipientEmail: 'jorge.navarro@unisimon.edu.co',
         category: 'cron',
         severity: 'info',
-        title: `📊 Corte Ejecutivo Semanal PubManager (${dateKey})`,
+        title: `📊 Corte Ejecutivo Semanal SIGED (${dateKey})`,
         message: `TRM Oficial: $${Number(summary.steps.trm?.usdCop || 0).toLocaleString('es-CO')} COP/USD · Scopus 2026: ${summary.steps.scopus?.year2026 || 0} arts. · Pagos APC 2026: ${totalApc || 0} · Libros en catálogo: ${totalBooks || 0} · Certificados en firma: ${certsEnFirma || 0}.`,
         actionUrl: '/reports',
         entityCode: `DIGEST-${dateKey}`,
-        actorName: 'Motor Programado PubManager',
+        actorName: 'Motor Programado SIGED',
         actorEmail: opts.actorEmail || 'publicaciones@unisimon.edu.co',
       });
 

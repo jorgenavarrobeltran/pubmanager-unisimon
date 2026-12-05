@@ -395,7 +395,7 @@ export default function CnaAndSdgIntelligencePanel() {
         `## Programa Académico: ${activeProgram.program}`,
         `**Unidad Académica Oficial:** ${activeProgram.faculty}`,
         `**Ventana de Evaluación CNA / Registro Calificado:** ${data.periodLabel} (${windowYears} años)`,
-        `**Fecha de corte certificada en PubManager 360°:** ${new Date().toLocaleDateString('es-CO')}`,
+        `**Fecha de corte certificada en SIGED Unisimón:** ${new Date().toLocaleDateString('es-CO')}`,
         ``,
         `## 1. Síntesis Ejecutiva para Autoevaluación CNA (Factor Investigación e Impacto Social)`,
         `Durante la ventana de observación **${data.periodLabel}**, el programa académico de **${activeProgram.program}** adscrito a **${activeProgram.faculty}** registra un total consolidado de **${activeProgram.totalOutputs} productos de nuevo conocimiento y divulgación científica**, integrados por **${activeProgram.articlesCount} artículos científicos** (${activeProgram.scopusIndexedCount} indexados en Elsevier Scopus) y **${activeProgram.booksCount} libros/capítulos con sello editorial universitario**.`,

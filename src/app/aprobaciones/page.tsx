@@ -1304,7 +1304,7 @@ function AprobacionesInner() {
         actions={
           <>
             <MetrikShareViewButton
-              title="Bandeja Ejecutiva de Firmas y VoBo — PubManager Unisimón"
+              title="Bandeja Ejecutiva de Firmas y VoBo — SIGED Unisimón"
               summaryText={`Bandeja Ejecutiva Unisimón: ${kpiStats.myPending} pendientes directos · ${kpiStats.totalQueue} trámites en cola institucional.`}
             />
             <Button

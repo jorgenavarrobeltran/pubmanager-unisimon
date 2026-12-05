@@ -271,7 +271,7 @@ export default function ReportsPage() {
         actions={
           <>
             <MetrikShareViewButton
-              title="Centro de Informes Ejecutivos — PubManager Unisimón"
+              title="Centro de Informes Ejecutivos — SIGED Unisimón"
               summaryText="Centro de Informes Ejecutivos, Vicerrectoría, Auditor Minciencias, CNA y Generador IA — Universidad Simón Bolívar."
             />
             {!isAiOnlyReports ? (

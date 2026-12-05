@@ -416,7 +416,7 @@ export async function exportReportToWord({
 
   const doc = new Document({
     title,
-    description: 'Informe generado por PubManager AI - Universidad Simón Bolívar',
+    description: 'Informe generado por SIGED AI - Universidad Simón Bolívar',
     styles: {
       default: {
         document: {
@@ -476,7 +476,7 @@ export async function exportReportToWord({
                 spacing: { before: 120 },
                 children: [
                   new TextRun({
-                    text: `PubManager · Generado el ${currentDate} | `,
+                    text: `SIGED · Generado el ${currentDate} | `,
                     size: 16,
                     color: COLORS.TEXT_MUTED,
                     font: 'Calibri',
@@ -516,7 +516,7 @@ export async function exportReportToWord({
             spacing: { before: 0, after: 120 },
             children: [
               new TextRun({
-                text: 'SISTEMA PUBMANAGER · INFORME EDITORIAL INTELIGENTE',
+                text: 'SIGED UNISIMÓN · INFORME EDITORIAL INTELIGENTE',
                 size: 18,
                 bold: true,
                 color: COLORS.PRIMARY_LIGHT,
