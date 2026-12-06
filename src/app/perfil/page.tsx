@@ -11,6 +11,7 @@ import {
 } from 'react';
 import Link from 'next/link';
 import {
+  ArrowLeft,
   ArrowRight,
   Bell,
   BookOpen,
@@ -25,9 +26,12 @@ import {
   KeyRound,
   Mail,
   MapPin,
+  Menu,
   Phone,
   Plus,
+  RotateCcw,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Trash2,
   UploadCloud,
@@ -36,6 +40,13 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth, ACCESS_MATRIX } from '@/contexts/AuthContext';
+import {
+  MAX_MOBILE_DOCK_ITEMS,
+  getAllowedMobileDockOptions,
+  getDefaultMobileDockKeys,
+  resolveEffectiveMobileDockOptions,
+  type MobileDockOption,
+} from '@/lib/mobileDockCatalog';
 import { createClient } from '@/lib/supabase/client';
 import { invalidateInstantClientCache } from '@/lib/clientFastCache';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
@@ -116,6 +127,7 @@ const MODULE_FRIENDLY_NAMES: Record<string, string> = {
   team: 'Equipo y Rendimiento 360°',
   mentorias: 'Mentorías Investigativas',
   apc: 'Pagos APC',
+  'auditoria-retorno': 'Auditoría y Retorno (APC + ENAGO)',
   traducciones: 'Traducciones ENAGO',
   docentes: 'Docentes 360° (Inversión)',
 };
@@ -158,6 +170,7 @@ const DEFAULT_FACULTIES = [
 interface ProfileApiPayload {
   officialFaculties?: string[];
   profile?: {
+    effectiveRole?: string;
     isProfessorProfile?: boolean;
     isStaffProfile?: boolean;
     avatarUrl?: string | null;
@@ -190,6 +203,7 @@ interface ProfileApiPayload {
     docId?: string;
     journalName?: string;
     mincienciasCategory?: string;
+    mobileDockKeys?: string[] | null;
   };
 }
 
@@ -242,7 +256,7 @@ async function compressAvatarImage(file: File): Promise<File> {
 }
 
 export default function MiPerfilPage() {
-  const { user, profile, refreshProfile } = useAuth();
+  const { user, profile, hasAccess, refreshProfile } = useAuth();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [activeTab, setActiveTab] = useState<ProfileTab>(() =>
@@ -307,6 +321,23 @@ export default function MiPerfilPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [savingPwd, setSavingPwd] = useState(false);
 
+  // Mobile bottom dock customization fields
+  const [apiEffectiveRole, setApiEffectiveRole] = useState<string | null>(null);
+  const [savedCustomKeys, setSavedCustomKeys] = useState<string[] | null>(() =>
+    Array.isArray(profile?.mobile_dock_keys) && profile.mobile_dock_keys.length > 0
+      ? profile.mobile_dock_keys
+      : null,
+  );
+  const [selectedDockKeys, setSelectedDockKeys] = useState<string[]>(() =>
+    resolveEffectiveMobileDockOptions({
+      customKeys: profile?.mobile_dock_keys ?? null,
+      role: profile?.role,
+      email: profile?.email,
+      hasAccess,
+    }).map((opt) => opt.key),
+  );
+  const [savingDock, setSavingDock] = useState(false);
+
   // Sync active tab to URL without cascading renders
   useEffect(() => {
     syncParamsToUrl({ tab: activeTab }, { tab: 'datos' });
@@ -355,6 +386,23 @@ export default function MiPerfilPage() {
         setDocId(p.docId || '');
         setJournalName(p.journalName || '');
         setMincienciasCategory(p.mincienciasCategory || '');
+
+        const nextRoleFromApi = p.effectiveRole || null;
+        const nextEmailFromApi = p.email || '';
+        const nextSavedDockKeys =
+          Array.isArray(p.mobileDockKeys) && p.mobileDockKeys.length > 0
+            ? p.mobileDockKeys
+            : null;
+        setApiEffectiveRole(nextRoleFromApi);
+        setSavedCustomKeys(nextSavedDockKeys);
+        const resolvedInitialDock = resolveEffectiveMobileDockOptions({
+          customKeys: nextSavedDockKeys,
+          role: nextRoleFromApi,
+          email: nextEmailFromApi,
+        });
+        if (resolvedInitialDock.length > 0) {
+          setSelectedDockKeys(resolvedInitialDock.map((opt) => opt.key));
+        }
       }
     } finally {
       setLoadingData(false);
@@ -683,6 +731,189 @@ export default function MiPerfilPage() {
       toast.success(okText);
     } finally {
       setSavingPwd(false);
+    }
+  };
+
+  const effectiveRole = profile?.role || apiEffectiveRole;
+  const effectiveEmail = profile?.email || email || user?.email || null;
+
+  const allowedDockOptions = useMemo(
+    () => getAllowedMobileDockOptions(effectiveRole, effectiveEmail, hasAccess),
+    [effectiveRole, effectiveEmail, hasAccess],
+  );
+
+  const allowedDockMap = useMemo(() => {
+    const map = new Map<string, MobileDockOption>();
+    for (const opt of allowedDockOptions) {
+      map.set(opt.key, opt);
+    }
+    return map;
+  }, [allowedDockOptions]);
+
+  const baselineSavedKeys = useMemo(
+    () =>
+      resolveEffectiveMobileDockOptions({
+        customKeys: savedCustomKeys,
+        role: effectiveRole,
+        email: effectiveEmail,
+        hasAccess,
+      }).map((opt) => opt.key),
+    [savedCustomKeys, effectiveRole, effectiveEmail, hasAccess],
+  );
+
+  const activeSelectedDockKeys = useMemo(() => {
+    const validSelected = selectedDockKeys.filter((k) => allowedDockMap.has(k));
+    return validSelected.length > 0 ? validSelected : baselineSavedKeys;
+  }, [selectedDockKeys, allowedDockMap, baselineSavedKeys]);
+
+  const selectedDockOptions = useMemo(
+    () =>
+      activeSelectedDockKeys
+        .map((k) => allowedDockMap.get(k))
+        .filter((opt): opt is MobileDockOption => Boolean(opt)),
+    [activeSelectedDockKeys, allowedDockMap],
+  );
+
+  const hasCustomDock = Boolean(savedCustomKeys && savedCustomKeys.length > 0);
+
+  const hasUnsavedDockChanges = useMemo(() => {
+    if (activeSelectedDockKeys.length !== baselineSavedKeys.length) return true;
+    for (let i = 0; i < activeSelectedDockKeys.length; i += 1) {
+      if (activeSelectedDockKeys[i] !== baselineSavedKeys[i]) return true;
+    }
+    return false;
+  }, [activeSelectedDockKeys, baselineSavedKeys]);
+
+  const handleToggleDockKey = (key: string) => {
+    const exists = activeSelectedDockKeys.includes(key);
+    if (exists) {
+      if (activeSelectedDockKeys.length <= 1) {
+        toast.info('Debes mantener al menos 1 atajo rápido en la barra inferior.');
+        return;
+      }
+      setSelectedDockKeys(activeSelectedDockKeys.filter((k) => k !== key));
+      return;
+    }
+
+    if (activeSelectedDockKeys.length >= MAX_MOBILE_DOCK_ITEMS) {
+      toast.info(
+        'Puedes fijar máximo 4 atajos rápidos junto al botón Menú. Desmarca uno primero para cambiarlo.',
+      );
+      return;
+    }
+
+    setSelectedDockKeys([...activeSelectedDockKeys, key]);
+  };
+
+  const handleMoveDockKey = (index: number, direction: -1 | 1) => {
+    const nextIndex = index + direction;
+    if (nextIndex < 0 || nextIndex >= activeSelectedDockKeys.length) return;
+    const next = [...activeSelectedDockKeys];
+    const [moved] = next.splice(index, 1);
+    if (!moved) return;
+    next.splice(nextIndex, 0, moved);
+    setSelectedDockKeys(next);
+  };
+
+  const handleRemoveDockKey = (key: string) => {
+    if (activeSelectedDockKeys.length <= 1) {
+      toast.info('Debes mantener al menos 1 atajo rápido en la barra inferior.');
+      return;
+    }
+    setSelectedDockKeys(activeSelectedDockKeys.filter((k) => k !== key));
+  };
+
+  const handleResetDefaultDock = async () => {
+    setFeedbackMsg(null);
+    setSavingDock(true);
+    try {
+      const res = await fetch('/api/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'update_mobile_dock', mobileDockKeys: null }),
+      });
+      const json = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        const errText = json.error || 'No fue posible restaurar los atajos móviles.';
+        setFeedbackMsg({ type: 'err', text: errText });
+        toast.error(errText);
+        return;
+      }
+
+      const resetKeys = getDefaultMobileDockKeys(effectiveRole, effectiveEmail)
+        .filter((k) => allowedDockMap.has(k))
+        .slice(0, MAX_MOBILE_DOCK_ITEMS);
+
+      setSavedCustomKeys(null);
+      setSelectedDockKeys(resetKeys);
+
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('pubmanager-mobile-dock-updated', {
+            detail: { keys: null },
+          }),
+        );
+      }
+
+      await refreshProfile();
+      toast.success('Atajos móviles restaurados a los predeterminados de tu cargo.');
+    } catch {
+      toast.error('Error de red al restaurar los atajos móviles.');
+    } finally {
+      setSavingDock(false);
+    }
+  };
+
+  const handleSaveCustomDock = async () => {
+    setFeedbackMsg(null);
+    if (activeSelectedDockKeys.length === 0) {
+      toast.error('Debes elegir al menos 1 atajo rápido antes de guardar.');
+      return;
+    }
+
+    setSavingDock(true);
+    try {
+      const res = await fetch('/api/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'update_mobile_dock',
+          mobileDockKeys: activeSelectedDockKeys,
+        }),
+      });
+      const json = (await res.json()) as {
+        mobileDockKeys?: string[] | null;
+        error?: string;
+      };
+      if (!res.ok) {
+        const errText = json.error || 'No se pudieron guardar tus atajos móviles.';
+        setFeedbackMsg({ type: 'err', text: errText });
+        toast.error(errText);
+        return;
+      }
+
+      const persistedKeys =
+        Array.isArray(json.mobileDockKeys) && json.mobileDockKeys.length > 0
+          ? json.mobileDockKeys
+          : activeSelectedDockKeys;
+
+      setSavedCustomKeys(persistedKeys);
+      setSelectedDockKeys(persistedKeys);
+
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('pubmanager-mobile-dock-updated', {
+            detail: { keys: persistedKeys },
+          }),
+        );
+      }
+
+      await refreshProfile();
+      toast.success('Barra inferior móvil actualizada.');
+    } catch {
+      toast.error('Error de red al guardar tus atajos móviles.');
+    } finally {
+      setSavingDock(false);
     }
   };
 
@@ -1783,6 +2014,241 @@ export default function MiPerfilPage() {
                       </Button>
                     </div>
                   </form>
+
+                  {/* SELECTOR INTERACTIVO: MIS ATAJOS RÁPIDOS EN CELULAR */}
+                  <div className="rounded-xl border border-border bg-surface p-4 sm:p-5 space-y-4 min-w-0">
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
+                        <div className="space-y-1 min-w-0">
+                          <div className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+                            NAVEGACIÓN MÓVIL PERSONALIZADA
+                          </div>
+                          <div className="flex items-center gap-2 font-display text-base font-semibold text-fg min-w-0">
+                            <Smartphone
+                              className="size-4 text-primary shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span className="break-words">Mis atajos rápidos en celular</span>
+                          </div>
+                        </div>
+
+                        {hasCustomDock ? (
+                          <Badge tone="primary" size="sm" dot className="tabular-nums shrink-0">
+                            Personalizados ({activeSelectedDockKeys.length}/
+                            {MAX_MOBILE_DOCK_ITEMS})
+                          </Badge>
+                        ) : (
+                          <Badge tone="neutral" size="sm" className="shrink-0">
+                            Predeterminados del cargo
+                          </Badge>
+                        )}
+                      </div>
+
+                      <p className="text-xs sm:text-sm text-fg-muted leading-relaxed">
+                        Elige hasta 4 accesos directos que aparecerán fijos en la barra inferior
+                        cuando abras SIGED desde tu teléfono (junto al botón Menú). El orden en que
+                        los selecciones será el orden de izquierda a derecha.
+                      </p>
+                    </div>
+
+                    {/* Vista previa del orden actual en barra móvil */}
+                    <div className="rounded-lg border border-border bg-bg/60 p-3 space-y-2.5 min-w-0">
+                      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                        <span className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+                          Vista previa del orden actual en barra móvil
+                        </span>
+                        <span className="font-mono text-[11px] text-fg-muted tabular-nums">
+                          {selectedDockOptions.length} de {MAX_MOBILE_DOCK_ITEMS} atajos + Menú
+                        </span>
+                      </div>
+
+                      <div
+                        role="list"
+                        aria-label="Orden actual de atajos en la barra móvil"
+                        className="flex items-stretch gap-2 overflow-x-auto pb-1 snap-x snap-mandatory min-w-0"
+                      >
+                        {selectedDockOptions.map((opt, idx) => (
+                          <div
+                            key={opt.key}
+                            role="listitem"
+                            className="w-36 sm:w-40 xl:w-auto xl:flex-1 xl:min-w-0 shrink-0 snap-start rounded-lg border border-border bg-surface p-2.5 flex flex-col justify-between gap-2 shadow-xs"
+                          >
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="font-mono text-xs font-semibold text-primary tabular-nums shrink-0">
+                                  {idx + 1}.
+                                </span>
+                                <span
+                                  className="text-xs font-semibold text-fg truncate"
+                                  title={opt.longLabel}
+                                >
+                                  {opt.label}
+                                </span>
+                              </div>
+                              <p
+                                className="text-[11px] text-fg-muted truncate"
+                                title={opt.longLabel}
+                              >
+                                {opt.longLabel}
+                              </p>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-1 pt-1 border-t border-border/70">
+                              <div className="inline-flex items-center gap-1">
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  disabled={idx === 0 || savingDock}
+                                  onClick={() => handleMoveDockKey(idx, -1)}
+                                  aria-label={`Mover ${opt.label} a la izquierda`}
+                                  className="size-7"
+                                >
+                                  <ArrowLeft className="size-3.5" aria-hidden="true" />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  disabled={idx === selectedDockOptions.length - 1 || savingDock}
+                                  onClick={() => handleMoveDockKey(idx, 1)}
+                                  aria-label={`Mover ${opt.label} a la derecha`}
+                                  className="size-7"
+                                >
+                                  <ArrowRight className="size-3.5" aria-hidden="true" />
+                                </Button>
+                              </div>
+
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                disabled={selectedDockOptions.length <= 1 || savingDock}
+                                onClick={() => handleRemoveDockKey(opt.key)}
+                                aria-label={`Quitar ${opt.label} de mis atajos`}
+                                className="size-7 text-fg-muted hover:text-danger"
+                              >
+                                <X className="size-3.5" aria-hidden="true" />
+                              </Button>
+                            </div>
+                          </div>
+                        ))}
+
+                        <div
+                          role="listitem"
+                          className="w-28 sm:w-32 xl:w-28 shrink-0 snap-start rounded-lg border border-dashed border-border-strong bg-surface-muted/70 p-2.5 flex flex-col justify-between gap-2"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <Menu
+                                className="size-3.5 text-fg-muted shrink-0"
+                                aria-hidden="true"
+                              />
+                              <span className="text-xs font-semibold text-fg truncate">Menú</span>
+                            </div>
+                            <p className="text-[11px] text-fg-muted truncate">Todo SIGED</p>
+                          </div>
+                          <div className="pt-1 border-t border-border/70">
+                            <span className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                              Botón fijo
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Selector táctil de módulos permitidos para el perfil */}
+                    <div className="space-y-2 min-w-0">
+                      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                        <span className="text-xs font-semibold text-fg">
+                          Módulos disponibles para tu perfil (
+                          <span className="font-mono tabular-nums">
+                            {allowedDockOptions.length}
+                          </span>
+                          )
+                        </span>
+                        <span className="text-xs text-fg-muted tabular-nums">
+                          Seleccionados: {activeSelectedDockKeys.length}/{MAX_MOBILE_DOCK_ITEMS}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2 min-w-0">
+                        {allowedDockOptions.map((opt) => {
+                          const selectedIdx = activeSelectedDockKeys.indexOf(opt.key);
+                          const isSelected = selectedIdx !== -1;
+                          return (
+                            <Button
+                              key={opt.key}
+                              type="button"
+                              size="sm"
+                              variant={isSelected ? 'secondary' : 'outline'}
+                              aria-pressed={isSelected}
+                              disabled={savingDock}
+                              leftIcon={
+                                isSelected ? (
+                                  <Check className="size-3.5" aria-hidden="true" />
+                                ) : (
+                                  <Plus className="size-3.5" aria-hidden="true" />
+                                )
+                              }
+                              onClick={() => handleToggleDockKey(opt.key)}
+                              className={cn(
+                                'h-auto py-1.5 whitespace-normal text-left',
+                                isSelected
+                                  ? 'border-primary bg-primary-soft text-teal-800 hover:bg-primary-soft/80'
+                                  : 'bg-surface',
+                              )}
+                            >
+                              <span>{opt.longLabel}</span>
+                              {isSelected ? (
+                                <span className="ml-1 font-mono text-[11px] font-semibold tabular-nums">
+                                  #{selectedIdx + 1}
+                                </span>
+                              ) : null}
+                            </Button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Pie de acciones */}
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 pt-2 border-t border-border min-w-0">
+                      <div className="min-w-0">
+                        {hasUnsavedDockChanges ? (
+                          <span className="text-xs font-medium text-primary">
+                            Tienes cambios pendientes por guardar en tu barra móvil.
+                          </span>
+                        ) : (
+                          <span className="text-xs text-fg-muted">
+                            Tus atajos quedan sincronizados en cualquier teléfono donde inicies
+                            sesión.
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          leftIcon={<RotateCcw className="size-3.5" aria-hidden="true" />}
+                          onClick={() => void handleResetDefaultDock()}
+                          loading={savingDock}
+                        >
+                          Restaurar predeterminados de mi cargo
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="primary"
+                          size="sm"
+                          onClick={() => void handleSaveCustomDock()}
+                          loading={savingDock}
+                        >
+                          Guardar mis atajos
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
 
                   <div className="rounded-xl border border-border bg-bg/50 p-4 sm:p-5 space-y-3 min-w-0">
                     <div className="space-y-1">

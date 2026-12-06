@@ -4,6 +4,33 @@ import { getRelationalAdminClient } from '@/lib/docentesRelationalEngine';
 import { resolveCanonicalTeamMember, resolveFacultyAccount } from '@/lib/unisimonTeamMaster';
 import { OFFICIAL_UNISIMON_FACULTIES, normalizeUnisimonFaculty } from '@/lib/unisimonFaculties';
 import { invalidateServerCache } from '@/lib/fastModuleCache';
+import { ACCESS_MATRIX, type Role } from '@/lib/roleAccessMatrix';
+import {
+  MAX_MOBILE_DOCK_ITEMS,
+  MOBILE_DOCK_CATALOG,
+  isDockOptionAllowed,
+} from '@/lib/mobileDockCatalog';
+
+interface ResearcherLookupRow {
+  id: string;
+  doc_id: string | null;
+  name: string | null;
+  email: string | null;
+  faculty: string | null;
+  program: string | null;
+  campus: string | null;
+  category_2024: string | null;
+  group_name: string | null;
+  orcid: string | null;
+  scopus_author_id: string | null;
+  research_lines: string[] | null;
+  phone: string | null;
+}
+
+function getErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) return err.message;
+  return fallback;
+}
 
 const ALLOWED_IMAGE_TYPES: Record<string, string> = {
   'image/jpeg': 'jpg',
@@ -76,14 +103,14 @@ export async function GET() {
     }
 
     // Enrich with researcher record if user is a Docente Investigador or Editor en Jefe
-    let researcherRow: any = null;
+    let researcherRow: ResearcherLookupRow | null = null;
     if (effectiveCedula) {
       const { data: rByDoc } = await admin
         .from('researchers')
         .select('id, doc_id, name, email, faculty, program, campus, category_2024, group_name, orcid, scopus_author_id, research_lines, phone')
         .eq('doc_id', String(effectiveCedula).trim())
         .maybeSingle();
-      researcherRow = rByDoc;
+      researcherRow = (rByDoc as ResearcherLookupRow | null) ?? null;
     }
     if (!researcherRow && cleanEmail && !cleanEmail.endsWith('@docentes.unisimon.local')) {
       const { data: rByMail } = await admin
@@ -91,7 +118,7 @@ export async function GET() {
         .select('id, doc_id, name, email, faculty, program, campus, category_2024, group_name, orcid, scopus_author_id, research_lines, phone')
         .ilike('email', cleanEmail)
         .maybeSingle();
-      researcherRow = rByMail;
+      researcherRow = (rByMail as ResearcherLookupRow | null) ?? null;
     }
 
     // Determine effective role & smart defaults for team vs docente
@@ -160,6 +187,11 @@ export async function GET() {
       ? normalizeUnisimonFaculty(rawFaculty, researcherRow?.program || '', { fallback: rawFaculty })
       : '';
 
+    const rawDockKeys = user.user_metadata?.mobile_dock_keys;
+    const mobileDockKeys = Array.isArray(rawDockKeys)
+      ? (rawDockKeys as unknown[]).filter((x): x is string => typeof x === 'string')
+      : null;
+
     return NextResponse.json({
       officialFaculties: OFFICIAL_UNISIMON_FACULTIES,
       profile: {
@@ -200,12 +232,13 @@ export async function GET() {
         notifyEmail: profileRow?.notify_email !== false,
         docId: effectiveCedula || researcherRow?.doc_id || '',
         journalName,
+        mobileDockKeys,
         updatedAt: profileRow?.updated_at || null,
       },
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     return NextResponse.json(
-      { error: err?.message || 'Error consultando perfil' },
+      { error: getErrorMessage(err, 'Error consultando perfil') },
       { status: 500 }
     );
   }
@@ -222,8 +255,87 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
     }
 
-    const body = await req.json();
+    const body = (await req.json()) as Record<string, unknown>;
     const admin = getRelationalAdminClient();
+
+    if (body?.action === 'update_mobile_dock') {
+      let sanitizedKeys: string[] | null = null;
+
+      if (body.mobileDockKeys === null) {
+        sanitizedKeys = null;
+      } else if (Array.isArray(body.mobileDockKeys)) {
+        const { data: profileRoleRow } = await admin
+          .from('user_profiles')
+          .select('id, email, role')
+          .eq('id', user.id)
+          .maybeSingle();
+
+        const rowEmail = typeof profileRoleRow?.email === 'string' ? profileRoleRow.email : '';
+        const rowRole = typeof profileRoleRow?.role === 'string' ? profileRoleRow.role : '';
+        const cleanEmail = String(rowEmail || user.email || '').toLowerCase().trim();
+        const teamMatch = cleanEmail ? resolveCanonicalTeamMember(cleanEmail) : null;
+        const facMatch = cleanEmail ? resolveFacultyAccount(cleanEmail) : null;
+        const metaRole = (user.user_metadata?.app_role || user.app_metadata?.app_role) as
+          | string
+          | undefined;
+
+        let effectiveRole: Role = 'investigador';
+        if (cleanEmail === 'jorge.navarro@unisimon.edu.co') {
+          effectiveRole = 'admin';
+        } else if (teamMatch?.appRole && teamMatch.appRole in ACCESS_MATRIX) {
+          effectiveRole = teamMatch.appRole as Role;
+        } else if (facMatch) {
+          effectiveRole = 'decano_facultad';
+        } else if (metaRole && metaRole in ACCESS_MATRIX) {
+          effectiveRole = metaRole as Role;
+        } else if (rowRole && rowRole in ACCESS_MATRIX) {
+          effectiveRole =
+            rowRole === 'asistente' && !teamMatch ? 'investigador' : (rowRole as Role);
+        }
+
+        const seen = new Set<string>();
+        const cleaned: string[] = [];
+        for (const rawItem of body.mobileDockKeys as unknown[]) {
+          if (typeof rawItem !== 'string') continue;
+          const key = rawItem.trim();
+          if (!key || seen.has(key)) continue;
+          const option = MOBILE_DOCK_CATALOG[key];
+          if (option && isDockOptionAllowed(option, effectiveRole, cleanEmail)) {
+            seen.add(key);
+            cleaned.push(key);
+          }
+        }
+
+        sanitizedKeys = cleaned.slice(0, MAX_MOBILE_DOCK_ITEMS);
+        if (sanitizedKeys.length === 0) {
+          return NextResponse.json(
+            {
+              error:
+                'Debes seleccionar al menos 1 atajo válido permitido para tu perfil (o restaurar los predeterminados).',
+            },
+            { status: 400 }
+          );
+        }
+      } else {
+        return NextResponse.json(
+          { error: 'Parámetro mobileDockKeys inválido. Debe ser un arreglo de llaves o null.' },
+          { status: 400 }
+        );
+      }
+
+      const { error: authUpdateErr } = await admin.auth.admin.updateUserById(user.id, {
+        user_metadata: {
+          ...(user.user_metadata || {}),
+          mobile_dock_keys: sanitizedKeys,
+        },
+      });
+
+      if (authUpdateErr) {
+        return NextResponse.json({ error: authUpdateErr.message }, { status: 500 });
+      }
+
+      return NextResponse.json({ ok: true, mobileDockKeys: sanitizedKeys });
+    }
 
     const fullName = sanitizeText(body.fullName, 140);
     const jobTitle = sanitizeText(body.jobTitle, 140);
@@ -257,7 +369,7 @@ export async function PATCH(req: NextRequest) {
     const bio = sanitizeText(body.bio, 800);
     const notifyEmail = typeof body.notifyEmail === 'boolean' ? body.notifyEmail : true;
 
-    const updatePayload: Record<string, any> = {
+    const updatePayload: Record<string, unknown> = {
       job_title: jobTitle,
       phone,
       office_extension: officeExtension,
@@ -335,7 +447,7 @@ export async function PATCH(req: NextRequest) {
 
     // Sync academic fields back to public.researchers if matched by doc_id or institutional email
     const docIdCandidate = existingProfile?.doc_id || user.user_metadata?.doc_id || null;
-    const researcherPatch: Record<string, any> = { updated_at: new Date().toISOString() };
+    const researcherPatch: Record<string, unknown> = { updated_at: new Date().toISOString() };
     let hasResearcherUpdates = false;
 
     if (canonicalFaculty && (effectiveRole === 'investigador' || effectiveRole === 'editor_jefe')) {
@@ -398,9 +510,9 @@ export async function PATCH(req: NextRequest) {
     invalidateServerCache(['team-360-core', 'docentes-360']);
 
     return NextResponse.json({ ok: true });
-  } catch (err: any) {
+  } catch (err: unknown) {
     return NextResponse.json(
-      { error: err?.message || 'Error guardando cambios de perfil' },
+      { error: getErrorMessage(err, 'Error guardando cambios de perfil') },
       { status: 500 }
     );
   }
@@ -478,9 +590,9 @@ export async function POST(req: NextRequest) {
     invalidateServerCache(['team-360-core']);
 
     return NextResponse.json({ ok: true, avatarUrl });
-  } catch (err: any) {
+  } catch (err: unknown) {
     return NextResponse.json(
-      { error: err?.message || 'Error subiendo foto de perfil' },
+      { error: getErrorMessage(err, 'Error subiendo foto de perfil') },
       { status: 500 }
     );
   }
@@ -519,9 +631,9 @@ export async function DELETE() {
     invalidateServerCache(['team-360-core']);
 
     return NextResponse.json({ ok: true });
-  } catch (err: any) {
+  } catch (err: unknown) {
     return NextResponse.json(
-      { error: err?.message || 'Error eliminando foto de perfil' },
+      { error: getErrorMessage(err, 'Error eliminando foto de perfil') },
       { status: 500 }
     );
   }

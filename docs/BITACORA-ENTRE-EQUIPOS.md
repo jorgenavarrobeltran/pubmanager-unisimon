@@ -75,6 +75,13 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
   1. `onAuthStateChange` ahora es 100 % síncrono y difiere `fetchProfile` fuera del bloqueo de `GoTrueClient` (`window.setTimeout(..., 0)`).
   2. Antes de `signInWithPassword`, `/login` limpia cualquier estado local expirado (`signOut({ scope: 'local' })`) y al autenticar navega con `window.location.assign(...)` enviando las nuevas cookies limpias directamente al Middleware de Vercel.
 
+#### E. Barra Inferior Móvil Inteligente por Rol/Persona y Personalizable por Usuario (`MobileBottomDock` + `/perfil`)
+- **Problema resuelto:** En celular, la barra inferior tenía atajos genéricos que no reflejaban la labor diaria de cada cargo (y repetía `VoBo` que ya aparece en la barra superior de `admin`).
+- **Solución implementada:**
+  - Nuevo catálogo maestro `src/lib/mobileDockCatalog.ts` con **16 configuraciones predeterminadas por rol y persona** (`admin`: *Libros · Revistas · Planificador · Equipo*; `coord_proyectos`: *Artículos · APC · ENAGO · Auditoría*; `director` Dra. Nataly vs Dr. Luis Ortiz; `gestor_firmas`; `editor_libros`; `coord_libros`; `editor_revista` con revista propia vs gestor territorial; `admin_ojs`; `asistente` Juan Fernando con *Similitud*; `editor_jefe`; `decano_facultad`; `apoyo_metrik`; `apoyo_biblioteca`; `mentor`; `investigador`).
+  - Persistencia por usuario en `auth.users.user_metadata.mobile_dock_keys` mediante rama dedicada `action: 'update_mobile_dock'` en `PATCH /api/profile` (`src/app/api/profile/route.ts`) e hidratación reactiva en `src/contexts/AuthContext.tsx`.
+  - Nuevo selector interactivo **"Mis atajos rápidos en celular"** dentro de `Mi Perfil` (`src/app/perfil/page.tsx`, pestaña `3. Contraseña y Accesos`), con vista previa numerada, reordenamiento, límite de 1 a 4 atajos permitidos para su rol, actualización en `0 ms` en vivo (`pubmanager-mobile-dock-updated`) y botón para restaurar los predeterminados del cargo.
+
 ### 3. Siguientes Evoluciones Opcionales / Ideas Conversadas (Pendientes de Decisión)
 1. **Conector de Corresponsabilidad Docente (`Mi Panel 360°` / `/solicitar` / `/aprobaciones`):** Mostrar alerta preventiva cuando un investigador solicita un nuevo pago APC o traducción teniendo un artículo financiado anterior pendiente de subsanar filiación `AF-ID`, con APC pagado sin DOI o con traducción entregada `≥ 12 meses` sin reporte editorial.
 2. **Bloqueo Preventivo Ex-Ante de Revistas Descontinuadas / Clonadas:** Alimentar automáticamente `/verificar-revista`, `/solicitar?servicio=apc` y `/aprobaciones` con las revistas marcadas `DESCONTINUADA_SCOPUS` o `ALERTA_CLONACION` en la auditoría para impedir nuevos giros en esas fuentes.

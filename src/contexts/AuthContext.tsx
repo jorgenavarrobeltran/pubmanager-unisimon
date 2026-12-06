@@ -33,6 +33,7 @@ export interface UserProfile {
   onboarding_completed_at?: string | null;
   password_changed_at?: string | null;
   custom_password_changed?: boolean;
+  mobile_dock_keys?: string[] | null;
 }
 
 interface AuthContextType {
@@ -89,6 +90,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } else if (data.role && ACCESS_MATRIX[data.role as Role]) {
       effectiveRole = data.role === 'asistente' && !teamMatch ? 'investigador' : (data.role as Role);
     }
+    const rawDockKeys = authUser?.user_metadata?.mobile_dock_keys;
+    const mobileDockKeys = Array.isArray(rawDockKeys)
+      ? (rawDockKeys as unknown[]).filter((x): x is string => typeof x === 'string')
+      : null;
+
     const profileRecord = data as UserProfile & Record<string, unknown>;
     setProfile({
       ...profileRecord,
@@ -109,12 +115,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       custom_password_changed: Boolean(
         authUser?.user_metadata?.custom_password_changed || profileRecord.password_changed_at,
       ),
+      mobile_dock_keys: mobileDockKeys,
     });
   }, [supabase]);
 
   const refreshProfile = useCallback(async () => {
-    if (user) await fetchProfile(user.id, user);
-  }, [user, fetchProfile]);
+    const {
+      data: { user: freshUser },
+    } = await supabase.auth.getUser();
+    const targetUser = freshUser || user;
+    if (targetUser) {
+      setUser(targetUser);
+      await fetchProfile(targetUser.id, targetUser);
+    }
+  }, [supabase, user, fetchProfile]);
 
   const lastLoadedUserIdRef = useRef<string | null>(null);
 
