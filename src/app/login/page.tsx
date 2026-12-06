@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { useRouter } from 'next/navigation';
 import {
   Lock,
   User,
@@ -62,7 +61,6 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const router = useRouter();
 
   const handleLogin = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -87,6 +85,9 @@ export default function LoginPage() {
       }
 
       const supabase = createClient();
+      // Clear any corrupted/expired local session state before establishing the new session
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => null);
+
       const { error: authError } = await supabase.auth.signInWithPassword({
         email: payload.resolvedEmail,
         password: payload.authPassword,
@@ -98,8 +99,8 @@ export default function LoginPage() {
         return;
       }
 
-      router.push(payload.redirectTo || '/mi-panel');
-      router.refresh();
+      // Hard navigation guarantees fresh SSR cookies reach Vercel Middleware without RSC router.refresh() race
+      window.location.assign(payload.redirectTo || '/mi-panel');
     } catch {
       setLoading(false);
       setError('Error de conexión al iniciar sesión.');

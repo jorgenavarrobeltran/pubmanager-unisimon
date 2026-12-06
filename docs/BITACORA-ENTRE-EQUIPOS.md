@@ -69,6 +69,12 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
   5. `/auditoria-retorno` (`src/app/auditoria-retorno/page.tsx` + `src/components/TranslationsBilingualAuditTab.tsx` + `apcAnnualSummary` / `doubleInvestedItems` en `src/app/api/auditoria-retorno/route.ts`)
   6. `/scopus` (`src/app/scopus/page.tsx` — además se retiró la antigua pestaña duplicada `Recuperación y Auditoría AF-ID` dejando `/scopus` 100 % enfocado en las 4 pestañas de producción consolidada, con redirección automática de enlaces heredados `/scopus?tab=afid` hacia `/auditoria-retorno`)
 
+#### D. Fix Crítico de Autenticación en Navegadores con Pestañas o Cookies Previas (`login` + `AuthContext`)
+- **Causa raíz detectada:** En `@supabase/auth-js`, `signInWithPassword` mantiene un bloqueo `navigator.locks` mientras espera a todos los suscriptores de `onAuthStateChange`. Como `AuthContext.tsx` hacía `await fetchProfile(...)` dentro de `onAuthStateChange` (que a su vez invocaba `getSession()`), cuando existían cookies vencidas o dos pestañas abiertas del mismo dominio en Chrome normal, `signInWithPassword` entraba en *deadlock* infinito en `"Verificando acceso..."` (mientras que en incógnito sin pestañas ni cookies previas pasaba). Además, `router.push(...)` + `router.refresh()` en el mismo ciclo competían en Next.js 16.
+- **Solución aplicada (`src/contexts/AuthContext.tsx` y `src/app/login/page.tsx`):**
+  1. `onAuthStateChange` ahora es 100 % síncrono y difiere `fetchProfile` fuera del bloqueo de `GoTrueClient` (`window.setTimeout(..., 0)`).
+  2. Antes de `signInWithPassword`, `/login` limpia cualquier estado local expirado (`signOut({ scope: 'local' })`) y al autenticar navega con `window.location.assign(...)` enviando las nuevas cookies limpias directamente al Middleware de Vercel.
+
 ### 3. Siguientes Evoluciones Opcionales / Ideas Conversadas (Pendientes de Decisión)
 1. **Conector de Corresponsabilidad Docente (`Mi Panel 360°` / `/solicitar` / `/aprobaciones`):** Mostrar alerta preventiva cuando un investigador solicita un nuevo pago APC o traducción teniendo un artículo financiado anterior pendiente de subsanar filiación `AF-ID`, con APC pagado sin DOI o con traducción entregada `≥ 12 meses` sin reporte editorial.
 2. **Bloqueo Preventivo Ex-Ante de Revistas Descontinuadas / Clonadas:** Alimentar automáticamente `/verificar-revista`, `/solicitar?servicio=apc` y `/aprobaciones` con las revistas marcadas `DESCONTINUADA_SCOPUS` o `ALERTA_CLONACION` en la auditoría para impedir nuevos giros en esas fuentes.

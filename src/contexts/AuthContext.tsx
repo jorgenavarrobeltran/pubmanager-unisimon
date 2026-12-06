@@ -8,7 +8,7 @@ import {
   ALLOWED_REPORTS_BY_ROLE,
   type Role,
 } from '@/lib/roleAccessMatrix';
-import type { User } from '@supabase/supabase-js';
+import type { AuthChangeEvent, Session, User } from '@supabase/supabase-js';
 
 export { ACCESS_MATRIX, ALLOWED_REPORTS_BY_ROLE, type Role };
 
@@ -60,8 +60,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
-  const supabaseRef = useRef(createClient());
-  const supabase = supabaseRef.current;
+  const [supabase] = useState(() => createClient());
 
   const fetchProfile = useCallback(async (userId: string, authUser?: User | null) => {
     const { data, error } = await supabase
@@ -90,12 +89,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } else if (data.role && ACCESS_MATRIX[data.role as Role]) {
       effectiveRole = data.role === 'asistente' && !teamMatch ? 'investigador' : (data.role as Role);
     }
+    const profileRecord = data as UserProfile & Record<string, unknown>;
     setProfile({
-      ...(data as UserProfile),
+      ...profileRecord,
       role: effectiveRole,
-      doc_id: authUser?.user_metadata?.doc_id || (data as any).doc_id || teamMatch?.cedula || null,
-      canonical_faculty: authUser?.user_metadata?.canonical_faculty || (data as any).canonical_faculty || facMatch?.facultyName || teamMatch?.assignedFaculty || null,
-      custom_password_changed: Boolean(authUser?.user_metadata?.custom_password_changed || (data as any).password_changed_at),
+      doc_id:
+        (authUser?.user_metadata?.doc_id as string | undefined) ||
+        (typeof profileRecord.doc_id === 'string' ? profileRecord.doc_id : null) ||
+        teamMatch?.cedula ||
+        null,
+      canonical_faculty:
+        (authUser?.user_metadata?.canonical_faculty as string | undefined) ||
+        (typeof profileRecord.canonical_faculty === 'string'
+          ? profileRecord.canonical_faculty
+          : null) ||
+        facMatch?.facultyName ||
+        teamMatch?.assignedFaculty ||
+        null,
+      custom_password_changed: Boolean(
+        authUser?.user_metadata?.custom_password_changed || profileRecord.password_changed_at,
+      ),
     });
   }, [supabase]);
 
@@ -125,7 +138,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
     init();
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event: string, session: any) => {
+    // IMPORTANT: Keep onAuthStateChange synchronous (never await supabase.from(...) inside it),
+    // otherwise GoTrueClient's navigator.locks deadlocks signInWithPassword when stale cookies or multiple tabs exist.
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event: AuthChangeEvent, session: Session | null) => {
       if (!mounted) return;
       // Avoid duplicate profile fetch & re-render cascade on INITIAL_SESSION right after init()
       if (event === 'INITIAL_SESSION' && lastLoadedUserIdRef.current) {
@@ -138,12 +153,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return;
         }
         lastLoadedUserIdRef.current = u.id;
-        await fetchProfile(u.id, u);
+        window.setTimeout(() => {
+          if (!mounted) return;
+          void fetchProfile(u.id, u).finally(() => {
+            if (mounted) setLoading(false);
+          });
+        }, 0);
       } else {
         lastLoadedUserIdRef.current = null;
         setProfile(null);
+        setLoading(false);
       }
-      setLoading(false);
     });
 
     return () => { mounted = false; subscription.unsubscribe(); };
