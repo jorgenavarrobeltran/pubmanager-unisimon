@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import {
   AlertTriangle,
   Award,
@@ -526,6 +527,216 @@ function buildAuthorAfidNotice(item: AfidRecoveryItem): string {
     'Cordialmente,',
     'Departamento de Publicaciones — Universidad Simón Bolívar',
   ].join('\n');
+}
+
+/* ─── Contextual Guides: Elsevier Scopus Support SLAs & Coverage Rules ───── */
+
+function ElsevierAfidSlaGuide({ compact = false }: { compact?: boolean }) {
+  return (
+    <section
+      aria-label="Tiempos y canales oficiales de Elsevier Scopus Support"
+      className="bg-surface-muted/50 border border-border rounded-xl p-3.5 space-y-2.5 min-w-0 tabular-nums"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <Clock className="size-4 text-info shrink-0" aria-hidden="true" />
+          <span className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle break-words">
+            Tiempos y Canales Oficiales de Elsevier Scopus Support (Oct 2025 / Guía Junio 2026)
+          </span>
+        </div>
+        <Link
+          href="/ayuda?tab=metodologia"
+          className="text-xs font-semibold text-info hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+        >
+          Ver Guía Metodológica Scopus 2026
+        </Link>
+      </div>
+
+      <div
+        className={
+          compact
+            ? 'grid grid-cols-1 gap-2 min-w-0'
+            : 'grid grid-cols-1 md:grid-cols-3 gap-2.5 min-w-0'
+        }
+      >
+        <div className="rounded-lg border border-border bg-surface p-2.5 space-y-1 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+              Filiación AF-ID en Documento
+            </span>
+            <Badge tone="info" size="sm" className="font-mono tabular-nums">
+              ~21 días hábiles
+            </Badge>
+          </div>
+          <p className="text-xs text-fg-muted leading-relaxed break-words">
+            <strong className="text-fg">
+              Corrección de filiación <span className="font-mono">AF-ID</span> en
+              documento publicado
+            </strong>{' '}
+            (
+            <em>
+              &ldquo;Some of my information is missing or incorrect in my
+              document(s)&rdquo;
+            </em>
+            ): SLA oficial Elsevier{' '}
+            <strong className="font-mono text-fg">~21 días hábiles</strong> (o
+            tiempo extendido si el ticket agrupa{' '}
+            <span className="font-mono font-semibold text-fg">10+</span> artículos).
+          </p>
+        </div>
+
+        <div className="rounded-lg border border-border bg-surface p-2.5 space-y-1 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+              Perfil de Autor AU-ID (AFW)
+            </span>
+            <Badge tone="primary" size="sm" className="font-mono tabular-nums">
+              ~5 a 7 días hábiles
+            </Badge>
+          </div>
+          <p className="text-xs text-fg-muted leading-relaxed break-words">
+            <strong className="text-fg">
+              Corrección/unificación de perfil{' '}
+              <span className="font-mono">AU-ID</span> desviado
+            </strong>{' '}
+            (<em>Scopus Author Feedback Wizard — AFW</em>):{' '}
+            <strong className="font-mono text-fg">~5 a 7 días hábiles</strong> +
+            sincronización mensual con{' '}
+            <span className="font-mono font-semibold text-fg">ORCID</span>.
+          </p>
+        </div>
+
+        <div className="rounded-lg border border-border bg-surface p-2.5 space-y-1 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+              Variantes Institucionales
+            </span>
+            <Badge tone="neutral" size="sm" className="font-mono tabular-nums">
+              Canal IPW
+            </Badge>
+          </div>
+          <p className="text-xs text-fg-muted leading-relaxed break-words">
+            <strong className="text-fg">
+              Variantes institucionales recurrentes:
+            </strong>{' '}
+            gestión institucional vía{' '}
+            <strong className="text-fg">
+              Institution Profile Wizard (<span className="font-mono">IPW</span>)
+            </strong>{' '}
+            sobre{' '}
+            <span className="font-mono font-semibold text-primary">
+              AF-ID 60106970
+            </span>{' '}
+            (Barranquilla) y{' '}
+            <span className="font-mono font-semibold text-primary">60112687</span>{' '}
+            (Cúcuta).
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function ElsevierWatchlistAdmissibilityGuide({
+  compact = false,
+}: {
+  compact?: boolean;
+}) {
+  return (
+    <section
+      aria-label="Criterios oficiales de admisibilidad de Elsevier antes de radicar reclamo"
+      className="bg-surface-muted/50 border border-border rounded-xl p-3.5 space-y-2.5 min-w-0 tabular-nums"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <ShieldCheck className="size-4 text-info shrink-0" aria-hidden="true" />
+          <span className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle break-words">
+            Criterios Oficiales de Admisibilidad de Elsevier antes de Radicar Reclamo (Scopus Coverage Guide 2026)
+          </span>
+        </div>
+        <Link
+          href="/ayuda?tab=metodologia"
+          className="text-xs font-semibold text-info hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+        >
+          Ver Guía Metodológica Scopus 2026
+        </Link>
+      </div>
+
+      <div
+        className={
+          compact
+            ? 'grid grid-cols-1 gap-2 min-w-0'
+            : 'grid grid-cols-1 lg:grid-cols-2 gap-2.5 min-w-0'
+        }
+      >
+        <div className="rounded-lg border border-border bg-surface p-2.5 space-y-1 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+              1. Ventana Mínima de Ingesta (4 Semanas)
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge tone="info" size="sm" className="font-mono tabular-nums">
+                Mín. 4 semanas
+              </Badge>
+              <Badge tone="primary" size="sm" className="font-mono tabular-nums">
+                SLA ~17 días hábiles
+              </Badge>
+            </div>
+          </div>
+          <p className="text-xs text-fg-muted leading-relaxed break-words">
+            <strong className="text-fg">
+              Ventana mínima de ingesta (
+              <span className="font-mono">4 semanas</span>):
+            </strong>{' '}
+            En revistas activas con entrega electrónica XML (
+            <span className="font-mono text-fg">e-Feeds</span>,{' '}
+            <span className="font-mono text-fg">&gt;95 %</span>), Scopus indexa en
+            promedio en <strong className="font-mono text-fg">2–3 semanas</strong>{' '}
+            (<span className="font-mono text-fg">~4 días</span> si la editorial
+            envía <em>Article-in-Press</em> FTP;{' '}
+            <span className="font-mono text-fg">4–5 semanas</span> en entregas
+            físicas). Elsevier exige{' '}
+            <strong className="text-fg">
+              esperar mínimo <span className="font-mono">4 semanas</span> desde la
+              publicación online
+            </strong>{' '}
+            antes de abrir ticket por{' '}
+            <em>&ldquo;Some of my documents are missing&rdquo;</em> (SLA oficial:{' '}
+            <strong className="font-mono text-fg">~17 días hábiles</strong>).
+          </p>
+        </div>
+
+        <div className="rounded-lg border border-border bg-surface p-2.5 space-y-1 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+              2. Reevaluación CSAB y Descontinuación
+            </span>
+            <Badge tone="warning" size="sm" className="font-mono">
+              CSAB / Out of scope
+            </Badge>
+          </div>
+          <p className="text-xs text-fg-muted leading-relaxed break-words">
+            <strong className="text-fg">
+              Efecto de Reevaluación CSAB y Descontinuación:
+            </strong>{' '}
+            Durante una reevaluación del CSAB por <em>Outlier Performance</em> o
+            ética, Scopus{' '}
+            <strong className="text-fg">
+              suspende temporalmente el flujo de indexación
+            </strong>
+            ; si la revista fue descontinuada, los artículos previos al corte se
+            conservan, pero cualquier pago/publicación posterior al corte o en
+            tipologías excluidas (<em>Preprints</em>, <em>Book reviews</em>,{' '}
+            <em>Meeting abstracts</em>) es cerrado por Elsevier como{' '}
+            <strong className="text-danger">
+              fuera de alcance (<em>Out of scope</em>)
+            </strong>
+            .
+          </p>
+        </div>
+      </div>
+    </section>
+  );
 }
 
 /* ─── Page Component ─────────────────────────────────────────────────────── */
@@ -3159,6 +3370,8 @@ export default function AuditoriaRetornoPage() {
         <TabsContent value="afid" className="space-y-4 min-w-0">
           <MetrikKpiStrip columns={4} items={afidKpiItems} />
 
+          <ElsevierAfidSlaGuide />
+
           <MetrikSectionCard
             eyebrow="AUDITORÍA DE FILIACIÓN INSTITUCIONAL EN SCOPUS"
             title="Recuperación de AF-ID Unisimón (60106970 Barranquilla · 60112687 Cúcuta)"
@@ -3237,6 +3450,8 @@ export default function AuditoriaRetornoPage() {
         {/* ─── PESTAÑA 3: APC NO INDEXADOS (WATCHLIST) ────────────────────── */}
         <TabsContent value="apc-watchlist" className="space-y-4 min-w-0">
           <MetrikKpiStrip columns={4} items={watchKpiItems} />
+
+          <ElsevierWatchlistAdmissibilityGuide />
 
           <MetrikSectionCard
             eyebrow="SEGUIMIENTO FORENSE DE REVISTAS Y PAGOS APC"
@@ -3548,6 +3763,8 @@ export default function AuditoriaRetornoPage() {
                 </Button>
               </div>
             </div>
+
+            <ElsevierAfidSlaGuide compact />
 
             {/* Generador en 1 clic para Elsevier Scopus Support + Verificación en vivo */}
             <div className="rounded-xl border border-border bg-surface p-3.5 space-y-3">
@@ -3892,6 +4109,8 @@ export default function AuditoriaRetornoPage() {
                 </div>
               ) : null}
             </div>
+
+            <ElsevierWatchlistAdmissibilityGuide compact />
 
             {/* Formulario de seguimiento operativo APC */}
             {canEdit ? (
