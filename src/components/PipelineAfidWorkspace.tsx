@@ -33,6 +33,11 @@ import {
 import { OFFICIAL_UNISIMON_FACULTIES } from '@/lib/unisimonFaculties';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
 import {
+  formatVigenciaSelectionLabel,
+  matchesAnyVigenciaYear,
+  matchesVigenciaYear,
+} from '@/lib/vigenciaMultiSelect';
+import {
   Badge,
   Button,
   Card,
@@ -76,6 +81,7 @@ import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-tab
 
 export interface PipelineAfidWorkspaceProps {
   initialSubTab?: 'funnel' | 'afid' | 'watchlist';
+  externalSelectedYears?: readonly string[];
   onDataMutated?: () => void;
 }
 
@@ -543,8 +549,23 @@ function buildWatchShareSummary(item: WatchlistArticleItem): string {
 
 export default function PipelineAfidWorkspace({
   initialSubTab = 'funnel',
+  externalSelectedYears,
   onDataMutated,
 }: PipelineAfidWorkspaceProps) {
+  const isExternallyYearControlled = externalSelectedYears !== undefined;
+  const activeExternalYears = useMemo(
+    () => externalSelectedYears ?? [],
+    [externalSelectedYears],
+  );
+  const hasExternalYearFilter = activeExternalYears.length > 0;
+  const externalYearsKey = useMemo(
+    () => activeExternalYears.join(','),
+    [activeExternalYears],
+  );
+  const externalYearsLabel = useMemo(
+    () => formatVigenciaSelectionLabel(activeExternalYears),
+    [activeExternalYears],
+  );
   // URL-synced primary sub-tab & cross-filters (SSR-safe lazy init, zero cascading effects)
   const [subTab, setSubTab] = useState<SubTabKey>(() =>
     readInitialUrlParam('subTab', initialSubTab, SUB_TAB_VALUES),
@@ -565,6 +586,9 @@ export default function PipelineAfidWorkspace({
   const [watchYearFilter, setWatchYearFilter] = useState<string>(() =>
     readInitialUrlParam('wYear', 'all'),
   );
+  const effectiveWatchYearFilter = isExternallyYearControlled
+    ? 'all'
+    : watchYearFilter;
 
   // Additional cross-filters also synced cleanly to URL
   const [facFilter, setFacFilter] = useState<string>(() =>
@@ -609,7 +633,7 @@ export default function PipelineAfidWorkspace({
         campus: afidCampusFilter,
         watchStatus: watchJournalStatusFilter,
         forensic: watchForensicFilter,
-        wYear: watchYearFilter,
+        wYear: effectiveWatchYearFilter,
         afidFac: facFilter,
         recStatus: statusFilter,
         afidQ: afidQuartileFilter,
@@ -629,7 +653,7 @@ export default function PipelineAfidWorkspace({
     afidCampusFilter,
     watchJournalStatusFilter,
     watchForensicFilter,
-    watchYearFilter,
+    effectiveWatchYearFilter,
     facFilter,
     statusFilter,
     afidQuartileFilter,
@@ -692,12 +716,47 @@ export default function PipelineAfidWorkspace({
     }
   };
 
-  /* ─── Single-pass Analytical Aggregations ──────────────────────────────── */
+  /* ─── External Vigencia Base Slices & Single-pass Analytical Aggregations ── */
+
+  const baseAfidRecoveries = useMemo(() => {
+    const list = data?.afidRecoveries ?? [];
+    if (!hasExternalYearFilter) return list;
+    return list.filter((r) => matchesVigenciaYear(r.year, activeExternalYears));
+  }, [data, hasExternalYearFilter, activeExternalYears]);
+
+  const baseWatchlist = useMemo(() => {
+    const list = data?.pendingScopusWatchlist ?? [];
+    if (!hasExternalYearFilter) return list;
+    return list.filter((p) => matchesVigenciaYear(p.year, activeExternalYears));
+  }, [data, hasExternalYearFilter, activeExternalYears]);
+
+  const baseJournalSummary = useMemo(() => {
+    const list = data?.pendingJournalSummary ?? [];
+    if (!hasExternalYearFilter) return list;
+    return list.filter((j) =>
+      matchesAnyVigenciaYear(j.years, activeExternalYears),
+    );
+  }, [data, hasExternalYearFilter, activeExternalYears]);
+
+  const baseMultiServiceItems = useMemo(() => {
+    const list = data?.multiServiceItems ?? [];
+    if (!hasExternalYearFilter) return list;
+    return list.filter((m) => matchesVigenciaYear(m.year, activeExternalYears));
+  }, [data, hasExternalYearFilter, activeExternalYears]);
+
+  const baseByYear = useMemo(() => {
+    const list = data?.byYear ?? [];
+    if (!hasExternalYearFilter) return list;
+    return list.filter((y) => matchesVigenciaYear(y.year, activeExternalYears));
+  }, [data, hasExternalYearFilter, activeExternalYears]);
 
   const afidAnalytics = useMemo(() => {
-    const all = data?.afidRecoveries ?? [];
+    const all = baseAfidRecoveries;
     let totalCOP = 0;
     let totalCites = 0;
+    let activeCount = 0;
+    let activeCOP = 0;
+    let activeCites = 0;
 
     const homonimia = { count: 0, cop: 0, cites: 0 };
     const temporal = { count: 0, cop: 0, cites: 0 };
@@ -733,6 +792,15 @@ export default function PipelineAfidWorkspace({
       const cites = Number(r.citations || 0);
       totalCOP += cop;
       totalCites += cites;
+
+      if (
+        r.recovery_status !== 'RECUPERADO_VERIFICADO' &&
+        r.recovery_status !== 'DESCARTADO_EXTERNO'
+      ) {
+        activeCount += 1;
+        activeCOP += cop;
+        activeCites += cites;
+      }
 
       const isHom = r.scopus_afid_audit?.issueType === 'HOMONIMIA_USB_VENEZUELA';
       if (isHom) {
@@ -820,6 +888,9 @@ export default function PipelineAfidWorkspace({
       totalCount: all.length,
       totalCOP,
       totalCites,
+      activeCount,
+      activeCOP,
+      activeCites,
       avgCOP: all.length > 0 ? Math.round(totalCOP / all.length) : 0,
       q1q2Pct: pctStr(q1.count + q2.count, all.length),
       homonimia,
@@ -838,12 +909,20 @@ export default function PipelineAfidWorkspace({
         (a, b) => b.cop - a.cop || b.cites - a.cites,
       ),
     };
-  }, [data]);
+  }, [baseAfidRecoveries]);
 
   const watchAnalytics = useMemo(() => {
-    const all = data?.pendingScopusWatchlist ?? [];
-    const journals = data?.pendingJournalSummary ?? [];
+    const all = baseWatchlist;
+    const journals = baseJournalSummary;
     let totalCOP = 0;
+    let discCount = 0;
+    let discCOP = 0;
+    let vigCount = 0;
+    let vigCOP = 0;
+    let nonScopusCount = 0;
+    let nonScopusCOP = 0;
+    const discJournalKeys = new Set<string>();
+    const vigJournalKeys = new Set<string>();
 
     const buckets: Record<string, { count: number; cop: number }> = {
       TRANSITO_RECIENTE: { count: 0, cop: 0 },
@@ -883,6 +962,23 @@ export default function PipelineAfidWorkspace({
     for (const p of all) {
       const cop = Number(p.paidCOP || 0);
       totalCOP += cop;
+
+      const pKey =
+        p.journalAudit?.sourceId ||
+        p.journalAudit?.officialTitle ||
+        String(p.journal || 'Sin revista').trim();
+      if (p.journalAudit?.status === 'DESCONTINUADA_SCOPUS') {
+        discCount += 1;
+        discCOP += cop;
+        discJournalKeys.add(pKey);
+      } else if (p.journalAudit?.status === 'VIGENTE_SCOPUS') {
+        vigCount += 1;
+        vigCOP += cop;
+        vigJournalKeys.add(pKey);
+      } else {
+        nonScopusCount += 1;
+        nonScopusCOP += cop;
+      }
 
       const bk = buckets[p.forensicBucket] ?? { count: 0, cop: 0 };
       bk.count += 1;
@@ -940,18 +1036,25 @@ export default function PipelineAfidWorkspace({
       totalCount: all.length,
       totalCOP,
       totalSources: journals.length,
+      discCount,
+      discCOP,
+      discJournalsCount: discJournalKeys.size,
+      vigCount,
+      vigCOP,
+      vigJournalsCount: vigJournalKeys.size,
+      nonScopusCount,
+      nonScopusCOP,
       buckets,
       byFaculty: Array.from(facMap.values()).sort((a, b) => b.cop - a.cop),
       byYear: Array.from(yrMap.values()).sort((a, b) => b.year - a.year),
       topJournalsByCOP,
     };
-  }, [data]);
+  }, [baseWatchlist, baseJournalSummary]);
 
   /* ─── Filtered Slices ──────────────────────────────────────────────────── */
 
   const filteredRecoveries = useMemo(() => {
-    const list = data?.afidRecoveries ?? [];
-    return list.filter((r) => {
+    return baseAfidRecoveries.filter((r) => {
       if (facFilter !== 'all' && r.faculty_name !== facFilter) return false;
       if (statusFilter !== 'all' && r.recovery_status !== statusFilter) return false;
       if (afidCampusFilter !== 'all') {
@@ -980,7 +1083,7 @@ export default function PipelineAfidWorkspace({
       return true;
     });
   }, [
-    data,
+    baseAfidRecoveries,
     facFilter,
     statusFilter,
     afidCampusFilter,
@@ -990,10 +1093,14 @@ export default function PipelineAfidWorkspace({
   ]);
 
   const filteredWatchlist = useMemo(() => {
-    const list = data?.pendingScopusWatchlist ?? [];
-    return list.filter((p) => {
+    return baseWatchlist.filter((p) => {
       if (facFilter !== 'all' && p.faculty !== facFilter) return false;
-      if (watchYearFilter !== 'all' && String(p.year) !== watchYearFilter) return false;
+      if (
+        effectiveWatchYearFilter !== 'all' &&
+        String(p.year) !== effectiveWatchYearFilter
+      ) {
+        return false;
+      }
       if (watchForensicFilter !== 'all' && p.forensicBucket !== watchForensicFilter) return false;
       if (watchJournalKeyFilter !== 'all') {
         const pKey =
@@ -1018,25 +1125,24 @@ export default function PipelineAfidWorkspace({
       return true;
     });
   }, [
-    data,
+    baseWatchlist,
     facFilter,
-    watchYearFilter,
+    effectiveWatchYearFilter,
     watchForensicFilter,
     watchJournalKeyFilter,
     watchJournalStatusFilter,
   ]);
 
   const filteredJournalSummary = useMemo(() => {
-    const list = data?.pendingJournalSummary ?? [];
-    return list.filter((j) => {
+    return baseJournalSummary.filter((j) => {
       if (watchJournalKeyFilter !== 'all' && j.key !== watchJournalKeyFilter) return false;
       if (facFilter !== 'all' && Array.isArray(j.faculties) && !j.faculties.includes(facFilter)) {
         return false;
       }
       if (
-        watchYearFilter !== 'all' &&
+        effectiveWatchYearFilter !== 'all' &&
         Array.isArray(j.years) &&
-        !j.years.includes(Number(watchYearFilter))
+        !j.years.includes(Number(effectiveWatchYearFilter))
       ) {
         return false;
       }
@@ -1062,10 +1168,10 @@ export default function PipelineAfidWorkspace({
       return true;
     });
   }, [
-    data,
+    baseJournalSummary,
     watchJournalKeyFilter,
     facFilter,
-    watchYearFilter,
+    effectiveWatchYearFilter,
     watchForensicFilter,
     watchJournalStatusFilter,
   ]);
@@ -1103,7 +1209,7 @@ export default function PipelineAfidWorkspace({
     facFilter !== 'all' ||
     watchJournalStatusFilter !== 'all' ||
     watchForensicFilter !== 'all' ||
-    watchYearFilter !== 'all' ||
+    effectiveWatchYearFilter !== 'all' ||
     watchJournalKeyFilter !== 'all';
 
   const resetWatchFilters = useCallback(() => {
@@ -2443,12 +2549,53 @@ export default function PipelineAfidWorkspace({
 
   /* ─── Sub-Tab 3 Cards (13 Interactive Watchlist Forensic Cards) ────────── */
 
+  const effectiveMissingAfidCount = hasExternalYearFilter
+    ? afidAnalytics.activeCount
+    : (f.missingAfidActiveCount ?? afidAnalytics.activeCount);
+  const effectiveAtRiskCOP = hasExternalYearFilter
+    ? afidAnalytics.activeCOP
+    : (f.atRiskCOP ?? afidAnalytics.activeCOP);
+  const effectiveAtRiskCites = hasExternalYearFilter
+    ? afidAnalytics.activeCites
+    : (f.atRiskCitations ?? afidAnalytics.activeCites);
+
+  const effectivePendingCount = hasExternalYearFilter
+    ? watchAnalytics.totalCount
+    : (f.pendingScopusCount || 0);
+  const effectivePendingCOP = hasExternalYearFilter
+    ? watchAnalytics.totalCOP
+    : (f.pendingScopusCOP || 0);
+  const effectiveDiscArts = hasExternalYearFilter
+    ? watchAnalytics.discCount
+    : (f.pendingDiscontinuedArticlesCount || 0);
+  const effectiveDiscJournals = hasExternalYearFilter
+    ? watchAnalytics.discJournalsCount
+    : (f.pendingDiscontinuedJournalsCount || 0);
+  const effectiveDiscCOP = hasExternalYearFilter
+    ? watchAnalytics.discCOP
+    : (f.pendingDiscontinuedCOP || 0);
+  const effectiveVigArts = hasExternalYearFilter
+    ? watchAnalytics.vigCount
+    : (f.pendingActiveArticlesCount || 0);
+  const effectiveVigJournals = hasExternalYearFilter
+    ? watchAnalytics.vigJournalsCount
+    : (f.pendingActiveJournalsCount || 0);
+  const effectiveVigCOP = hasExternalYearFilter
+    ? watchAnalytics.vigCOP
+    : (f.pendingActiveCOP || 0);
+  const effectiveNonScopusArts = hasExternalYearFilter
+    ? watchAnalytics.nonScopusCount
+    : (f.pendingNonScopusArticlesCount || 0);
+  const effectiveNonScopusCOP = hasExternalYearFilter
+    ? watchAnalytics.nonScopusCOP
+    : (f.pendingNonScopusCOP || 0);
+
   const watchCoverageKpis: MetrikKpiItem[] = [
     {
       id: 'watch-cov-all',
       label: 'Total Pendientes de Scopus',
-      value: `${f.pendingScopusCount || 0} arts · ${watchAnalytics.totalSources} revistas`,
-      hint: `${fmtCOP(f.pendingScopusCOP || 0)} · ${f.overlapAfidVsPendingCount ?? 0} repetidos frente a AF-ID`,
+      value: `${effectivePendingCount} arts · ${watchAnalytics.totalSources} revistas`,
+      hint: `${fmtCOP(effectivePendingCOP)} · ${f.overlapAfidVsPendingCount ?? 0} repetidos frente a AF-ID`,
       badge: { text: '100%', tone: 'neutral' },
       active: watchJournalStatusFilter === 'all' && watchForensicFilter === 'all',
       onClick: () => {
@@ -2459,10 +2606,10 @@ export default function PipelineAfidWorkspace({
     {
       id: 'watch-cov-disc',
       label: 'Revistas Descontinuadas en Scopus',
-      value: `${f.pendingDiscontinuedArticlesCount || 0} arts · ${f.pendingDiscontinuedJournalsCount || 0} revistas`,
-      hint: `${fmtCOP(f.pendingDiscontinuedCOP || 0)} (${pctStr(f.pendingDiscontinuedCOP || 0, f.pendingScopusCOP || 1)} del monto)`,
+      value: `${effectiveDiscArts} arts · ${effectiveDiscJournals} revistas`,
+      hint: `${fmtCOP(effectiveDiscCOP)} (${pctStr(effectiveDiscCOP, effectivePendingCOP || 1)} del monto)`,
       badge: {
-        text: pctStr(f.pendingDiscontinuedArticlesCount || 0, f.pendingScopusCount || 1),
+        text: pctStr(effectiveDiscArts, effectivePendingCount || 1),
         tone: 'danger',
       },
       icon: <AlertTriangle aria-hidden="true" />,
@@ -2475,10 +2622,10 @@ export default function PipelineAfidWorkspace({
     {
       id: 'watch-cov-vig',
       label: 'Revistas Vigentes en Scopus',
-      value: `${f.pendingActiveArticlesCount || 0} arts · ${f.pendingActiveJournalsCount || 0} revistas`,
-      hint: `${fmtCOP(f.pendingActiveCOP || 0)} (${pctStr(f.pendingActiveCOP || 0, f.pendingScopusCOP || 1)} del monto)`,
+      value: `${effectiveVigArts} arts · ${effectiveVigJournals} revistas`,
+      hint: `${fmtCOP(effectiveVigCOP)} (${pctStr(effectiveVigCOP, effectivePendingCOP || 1)} del monto)`,
       badge: {
-        text: pctStr(f.pendingActiveArticlesCount || 0, f.pendingScopusCount || 1),
+        text: pctStr(effectiveVigArts, effectivePendingCount || 1),
         tone: 'success',
       },
       icon: <CheckCircle2 aria-hidden="true" />,
@@ -2491,10 +2638,10 @@ export default function PipelineAfidWorkspace({
     {
       id: 'watch-cov-otras',
       label: 'No Indexadas / Capítulo Libro',
-      value: `${f.pendingNonScopusArticlesCount || 0} registros`,
-      hint: `${fmtCOP(f.pendingNonScopusCOP || 0)} (${pctStr(f.pendingNonScopusCOP || 0, f.pendingScopusCOP || 1)} del monto)`,
+      value: `${effectiveNonScopusArts} registros`,
+      hint: `${fmtCOP(effectiveNonScopusCOP)} (${pctStr(effectiveNonScopusCOP, effectivePendingCOP || 1)} del monto)`,
       badge: {
-        text: pctStr(f.pendingNonScopusArticlesCount || 0, f.pendingScopusCount || 1),
+        text: pctStr(effectiveNonScopusArts, effectivePendingCount || 1),
         tone: 'neutral',
       },
       icon: <BookOpen aria-hidden="true" />,
@@ -2731,7 +2878,7 @@ export default function PipelineAfidWorkspace({
                 <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
                 <span>2. Recuperación AF-ID Scopus</span>
                 <Badge tone="danger" size="sm" className="tabular-nums">
-                  {f.missingAfidActiveCount || 0} · {fmtCompactCOP(f.atRiskCOP || 0)}
+                  {effectiveMissingAfidCount} · {fmtCompactCOP(effectiveAtRiskCOP)}
                 </Badge>
               </TabsTrigger>
 
@@ -2739,7 +2886,7 @@ export default function PipelineAfidWorkspace({
                 <Clock className="size-4 shrink-0" aria-hidden="true" />
                 <span>3. Financiados APC Pendientes de Scopus</span>
                 <Badge tone="warning" size="sm" className="tabular-nums">
-                  {f.pendingScopusCount || 0} · {fmtCompactCOP(f.pendingScopusCOP || 0)}
+                  {effectivePendingCount} · {fmtCompactCOP(effectivePendingCOP)}
                 </Badge>
               </TabsTrigger>
             </MetrikScrollableTabsList>
@@ -2849,14 +2996,18 @@ export default function PipelineAfidWorkspace({
 
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 min-w-0">
             <MetrikSectionCard
-              eyebrow="SERIE INTERANUAL 2020–2026"
+              eyebrow={
+                hasExternalYearFilter
+                  ? `SERIE INTERANUAL · VIGENCIA ${externalYearsLabel}`
+                  : 'SERIE INTERANUAL 2020–2026'
+              }
               title="Evolución Histórica de la Tubería Editorial"
               description="Articulación interanual entre Traducciones ENAGO, Pagos APC e Indexación Efectiva en Scopus con AF-ID institucional."
               className="xl:col-span-5"
             >
               <div className="h-64 sm:h-72 w-full min-w-0">
                 <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-                  <BarChart data={data?.byYear ?? []}>
+                  <BarChart data={baseByYear}>
                     <CartesianGrid strokeDasharray="3 3" stroke={METRIK_CHART_COLORS.border} />
                     <XAxis dataKey="year" tick={METRIK_CHART_AXIS_TICK} />
                     <YAxis tick={METRIK_CHART_AXIS_TICK} />
@@ -2904,13 +3055,18 @@ export default function PipelineAfidWorkspace({
           </div>
 
           <MetrikSectionCard
-            eyebrow="TRAZABILIDAD RELACIONAL EN POSTGRESQL"
-            title={`Expedientes con Ruta Multiservicio Integrada (${data?.multiServiceItems?.length ?? 0})`}
+            eyebrow={
+              hasExternalYearFilter
+                ? `TRAZABILIDAD RELACIONAL EN POSTGRESQL · VIGENCIA ${externalYearsLabel}`
+                : 'TRAZABILIDAD RELACIONAL EN POSTGRESQL'
+            }
+            title={`Expedientes con Ruta Multiservicio Integrada (${baseMultiServiceItems.length})`}
             description="Manuscritos enlazados automáticamente que combinaron Revisión de Similitud Compilatio, Traducción ENAGO y/o Financiación APC hasta su publicación."
           >
             <MetrikDataTable
               columns={multiServiceColumns}
-              data={data?.multiServiceItems ?? []}
+              data={baseMultiServiceItems}
+              resetKey={`multi|${externalYearsKey}`}
               searchFn={searchMultiService}
               searchPlaceholder="Buscar por código, investigador, facultad, manuscrito o revista..."
               searchAriaLabel="Buscar expedientes con ruta multiservicio"
@@ -2925,13 +3081,17 @@ export default function PipelineAfidWorkspace({
         {/* 4. Sub-Pestaña 2: Centro de Recuperación AF-ID Scopus (9 Tarjetas + Tabla + Sheet) */}
         <TabsContent value="afid" className="mt-0 space-y-4 sm:space-y-5">
           <MetrikSectionCard
-            eyebrow="RECUPERACIÓN DE INDICADORES INSTITUCIONALES SCOPUS · AF-ID 60106970 (BARRANQUILLA) / 60112687 (CÚCUTA)"
+            eyebrow={
+              hasExternalYearFilter
+                ? `RECUPERACIÓN DE INDICADORES SCOPUS · VIGENCIA ${externalYearsLabel} · AF-ID 60106970 / 60112687`
+                : 'RECUPERACIÓN DE INDICADORES INSTITUCIONALES SCOPUS · AF-ID 60106970 (BARRANQUILLA) / 60112687 (CÚCUTA)'
+            }
             title="Artículos Financiados con APC en Scopus sin Afiliación Unisimón"
             description="Cada artículo corregido ante Elsevier incorpora inmediatamente la publicación y sus citaciones al perfil institucional SCImago/Scopus de la Universidad Simón Bolívar."
             actions={
               <>
                 <Badge tone="danger" size="md" className="tabular-nums">
-                  {fmtCOP(f.atRiskCOP || 0)} por recuperar · {f.atRiskCitations || 0} citas
+                  {fmtCOP(effectiveAtRiskCOP)} por recuperar · {effectiveAtRiskCites} citas
                 </Badge>
                 <Button
                   type="button"
@@ -3087,7 +3247,7 @@ export default function PipelineAfidWorkspace({
             <MetrikDataTable
               columns={afidRecoveryColumns}
               data={filteredRecoveries}
-              resetKey={`${facFilter}|${statusFilter}|${afidDiagFilter}|${afidCampusFilter}|${afidQuartileFilter}|${afidAuthorFilter}`}
+              resetKey={`${externalYearsKey}|${facFilter}|${statusFilter}|${afidDiagFilter}|${afidCampusFilter}|${afidQuartileFilter}|${afidAuthorFilter}`}
               searchFn={searchAfidRecovery}
               searchPlaceholder="Buscar por título, docente, revista, EID, DOI o caso Elsevier..."
               searchAriaLabel="Buscar casos de recuperación AF-ID"
@@ -3142,9 +3302,13 @@ export default function PipelineAfidWorkspace({
         {/* 5. Sub-Pestaña 3: Vigilancia Forense Post-APC Pendientes de Scopus (13 Tarjetas + 2 Vistas) */}
         <TabsContent value="watchlist" className="mt-0 space-y-4 sm:space-y-5">
           <MetrikSectionCard
-            eyebrow="AUDITORÍA FORENSE POST-PAGO APC · CONJUNTO 100% EXCLUYENTE FRENTE A RECUPERACIÓN AF-ID"
-            title={`Artículos Financiados Pendientes de Indexación en Scopus (${f.pendingScopusCount || 0} casos · ${watchAnalytics.totalSources} revistas)`}
-            description={`Inversión ejecutada aún fuera de Scopus: ${fmtCOP(f.pendingScopusCOP || 0)} (${f.overlapAfidVsPendingCount ?? 0} artículos repetidos frente a los ${fmtCOP(f.atRiskCOP || 0)} de Recuperación AF-ID).`}
+            eyebrow={
+              hasExternalYearFilter
+                ? `AUDITORÍA FORENSE POST-PAGO APC · VIGENCIA ${externalYearsLabel}`
+                : 'AUDITORÍA FORENSE POST-PAGO APC · CONJUNTO 100% EXCLUYENTE FRENTE A RECUPERACIÓN AF-ID'
+            }
+            title={`Artículos Financiados Pendientes de Indexación en Scopus (${effectivePendingCount} casos · ${watchAnalytics.totalSources} revistas)`}
+            description={`Inversión ejecutada aún fuera de Scopus: ${fmtCOP(effectivePendingCOP)} (${f.overlapAfidVsPendingCount ?? 0} artículos repetidos frente a los ${fmtCOP(effectiveAtRiskCOP)} de Recuperación AF-ID).`}
             actions={
               <div className="flex flex-wrap items-center gap-2">
                 <Tabs
@@ -3193,8 +3357,13 @@ export default function PipelineAfidWorkspace({
               <MetrikKpiStrip columns={6} items={watchForensicKpis} />
             </div>
 
-            {/* Fila 3: 3 Tarjetas Analíticas Cruzadas (Facultad · Año Pago · Top Revistas) */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 min-w-0">
+            {/* Fila 3: Tarjetas Analíticas Cruzadas (Facultad · Año Pago si no es externo · Top Revistas) */}
+            <div
+              className={cn(
+                'grid grid-cols-1 gap-4 min-w-0',
+                isExternallyYearControlled ? 'lg:grid-cols-2' : 'lg:grid-cols-3',
+              )}
+            >
               <MetrikCrossFilterCard
                 eyebrow="VIGENTES VS. DESCONTINUADAS"
                 title="Exposición por Facultad"
@@ -3204,16 +3373,18 @@ export default function PipelineAfidWorkspace({
                 onSelect={(id) => setFacFilter(facFilter === id ? 'all' : id)}
               />
 
-              <MetrikCrossFilterCard
-                eyebrow="COHORTES DE DESEMBOLSO"
-                title="Evolución por Año de Pago APC"
-                icon={<Clock aria-hidden="true" />}
-                rows={watchYearRows}
-                selectedId={watchYearFilter === 'all' ? null : watchYearFilter}
-                onSelect={(id) =>
-                  setWatchYearFilter(watchYearFilter === id ? 'all' : id)
-                }
-              />
+              {!isExternallyYearControlled ? (
+                <MetrikCrossFilterCard
+                  eyebrow="COHORTES DE DESEMBOLSO"
+                  title="Evolución por Año de Pago APC"
+                  icon={<Clock aria-hidden="true" />}
+                  rows={watchYearRows}
+                  selectedId={watchYearFilter === 'all' ? null : watchYearFilter}
+                  onSelect={(id) =>
+                    setWatchYearFilter(watchYearFilter === id ? 'all' : id)
+                  }
+                />
+              ) : null}
 
               <MetrikCrossFilterCard
                 eyebrow="CONCENTRACIÓN EDITORIAL"
@@ -3244,7 +3415,7 @@ export default function PipelineAfidWorkspace({
               <MetrikDataTable
                 columns={journalSummaryColumns}
                 data={filteredJournalSummary}
-                resetKey={`journals|${facFilter}|${watchJournalStatusFilter}|${watchForensicFilter}|${watchYearFilter}|${watchJournalKeyFilter}`}
+                resetKey={`journals|${externalYearsKey}|${facFilter}|${watchJournalStatusFilter}|${watchForensicFilter}|${effectiveWatchYearFilter}|${watchJournalKeyFilter}`}
                 searchFn={searchJournalSummary}
                 searchPlaceholder="Buscar por revista oficial, editorial, ISSN o fecha de corte..."
                 searchAriaLabel="Buscar revistas con artículos APC pendientes"
@@ -3252,13 +3423,13 @@ export default function PipelineAfidWorkspace({
                 stackOnMobile
                 onClearFilters={hasActiveWatchFilters ? resetWatchFilters : undefined}
                 emptyTitle="Sin revistas pendientes para los filtros seleccionados"
-                emptyDescription="Restablece los filtros para inspeccionar las 44 fuentes auditadas."
+                emptyDescription="Restablece los filtros para inspeccionar las fuentes auditadas."
               />
             ) : (
               <MetrikDataTable
                 columns={watchlistArticleColumns}
                 data={filteredWatchlist}
-                resetKey={`articles|${facFilter}|${watchJournalStatusFilter}|${watchForensicFilter}|${watchYearFilter}|${watchJournalKeyFilter}`}
+                resetKey={`articles|${externalYearsKey}|${facFilter}|${watchJournalStatusFilter}|${watchForensicFilter}|${effectiveWatchYearFilter}|${watchJournalKeyFilter}`}
                 searchFn={searchWatchlistArticle}
                 searchPlaceholder="Buscar por artículo, investigador, revista, ISSN o fecha de corte..."
                 searchAriaLabel="Buscar artículos financiados pendientes de Scopus"

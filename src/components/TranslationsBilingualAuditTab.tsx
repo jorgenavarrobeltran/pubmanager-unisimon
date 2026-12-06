@@ -14,6 +14,10 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { OFFICIAL_UNISIMON_FACULTIES } from '@/lib/unisimonFaculties';
+import {
+  formatVigenciaSelectionLabel,
+  serializeVigenciaYears,
+} from '@/lib/vigenciaMultiSelect';
 import type {
   BilingualCandidateMatch,
   TranslationAuditScope,
@@ -158,6 +162,8 @@ export interface TranslationsBilingualAuditTabProps {
   facultyFilter: string;
   onFacultyFilterChange: (fac: string) => void;
   onMutated: () => void;
+  selectedYears?: readonly string[];
+  onClearYears?: () => void;
 }
 
 type TranslationSegmentKey =
@@ -314,6 +320,8 @@ export default function TranslationsBilingualAuditTab({
   facultyFilter,
   onFacultyFilterChange,
   onMutated,
+  selectedYears,
+  onClearYears,
 }: TranslationsBilingualAuditTabProps) {
   const [segment, setSegment] = useState<TranslationSegmentKey>('NOMINALES');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
@@ -391,7 +399,8 @@ export default function TranslationsBilingualAuditTab({
       }
     }
 
-    const useGlobal = normalizedFaculty === 'all';
+    const hasYearFilter = Boolean(selectedYears && selectedYears.length > 0);
+    const useGlobal = normalizedFaculty === 'all' && !hasYearFilter;
     return {
       scopedItems: scoped,
       hasUnassignedFaculty,
@@ -437,20 +446,28 @@ export default function TranslationsBilingualAuditTab({
         ? globalSummary.historicPreNominalTranslationsCOP
         : historicCOP,
     };
-  }, [items, normalizedFaculty, globalSummary]);
+  }, [items, normalizedFaculty, globalSummary, selectedYears]);
+
+  const effectiveSegment: TranslationSegmentKey =
+    segment === 'NOMINALES' &&
+    Boolean(selectedYears && selectedYears.length > 0) &&
+    scopedStats.nominalCount === 0 &&
+    scopedStats.totalCount > 0
+      ? 'TODOS'
+      : segment;
 
   const filteredItems = useMemo(() => {
     const base = scopedStats.scopedItems;
-    if (segment === 'TODOS') return base;
-    if (segment === 'NOMINALES') {
+    if (effectiveSegment === 'TODOS') return base;
+    if (effectiveSegment === 'NOMINALES') {
       return base.filter(
         (x) =>
           x.reconciliationStatus !== 'EXENTO_INSTITUCIONAL' &&
           x.reconciliationStatus !== 'HISTORICO_SIN_TITULO',
       );
     }
-    return base.filter((x) => x.reconciliationStatus === segment);
-  }, [scopedStats.scopedItems, segment]);
+    return base.filter((x) => x.reconciliationStatus === effectiveSegment);
+  }, [scopedStats.scopedItems, effectiveSegment]);
 
   const selectedOrder = useMemo(
     () => (selectedOrderId ? items.find((x) => x.id === selectedOrderId) ?? null : null),
@@ -692,7 +709,7 @@ export default function TranslationsBilingualAuditTab({
         },
         hint: `${formatInt(scopedStats.nominalCount)} órdenes · Universo auditable principal`,
         icon: <Layers aria-hidden="true" />,
-        active: segment === 'NOMINALES',
+        active: effectiveSegment === 'NOMINALES',
         onClick: () => setSegment('NOMINALES'),
       },
       {
@@ -705,7 +722,7 @@ export default function TranslationsBilingualAuditTab({
         },
         hint: `${formatInt(scopedStats.suggestedCount)} victorias rápidas para confirmar en 1 clic`,
         icon: <Languages aria-hidden="true" />,
-        active: segment === 'SUGERENCIA_BILINGUE',
+        active: effectiveSegment === 'SUGERENCIA_BILINGUE',
         onClick: () => setSegment('SUGERENCIA_BILINGUE'),
       },
       {
@@ -718,7 +735,7 @@ export default function TranslationsBilingualAuditTab({
         },
         hint: `${formatInt(scopedStats.confirmedCount)} manuscritos confirmados con retorno Scopus`,
         icon: <CheckCircle2 aria-hidden="true" />,
-        active: segment === 'CONCILIADO_SCOPUS',
+        active: effectiveSegment === 'CONCILIADO_SCOPUS',
         onClick: () => setSegment('CONCILIADO_SCOPUS'),
       },
       {
@@ -731,11 +748,11 @@ export default function TranslationsBilingualAuditTab({
         },
         hint: `${formatInt(scopedStats.overdueCount)} órdenes sin evidencia de indexación Scopus`,
         icon: <Clock aria-hidden="true" />,
-        active: segment === 'REZAGADO_12M',
+        active: effectiveSegment === 'REZAGADO_12M',
         onClick: () => setSegment('REZAGADO_12M'),
       },
     ],
-    [scopedStats, segment],
+    [scopedStats, effectiveSegment],
   );
 
   const nominalBarSegments = useMemo<MetrikSegmentItem[]>(
@@ -1087,14 +1104,22 @@ export default function TranslationsBilingualAuditTab({
     [canEdit, confirmingOrderId, handleConfirmMatch, openOrderSheet],
   );
 
-  const hasCustomFilter = normalizedFaculty !== 'all' || segment !== 'NOMINALES';
+  const hasActiveVigencia = Boolean(selectedYears && selectedYears.length > 0);
+  const vigenciaResetToken = serializeVigenciaYears(selectedYears ?? [], 'ALL');
+  const hasCustomFilter =
+    normalizedFaculty !== 'all' ||
+    effectiveSegment !== 'NOMINALES' ||
+    hasActiveVigencia;
 
   const resetFilters = useCallback(() => {
     setSegment('NOMINALES');
     if (normalizedFaculty !== 'all') {
       onFacultyFilterChange('all');
     }
-  }, [normalizedFaculty, onFacultyFilterChange]);
+    if (hasActiveVigencia && onClearYears) {
+      onClearYears();
+    }
+  }, [normalizedFaculty, onFacultyFilterChange, hasActiveVigencia, onClearYears]);
 
   return (
     <div className="w-full max-w-full min-w-0 space-y-4">
@@ -1189,7 +1214,7 @@ export default function TranslationsBilingualAuditTab({
         <div className="space-y-3.5 min-w-0">
           <MetrikChipFilterBar
             items={chipItems}
-            value={segment}
+            value={effectiveSegment}
             onChange={setSegment}
             ariaLabel="Segmentos de auditoría de traducciones ENAGO"
           />
@@ -1199,18 +1224,21 @@ export default function TranslationsBilingualAuditTab({
             summary={
               <span>
                 Mostrando <strong>{formatInt(filteredItems.length)}</strong> órdenes ·{' '}
-                {SEGMENT_LABELS[segment]}
+                {SEGMENT_LABELS[effectiveSegment]}
+                {hasActiveVigencia && selectedYears
+                  ? ` · Vigencia: ${formatVigenciaSelectionLabel(selectedYears)}`
+                  : ''}
                 {normalizedFaculty !== 'all' ? ` · ${normalizedFaculty}` : ''}
               </span>
             }
             onReset={resetFilters}
-            resetLabel="Volver a nominales"
+            resetLabel="Restablecer vista"
           />
 
           <MetrikDataTable
             columns={columns}
             data={filteredItems}
-            resetKey={`${segment}::${normalizedFaculty}`}
+            resetKey={`${effectiveSegment}::${normalizedFaculty}::${vigenciaResetToken}`}
             searchFn={searchOrderFn}
             searchPlaceholder="Buscar por código UNISIL, docente, título ES/EN o EID..."
             searchAriaLabel="Buscar órdenes de traducción ENAGO"

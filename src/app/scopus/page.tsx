@@ -6,6 +6,15 @@ import Link from 'next/link';
 import { readInstantClientCache, writeInstantClientCache } from '@/lib/clientFastCache';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
 import {
+  VIGENCIA_LE_2019,
+  buildVigenciaItemsFromCounts,
+  formatVigenciaSelectionLabel,
+  matchesVigenciaYear,
+  parseInitialVigenciaYears,
+  serializeVigenciaYears,
+  toggleVigenciaYear,
+} from '@/lib/vigenciaMultiSelect';
+import {
   Bar,
   BarChart,
   CartesianGrid,
@@ -24,7 +33,6 @@ import {
   Award,
   BookOpen,
   Building2,
-  Calendar,
   ExternalLink,
   Eye,
   FileSpreadsheet,
@@ -47,7 +55,6 @@ import {
   METRIK_CHART_COLORS,
   METRIK_CHART_TOOLTIP_STYLE,
   MetrikActiveFilterBar,
-  MetrikChipFilterBar,
   MetrikCrossFilterCard,
   MetrikErrorState,
   MetrikKpiStrip,
@@ -60,6 +67,7 @@ import {
   MetrikSectionCard,
   MetrikSegmentedBar,
   MetrikShareViewButton,
+  MetrikVigenciaBar,
   Progress,
   Select,
   SelectContent,
@@ -73,7 +81,6 @@ import {
   cn,
   toast,
   type MetrikBadgeTone,
-  type MetrikChipFilterItem,
   type MetrikCrossFilterRow,
   type MetrikKpiItem,
 } from '@/components/ui/metrik-patterns';
@@ -243,14 +250,16 @@ export default function ScopusInstitutionalCatalogPage() {
   const [syncing, setSyncing] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [afidPendingCount, setAfidPendingCount] = useState<number | null>(null);
+  const [afidRecoveriesMeta, setAfidRecoveriesMeta] = useState<
+    Array<{ year?: number; recovery_status?: string }> | null
+  >(null);
 
   // URL-synced filters (?tab=...&year=...&fac=...&q=...&apc=...&scope=...&docType=...&sdg=...)
   const [activeTab, setActiveTab] = useState<ScopusTab>(() =>
     readInitialUrlParam('tab', 'dashboard', SCOPUS_TABS),
   );
-  const [yearFilter, setYearFilter] = useState<string>(() =>
-    readInitialUrlParam('year', 'ALL'),
+  const [selectedYears, setSelectedYears] = useState<string[]>(() =>
+    parseInitialVigenciaYears('year'),
   );
   const [facultyFilter, setFacultyFilter] = useState<string>(() =>
     readInitialUrlParam('fac', 'ALL'),
@@ -283,7 +292,7 @@ export default function ScopusInstitutionalCatalogPage() {
     syncParamsToUrl(
       {
         tab: activeTab,
-        year: yearFilter,
+        year: serializeVigenciaYears(selectedYears, 'ALL'),
         fac: facultyFilter,
         q: quartileFilter,
         apc: apcFilter,
@@ -306,7 +315,7 @@ export default function ScopusInstitutionalCatalogPage() {
     );
   }, [
     activeTab,
-    yearFilter,
+    selectedYears,
     facultyFilter,
     quartileFilter,
     apcFilter,
@@ -315,6 +324,16 @@ export default function ScopusInstitutionalCatalogPage() {
     sdgFilter,
     entityFilter,
   ]);
+
+  const afidPendingCount = useMemo(() => {
+    if (!afidRecoveriesMeta) return null;
+    return afidRecoveriesMeta.filter(
+      (item) =>
+        matchesVigenciaYear(item.year, selectedYears) &&
+        item.recovery_status !== 'RECUPERADO_VERIFICADO' &&
+        item.recovery_status !== 'DESCARTADO_EXTERNO',
+    ).length;
+  }, [afidRecoveriesMeta, selectedYears]);
 
   const loadCatalog = useCallback(async (forceRefresh = false) => {
     try {
@@ -326,16 +345,17 @@ export default function ScopusInstitutionalCatalogPage() {
           cache: 'no-store',
         })
           .then((r) => (r.ok ? r.json() : null))
-          .then((j: { afidRecoveries?: Array<{ recovery_status?: string }> } | null) => {
-            if (j && Array.isArray(j.afidRecoveries)) {
-              const pending = j.afidRecoveries.filter(
-                (item) =>
-                  item.recovery_status !== 'RECUPERADO_VERIFICADO' &&
-                  item.recovery_status !== 'DESCARTADO_EXTERNO',
-              ).length;
-              setAfidPendingCount(pending);
-            }
-          })
+          .then(
+            (
+              j: {
+                afidRecoveries?: Array<{ year?: number; recovery_status?: string }>;
+              } | null,
+            ) => {
+              if (j && Array.isArray(j.afidRecoveries)) {
+                setAfidRecoveriesMeta(j.afidRecoveries);
+              }
+            },
+          )
           .catch(() => null),
       ]);
 
@@ -438,16 +458,7 @@ export default function ScopusInstitutionalCatalogPage() {
 
   // Single-pass over full universe for year chip counts and annual evolution (2017..2026)
   const { yearCounts, annualChartData } = useMemo(() => {
-    const counts: Record<string, number> = {
-      '2026': 0,
-      '2025': 0,
-      '2024': 0,
-      '2023': 0,
-      '2022': 0,
-      '2021': 0,
-      '2020': 0,
-      LE_2019: 0,
-    };
+    const counts = new Map<number, number>();
 
     const annualMap = new Map<
       number,
@@ -473,12 +484,8 @@ export default function ScopusInstitutionalCatalogPage() {
 
     for (const p of publications) {
       const rawYr = Number(p.pub_year || 0);
-      if (rawYr >= 2026) {
-        counts['2026'] += 1;
-      } else if (rawYr >= 2020 && rawYr <= 2025) {
-        counts[String(rawYr)] += 1;
-      } else if (rawYr > 0 && rawYr <= 2019) {
-        counts.LE_2019 += 1;
+      if (rawYr > 0) {
+        counts.set(rawYr, (counts.get(rawYr) ?? 0) + 1);
       }
 
       const chartYr = rawYr >= 2026 ? 2026 : rawYr;
@@ -508,18 +515,7 @@ export default function ScopusInstitutionalCatalogPage() {
     const entityNeedle = entityFilter.trim().toLowerCase();
 
     return publications.filter((p) => {
-      const yr = Number(p.pub_year || 0);
-      if (yearFilter !== 'ALL') {
-        if (yearFilter === '2026' && yr < 2026) return false;
-        if (
-          yearFilter !== '2026' &&
-          yearFilter !== 'LE_2019' &&
-          String(yr) !== yearFilter
-        ) {
-          return false;
-        }
-        if (yearFilter === 'LE_2019' && yr > 2019) return false;
-      }
+      if (!matchesVigenciaYear(p.pub_year, selectedYears)) return false;
 
       if (facultyFilter !== 'ALL') {
         if (facultyFilter === 'UNASSIGNED') {
@@ -605,7 +601,7 @@ export default function ScopusInstitutionalCatalogPage() {
     });
   }, [
     publications,
-    yearFilter,
+    selectedYears,
     facultyFilter,
     quartileFilter,
     apcFilter,
@@ -919,54 +915,15 @@ export default function ScopusInstitutionalCatalogPage() {
     [metrics],
   );
 
-  const yearChipItems = useMemo<MetrikChipFilterItem<string>[]>(
-    () => [
-      {
-        value: 'ALL',
-        label: 'Histórico Completo',
-        count: publications.length.toLocaleString('es-CO'),
-      },
-      {
-        value: '2026',
-        label: '2026 · Vigente',
-        count: yearCounts['2026'].toLocaleString('es-CO'),
-      },
-      {
-        value: '2025',
-        label: '2025',
-        count: yearCounts['2025'].toLocaleString('es-CO'),
-      },
-      {
-        value: '2024',
-        label: '2024',
-        count: yearCounts['2024'].toLocaleString('es-CO'),
-      },
-      {
-        value: '2023',
-        label: '2023',
-        count: yearCounts['2023'].toLocaleString('es-CO'),
-      },
-      {
-        value: '2022',
-        label: '2022',
-        count: yearCounts['2022'].toLocaleString('es-CO'),
-      },
-      {
-        value: '2021',
-        label: '2021',
-        count: yearCounts['2021'].toLocaleString('es-CO'),
-      },
-      {
-        value: '2020',
-        label: '2020',
-        count: yearCounts['2020'].toLocaleString('es-CO'),
-      },
-      {
-        value: 'LE_2019',
-        label: '≤ 2019',
-        count: yearCounts.LE_2019.toLocaleString('es-CO'),
-      },
-    ],
+  const yearChipItems = useMemo(
+    () =>
+      buildVigenciaItemsFromCounts(yearCounts, publications.length, {
+        currentYear: 2026,
+        minIndividualYear: 2020,
+        alwaysIncludeYears: [2026, 2025, 2024, 2023, 2022, 2021, 2020],
+        includeLe2019IfZero: true,
+        allLabel: 'Histórico Completo',
+      }),
     [publications.length, yearCounts],
   );
 
@@ -1150,7 +1107,7 @@ export default function ScopusInstitutionalCatalogPage() {
   }, [partnerCountries, metrics.intl]);
 
   const hasActiveFilters =
-    yearFilter !== 'ALL' ||
+    selectedYears.length > 0 ||
     facultyFilter !== 'ALL' ||
     quartileFilter !== 'ALL' ||
     apcFilter !== 'ALL' ||
@@ -1160,7 +1117,7 @@ export default function ScopusInstitutionalCatalogPage() {
     entityFilter.trim() !== '';
 
   const resetAllFilters = useCallback(() => {
-    setYearFilter('ALL');
+    setSelectedYears([]);
     setFacultyFilter('ALL');
     setQuartileFilter('ALL');
     setApcFilter('ALL');
@@ -1170,10 +1127,21 @@ export default function ScopusInstitutionalCatalogPage() {
     setEntityFilter('');
   }, []);
 
+  const handleAnnualBarClick = useCallback(
+    (barData: { payload?: { year?: string | number } }) => {
+      const rawYr = Number(barData?.payload?.year);
+      if (!Number.isFinite(rawYr) || rawYr <= 0) return;
+      const token =
+        rawYr <= 2019 ? VIGENCIA_LE_2019 : String(Math.trunc(rawYr));
+      setSelectedYears((prev) => toggleVigenciaYear(prev, token));
+    },
+    [],
+  );
+
   const activeFilterSummary = useMemo(() => {
     const parts: string[] = [];
-    if (yearFilter !== 'ALL') {
-      parts.push(`Vigencia: ${yearFilter === 'LE_2019' ? '≤ 2019' : yearFilter}`);
+    if (selectedYears.length > 0) {
+      parts.push(`Vigencia: ${formatVigenciaSelectionLabel(selectedYears)}`);
     }
     if (facultyFilter !== 'ALL') {
       parts.push(
@@ -1216,7 +1184,7 @@ export default function ScopusInstitutionalCatalogPage() {
     }
     return `Mostrando ${filteredPubs.length.toLocaleString('es-CO')} de ${publications.length.toLocaleString('es-CO')} publicaciones · ${parts.join(' · ')}`;
   }, [
-    yearFilter,
+    selectedYears,
     facultyFilter,
     quartileFilter,
     apcFilter,
@@ -1273,12 +1241,17 @@ export default function ScopusInstitutionalCatalogPage() {
         XLSX.utils.json_to_sheet(rows),
         'Scopus Unisimón',
       );
+      const vigenciaLabel = formatVigenciaSelectionLabel(selectedYears);
+      const vigenciaSlug =
+        selectedYears.length > 0
+          ? `_${vigenciaLabel.replace(/[^0-9A-Za-z]+/g, '_')}`
+          : '';
       XLSX.writeFile(
         wb,
-        `Produccion_Scopus_Unisimon_${filteredPubs.length}_pubs.xlsx`,
+        `Produccion_Scopus_Unisimon${vigenciaSlug}_${filteredPubs.length}_pubs.xlsx`,
       );
       toast.success(
-        `Archivo Excel generado con ${filteredPubs.length.toLocaleString('es-CO')} publicaciones.`,
+        `Archivo Excel generado (${vigenciaLabel}: ${filteredPubs.length.toLocaleString('es-CO')} publicaciones).`,
       );
     } catch {
       toast.error('No se pudo generar el archivo Excel.');
@@ -1692,7 +1665,12 @@ export default function ScopusInstitutionalCatalogPage() {
     return haystack.includes(q);
   }, []);
 
-  const filterResetKey = `${yearFilter}|${facultyFilter}|${quartileFilter}|${apcFilter}|${scopeFilter}|${docTypeFilter}|${sdgFilter}|${entityFilter}`;
+  const serializedYears = useMemo(
+    () => serializeVigenciaYears(selectedYears, 'ALL'),
+    [selectedYears],
+  );
+
+  const filterResetKey = `${serializedYears}|${facultyFilter}|${quartileFilter}|${apcFilter}|${scopeFilter}|${docTypeFilter}|${sdgFilter}|${entityFilter}`;
 
   const maxSdgCount = useMemo(
     () => Math.max(1, ...sdgGrid.map((s) => s.count)),
@@ -1742,7 +1720,7 @@ export default function ScopusInstitutionalCatalogPage() {
           <>
             <MetrikShareViewButton
               title="Producción Institucional Scopus — Unisimón"
-              summaryText={`Corte Scopus Unisimón: ${metrics.total.toLocaleString('es-CO')} publicaciones (${metrics.q1q2Pct}% en Q1+Q2, ${metrics.citations.toLocaleString('es-CO')} citaciones).`}
+              summaryText={`Corte Scopus Unisimón (${formatVigenciaSelectionLabel(selectedYears)}): ${metrics.total.toLocaleString('es-CO')} publicaciones (${metrics.q1q2Pct}% en Q1+Q2, ${metrics.citations.toLocaleString('es-CO')} citaciones).`}
             />
             <Button
               type="button"
@@ -1780,24 +1758,19 @@ export default function ScopusInstitutionalCatalogPage() {
         }
       />
 
-      {/* 2. Vigencia Rápida + Cinta de Filtros + 5 KPIs + Barra Proporcional Orgánica vs APC */}
+      {/* 2. Barra Global Fija (Sticky) Multi-Año VIGENCIA — Visible en los 5 Submenús */}
+      <MetrikVigenciaBar
+        items={yearChipItems}
+        selectedYears={selectedYears}
+        onToggleYear={(val) =>
+          setSelectedYears((prev) => toggleVigenciaYear(prev, val))
+        }
+        onClear={() => setSelectedYears([])}
+      />
+
+      {/* 2b. Cinta de Filtros + 5 KPIs + Barra Proporcional Orgánica vs APC */}
       {activeTab !== 'afid' ? (
         <div className="space-y-3 sm:space-y-4 min-w-0">
-          <div className="w-full max-w-full min-w-0 rounded-xl border border-border bg-surface px-3.5 py-3 sm:px-4 shadow-xs flex flex-col sm:flex-row sm:items-center gap-2.5">
-            <div className="flex items-center gap-2 text-fg-subtle shrink-0">
-              <Calendar className="size-4 shrink-0" aria-hidden="true" />
-              <span className="font-mono text-[11px] uppercase tracking-widest">
-                Vigencia
-              </span>
-            </div>
-            <MetrikChipFilterBar
-              ariaLabel="Filtrar producción Scopus por año"
-              value={yearFilter}
-              onChange={setYearFilter}
-              items={yearChipItems}
-            />
-          </div>
-
           <MetrikActiveFilterBar
             visible={hasActiveFilters}
             summary={activeFilterSummary}
@@ -1960,7 +1933,7 @@ export default function ScopusInstitutionalCatalogPage() {
             <MetrikSectionCard
               eyebrow="TRAYECTORIA MULTIANUAL 2017–2026"
               title="Evolución Anual de Producción vs. Impacto y Citaciones"
-              description="Publicaciones sin costo APC frente a financiadas con bolsa APC y curva anual de alto impacto Q1+Q2."
+              description="Publicaciones sin costo APC frente a financiadas con bolsa APC y curva Q1+Q2 (clic en barra alterna el año en Vigencia)."
             >
               <div className="h-64 sm:h-72 w-full min-w-0">
                 <ResponsiveContainer width="100%" height="100%">
@@ -2002,6 +1975,8 @@ export default function ScopusInstitutionalCatalogPage() {
                       name="Sin costo APC (Orgánicos)"
                       stackId="a"
                       fill={METRIK_CHART_COLORS.teal}
+                      className="cursor-pointer"
+                      onClick={handleAnnualBarClick}
                     />
                     <Bar
                       dataKey="ConAPC"
@@ -2009,6 +1984,8 @@ export default function ScopusInstitutionalCatalogPage() {
                       stackId="a"
                       fill={METRIK_CHART_COLORS.blue}
                       radius={[4, 4, 0, 0]}
+                      className="cursor-pointer"
+                      onClick={handleAnnualBarClick}
                     />
                     <Line
                       type="monotone"
@@ -2026,7 +2003,7 @@ export default function ScopusInstitutionalCatalogPage() {
             {/* Gráfico 2: Distribución por Cuartil SCImago */}
             <MetrikSectionCard
               eyebrow="CALIDAD EDITORIAL SCIMAGO"
-              title={`Distribución por Cuartil SCImago (${yearFilter === 'ALL' ? 'Histórico' : yearFilter === 'LE_2019' ? '≤ 2019' : yearFilter})`}
+              title={`Distribución por Cuartil SCImago (${formatVigenciaSelectionLabel(selectedYears, 'Histórico')})`}
               description="Selecciona cualquier cuartil para filtrar sus artículos en el catálogo nominal."
             >
               <div className="grid grid-cols-1 md:grid-cols-2 items-center gap-4 min-w-0">
@@ -2540,6 +2517,7 @@ export default function ScopusInstitutionalCatalogPage() {
         <TabsContent value="afid" className="mt-0">
           <PipelineAfidWorkspace
             initialSubTab="afid"
+            externalSelectedYears={selectedYears}
             onDataMutated={() => void loadCatalog(true)}
           />
         </TabsContent>

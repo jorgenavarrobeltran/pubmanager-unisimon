@@ -345,7 +345,7 @@ export async function GET(req: NextRequest) {
 
     const cachedData = await getOrComputeServerCache(
       'auditoria-retorno-v1',
-      'ALL',
+      'ALL_V2',
       async () => {
         const [
           dossiersAll,
@@ -800,11 +800,14 @@ export async function GET(req: NextRequest) {
 
         const doubleInvestedExpedientes = new Map<
           string,
-          { apcCOP: number; transCOP: number }
+          { year: number; apcCOP: number; transCOP: number }
         >();
         for (const d of dossiersAll) {
           if (d.has_translation && d.has_apc) {
+            const linkedApc = executedApcByManuscriptId.get(d.id);
+            const expYear = Number(d.year || linkedApc?.year || 0);
             doubleInvestedExpedientes.set(`dossier:${d.id}`, {
+              year: expYear,
               apcCOP: Number(d.apc_cost_cop || 0),
               transCOP: Math.round(Number(d.translation_cost_usd || 0) * 3950),
             });
@@ -1059,14 +1062,19 @@ export async function GET(req: NextRequest) {
                 : matchedApc?.id
                   ? `apc:${matchedApc.id}`
                   : `trans:${o.id}`;
+            const expYear = Number(
+              linkedDossier?.year || matchedApc?.year || year || 0
+            );
             const prev = doubleInvestedExpedientes.get(expKey);
             if (!prev) {
               doubleInvestedExpedientes.set(expKey, {
+                year: expYear,
                 apcCOP: apcPaidCOP,
                 transCOP: feeCOP,
               });
             } else {
               doubleInvestedExpedientes.set(expKey, {
+                year: prev.year || expYear,
                 apcCOP: Math.max(prev.apcCOP, apcPaidCOP),
                 transCOP: Math.max(prev.transCOP, feeCOP),
               });
@@ -1203,6 +1211,18 @@ export async function GET(req: NextRequest) {
           });
         }
 
+        interface ApcAnnualSummaryRow {
+          year: number;
+          faculty: string;
+          executedCount: number;
+          executedCOP: number;
+          consolidatedCount: number;
+          consolidatedCOP: number;
+          citations: number;
+        }
+
+        const apcAnnualMap = new Map<string, ApcAnnualSummaryRow>();
+
         let apcExecutedCount = 0;
         let apcExecutedCOP = 0;
         let consolidatedApcCount = 0;
@@ -1211,28 +1231,54 @@ export async function GET(req: NextRequest) {
 
         for (const p of executedApc) {
           const cop = Number(p.valor_pagado_pesos || 0);
+          const pYear = Number(p.year || 0);
           apcExecutedCount += 1;
           apcExecutedCOP += cop;
 
           const canonFac = p.facultad
             ? normalizeUnisimonFaculty(p.facultad, '', { fallback: p.facultad })
-            : '';
+            : 'Sin facultad asignada';
           const fb = facultyBuckets.get(canonFac);
           if (fb) {
             fb.apcExecutedCount += 1;
             fb.apcExecutedCOP += cop;
           }
 
+          const annualKey = `${pYear}::${canonFac}`;
+          let annualBucket = apcAnnualMap.get(annualKey);
+          if (!annualBucket) {
+            annualBucket = {
+              year: pYear,
+              faculty: canonFac,
+              executedCount: 0,
+              executedCOP: 0,
+              consolidatedCount: 0,
+              consolidatedCOP: 0,
+              citations: 0,
+            };
+            apcAnnualMap.set(annualKey, annualBucket);
+          }
+          annualBucket.executedCount += 1;
+          annualBucket.executedCOP += cop;
+
           if (p.en_scopus && p.en_scopus_afid_unisimon) {
+            const cites = Number(p.scopus_cited_by || 0);
             consolidatedApcCount += 1;
             consolidatedApcCOP += cop;
-            consolidatedApcCitations += Number(p.scopus_cited_by || 0);
+            consolidatedApcCitations += cites;
+            annualBucket.consolidatedCount += 1;
+            annualBucket.consolidatedCOP += cop;
+            annualBucket.citations += cites;
             if (fb) {
               fb.consolidatedApcCount += 1;
               fb.consolidatedApcCOP += cop;
             }
           }
         }
+
+        const apcAnnualSummary = Array.from(apcAnnualMap.values()).sort(
+          (a, b) => b.year - a.year || b.executedCOP - a.executedCOP
+        );
 
         let missingAfidCount = 0;
         let missingAfidCOP = 0;
@@ -1360,9 +1406,17 @@ export async function GET(req: NextRequest) {
 
         translationsTotalUSD = Math.round(translationsTotalUSD * 100) / 100;
 
-        const doubleInvestedCount = doubleInvestedExpedientes.size;
+        const doubleInvestedItems: Array<{
+          year: number;
+          apcCOP: number;
+          transCOP: number;
+        }> = Array.from(doubleInvestedExpedientes.values()).sort(
+          (a, b) =>
+            b.year - a.year || b.apcCOP + b.transCOP - (a.apcCOP + a.transCOP)
+        );
+        const doubleInvestedCount = doubleInvestedItems.length;
         let doubleInvestedCOP = 0;
-        for (const exp of doubleInvestedExpedientes.values()) {
+        for (const exp of doubleInvestedItems) {
           doubleInvestedCOP += exp.apcCOP + exp.transCOP;
         }
 
@@ -1425,6 +1479,8 @@ export async function GET(req: NextRequest) {
             translationsOverdueCOP,
           },
           byFaculty: Array.from(facultyBuckets.values()),
+          apcAnnualSummary,
+          doubleInvestedItems,
           afidRecoveries,
           apcWatchlist,
           apcJournalSummary,

@@ -47,6 +47,14 @@ import {
 } from '@/lib/articlesTypesAndConstants';
 import { normalizeUnisimonFaculty } from '@/lib/unisimonFaculties';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
+import {
+  buildVigenciaItemsFromCounts,
+  formatVigenciaSelectionLabel,
+  matchesVigenciaYear,
+  parseInitialVigenciaYears,
+  serializeVigenciaYears,
+  toggleVigenciaYear,
+} from '@/lib/vigenciaMultiSelect';
 import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
 import {
   Alert,
@@ -73,6 +81,7 @@ import {
   MetrikSectionCard,
   MetrikSegmentedBar,
   MetrikShareViewButton,
+  MetrikVigenciaBar,
   Select,
   SelectContent,
   SelectGroup,
@@ -433,6 +442,21 @@ function classifyDocType(docTitle: string, sourceFile: string): string {
   return 'Artículo Científico';
 }
 
+function getCompRecordYear(c: CompilatioRecord): number {
+  return c.year || 2026;
+}
+
+function getSimilarityRequestYear(a: ScientificArticle): number {
+  return (
+    a.year ||
+    (a.similarityService?.requestedAt
+      ? Number(a.similarityService.requestedAt.slice(0, 4)) || 2026
+      : a.createdAt
+        ? Number(a.createdAt.slice(0, 4)) || 2026
+        : 2026)
+  );
+}
+
 function readInitialSimilitudTab(): SimilitudTab {
   const raw = readInitialUrlParam<string>('tab', 'compilatio_dashboard').toLowerCase();
   if (raw === 'encargos' || raw === 'solicitudes') return 'bandeja';
@@ -455,6 +479,9 @@ export default function SimilitudModulePage() {
 
   // URL-synced navigation & filters
   const [activeTab, setActiveTab] = useState<SimilitudTab>(readInitialSimilitudTab);
+  const [selectedYears, setSelectedYears] = useState<string[]>(() =>
+    parseInitialVigenciaYears('year'),
+  );
   const [compScope, setCompScope] = useState<CompScope>(() =>
     readInitialUrlParam<CompScope>('scope', 'ALL', SCOPE_VALUES),
   );
@@ -477,11 +504,21 @@ export default function SimilitudModulePage() {
     readInitialUrlParam<string>('sede', 'all'),
   );
 
+  const serializedYears = useMemo(
+    () => serializeVigenciaYears(selectedYears, 'ALL'),
+    [selectedYears],
+  );
+  const vigenciaLabel = useMemo(
+    () => formatVigenciaSelectionLabel(selectedYears),
+    [selectedYears],
+  );
+
   // Sync filters to browser address bar without cascading setState
   useEffect(() => {
     syncParamsToUrl(
       {
         tab: activeTab,
+        year: serializeVigenciaYears(selectedYears, 'ALL'),
         scope: compScope,
         fac: facultyFilter,
         status: statusFilter,
@@ -492,6 +529,7 @@ export default function SimilitudModulePage() {
       },
       {
         tab: 'compilatio_dashboard',
+        year: 'ALL',
         scope: 'ALL',
         fac: 'all',
         status: 'all',
@@ -503,6 +541,7 @@ export default function SimilitudModulePage() {
     );
   }, [
     activeTab,
+    selectedYears,
     compScope,
     facultyFilter,
     statusFilter,
@@ -633,21 +672,32 @@ export default function SimilitudModulePage() {
   /* ============================================================================
    * COMPILATIO ANALYTICS & SINGLE-PASS AGGREGATION
    * ============================================================================ */
+  const isCompilatioTab =
+    activeTab === 'compilatio_dashboard' || activeTab === 'compilatio_list';
+
+  const yearFilteredCompRecords = useMemo(
+    () =>
+      selectedYears.length === 0
+        ? compRecords
+        : compRecords.filter((r) => matchesVigenciaYear(getCompRecordYear(r), selectedYears)),
+    [compRecords, selectedYears],
+  );
+
   const compScopeCounts = useMemo(() => {
     let articlesAndChapters = 0;
-    for (const r of compRecords) {
+    for (const r of yearFilteredCompRecords) {
       if (r.docType === 'Artículo Científico' || r.docType === 'Capítulo de Libro') {
         articlesAndChapters++;
       }
     }
     return {
-      total: compRecords.length,
+      total: yearFilteredCompRecords.length,
       articlesAndChapters,
-      thesesAndProjects: compRecords.length - articlesAndChapters,
+      thesesAndProjects: yearFilteredCompRecords.length - articlesAndChapters,
     };
-  }, [compRecords]);
+  }, [yearFilteredCompRecords]);
 
-  const scopedCompRecords = useMemo(() => {
+  const scopedBaseCompRecords = useMemo(() => {
     if (compScope === 'ALL') return compRecords;
     return compRecords.filter((r) => {
       const isArticleOrChapter =
@@ -655,6 +705,13 @@ export default function SimilitudModulePage() {
       return compScope === 'ARTICLES' ? isArticleOrChapter : !isArticleOrChapter;
     });
   }, [compRecords, compScope]);
+
+  const scopedCompRecords = useMemo(() => {
+    if (selectedYears.length === 0) return scopedBaseCompRecords;
+    return scopedBaseCompRecords.filter((r) =>
+      matchesVigenciaYear(getCompRecordYear(r), selectedYears),
+    );
+  }, [scopedBaseCompRecords, selectedYears]);
 
   const compFilteredRecords = useMemo(() => {
     return scopedCompRecords.filter((r) => {
@@ -1023,6 +1080,7 @@ export default function SimilitudModulePage() {
 
       const detailRows = compFilteredRecords.map((r, idx) => ({
         'N°': idx + 1,
+        Vigencia: getCompRecordYear(r),
         'ID Documento (SHA-1)': r.docHash,
         'Carpeta / Colección': r.collectionLabel,
         'Facultad / Programa': r.faculty,
@@ -1059,7 +1117,7 @@ export default function SimilitudModulePage() {
   /* ============================================================================
    * EXISTING ARTICLES TRAZABILIDAD LOGIC (Preserved 100%)
    * ============================================================================ */
-  const similarityRequests = useMemo(
+  const allSimilarityRequests = useMemo(
     () =>
       articles.filter(
         (a) =>
@@ -1069,6 +1127,36 @@ export default function SimilitudModulePage() {
       ),
     [articles],
   );
+
+  const similarityRequests = useMemo(
+    () =>
+      selectedYears.length === 0
+        ? allSimilarityRequests
+        : allSimilarityRequests.filter((a) =>
+            matchesVigenciaYear(getSimilarityRequestYear(a), selectedYears),
+          ),
+    [allSimilarityRequests, selectedYears],
+  );
+
+  const vigenciaItems = useMemo(() => {
+    const counts = new Map<number, number>();
+    if (isCompilatioTab) {
+      for (const c of scopedBaseCompRecords) {
+        const yr = getCompRecordYear(c);
+        counts.set(yr, (counts.get(yr) ?? 0) + 1);
+      }
+      return buildVigenciaItemsFromCounts(counts, scopedBaseCompRecords.length, {
+        alwaysIncludeYears: [2026, 2025, 2024],
+      });
+    }
+    for (const a of allSimilarityRequests) {
+      const yr = getSimilarityRequestYear(a);
+      counts.set(yr, (counts.get(yr) ?? 0) + 1);
+    }
+    return buildVigenciaItemsFromCounts(counts, allSimilarityRequests.length, {
+      alwaysIncludeYears: [2026, 2025, 2024],
+    });
+  }, [isCompilatioTab, scopedBaseCompRecords, allSimilarityRequests]);
 
   const articlesWithoutSimilarity = useMemo(
     () =>
@@ -1082,8 +1170,8 @@ export default function SimilitudModulePage() {
   );
 
   const selectedArticle = useMemo(
-    () => similarityRequests.find((a) => a.id === selectedId) || null,
-    [similarityRequests, selectedId],
+    () => allSimilarityRequests.find((a) => a.id === selectedId) || null,
+    [allSimilarityRequests, selectedId],
   );
 
   // Requests filtered by assignment/faculty/campus (used for true status counts in KPIs & chips)
@@ -1159,7 +1247,7 @@ export default function SimilitudModulePage() {
 
   const facultyAssignmentRows = useMemo<FacultyAssignmentSummaryRow[]>(() => {
     const compByReviewer = new Map<string, number>();
-    for (const r of compRecords) {
+    for (const r of yearFilteredCompRecords) {
       const key = r.reviewerName.toLowerCase();
       compByReviewer.set(key, (compByReviewer.get(key) || 0) + 1);
     }
@@ -1212,7 +1300,7 @@ export default function SimilitudModulePage() {
     }
 
     return rows;
-  }, [compRecords, similarityRequests]);
+  }, [yearFilteredCompRecords, similarityRequests]);
 
   const uploadAttachment = async (articleCode: string, kind: string, file: File) => {
     setUploadingKind(kind);
@@ -1603,12 +1691,14 @@ export default function SimilitudModulePage() {
    * RESET HELPERS & SEARCH FUNCTIONS
    * ============================================================================ */
   const hasActiveCompFilters =
+    selectedYears.length > 0 ||
     compScope !== 'ALL' ||
     compCollectionFilter !== 'all' ||
     compReviewerFilter !== 'all' ||
     compStatusFilter !== 'all';
 
   const resetCompFilters = useCallback(() => {
+    setSelectedYears([]);
     setCompScope('ALL');
     setCompCollectionFilter('all');
     setCompReviewerFilter('all');
@@ -1616,12 +1706,14 @@ export default function SimilitudModulePage() {
   }, []);
 
   const hasActiveBandejaFilters =
+    selectedYears.length > 0 ||
     statusFilter !== 'all' ||
     facultyFilter !== 'all' ||
     campusFilter !== 'all' ||
     onlyMyAssigned !== defaultOnlyMyAssigned;
 
   const resetBandejaFilters = useCallback(() => {
+    setSelectedYears([]);
     setStatusFilter('all');
     setFacultyFilter('all');
     setCampusFilter('all');
@@ -2084,7 +2176,10 @@ export default function SimilitudModulePage() {
       },
       {
         id: 'revisiones_compilatio',
-        header: 'Revisiones Compilatio 2026',
+        header:
+          selectedYears.length > 0
+            ? `Revisiones Compilatio (${vigenciaLabel})`
+            : 'Revisiones Compilatio',
         accessorFn: (row) => row.compCount,
         cell: ({ row }) =>
           row.original.compCount > 0 ? (
@@ -2153,7 +2248,7 @@ export default function SimilitudModulePage() {
         ),
       },
     ],
-    [],
+    [selectedYears.length, vigenciaLabel],
   );
 
   /* ============================================================================
@@ -2285,9 +2380,6 @@ export default function SimilitudModulePage() {
     return lines.join('\n');
   }, [selectedArticle]);
 
-  const isCompilatioTab =
-    activeTab === 'compilatio_dashboard' || activeTab === 'compilatio_list';
-
   const createModeOptions = useMemo(() => {
     const base: Array<{ value: CreateRequestMode; label: string; count?: number }> = [
       { value: 'new_article', label: 'Nuevo manuscrito ART' },
@@ -2330,7 +2422,8 @@ export default function SimilitudModulePage() {
         description="Auditoría institucional de originalidad e IA generativa en artículos científicos, capítulos y trabajos de grado."
         metadata={
           <span className="font-mono text-[11px] tabular-nums text-fg-subtle">
-            {compAnalytics.byReviewer.length} revisores · {compRecords.length} registros Compilatio
+            {compAnalytics.byReviewer.length} revisores · {yearFilteredCompRecords.length} registros
+            Compilatio · {vigenciaLabel}
           </span>
         }
         actions={
@@ -2384,6 +2477,14 @@ export default function SimilitudModulePage() {
             ) : null}
           </>
         }
+      />
+
+      {/* ─── BARRA FIJA (STICKY) MULTI-AÑO DE VIGENCIA ─── */}
+      <MetrikVigenciaBar
+        items={vigenciaItems}
+        selectedYears={selectedYears}
+        onToggleYear={(val) => setSelectedYears((prev) => toggleVigenciaYear(prev, val))}
+        onClear={() => setSelectedYears([])}
       />
 
       {/* ─── NAVEGACIÓN PRINCIPAL EN UNA SOLA FILA DESLIZABLE ─── */}
@@ -2464,6 +2565,18 @@ export default function SimilitudModulePage() {
                     Mostrando <strong>{compFilteredRecords.length}</strong> de{' '}
                     {compRecords.length} documentos Compilatio
                   </span>
+                  {selectedYears.length > 0 ? (
+                    <Badge tone="primary" size="sm">
+                      Vigencia: {vigenciaLabel}
+                    </Badge>
+                  ) : null}
+                  {compScope !== 'ALL' ? (
+                    <Badge tone="neutral" size="sm">
+                      {compScope === 'ARTICLES'
+                        ? 'Artículos y Libros'
+                        : 'Tesis y Pregrado/Posgrado'}
+                    </Badge>
+                  ) : null}
                   {compCollectionFilter !== 'all' ? (
                     <Badge tone="primary" size="sm">
                       Colección:{' '}
@@ -2639,7 +2752,11 @@ export default function SimilitudModulePage() {
 
                 <MetrikSectionCard
                   eyebrow="CAPACIDAD OPERATIVA"
-                  title="Gestión Anual por Profesional Revisor"
+                  title={
+                    selectedYears.length > 0
+                      ? `Gestión por Profesional Revisor (${vigenciaLabel})`
+                      : 'Gestión Histórica por Profesional Revisor'
+                  }
                   description="Volumen de artículos científicos, capítulos y tesis de posgrado auditados por revisor."
                 >
                   <div className="h-64 sm:h-72 w-full min-w-0">
@@ -2830,7 +2947,7 @@ export default function SimilitudModulePage() {
                 <MetrikDataTable
                   columns={collectionColumns}
                   data={compAnalytics.byCollection}
-                  resetKey={`${compScope}-${compStatusFilter}-${compReviewerFilter}`}
+                  resetKey={`${serializedYears}-${compScope}-${compStatusFilter}-${compReviewerFilter}`}
                   searchFn={collectionSearchFn}
                   searchPlaceholder="Buscar colección, facultad o profesional..."
                   searchAriaLabel="Buscar colección Compilatio"
@@ -2946,8 +3063,13 @@ export default function SimilitudModulePage() {
                       <span className="inline-flex flex-wrap items-center gap-1.5">
                         <span>
                           Mostrando <strong>{filteredRequests.length}</strong> de{' '}
-                          {similarityRequests.length} encargos ART
+                          {allSimilarityRequests.length} encargos ART
                         </span>
+                        {selectedYears.length > 0 ? (
+                          <Badge tone="primary" size="sm">
+                            Vigencia: {vigenciaLabel}
+                          </Badge>
+                        ) : null}
                         {statusFilter !== 'all' ? (
                           <Badge tone="primary" size="sm">
                             Estado:{' '}
@@ -2979,7 +3101,7 @@ export default function SimilitudModulePage() {
                   <MetrikDataTable
                     columns={bandejaColumns}
                     data={filteredRequests}
-                    resetKey={`${statusFilter}-${facultyFilter}-${campusFilter}-${onlyMyAssigned}`}
+                    resetKey={`${serializedYears}-${statusFilter}-${facultyFilter}-${campusFilter}-${onlyMyAssigned}`}
                     searchFn={bandejaSearchFn}
                     searchPlaceholder="Buscar por código ART, investigador, cédula, manuscrito o revista..."
                     searchAriaLabel="Buscar solicitudes de similitud ART"
@@ -3005,7 +3127,7 @@ export default function SimilitudModulePage() {
           ) : (
             <MetrikSectionCard
               eyebrow="AUDITORÍA NOMINAL POR HASH SHA-1"
-              title={`Directorio Auditado en Compilatio Magister+ (${compFilteredRecords.length} de ${compRecords.length})`}
+              title={`Directorio Auditado en Compilatio Magister+ (${compFilteredRecords.length} de ${compRecords.length})${selectedYears.length > 0 ? ` · ${vigenciaLabel}` : ''}`}
               description="Trazabilidad nominal por ID de documento, colección, revisor editorial, similitud textual, escritura IA y textos sospechosos."
             >
               <div className="space-y-4">
@@ -3091,7 +3213,7 @@ export default function SimilitudModulePage() {
                 <MetrikDataTable
                   columns={compRecordColumns}
                   data={compFilteredRecords}
-                  resetKey={`${compScope}-${compCollectionFilter}-${compReviewerFilter}-${compStatusFilter}`}
+                  resetKey={`${serializedYears}-${compScope}-${compCollectionFilter}-${compReviewerFilter}-${compStatusFilter}`}
                   searchFn={compSearchFn}
                   searchPlaceholder="Buscar por título del documento, autor, carpeta o ID SHA-1..."
                   searchAriaLabel="Buscar documentos en el Registro Maestro Compilatio"
@@ -3112,14 +3234,28 @@ export default function SimilitudModulePage() {
         <TabsContent value="indicadores" className="space-y-4 sm:space-y-5 mt-0">
           <MetrikKpiStrip items={bandejaKpis} columns={4} />
 
+          <MetrikActiveFilterBar
+            visible={selectedYears.length > 0}
+            onReset={() => setSelectedYears([])}
+            summary={
+              <span className="inline-flex flex-wrap items-center gap-1.5">
+                <span>Corte de asignación filtrado por vigencia:</span>
+                <Badge tone="primary" size="sm">
+                  {vigenciaLabel}
+                </Badge>
+              </span>
+            }
+          />
+
           <MetrikSectionCard
-            eyebrow="LINEAMIENTO DE PUBLICACIÓN 2026"
+            eyebrow={`LINEAMIENTO DE PUBLICACIÓN · ${vigenciaLabel.toUpperCase()}`}
             title="Asignación Oficial de Profesionales por Facultad y Sede"
             description="Distribución institucional de gestores responsables de auditoría de similitud Compilatio y atención de la Ventanilla de Artículos."
           >
             <MetrikDataTable
               columns={assignmentColumns}
               data={facultyAssignmentRows}
+              resetKey={serializedYears}
               searchFn={assignmentSearchFn}
               searchPlaceholder="Buscar profesional, facultad o sede..."
               searchAriaLabel="Buscar asignación por facultad"

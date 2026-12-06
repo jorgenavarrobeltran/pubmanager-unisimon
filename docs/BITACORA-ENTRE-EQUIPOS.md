@@ -56,6 +56,19 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
   - `src/components/GlobalCommandPalette.tsx`
   - `AGENTS.md`
 
+#### C. Frente 3 — Barra Fija (`sticky`) Multi-Año **`VIGENCIA`** en todo el bloque `Artículos y Apoyos`
+- **Requerimiento implementado:** Estandarizar el filtro visual de `VIGENCIA` (`Histórico Completo`, `2026 · Vigente`, `2025`, `2024`, ..., `≤ 2019`) en los **6 módulos de `Artículos y Apoyos`**, dejándolo **fijo al hacer scroll (`sticky top-12 sm:top-14 z-sticky`)**, **persistente sin importar el submenú o pestaña activa** (incluyendo `afid` en `/scopus` y `/apc`), y con **selección múltiple de varias fechas/años al mismo tiempo** (`?year=2026,2025`).
+- **Componentes y utilidades creadas:**
+  - `src/lib/vigenciaMultiSelect.ts` (`parseInitialVigenciaYears`, `serializeVigenciaYears`, `toggleVigenciaYear`, `matchesVigenciaYear`, `matchesAnyVigenciaYear`, `formatVigenciaSelectionLabel`, `buildVigenciaItemsFromCounts`).
+  - `<MetrikVigenciaBar />` en `src/components/ui/metrik-patterns.tsx`.
+- **Módulos actualizados:**
+  1. `/articulos` (`src/app/articulos/page.tsx` + `src/components/UnifiedArticleLifecycleExplorer.tsx`)
+  2. `/similitud` (`src/app/similitud/page.tsx` + `loadCompilatioStore` en `src/lib/liveDataEngine.ts` proyectando columna SQL `year`)
+  3. `/traducciones` (`src/app/traducciones/page.tsx`)
+  4. `/apc` (`src/app/apc/page.tsx` + `src/components/PipelineAfidWorkspace.tsx`)
+  5. `/auditoria-retorno` (`src/app/auditoria-retorno/page.tsx` + `src/components/TranslationsBilingualAuditTab.tsx` + `apcAnnualSummary` / `doubleInvestedItems` en `src/app/api/auditoria-retorno/route.ts`)
+  6. `/scopus` (`src/app/scopus/page.tsx` + `src/components/PipelineAfidWorkspace.tsx`)
+
 ### 3. Siguientes Evoluciones Opcionales / Ideas Conversadas (Pendientes de Decisión)
 1. **Conector de Corresponsabilidad Docente (`Mi Panel 360°` / `/solicitar` / `/aprobaciones`):** Mostrar alerta preventiva cuando un investigador solicita un nuevo pago APC o traducción teniendo un artículo financiado anterior pendiente de subsanar filiación `AF-ID`, con APC pagado sin DOI o con traducción entregada `≥ 12 meses` sin reporte editorial.
 2. **Bloqueo Preventivo Ex-Ante de Revistas Descontinuadas / Clonadas:** Alimentar automáticamente `/verificar-revista`, `/solicitar?servicio=apc` y `/aprobaciones` con las revistas marcadas `DESCONTINUADA_SCOPUS` o `ALERTA_CLONACION` en la auditoría para impedir nuevos giros en esas fuentes.

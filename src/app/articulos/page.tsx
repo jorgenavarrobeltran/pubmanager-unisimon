@@ -59,6 +59,7 @@ import {
   MetrikSectionCard,
   MetrikSegmentedBar,
   MetrikShareViewButton,
+  MetrikVigenciaBar,
   Select,
   SelectContent,
   SelectItem,
@@ -78,6 +79,15 @@ import {
 } from '@/components/ui/metrik-patterns';
 import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
+import {
+  buildVigenciaItemsFromCounts,
+  formatVigenciaSelectionLabel,
+  matchesVigenciaYear,
+  parseInitialVigenciaYears,
+  serializeVigenciaYears,
+  toggleVigenciaYear,
+} from '@/lib/vigenciaMultiSelect';
+import type { ArticleLifecycleDossier } from '@/components/UnifiedArticleLifecycleExplorer';
 import {
   CANONICAL_FACULTIES,
   INSTITUTIONAL_LINEAMIENTOS,
@@ -165,12 +175,20 @@ interface FacultyConsolidadoRow {
 
 interface ArticlesApiResponse {
   articles?: ScientificArticle[];
-  dossiers360?: Record<string, unknown>[];
+  dossiers360?: ArticleLifecycleDossier[];
   researchersCount?: number;
   article?: ScientificArticle;
   url?: string;
   fileName?: string;
   error?: string;
+}
+
+const ALWAYS_INCLUDE_VIGENCIA_YEARS = [
+  2026, 2025, 2024, 2023, 2022, 2021, 2020,
+] as const;
+
+function getArticleVigenciaYear(a: ScientificArticle): number {
+  return a.year || (a.createdAt ? Number(a.createdAt.slice(0, 4)) : 2026);
 }
 
 interface LiveLookupAuthor {
@@ -2641,13 +2659,16 @@ export default function ArticulosTraceabilityPage() {
   const myEmail = (profile?.email || '').toLowerCase().trim();
 
   const [articles, setArticles] = useState<ScientificArticle[]>([]);
-  const [dossiers360, setDossiers360] = useState<Record<string, unknown>[]>([]);
+  const [dossiers360, setDossiers360] = useState<ArticleLifecycleDossier[]>([]);
   const [researchersCount, setResearchersCount] = useState(334);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [exportingExcel, setExportingExcel] = useState(false);
 
   // Parámetros iniciales desde URL sin useEffect en cascada
+  const [selectedYears, setSelectedYears] = useState<string[]>(() =>
+    parseInitialVigenciaYears('year'),
+  );
   const [urlQuery] = useState<string>(() => readInitialUrlParam('q', ''));
   const [userTab, setUserTab] = useState<MainTab | null>(() => {
     const initialQ = readInitialUrlParam('q', '');
@@ -2741,22 +2762,24 @@ export default function ArticulosTraceabilityPage() {
         ? profile.canonical_faculty
         : 'all';
 
-  // Sincronización con URL (?tab=...&fac=...&stage=...)
+  // Sincronización con URL (?tab=...&year=...&fac=...&stage=...)
   useEffect(() => {
     if (role === 'investigador') return;
     syncParamsToUrl(
       {
         tab: resolvedTab,
+        year: serializeVigenciaYears(selectedYears, 'ALL'),
         fac: facultyFilter,
         stage: stageFilter,
       },
       {
         tab: 'historico',
+        year: 'ALL',
         fac: 'all',
         stage: 'all',
       },
     );
-  }, [role, resolvedTab, facultyFilter, stageFilter]);
+  }, [role, resolvedTab, selectedYears, facultyFilter, stageFilter]);
 
   const loadArticles = useCallback(async () => {
     setLoading(true);
@@ -2820,10 +2843,56 @@ export default function ArticulosTraceabilityPage() {
     [],
   );
 
+  // Chips de la barra fija multi-año VIGENCIA adaptados al universo de la pestaña activa
+  const vigenciaItems = useMemo(() => {
+    const counts = new Map<number, number>();
+    if (resolvedTab === 'historico') {
+      for (const d of dossiers360) {
+        const yr = Number(d.year);
+        if (Number.isFinite(yr) && yr > 0) {
+          counts.set(Math.trunc(yr), (counts.get(Math.trunc(yr)) ?? 0) + 1);
+        }
+      }
+      return buildVigenciaItemsFromCounts(counts, dossiers360.length, {
+        alwaysIncludeYears: ALWAYS_INCLUDE_VIGENCIA_YEARS,
+      });
+    }
+
+    for (const a of articles) {
+      const yr = getArticleVigenciaYear(a);
+      if (Number.isFinite(yr) && yr > 0) {
+        counts.set(Math.trunc(yr), (counts.get(Math.trunc(yr)) ?? 0) + 1);
+      }
+    }
+    return buildVigenciaItemsFromCounts(counts, articles.length, {
+      alwaysIncludeYears: ALWAYS_INCLUDE_VIGENCIA_YEARS,
+    });
+  }, [resolvedTab, dossiers360, articles]);
+
+  // Universo operativo filtrado por vigencia multi-año seleccionada
+  const articlesByVigencia = useMemo(
+    () =>
+      selectedYears.length === 0
+        ? articles
+        : articles.filter((a) =>
+            matchesVigenciaYear(getArticleVigenciaYear(a), selectedYears),
+          ),
+    [articles, selectedYears],
+  );
+
+  const dossiersByVigenciaCount = useMemo(() => {
+    if (selectedYears.length === 0) return dossiers360.length;
+    let count = 0;
+    for (const d of dossiers360) {
+      if (matchesVigenciaYear(d.year, selectedYears)) count += 1;
+    }
+    return count;
+  }, [dossiers360, selectedYears]);
+
   // Cola de Firmas y Avales pendientes
   const approvalQueue = useMemo<ApprovalQueueItem[]>(() => {
     const items: ApprovalQueueItem[] = [];
-    for (const a of articles) {
+    for (const a of articlesByVigencia) {
       if (a.translationService?.status === 'PENDIENTE_VOBO_DIRECCION') {
         items.push({
           id: `${a.id}-TRADUCCION_DIRECCION`,
@@ -2872,13 +2941,13 @@ export default function ArticulosTraceabilityPage() {
       }
     }
     return items;
-  }, [articles]);
+  }, [articlesByVigencia]);
 
   // Expedientes filtrados
   const filteredExpedientes = useMemo(() => {
     const facFilterClean = normSearch(facultyFilter).replace(/^facultad de /, '');
 
-    return articles.filter((a) => {
+    return articlesByVigencia.filter((a) => {
       if (
         onlyMyAssigned &&
         myEmail &&
@@ -2919,7 +2988,7 @@ export default function ArticulosTraceabilityPage() {
       return true;
     });
   }, [
-    articles,
+    articlesByVigencia,
     onlyMyAssigned,
     myEmail,
     facultyFilter,
@@ -2982,7 +3051,7 @@ export default function ArticulosTraceabilityPage() {
     for (const f of CANONICAL_FACULTIES) {
       facMap.set(f, { count: 0, q1q2Count: 0, publishedCount: 0 });
     }
-    for (const a of articles) {
+    for (const a of articlesByVigencia) {
       const canon = normalizeCanonicalFaculty(a.faculty);
       const entry = facMap.get(canon) ?? {
         count: 0,
@@ -3001,7 +3070,7 @@ export default function ArticulosTraceabilityPage() {
       facMap.set(canon, entry);
     }
 
-    const totalAll = Math.max(1, articles.length);
+    const totalAll = Math.max(1, articlesByVigencia.length);
     const builtFacultyRows: MetrikCrossFilterRow[] = Array.from(facMap.entries())
       .filter(([, v]) => v.count > 0 || CANONICAL_FACULTIES.length <= 6)
       .sort((a, b) => b[1].count - a[1].count)
@@ -3085,7 +3154,7 @@ export default function ArticulosTraceabilityPage() {
       quartileRows: builtQuartileRows,
       facultyRows: builtFacultyRows,
     };
-  }, [filteredExpedientes, articles]);
+  }, [filteredExpedientes, articlesByVigencia]);
 
   // Consolidado Metri-K por Facultad y Sede Oficial
   const consolidadoFacultyRows = useMemo<FacultyConsolidadoRow[]>(() => {
@@ -3102,7 +3171,7 @@ export default function ArticulosTraceabilityPage() {
       }
       return true;
     }).map((fa) => {
-      const subset = articles.filter((a) => {
+      const subset = articlesByVigencia.filter((a) => {
         if (cutoffFilter !== 'all' && a.semesterCutoff !== cutoffFilter) return false;
         return fa.key === 'cucuta'
           ? a.campus === 'Cúcuta'
@@ -3140,9 +3209,10 @@ export default function ArticulosTraceabilityPage() {
         apcCop: sumCop,
       };
     });
-  }, [articles, campusFilter, facultyFilter, cutoffFilter]);
+  }, [articlesByVigencia, campusFilter, facultyFilter, cutoffFilter]);
 
   const handleResetFilters = useCallback(() => {
+    setSelectedYears([]);
     setFacultyFilterOverride('all');
     setCampusFilter('all');
     setStageFilter('all');
@@ -3153,6 +3223,7 @@ export default function ArticulosTraceabilityPage() {
   }, []);
 
   const hasActiveFilters =
+    selectedYears.length > 0 ||
     facultyFilter !== 'all' ||
     campusFilter !== 'all' ||
     stageFilter !== 'all' ||
@@ -3170,7 +3241,12 @@ export default function ArticulosTraceabilityPage() {
         articles: filteredExpedientes,
         facultyFilter: facultyFilter === 'all' ? 'Todas' : facultyFilter,
         campusFilter: campusFilter === 'all' ? 'Todas' : campusFilter,
-        cutoffFilter: cutoffFilter === 'all' ? 'Todos' : cutoffFilter,
+        cutoffFilter:
+          cutoffFilter === 'all'
+            ? selectedYears.length > 0
+              ? `Vigencia ${formatVigenciaSelectionLabel(selectedYears)}`
+              : 'Todos'
+            : cutoffFilter,
       });
       toast.success('Matriz oficial Metri-K (40 columnas) descargada.');
     } catch {
@@ -3178,7 +3254,7 @@ export default function ArticulosTraceabilityPage() {
     } finally {
       setExportingExcel(false);
     }
-  }, [filteredExpedientes, facultyFilter, campusFilter, cutoffFilter]);
+  }, [filteredExpedientes, facultyFilter, campusFilter, cutoffFilter, selectedYears]);
 
   const uploadInternalSupport = useCallback(
     async (
@@ -3270,19 +3346,17 @@ export default function ArticulosTraceabilityPage() {
   };
 
   // KPIs Operativos interactivos (5 columnas)
-  const operationalKpiItems = useMemo<MetrikKpiItem[]>(
-    () => [
+  const operationalKpiItems = useMemo<MetrikKpiItem[]>(() => {
+    const isFilteredOperational =
+      filteredExpedientes.length !== articles.length || selectedYears.length > 0;
+    return [
       {
         id: 'ventanilla',
-        label:
-          filteredExpedientes.length !== articles.length
-            ? 'Expedientes Filtrados'
-            : 'Ventanilla en Curso',
+        label: isFilteredOperational ? 'Expedientes Filtrados' : 'Ventanilla en Curso',
         value: stats.total.toLocaleString('es-CO'),
-        hint:
-          filteredExpedientes.length !== articles.length
-            ? `de ${articles.length} en ventanilla · ${stats.q1q2} Q1/Q2`
-            : `${approvalQueue.length} avales pendientes · ${stats.q1q2} Q1/Q2`,
+        hint: isFilteredOperational
+          ? `de ${articles.length} en ventanilla${selectedYears.length > 0 ? ` · ${formatVigenciaSelectionLabel(selectedYears)}` : ''} · ${stats.q1q2} Q1/Q2`
+          : `${approvalQueue.length} avales pendientes · ${stats.q1q2} Q1/Q2`,
         icon: <Layers aria-hidden="true" />,
         active: serviceFilter === 'all' && stageFilter === 'all',
         onClick: () => {
@@ -3340,17 +3414,17 @@ export default function ArticulosTraceabilityPage() {
           if (resolvedTab !== 'expedientes') setUserTab('expedientes');
         },
       },
-    ],
-    [
-      filteredExpedientes.length,
-      articles.length,
-      stats,
-      approvalQueue.length,
-      serviceFilter,
-      stageFilter,
-      resolvedTab,
-    ],
-  );
+    ];
+  }, [
+    filteredExpedientes.length,
+    articles.length,
+    selectedYears,
+    stats,
+    approvalQueue.length,
+    serviceFilter,
+    stageFilter,
+    resolvedTab,
+  ]);
 
   // Buscador multicolumna diferido para MetrikDataTable de Expedientes
   const expedienteSearchFn = useCallback(
@@ -3701,7 +3775,8 @@ export default function ArticulosTraceabilityPage() {
   }
 
   const pendingCount = approvalQueue.length;
-  const resetKeyExpedientes = `${facultyFilter}::${campusFilter}::${stageFilter}::${serviceFilter}::${quartileFilter}::${cutoffFilter}::${onlyMyAssigned ? 'mine' : 'all'}`;
+  const serializedYears = serializeVigenciaYears(selectedYears, 'ALL');
+  const resetKeyExpedientes = `${serializedYears}::${facultyFilter}::${campusFilter}::${stageFilter}::${serviceFilter}::${quartileFilter}::${cutoffFilter}::${onlyMyAssigned ? 'mine' : 'all'}`;
 
   return (
     <MetrikPageShell>
@@ -3775,6 +3850,16 @@ export default function ArticulosTraceabilityPage() {
         }
       />
 
+      {/* Barra fija multi-año VIGENCIA (global para todas las pestañas) */}
+      <MetrikVigenciaBar
+        items={vigenciaItems}
+        selectedYears={selectedYears}
+        onToggleYear={(val) =>
+          setSelectedYears((prev) => toggleVigenciaYear(prev, val))
+        }
+        onClear={() => setSelectedYears([])}
+      />
+
       {loadError ? (
         <MetrikErrorState message={loadError} onRetry={() => void loadArticles()} />
       ) : null}
@@ -3790,7 +3875,7 @@ export default function ArticulosTraceabilityPage() {
             <Clock className="size-4" aria-hidden="true" />
             <span>Histórico 360° Integrado</span>
             <Badge size="sm" tone="neutral" className="tabular-nums">
-              {dossiers360.length}
+              {dossiersByVigenciaCount}
             </Badge>
           </TabsTrigger>
 
@@ -3798,7 +3883,7 @@ export default function ArticulosTraceabilityPage() {
             <FileSearch className="size-4" aria-hidden="true" />
             <span>Ventanilla Operativa en Curso</span>
             <Badge size="sm" tone="info" className="tabular-nums">
-              {articles.length}
+              {articlesByVigencia.length}
             </Badge>
           </TabsTrigger>
 
@@ -3839,8 +3924,13 @@ export default function ArticulosTraceabilityPage() {
           <UnifiedArticleLifecycleExplorer
             dossiers={dossiers360}
             initialQuery={urlQuery}
-            activeOperationalCount={articles.length}
+            activeOperationalCount={articlesByVigencia.length}
             onOpenOperationalDrawer={(artId) => openArticleDrawer(artId, 'ficha')}
+            externalSelectedYears={selectedYears}
+            onToggleExternalYear={(val) =>
+              setSelectedYears((prev) => toggleVigenciaYear(prev, val))
+            }
+            hideInternalYearBar={true}
           />
         </TabsContent>
 
@@ -4006,6 +4096,9 @@ export default function ArticulosTraceabilityPage() {
                       {articles.length.toLocaleString('es-CO')}
                     </strong>{' '}
                     expedientes en ventanilla
+                    {selectedYears.length > 0
+                      ? ` · Vigencia: ${formatVigenciaSelectionLabel(selectedYears)}`
+                      : ''}
                     {facultyFilter !== 'all' ? ` · ${facultyFilter}` : ''}
                     {campusFilter !== 'all' ? ` · ${campusFilter}` : ''}
                     {stageFilter !== 'all'
@@ -4046,6 +4139,22 @@ export default function ArticulosTraceabilityPage() {
             title="Bandeja de Decisiones Ejecutivas (Dirección · Vicerrectoría · Proyectos)"
             description="Cotizaciones ENAGO (INQ) y solicitudes de Pago APC que requieren Visto Bueno, Verificación Bancaria o Autorización Final de Desembolso."
           >
+            <div className="space-y-4">
+              <MetrikActiveFilterBar
+                visible={selectedYears.length > 0}
+                onReset={() => setSelectedYears([])}
+                summary={
+                  <span>
+                    Mostrando{' '}
+                    <strong className="font-mono">
+                      {approvalQueue.length.toLocaleString('es-CO')}
+                    </strong>{' '}
+                    avales pendientes · Vigencia:{' '}
+                    {formatVigenciaSelectionLabel(selectedYears)}
+                  </span>
+                }
+              />
+
             {approvalQueue.length === 0 ? (
               <EmptyState
                 icon={<CheckCircle2 aria-hidden="true" />}
@@ -4259,6 +4368,7 @@ export default function ArticulosTraceabilityPage() {
                 })}
               </div>
             )}
+            </div>
           </MetrikSectionCard>
         </TabsContent>
 
@@ -4337,11 +4447,36 @@ export default function ArticulosTraceabilityPage() {
                   </div>
                 </div>
 
+                <MetrikActiveFilterBar
+                  visible={
+                    selectedYears.length > 0 ||
+                    facultyFilter !== 'all' ||
+                    campusFilter !== 'all' ||
+                    cutoffFilter !== 'all'
+                  }
+                  onReset={handleResetFilters}
+                  summary={
+                    <span>
+                      Consolidado de{' '}
+                      <strong className="font-mono">
+                        {articlesByVigencia.length.toLocaleString('es-CO')}
+                      </strong>{' '}
+                      expedientes operativos
+                      {selectedYears.length > 0
+                        ? ` · Vigencia: ${formatVigenciaSelectionLabel(selectedYears)}`
+                        : ''}
+                      {facultyFilter !== 'all' ? ` · ${facultyFilter}` : ''}
+                      {campusFilter !== 'all' ? ` · ${campusFilter}` : ''}
+                      {cutoffFilter !== 'all' ? ` · ${cutoffFilter}` : ''}
+                    </span>
+                  }
+                />
+
                 <MetrikDataTable
                   stackOnMobile
                   hideToolbar
                   pageSize={10}
-                  resetKey={`${facultyFilter}::${campusFilter}::${cutoffFilter}`}
+                  resetKey={`${serializedYears}::${facultyFilter}::${campusFilter}::${cutoffFilter}`}
                   columns={consolidadoColumns}
                   data={consolidadoFacultyRows}
                   emptyTitle="Sin facultades para el filtro actual"

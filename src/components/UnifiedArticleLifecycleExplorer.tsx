@@ -16,6 +16,10 @@ import {
   Receipt,
 } from 'lucide-react';
 import { OFFICIAL_UNISIMON_FACULTIES } from '@/lib/unisimonFaculties';
+import {
+  formatVigenciaSelectionLabel,
+  matchesVigenciaYear,
+} from '@/lib/vigenciaMultiSelect';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   Badge,
@@ -129,6 +133,9 @@ export interface UnifiedArticleLifecycleExplorerProps {
   initialQuery?: string;
   activeOperationalCount?: number;
   onOpenOperationalDrawer?: (articleId: string) => void;
+  externalSelectedYears?: readonly string[];
+  onToggleExternalYear?: (val: string) => void;
+  hideInternalYearBar?: boolean;
 }
 
 const JOURNEY_LABELS: Record<string, string> = {
@@ -223,8 +230,12 @@ export default function UnifiedArticleLifecycleExplorer({
   initialQuery = '',
   activeOperationalCount = 0,
   onOpenOperationalDrawer,
+  externalSelectedYears,
+  onToggleExternalYear,
+  hideInternalYearBar = false,
 }: UnifiedArticleLifecycleExplorerProps) {
   const { hasAccess, profile } = useAuth();
+  const hasExternalYears = externalSelectedYears !== undefined;
 
   // Prefiltro automático por facultad para coeditores / gestores sin setState en useEffect
   const roleDefaultFaculty =
@@ -320,7 +331,10 @@ export default function UnifiedArticleLifecycleExplorer({
       const okQuery = !q || buildSearchHaystack(d).includes(q);
       if (!okQuery) continue;
 
-      const okYear = yearFilter === 'ALL' || String(d.year) === yearFilter;
+      const okYear =
+        externalSelectedYears !== undefined
+          ? matchesVigenciaYear(d.year, externalSelectedYears)
+          : yearFilter === 'ALL' || String(d.year) === yearFilter;
       const okFaculty = facultyFilter === 'ALL' || d.faculty === facultyFilter;
       const okQuartile = matchesQuartile(d, quartileFilter);
       const okJourney = matchesJourney(d, journeyFilter);
@@ -537,6 +551,7 @@ export default function UnifiedArticleLifecycleExplorer({
   }, [
     dossiers,
     activeInitialQuery,
+    externalSelectedYears,
     yearFilter,
     facultyFilter,
     quartileFilter,
@@ -545,15 +560,31 @@ export default function UnifiedArticleLifecycleExplorer({
 
   const { filteredDossiers, contextDossiers, yearCounts } = analytics;
 
+  const hasYearFilter = hasExternalYears
+    ? externalSelectedYears.length > 0
+    : yearFilter !== 'ALL';
+
+  const activeYearLabel = hasExternalYears
+    ? externalSelectedYears.length > 0
+      ? formatVigenciaSelectionLabel(externalSelectedYears)
+      : null
+    : yearFilter !== 'ALL'
+      ? yearFilter
+      : null;
+
   const hasFilters =
-    yearFilter !== 'ALL' ||
+    hasYearFilter ||
     facultyFilter !== 'ALL' ||
     journeyFilter !== 'ALL' ||
     quartileFilter !== 'ALL' ||
     activeInitialQuery !== '';
 
   const resetFilters = () => {
-    setYearFilter('ALL');
+    if (hasExternalYears) {
+      onToggleExternalYear?.('ALL');
+    } else {
+      setYearFilter('ALL');
+    }
     setManualFacultyFilter('ALL');
     setJourneyFilter('ALL');
     setQuartileFilter('ALL');
@@ -569,7 +600,7 @@ export default function UnifiedArticleLifecycleExplorer({
         label: hasFilters ? 'Expedientes Filtrados' : 'Expedientes Históricos',
         value: analytics.total.toLocaleString('es-CO'),
         hint: hasFilters
-          ? `de ${dossiers.length.toLocaleString('es-CO')} históricos${yearFilter !== 'ALL' ? ` · Vigencia ${yearFilter}` : ''}`
+          ? `de ${dossiers.length.toLocaleString('es-CO')} históricos${activeYearLabel ? ` · Vigencia ${activeYearLabel}` : ''}`
           : `${(activeOperationalCount || analytics.operativoCount).toLocaleString('es-CO')} en ventanilla activa`,
         icon: <FolderKanban aria-hidden="true" />,
         active: journeyFilter === 'ALL' && hasFilters,
@@ -616,7 +647,7 @@ export default function UnifiedArticleLifecycleExplorer({
           setJourneyFilter((prev) => (prev === 'SCOPUS_OK' ? 'ALL' : 'SCOPUS_OK')),
       },
     ],
-    [analytics, activeOperationalCount, dossiers.length, hasFilters, journeyFilter, yearFilter],
+    [analytics, activeOperationalCount, activeYearLabel, dossiers.length, hasFilters, journeyFilter],
   );
 
   const yearChipItems = useMemo<MetrikChipFilterItem[]>(
@@ -861,10 +892,13 @@ export default function UnifiedArticleLifecycleExplorer({
     }
   };
 
-  const resetKey = `${yearFilter}|${facultyFilter}|${journeyFilter}|${quartileFilter}|${activeInitialQuery}`;
+  const yearKey = hasExternalYears
+    ? externalSelectedYears.join(',')
+    : yearFilter;
+  const resetKey = `${yearKey}|${facultyFilter}|${journeyFilter}|${quartileFilter}|${activeInitialQuery}`;
 
   const activeFilterParts: string[] = [];
-  if (yearFilter !== 'ALL') activeFilterParts.push(`Vigencia ${yearFilter}`);
+  if (activeYearLabel) activeFilterParts.push(`Vigencia: ${activeYearLabel}`);
   if (facultyFilter !== 'ALL') activeFilterParts.push(facultyFilter);
   if (quartileFilter !== 'ALL') {
     activeFilterParts.push(quartileFilter === 'Q1_Q2' ? 'Cuartil Q1 + Q2' : `Cuartil ${quartileFilter}`);
@@ -885,7 +919,9 @@ export default function UnifiedArticleLifecycleExplorer({
       <Card className="w-full max-w-full min-w-0 rounded-xl bg-surface p-3.5 sm:p-4 space-y-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <span className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
-            VIGENCIAS CONSOLIDADAS Y MADUREZ DE PORTAFOLIO
+            {hideInternalYearBar
+              ? 'COMPOSICIÓN Y MADUREZ DE PORTAFOLIO'
+              : 'VIGENCIAS CONSOLIDADAS Y MADUREZ DE PORTAFOLIO'}
           </span>
           <span className="text-xs text-fg-muted tabular-nums">
             <strong className="text-fg">{filteredDossiers.length.toLocaleString('es-CO')}</strong>{' '}
@@ -893,12 +929,14 @@ export default function UnifiedArticleLifecycleExplorer({
           </span>
         </div>
 
-        <MetrikChipFilterBar
-          items={yearChipItems}
-          value={yearFilter}
-          onChange={setYearFilter}
-          ariaLabel="Filtrar expedientes por año de vigencia"
-        />
+        {!hideInternalYearBar ? (
+          <MetrikChipFilterBar
+            items={yearChipItems}
+            value={yearFilter}
+            onChange={setYearFilter}
+            ariaLabel="Filtrar expedientes por año de vigencia"
+          />
+        ) : null}
 
         <MetrikSegmentedBar
           segments={analytics.portfolioSegments}

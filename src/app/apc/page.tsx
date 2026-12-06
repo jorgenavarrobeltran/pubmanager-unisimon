@@ -9,6 +9,15 @@ import {
   normalizeUnisimonFaculty,
 } from '@/lib/unisimonFaculties';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
+import {
+  VIGENCIA_LE_2019,
+  buildVigenciaItemsFromCounts,
+  formatVigenciaSelectionLabel,
+  matchesVigenciaYear,
+  parseInitialVigenciaYears,
+  serializeVigenciaYears,
+  toggleVigenciaYear,
+} from '@/lib/vigenciaMultiSelect';
 import type {
   APCPaymentExport,
   APCBudgetExport,
@@ -72,7 +81,6 @@ import {
   Input,
   Label,
   MetrikActiveFilterBar,
-  MetrikChipFilterBar,
   MetrikCrossFilterCard,
   MetrikKpiStrip,
   MetrikLoadingState,
@@ -84,6 +92,7 @@ import {
   MetrikSectionCard,
   MetrikSegmentedBar,
   MetrikShareViewButton,
+  MetrikVigenciaBar,
   METRIK_CHART_AXIS_TICK,
   METRIK_CHART_COLORS,
   METRIK_CHART_TOOLTIP_STYLE,
@@ -661,8 +670,8 @@ export default function APCPage() {
   const [activeTab, setActiveTab] = useState<ApcTab>(() =>
     readInitialUrlParam('tab', 'dashboard', ALLOWED_TABS),
   );
-  const [selectedYear, setSelectedYear] = useState<string>(() =>
-    readInitialUrlParam('year', 'all'),
+  const [selectedYears, setSelectedYears] = useState<string[]>(() =>
+    parseInitialVigenciaYears('year'),
   );
   const [selectedFaculty, setSelectedFaculty] = useState<string>(() =>
     readInitialUrlParam('fac', 'all'),
@@ -711,7 +720,7 @@ export default function APCPage() {
     syncParamsToUrl(
       {
         tab: activeTab,
-        year: selectedYear,
+        year: serializeVigenciaYears(selectedYears, 'all'),
         fac: effectiveFaculty,
         q: selectedQuartile,
         pub: selectedPublisher,
@@ -732,7 +741,7 @@ export default function APCPage() {
     );
   }, [
     activeTab,
-    selectedYear,
+    selectedYears,
     effectiveFaculty,
     selectedQuartile,
     selectedPublisher,
@@ -881,24 +890,25 @@ export default function APCPage() {
     return Array.from(set).sort((a, b) => b - a);
   }, [payments]);
 
+  const approvedPayments = useMemo(
+    () => payments.filter((p) => !isExcludedApcStatus(p.estado_final)),
+    [payments],
+  );
+
   const yearChipItems = useMemo(() => {
     const countsByYear = new Map<number, number>();
-    for (const p of payments) {
-      countsByYear.set(p.year, (countsByYear.get(p.year) ?? 0) + 1);
+    for (const p of approvedPayments) {
+      if (p.year) {
+        countsByYear.set(p.year, (countsByYear.get(p.year) ?? 0) + 1);
+      }
     }
-    return [
-      {
-        value: 'all',
-        label: 'Histórico 2020–2026',
-        count: payments.length,
-      },
-      ...availableYears.map((yr) => ({
-        value: String(yr),
-        label: yr === 2026 ? `${yr} · Vigente` : String(yr),
-        count: countsByYear.get(yr) ?? 0,
-      })),
-    ];
-  }, [payments, availableYears]);
+    return buildVigenciaItemsFromCounts(countsByYear, approvedPayments.length, {
+      currentYear: 2026,
+      minIndividualYear: 2020,
+      alwaysIncludeYears: [2026, 2025, 2024, 2023, 2022, 2021, 2020],
+      allLabel: 'Histórico Completo',
+    });
+  }, [approvedPayments]);
 
   const availableFaculties = useMemo(() => {
     const present = new Set<string>(OFFICIAL_UNISIMON_FACULTIES);
@@ -921,20 +931,15 @@ export default function APCPage() {
       .map(([name]) => name);
   }, [payments]);
 
-  const approvedPayments = useMemo(
-    () => payments.filter((p) => !isExcludedApcStatus(p.estado_final)),
-    [payments],
+  const yearFilteredPayments = useMemo(
+    () =>
+      approvedPayments.filter((p) => matchesVigenciaYear(p.year, selectedYears)),
+    [approvedPayments, selectedYears],
   );
-
-  const yearFilteredPayments = useMemo(() => {
-    if (selectedYear === 'all') return approvedPayments;
-    const y = parseInt(selectedYear, 10);
-    return approvedPayments.filter((p) => p.year === y);
-  }, [approvedPayments, selectedYear]);
 
   const fullyFilteredPayments = useMemo(() => {
     return payments.filter((p) => {
-      if (selectedYear !== 'all' && p.year !== parseInt(selectedYear, 10)) {
+      if (!matchesVigenciaYear(p.year, selectedYears)) {
         return false;
       }
       if (selectedQuartile !== 'all' && p.cuartil !== selectedQuartile) {
@@ -997,7 +1002,7 @@ export default function APCPage() {
     });
   }, [
     payments,
-    selectedYear,
+    selectedYears,
     selectedQuartile,
     selectedPublisher,
     selectedStatus,
@@ -1017,10 +1022,10 @@ export default function APCPage() {
       selectedGroup,
   );
 
-  const hasAnyActiveFilter = selectedYear !== 'all' || hasSubFilters;
+  const hasAnyActiveFilter = selectedYears.length > 0 || hasSubFilters;
 
   const resetFilters = useCallback(() => {
-    setSelectedYear('all');
+    setSelectedYears([]);
     setUserPickedFaculty(true);
     setSelectedFaculty('all');
     setSelectedQuartile('all');
@@ -1031,7 +1036,23 @@ export default function APCPage() {
     setSelectedGroup('');
   }, []);
 
-  const tableResetKey = `${selectedYear}::${effectiveFaculty}::${selectedQuartile}::${selectedPublisher}::${selectedStatus}::${selectedScopusState}::${selectedResearcher}::${selectedGroup}`;
+  const handleAnnualBarClick = useCallback(
+    (barData: { payload?: { year?: string | number } }) => {
+      const rawYr = Number(barData?.payload?.year);
+      if (!Number.isFinite(rawYr) || rawYr <= 0) return;
+      const token =
+        rawYr <= 2019 ? VIGENCIA_LE_2019 : String(Math.trunc(rawYr));
+      setSelectedYears((prev) => toggleVigenciaYear(prev, token));
+    },
+    [],
+  );
+
+  const serializedYears = useMemo(
+    () => serializeVigenciaYears(selectedYears, 'all'),
+    [selectedYears],
+  );
+
+  const tableResetKey = `${serializedYears}::${effectiveFaculty}::${selectedQuartile}::${selectedPublisher}::${selectedStatus}::${selectedScopusState}::${selectedResearcher}::${selectedGroup}`;
 
   const paymentSearchFn = useCallback((p: APCPayment, normalizedQuery: string) => {
     const queryNorm = normalizeSearchText(normalizedQuery);
@@ -1099,7 +1120,7 @@ export default function APCPage() {
 
     const executed = paidFirmCOP + projectedCOP;
     const globalBase =
-      selectedYear === 'all' ? approvedPayments : yearFilteredPayments;
+      selectedYears.length === 0 ? approvedPayments : yearFilteredPayments;
     let globalExecuted = 0;
     for (const p of globalBase) {
       globalExecuted += Number(p.valor_pagado_pesos) || 0;
@@ -1109,37 +1130,47 @@ export default function APCPage() {
         ? Number(((executed / globalExecuted) * 100).toFixed(1))
         : 0;
 
-    if (selectedYear === 'all') {
-      let allocated = 0;
+    let allocated = 0;
+    let yearCode = 0;
+    const periodLabel = formatVigenciaSelectionLabel(
+      selectedYears,
+      'Consolidado 2020–2026',
+    );
+
+    if (selectedYears.length === 0) {
       for (const b of budgets) {
         allocated += Number(b.allocated_budget) || 0;
       }
-      const remaining = allocated - executed;
-      const pct =
-        allocated > 0 ? Number(((executed / allocated) * 100).toFixed(1)) : 0;
-      return {
-        year: 0,
-        allocated_budget: allocated,
-        executed_budget: executed,
-        paid_firm_budget: paidFirmCOP,
-        projected_pending_budget: projectedCOP,
-        paid_firm_count: paidFirmCount,
-        projected_pending_count: projectedCount,
-        remaining_budget: remaining,
-        execution_pct: hasSubFilters ? pct : Math.round(pct),
-        share_of_executed_pct: shareOfExecutedPct,
-        global_count: globalBase.length,
-      };
+    } else if (selectedYears.length === 1) {
+      const singleToken = selectedYears[0];
+      if (singleToken === VIGENCIA_LE_2019) {
+        for (const b of budgets) {
+          if (matchesVigenciaYear(b.year, selectedYears)) {
+            allocated += Number(b.allocated_budget) || 0;
+          }
+        }
+      } else {
+        const y = parseInt(singleToken, 10);
+        yearCode = Number.isFinite(y) ? y : 0;
+        const b = budgets.find((item) => item.year === y);
+        allocated = b ? Number(b.allocated_budget) || 0 : 350000000;
+      }
+    } else {
+      const matchedBudgets = budgets.filter((b) =>
+        matchesVigenciaYear(b.year, selectedYears),
+      );
+      for (const b of matchedBudgets) {
+        allocated += Number(b.allocated_budget) || 0;
+      }
     }
 
-    const y = parseInt(selectedYear, 10);
-    const b = budgets.find((item) => item.year === y);
-    const allocated = b ? Number(b.allocated_budget) || 0 : 350000000;
     const remaining = allocated - executed;
     const pct =
       allocated > 0 ? Number(((executed / allocated) * 100).toFixed(1)) : 0;
+
     return {
-      year: y,
+      year: yearCode,
+      periodLabel,
       allocated_budget: allocated,
       executed_budget: executed,
       paid_firm_budget: paidFirmCOP,
@@ -1152,7 +1183,7 @@ export default function APCPage() {
       global_count: globalBase.length,
     };
   }, [
-    selectedYear,
+    selectedYears,
     budgets,
     approvedPayments,
     yearFilteredPayments,
@@ -1635,9 +1666,21 @@ export default function APCPage() {
     const scopusTotals = liveScopus?.yearlyScopusTotals ?? {};
     const apcCount = activeFilteredPayments.length;
     const totalScopus =
-      selectedYear === 'all'
+      selectedYears.length === 0
         ? Number(liveScopus?.totalScopus2020_2026 || 0)
-        : scopusTotals[selectedYear] || 0;
+        : selectedYears.reduce((acc, yr) => {
+            if (yr === VIGENCIA_LE_2019) {
+              let leSum = Number(scopusTotals[VIGENCIA_LE_2019]) || 0;
+              for (const [k, v] of Object.entries(scopusTotals)) {
+                const numK = Number(k);
+                if (Number.isFinite(numK) && numK > 0 && numK <= 2019) {
+                  leSum += Number(v) || 0;
+                }
+              }
+              return acc + leSum;
+            }
+            return acc + (Number(scopusTotals[yr]) || 0);
+          }, 0);
 
     const pct =
       totalScopus > 0
@@ -1687,7 +1730,7 @@ export default function APCPage() {
       yearlyScopusComparison,
     };
   }, [
-    selectedYear,
+    selectedYears,
     activeFilteredPayments.length,
     approvedPayments,
     liveScopus,
@@ -1776,8 +1819,9 @@ export default function APCPage() {
     try {
       setExportingWord(true);
       const { generateAPCWordReport } = await import('@/lib/apcWordGenerator');
+      const exportYearLabel = formatVigenciaSelectionLabel(selectedYears, 'all');
       const budgetPayload: APCBudgetExport | undefined =
-        selectedYear !== 'all'
+        selectedYears.length > 0
           ? {
               year: budgetInfo.year,
               allocated_budget: budgetInfo.allocated_budget,
@@ -1803,7 +1847,7 @@ export default function APCPage() {
       );
 
       await generateAPCWordReport({
-        yearFilter: selectedYear,
+        yearFilter: exportYearLabel,
         budgetInfo: budgetPayload,
         stats: {
           totalArticles: stats.totalArticles,
@@ -1819,7 +1863,9 @@ export default function APCPage() {
         scopusBenchmark: scopusCoverage,
         payments: exportPayments,
       });
-      toast.success('Informe ejecutivo Word generado correctamente.');
+      toast.success(
+        `Informe ejecutivo Word generado (${formatVigenciaSelectionLabel(selectedYears)}).`,
+      );
     } catch {
       toast.error('No fue posible generar el informe Word.');
     } finally {
@@ -1831,8 +1877,9 @@ export default function APCPage() {
     try {
       setExportingExcel(true);
       const { exportAPCToExcel } = await import('@/lib/apcExcelGenerator');
+      const exportYearLabel = formatVigenciaSelectionLabel(selectedYears, 'all');
       const budgetPayload: APCBudgetExport | undefined =
-        selectedYear !== 'all'
+        selectedYears.length > 0
           ? {
               year: budgetInfo.year,
               allocated_budget: budgetInfo.allocated_budget,
@@ -1843,7 +1890,7 @@ export default function APCPage() {
           : undefined;
 
       exportAPCToExcel({
-        yearFilter: selectedYear,
+        yearFilter: exportYearLabel,
         budgetInfo: budgetPayload,
         stats: {
           totalArticles: stats.totalArticles,
@@ -1859,7 +1906,9 @@ export default function APCPage() {
         scopusBenchmark: scopusCoverage,
         payments: fullyFilteredPayments,
       });
-      toast.success('Libro Excel de pagos APC exportado.');
+      toast.success(
+        `Libro Excel de pagos APC exportado (${formatVigenciaSelectionLabel(selectedYears)}).`,
+      );
     } catch {
       toast.error('No fue posible exportar el archivo Excel.');
     } finally {
@@ -1869,9 +1918,10 @@ export default function APCPage() {
 
   const openBudgetEditor = useCallback(
     (yearTarget?: number, allocatedTarget?: number) => {
-      const yr =
-        yearTarget ??
-        (selectedYear === 'all' ? 2026 : parseInt(selectedYear, 10));
+      const firstNumericYear = selectedYears
+        .map((y) => parseInt(y, 10))
+        .find((n) => Number.isFinite(n) && n >= 2020);
+      const yr = yearTarget ?? firstNumericYear ?? 2026;
       const existing = budgets.find((b) => b.year === yr);
       setBudgetEditYear(yr);
       setBudgetEditAmount(
@@ -1879,7 +1929,7 @@ export default function APCPage() {
       );
       setShowBudgetModal(true);
     },
-    [selectedYear, budgets],
+    [selectedYears, budgets],
   );
 
   const handleSaveBudget = async () => {
@@ -2649,7 +2699,9 @@ export default function APCPage() {
 
   const activeFilterSummary = useMemo(() => {
     const parts: string[] = [];
-    if (selectedYear !== 'all') parts.push(`Vigencia ${selectedYear}`);
+    if (selectedYears.length > 0) {
+      parts.push(`Vigencia: ${formatVigenciaSelectionLabel(selectedYears)}`);
+    }
     if (effectiveFaculty !== 'all') parts.push(`Facultad: ${effectiveFaculty}`);
     if (selectedQuartile !== 'all') parts.push(`Cuartil ${selectedQuartile}`);
     if (selectedPublisher !== 'all') {
@@ -2669,7 +2721,7 @@ export default function APCPage() {
     if (selectedGroup) parts.push(`Grupo: ${selectedGroup}`);
     return `Filtro activo (${fullyFilteredPayments.length} de ${payments.length} registros): ${parts.join(' · ')}`;
   }, [
-    selectedYear,
+    selectedYears,
     effectiveFaculty,
     selectedQuartile,
     selectedPublisher,
@@ -2798,18 +2850,15 @@ export default function APCPage() {
         }
       />
 
-      {/* ─── 2. FILTRO RÁPIDO DE VIGENCIA + BARRA DE FILTROS ACTIVOS ──────── */}
-      <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 min-w-0">
-        <span className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle shrink-0">
-          Vigencia
-        </span>
-        <MetrikChipFilterBar
-          ariaLabel="Filtrar pagos APC por año"
-          value={selectedYear}
-          onChange={setSelectedYear}
-          items={yearChipItems}
-        />
-      </div>
+      {/* ─── 2. BARRA FIJA (STICKY) MULTI-AÑO DE VIGENCIA + FILTROS ACTIVOS ─── */}
+      <MetrikVigenciaBar
+        items={yearChipItems}
+        selectedYears={selectedYears}
+        onToggleYear={(val) =>
+          setSelectedYears((prev) => toggleVigenciaYear(prev, val))
+        }
+        onClear={() => setSelectedYears([])}
+      />
 
       <MetrikActiveFilterBar
         visible={hasAnyActiveFilter}
@@ -2828,8 +2877,12 @@ export default function APCPage() {
           <div className="flex flex-wrap items-center gap-2">
             <span>
               {hasSubFilters
-                ? `Ejecución APC Filtrada (${selectedYear === 'all' ? '2020–2026' : selectedYear})`
-                : `Bolsa de Presupuesto Anual ${selectedYear === 'all' ? '(Consolidado 2020–2026)' : `— Vigencia ${selectedYear}`}`}
+                ? `Ejecución APC Filtrada (${formatVigenciaSelectionLabel(selectedYears, '2020–2026')})`
+                : selectedYears.length === 0
+                  ? 'Bolsa de Presupuesto Anual (Consolidado 2020–2026)'
+                  : selectedYears.length === 1
+                    ? `Bolsa de Presupuesto Anual — Vigencia ${budgetInfo.periodLabel}`
+                    : `Bolsa de Presupuesto Acumulada — Vigencias ${budgetInfo.periodLabel}`}
             </span>
             <Badge tone={budgetBadge.tone} size="sm" dot>
               {budgetBadge.text}
@@ -3074,9 +3127,9 @@ export default function APCPage() {
                 label: 'Artículos Financiados',
                 value: stats.totalArticles,
                 hint:
-                  selectedYear === 'all'
+                  selectedYears.length === 0
                     ? 'Consolidado 7 vigencias'
-                    : `Vigencia fiscal ${selectedYear}`,
+                    : `Vigencia: ${formatVigenciaSelectionLabel(selectedYears)}`,
                 icon: <BookOpen aria-hidden="true" />,
               },
               {
@@ -3504,6 +3557,8 @@ export default function APCPage() {
                       fill={METRIK_CHART_COLORS.slate}
                       radius={[4, 4, 0, 0]}
                       barSize={20}
+                      className="cursor-pointer"
+                      onClick={handleAnnualBarClick}
                     />
                     <Bar
                       yAxisId="left"
@@ -3512,6 +3567,8 @@ export default function APCPage() {
                       fill={METRIK_CHART_COLORS.teal}
                       radius={[4, 4, 0, 0]}
                       barSize={20}
+                      className="cursor-pointer"
+                      onClick={handleAnnualBarClick}
                     />
                     <Line
                       yAxisId="right"
@@ -3580,6 +3637,8 @@ export default function APCPage() {
                       fill={METRIK_CHART_COLORS.blue}
                       radius={[5, 5, 0, 0]}
                       barSize={26}
+                      className="cursor-pointer"
+                      onClick={handleAnnualBarClick}
                     />
                     <Line
                       yAxisId="right"
@@ -3778,9 +3837,9 @@ export default function APCPage() {
                 label: 'Investigadores Apoyados',
                 value: rankedResearchers.length,
                 hint:
-                  selectedYear === 'all'
+                  selectedYears.length === 0
                     ? 'Histórico consolidado 2020–2026'
-                    : `Vigencia ${selectedYear}`,
+                    : `Vigencia: ${formatVigenciaSelectionLabel(selectedYears)}`,
                 icon: <Users aria-hidden="true" />,
               },
               {
@@ -4180,6 +4239,7 @@ export default function APCPage() {
         <TabsContent value="afid" className="mt-4 min-w-0">
           <PipelineAfidWorkspace
             initialSubTab="afid"
+            externalSelectedYears={selectedYears}
             onDataMutated={loadSupabaseData}
           />
         </TabsContent>

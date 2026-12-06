@@ -37,6 +37,16 @@ import {
   writeInstantClientCache,
 } from '@/lib/clientFastCache';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
+import {
+  VIGENCIA_LE_2019,
+  buildVigenciaItemsFromCounts,
+  formatVigenciaSelectionLabel,
+  matchesAnyVigenciaYear,
+  matchesVigenciaYear,
+  parseInitialVigenciaYears,
+  serializeVigenciaYears,
+  toggleVigenciaYear,
+} from '@/lib/vigenciaMultiSelect';
 import type {
   GlobalSummary,
   TranslationAuditItem,
@@ -69,6 +79,7 @@ import {
   MetrikSectionCard,
   MetrikSegmentedBar,
   MetrikShareViewButton,
+  MetrikVigenciaBar,
   Select,
   SelectContent,
   SelectItem,
@@ -240,11 +251,29 @@ interface ApcJournalSummaryItem {
   forensicBuckets: string[];
 }
 
+interface ApcAnnualSummaryRow {
+  year: number;
+  faculty: string;
+  executedCount: number;
+  executedCOP: number;
+  consolidatedCount: number;
+  consolidatedCOP: number;
+  citations: number;
+}
+
+interface DoubleInvestedItem {
+  year: number;
+  apcCOP: number;
+  transCOP: number;
+}
+
 interface AuditoriaRetornoApiResponse {
   canEdit: boolean;
   updatedAt: string;
   globalSummary: GlobalSummary;
   byFaculty: FacultyAuditRow[];
+  apcAnnualSummary?: ApcAnnualSummaryRow[];
+  doubleInvestedItems?: DoubleInvestedItem[];
   afidRecoveries: AfidRecoveryItem[];
   apcWatchlist: ApcWatchlistItem[];
   apcJournalSummary: ApcJournalSummaryItem[];
@@ -264,7 +293,17 @@ interface EnrichedFacultyChartRow extends FacultyAuditRow {
 
 /* ─── Constants & Pure Helpers ───────────────────────────────────────────── */
 
-const CACHE_KEY = 'auditoria-retorno-v1';
+const CACHE_KEY = 'auditoria-retorno-v2';
+
+const STANDARD_VIGENCIA_YEARS = [
+  2026,
+  2025,
+  2024,
+  2023,
+  2022,
+  2021,
+  2020,
+] as const;
 
 const ALLOWED_TABS: readonly AuditTabKey[] = [
   'resumen',
@@ -498,6 +537,9 @@ export default function AuditoriaRetornoPage() {
   const [facultyFilter, setFacultyFilter] = useState<string>(() =>
     readInitialUrlParam<string>('facultad', 'all'),
   );
+  const [selectedYears, setSelectedYears] = useState<string[]>(() =>
+    parseInitialVigenciaYears('year'),
+  );
 
   // AF-ID tab filters & sheet state
   const [afidFilter, setAfidFilter] = useState<AfidFilterKey>('ACTIVOS');
@@ -584,13 +626,15 @@ export default function AuditoriaRetornoPage() {
       {
         tab: activeTab,
         facultad: facultyFilter,
+        year: serializeVigenciaYears(selectedYears, 'ALL'),
       },
       {
         tab: 'resumen',
         facultad: 'all',
+        year: 'ALL',
       },
     );
-  }, [activeTab, facultyFilter]);
+  }, [activeTab, facultyFilter, selectedYears]);
 
   const handleManualRefresh = async () => {
     await loadAuditData(true);
@@ -600,10 +644,466 @@ export default function AuditoriaRetornoPage() {
   /* ─── Derived Datasets & Single-Pass Aggregations ──────────────────────── */
 
   const canEdit = Boolean(data?.canEdit);
-  const gs = data?.globalSummary;
+  const vigenciaResetToken = serializeVigenciaYears(selectedYears, 'ALL');
+
+  const vigenciaItems = useMemo(() => {
+    if (!data) return [];
+
+    const hasGlobalLe2019 =
+      (data.apcAnnualSummary ?? []).some(
+        (r) => r.year > 0 && r.year <= 2019 && r.executedCount > 0,
+      ) ||
+      data.translationAuditItems.some((t) => t.year > 0 && t.year <= 2019) ||
+      data.afidRecoveries.some((r) => r.year > 0 && r.year <= 2019) ||
+      data.apcWatchlist.some((w) => w.year > 0 && w.year <= 2019);
+
+    const counts = new Map<number, number>();
+    let totalCount = 0;
+
+    if (activeTab === 'resumen') {
+      if (data.apcAnnualSummary) {
+        for (const row of data.apcAnnualSummary) {
+          if (row.executedCount > 0) {
+            totalCount += row.executedCount;
+            if (row.year > 0) {
+              counts.set(
+                row.year,
+                (counts.get(row.year) ?? 0) + row.executedCount,
+              );
+            }
+          }
+        }
+      } else {
+        totalCount += data.globalSummary.apcExecutedCount;
+      }
+      for (const t of data.translationAuditItems) {
+        totalCount += 1;
+        if (t.year > 0) {
+          counts.set(t.year, (counts.get(t.year) ?? 0) + 1);
+        }
+      }
+    } else if (activeTab === 'afid') {
+      for (const r of data.afidRecoveries) {
+        totalCount += 1;
+        if (r.year > 0) {
+          counts.set(r.year, (counts.get(r.year) ?? 0) + 1);
+        }
+      }
+    } else if (activeTab === 'apc-watchlist') {
+      for (const w of data.apcWatchlist) {
+        totalCount += 1;
+        if (w.year > 0) {
+          counts.set(w.year, (counts.get(w.year) ?? 0) + 1);
+        }
+      }
+    } else {
+      for (const t of data.translationAuditItems) {
+        totalCount += 1;
+        if (t.year > 0) {
+          counts.set(t.year, (counts.get(t.year) ?? 0) + 1);
+        }
+      }
+    }
+
+    return buildVigenciaItemsFromCounts(counts, totalCount, {
+      alwaysIncludeYears: STANDARD_VIGENCIA_YEARS,
+      includeLe2019IfZero:
+        hasGlobalLe2019 || selectedYears.includes(VIGENCIA_LE_2019),
+    });
+  }, [data, activeTab, selectedYears]);
+
+  const yearScopedAfidRecoveries = useMemo(() => {
+    const all = data?.afidRecoveries ?? [];
+    if (selectedYears.length === 0) return all;
+    return all.filter((r) => matchesVigenciaYear(r.year, selectedYears));
+  }, [data?.afidRecoveries, selectedYears]);
+
+  const yearScopedWatchlist = useMemo(() => {
+    const all = data?.apcWatchlist ?? [];
+    if (selectedYears.length === 0) return all;
+    return all.filter((w) => matchesVigenciaYear(w.year, selectedYears));
+  }, [data?.apcWatchlist, selectedYears]);
+
+  const yearScopedJournalSummary = useMemo<ApcJournalSummaryItem[]>(() => {
+    const baseJournals = data?.apcJournalSummary ?? [];
+    if (selectedYears.length === 0) return baseJournals;
+
+    const baseByKey = new Map<string, ApcJournalSummaryItem>();
+    for (const j of baseJournals) {
+      baseByKey.set(j.key, j);
+    }
+
+    const journalGroupMap = new Map<string, ApcJournalSummaryItem>();
+
+    for (const item of yearScopedWatchlist) {
+      const ja = item.journalAudit;
+      const gKey =
+        ja?.sourceId ||
+        ja?.officialTitle ||
+        String(item.journal || 'Sin revista').trim();
+      const baseMeta = baseByKey.get(gKey);
+      const st = baseMeta?.status || ja?.status || 'SIN_VERIFICAR';
+
+      let grp = journalGroupMap.get(gKey);
+      if (!grp) {
+        grp = {
+          key: gKey,
+          officialTitle:
+            baseMeta?.officialTitle ||
+            ja?.officialTitle ||
+            item.journal ||
+            'Sin revista',
+          publisher: baseMeta?.publisher ?? ja?.publisher ?? null,
+          issns:
+            baseMeta?.issns ??
+            (Array.isArray(ja?.issns) && ja.issns.length > 0
+              ? ja.issns
+              : item.issn
+                ? [item.issn]
+                : []),
+          sourceId: baseMeta?.sourceId ?? ja?.sourceId ?? null,
+          scopusSourceUrl:
+            baseMeta?.scopusSourceUrl ?? ja?.scopusSourceUrl ?? null,
+          status: st,
+          discontinuedDateLabel:
+            baseMeta?.discontinuedDateLabel ?? ja?.discontinuedDateLabel ?? null,
+          latestScopusDocDate:
+            baseMeta?.latestScopusDocDate ?? ja?.latestScopusDocDate ?? null,
+          coverageStartYear:
+            baseMeta?.coverageStartYear ?? ja?.coverageStartYear ?? null,
+          coverageEndYear:
+            baseMeta?.coverageEndYear ?? ja?.coverageEndYear ?? null,
+          citeScoreCurrent:
+            baseMeta?.citeScoreCurrent ?? ja?.citeScoreCurrent ?? null,
+          citeScoreTracker:
+            baseMeta?.citeScoreTracker ?? ja?.citeScoreTracker ?? null,
+          citeScoreTrackerYear:
+            baseMeta?.citeScoreTrackerYear ?? ja?.citeScoreTrackerYear ?? null,
+          statusReason: baseMeta?.statusReason ?? ja?.statusReason ?? null,
+          hijackAlert: baseMeta?.hijackAlert ?? ja?.hijackAlert ?? null,
+          articlesCount: 0,
+          paidAfterCutoffCount: 0,
+          paidBeforeCutoffCount: 0,
+          totalCOP: 0,
+          years: [],
+          faculties: [],
+          forensicBuckets: [],
+        };
+        journalGroupMap.set(gKey, grp);
+      }
+
+      grp.articlesCount += 1;
+      if (st === 'DESCONTINUADA_SCOPUS') {
+        if (item.paidAfterCutoff) grp.paidAfterCutoffCount += 1;
+        else grp.paidBeforeCutoffCount += 1;
+      }
+      grp.totalCOP += item.paidCOP;
+      if (item.year && !grp.years.includes(Number(item.year))) {
+        grp.years.push(Number(item.year));
+        grp.years.sort((a, b) => a - b);
+      }
+      if (item.faculty && !grp.faculties.includes(item.faculty)) {
+        grp.faculties.push(item.faculty);
+      }
+      if (
+        item.forensicBucket &&
+        !grp.forensicBuckets.includes(item.forensicBucket)
+      ) {
+        grp.forensicBuckets.push(item.forensicBucket);
+      }
+    }
+
+    const statusOrder: Record<string, number> = {
+      DESCONTINUADA_SCOPUS: 1,
+      VIGENTE_SCOPUS: 2,
+      NO_INDEXADA_SCOPUS: 3,
+      CAPITULO_LIBRO: 4,
+      SIN_VERIFICAR: 5,
+    };
+
+    return Array.from(journalGroupMap.values()).sort((a, b) => {
+      if (a.status !== b.status) {
+        return (statusOrder[a.status] || 9) - (statusOrder[b.status] || 9);
+      }
+      if (a.status === 'DESCONTINUADA_SCOPUS') {
+        return String(b.latestScopusDocDate || '').localeCompare(
+          String(a.latestScopusDocDate || ''),
+        );
+      }
+      return b.totalCOP - a.totalCOP;
+    });
+  }, [data?.apcJournalSummary, selectedYears, yearScopedWatchlist]);
+
+  const yearScopedTranslations = useMemo(() => {
+    const all = data?.translationAuditItems ?? [];
+    if (selectedYears.length === 0) return all;
+    return all.filter((t) => matchesVigenciaYear(t.year, selectedYears));
+  }, [data?.translationAuditItems, selectedYears]);
+
+  const effectivePortfolio = useMemo<{
+    globalSummary: GlobalSummary | undefined;
+    byFaculty: FacultyAuditRow[];
+  }>(() => {
+    if (!data) {
+      return { globalSummary: undefined, byFaculty: [] };
+    }
+    if (selectedYears.length === 0 || !data.apcAnnualSummary) {
+      return {
+        globalSummary: data.globalSummary,
+        byFaculty: data.byFaculty,
+      };
+    }
+
+    const facultyBuckets = new Map<string, FacultyAuditRow>();
+    for (const fac of OFFICIAL_UNISIMON_FACULTIES) {
+      facultyBuckets.set(fac, {
+        faculty: fac,
+        apcExecutedCount: 0,
+        apcExecutedCOP: 0,
+        consolidatedApcCount: 0,
+        consolidatedApcCOP: 0,
+        missingAfidCount: 0,
+        missingAfidCOP: 0,
+        watchlistCount: 0,
+        watchlistCOP: 0,
+        discontinuedCOP: 0,
+        translationsNominalCount: 0,
+        translationsNominalCOP: 0,
+        translationsConfirmedCount: 0,
+        translationsConfirmedCOP: 0,
+        translationsSuggestedCount: 0,
+        translationsInTransitCount: 0,
+        translationsOverdueCount: 0,
+      });
+    }
+
+    let apcExecutedCount = 0;
+    let apcExecutedCOP = 0;
+    let consolidatedApcCount = 0;
+    let consolidatedApcCOP = 0;
+    let consolidatedApcCitations = 0;
+
+    for (const row of data.apcAnnualSummary) {
+      if (!matchesVigenciaYear(row.year, selectedYears)) continue;
+      apcExecutedCount += row.executedCount;
+      apcExecutedCOP += row.executedCOP;
+      consolidatedApcCount += row.consolidatedCount;
+      consolidatedApcCOP += row.consolidatedCOP;
+      consolidatedApcCitations += row.citations;
+
+      const fb = facultyBuckets.get(row.faculty);
+      if (fb) {
+        fb.apcExecutedCount += row.executedCount;
+        fb.apcExecutedCOP += row.executedCOP;
+        fb.consolidatedApcCount += row.consolidatedCount;
+        fb.consolidatedApcCOP += row.consolidatedCOP;
+      }
+    }
+
+    let missingAfidCount = 0;
+    let missingAfidCOP = 0;
+    let missingAfidCitations = 0;
+    let recoveredVerifiedAfidCount = 0;
+    let recoveredVerifiedAfidCOP = 0;
+
+    for (const r of yearScopedAfidRecoveries) {
+      if (r.recovery_status === 'RECUPERADO_VERIFICADO') {
+        recoveredVerifiedAfidCount += 1;
+        recoveredVerifiedAfidCOP += r.paid_cop;
+      } else if (r.recovery_status !== 'DESCARTADO_EXTERNO') {
+        missingAfidCount += 1;
+        missingAfidCOP += r.paid_cop;
+        missingAfidCitations += r.citations;
+        const fb = facultyBuckets.get(r.faculty_name);
+        if (fb) {
+          fb.missingAfidCount += 1;
+          fb.missingAfidCOP += r.paid_cop;
+        }
+      }
+    }
+
+    let apcWatchlistTotalCount = 0;
+    let apcWatchlistTotalCOP = 0;
+    let apcWatchlistActiveCount = 0;
+    let apcWatchlistActiveCOP = 0;
+    let apcDiscontinuedCount = 0;
+    let apcDiscontinuedCOP = 0;
+    let apcNonScopusCount = 0;
+    let apcNonScopusCOP = 0;
+
+    for (const w of yearScopedWatchlist) {
+      apcWatchlistTotalCount += 1;
+      apcWatchlistTotalCOP += w.paidCOP;
+
+      const fb = facultyBuckets.get(w.faculty);
+      if (fb) {
+        fb.watchlistCount += 1;
+        fb.watchlistCOP += w.paidCOP;
+      }
+
+      const jStatus = w.journalAudit?.status;
+      if (jStatus === 'VIGENTE_SCOPUS') {
+        apcWatchlistActiveCount += 1;
+        apcWatchlistActiveCOP += w.paidCOP;
+      } else if (jStatus === 'DESCONTINUADA_SCOPUS') {
+        apcDiscontinuedCount += 1;
+        apcDiscontinuedCOP += w.paidCOP;
+        if (fb) {
+          fb.discontinuedCOP += w.paidCOP;
+        }
+      } else {
+        apcNonScopusCount += 1;
+        apcNonScopusCOP += w.paidCOP;
+      }
+    }
+
+    let translationsTotalCount = 0;
+    let translationsTotalUSD = 0;
+    let translationsTotalCOP = 0;
+    let consolidatedTranslationsCount = 0;
+    let consolidatedTranslationsCOP = 0;
+    let exemptTranslationsCount = 0;
+    let exemptTranslationsCOP = 0;
+    let historicPreNominalTranslationsCount = 0;
+    let historicPreNominalTranslationsCOP = 0;
+    let translationsNominal2024_2026Count = 0;
+    let translationsNominal2024_2026COP = 0;
+    let translationsSuggestedMatchCount = 0;
+    let translationsSuggestedMatchCOP = 0;
+    let translationsInTransitCount = 0;
+    let translationsInTransitCOP = 0;
+    let translationsOverdueCount = 0;
+    let translationsOverdueCOP = 0;
+
+    for (const t of yearScopedTranslations) {
+      translationsTotalCount += 1;
+      translationsTotalUSD += t.feeUSD;
+      translationsTotalCOP += t.feeCOP;
+
+      if (t.reconciliationStatus === 'EXENTO_INSTITUCIONAL') {
+        exemptTranslationsCount += 1;
+        exemptTranslationsCOP += t.feeCOP;
+        continue;
+      }
+
+      if (t.reconciliationStatus === 'HISTORICO_SIN_TITULO') {
+        historicPreNominalTranslationsCount += 1;
+        historicPreNominalTranslationsCOP += t.feeCOP;
+        continue;
+      }
+
+      translationsNominal2024_2026Count += 1;
+      translationsNominal2024_2026COP += t.feeCOP;
+
+      const fb = facultyBuckets.get(t.faculty);
+      if (fb) {
+        fb.translationsNominalCount += 1;
+        fb.translationsNominalCOP += t.feeCOP;
+      }
+
+      if (t.reconciliationStatus === 'CONCILIADO_SCOPUS') {
+        consolidatedTranslationsCount += 1;
+        consolidatedTranslationsCOP += t.feeCOP;
+        if (fb) {
+          fb.translationsConfirmedCount += 1;
+          fb.translationsConfirmedCOP += t.feeCOP;
+        }
+      } else if (t.reconciliationStatus === 'SUGERENCIA_BILINGUE') {
+        translationsSuggestedMatchCount += 1;
+        translationsSuggestedMatchCOP += t.feeCOP;
+        if (fb) fb.translationsSuggestedCount += 1;
+      } else if (t.reconciliationStatus === 'REZAGADO_12M') {
+        translationsOverdueCount += 1;
+        translationsOverdueCOP += t.feeCOP;
+        if (fb) fb.translationsOverdueCount += 1;
+      } else {
+        translationsInTransitCount += 1;
+        translationsInTransitCOP += t.feeCOP;
+        if (fb) fb.translationsInTransitCount += 1;
+      }
+    }
+
+    translationsTotalUSD = Math.round(translationsTotalUSD * 100) / 100;
+
+    let doubleInvestedCount = 0;
+    let doubleInvestedCOP = 0;
+    for (const exp of data.doubleInvestedItems ?? []) {
+      if (!matchesVigenciaYear(exp.year, selectedYears)) continue;
+      doubleInvestedCount += 1;
+      doubleInvestedCOP += exp.apcCOP + exp.transCOP;
+    }
+
+    const translationsRecoverableCount =
+      translationsSuggestedMatchCount +
+      translationsInTransitCount +
+      translationsOverdueCount;
+    const translationsRecoverableCOP =
+      translationsSuggestedMatchCOP +
+      translationsInTransitCOP +
+      translationsOverdueCOP;
+
+    const totalPortfolioCOP = apcExecutedCOP + translationsTotalCOP;
+    const recoverableTotalCOP =
+      missingAfidCOP + apcWatchlistActiveCOP + translationsRecoverableCOP;
+
+    return {
+      globalSummary: {
+        totalPortfolioCOP,
+        apcExecutedCount,
+        apcExecutedCOP,
+        translationsTotalCount,
+        translationsTotalUSD,
+        translationsTotalCOP,
+        consolidatedApcCount,
+        consolidatedApcCOP,
+        consolidatedApcCitations,
+        consolidatedTranslationsCount,
+        consolidatedTranslationsCOP,
+        doubleInvestedCount,
+        doubleInvestedCOP,
+        exemptTranslationsCount,
+        exemptTranslationsCOP,
+        historicPreNominalTranslationsCount,
+        historicPreNominalTranslationsCOP,
+        recoverableTotalCOP,
+        translationsRecoverableCount,
+        translationsRecoverableCOP,
+        missingAfidCount,
+        missingAfidCOP,
+        missingAfidCitations,
+        recoveredVerifiedAfidCount,
+        recoveredVerifiedAfidCOP,
+        apcWatchlistTotalCount,
+        apcWatchlistTotalCOP,
+        apcWatchlistActiveCount,
+        apcWatchlistActiveCOP,
+        apcDiscontinuedCount,
+        apcDiscontinuedCOP,
+        apcNonScopusCount,
+        apcNonScopusCOP,
+        translationsNominal2024_2026Count,
+        translationsNominal2024_2026COP,
+        translationsSuggestedMatchCount,
+        translationsSuggestedMatchCOP,
+        translationsInTransitCount,
+        translationsInTransitCOP,
+        translationsOverdueCount,
+        translationsOverdueCOP,
+      },
+      byFaculty: Array.from(facultyBuckets.values()),
+    };
+  }, [
+    data,
+    selectedYears,
+    yearScopedAfidRecoveries,
+    yearScopedWatchlist,
+    yearScopedTranslations,
+  ]);
+
+  const gs = effectivePortfolio.globalSummary;
 
   const enrichedFaculties = useMemo<EnrichedFacultyChartRow[]>(() => {
-    const rows = data?.byFaculty ?? [];
+    const rows = effectivePortfolio.byFaculty;
     return rows
       .map((f) => {
         const totalAuditedCOP = f.apcExecutedCOP + f.translationsNominalCOP;
@@ -633,7 +1133,7 @@ export default function AuditoriaRetornoPage() {
         };
       })
       .sort((a, b) => b.totalAuditedCOP - a.totalAuditedCOP);
-  }, [data?.byFaculty]);
+  }, [effectivePortfolio.byFaculty]);
 
   const facultyCrossRows = useMemo<MetrikCrossFilterRow[]>(() => {
     const maxTotal = enrichedFaculties.reduce(
@@ -661,7 +1161,7 @@ export default function AuditoriaRetornoPage() {
   /* ─── AF-ID Aggregations & Filtering ───────────────────────────────────── */
 
   const afidStats = useMemo(() => {
-    const all = data?.afidRecoveries ?? [];
+    const all = yearScopedAfidRecoveries;
     const scoped: AfidRecoveryItem[] = [];
     let activeCount = 0;
     let activeCOP = 0;
@@ -726,7 +1226,7 @@ export default function AuditoriaRetornoPage() {
       recoveredCount,
       recoveredCOP,
     };
-  }, [data?.afidRecoveries, facultyFilter, afidCampusFilter]);
+  }, [yearScopedAfidRecoveries, facultyFilter, afidCampusFilter]);
 
   const filteredAfidItems = useMemo(() => {
     const base = afidStats.scoped;
@@ -783,7 +1283,7 @@ export default function AuditoriaRetornoPage() {
   /* ─── Watchlist APC Aggregations & Filtering ───────────────────────────── */
 
   const watchStats = useMemo(() => {
-    const all = data?.apcWatchlist ?? [];
+    const all = yearScopedWatchlist;
     const scoped: ApcWatchlistItem[] = [];
     let totalCOP = 0;
     let activeCount = 0;
@@ -834,7 +1334,7 @@ export default function AuditoriaRetornoPage() {
       trackedCount,
       trackedCOP,
     };
-  }, [data?.apcWatchlist, facultyFilter, watchJournalKey]);
+  }, [yearScopedWatchlist, facultyFilter, watchJournalKey]);
 
   const filteredWatchItems = useMemo(() => {
     const base = watchStats.scoped;
@@ -856,8 +1356,13 @@ export default function AuditoriaRetornoPage() {
   }, [watchStats.scoped, watchFilter]);
 
   const filteredJournalSummary = useMemo(() => {
-    const journals = data?.apcJournalSummary ?? [];
-    return journals.filter((j) => {
+    return yearScopedJournalSummary.filter((j) => {
+      if (
+        selectedYears.length > 0 &&
+        !matchesAnyVigenciaYear(j.years, selectedYears)
+      ) {
+        return false;
+      }
       if (facultyFilter !== 'all' && !j.faculties.includes(facultyFilter)) {
         return false;
       }
@@ -867,7 +1372,7 @@ export default function AuditoriaRetornoPage() {
       }
       return true;
     });
-  }, [data?.apcJournalSummary, facultyFilter, watchFilter]);
+  }, [yearScopedJournalSummary, selectedYears, facultyFilter, watchFilter]);
 
   const selectedWatch = useMemo(
     () =>
@@ -1063,7 +1568,7 @@ export default function AuditoriaRetornoPage() {
         Retorno_Consolidado_Pct: Number(f.returnPct.toFixed(1)),
       }));
 
-      const sheetAfid = data.afidRecoveries.map((r) => ({
+      const sheetAfid = yearScopedAfidRecoveries.map((r) => ({
         Anio: r.year,
         Investigador: r.author_name,
         Facultad: r.faculty_name,
@@ -1088,7 +1593,7 @@ export default function AuditoriaRetornoPage() {
         Notas: r.notes || '',
       }));
 
-      const sheetWatchlist = data.apcWatchlist.map((w) => ({
+      const sheetWatchlist = yearScopedWatchlist.map((w) => ({
         Anio_Pago: w.year,
         Investigador: w.authorName,
         Cedula: w.cedula || '',
@@ -1114,7 +1619,7 @@ export default function AuditoriaRetornoPage() {
         Notas_Auditoria: w.tracking?.notes || '',
       }));
 
-      const sheetTraducciones = data.translationAuditItems.map((t) => ({
+      const sheetTraducciones = yearScopedTranslations.map((t) => ({
         Orden_ENAGO: t.assignmentNumber,
         Anio: t.year,
         Investigador: t.authorName,
@@ -1170,7 +1675,13 @@ export default function AuditoriaRetornoPage() {
     } finally {
       setExportingIntegral(false);
     }
-  }, [data, enrichedFaculties]);
+  }, [
+    data,
+    enrichedFaculties,
+    yearScopedAfidRecoveries,
+    yearScopedWatchlist,
+    yearScopedTranslations,
+  ]);
 
   /* ─── Executive Top KPIs & Segmented Bars ──────────────────────────────── */
 
@@ -2224,13 +2735,23 @@ export default function AuditoriaRetornoPage() {
             </Button>
             <MetrikShareViewButton
               title="Auditoría y Retorno (APC + Traducciones) — SIGED Unisimón"
-              summaryText={`Portafolio auditado: ${formatCompactCOP(gs.totalPortfolioCOP)} · Capital recuperable en gestión: ${formatCompactCOP(gs.recoverableTotalCOP)} · ${gs.missingAfidCount} casos AF-ID · ${gs.apcWatchlistTotalCount} casos APC no indexados.`}
+              summaryText={`${selectedYears.length > 0 ? `Vigencia ${formatVigenciaSelectionLabel(selectedYears)} · ` : ''}Portafolio auditado: ${formatCompactCOP(gs.totalPortfolioCOP)} · Capital recuperable en gestión: ${formatCompactCOP(gs.recoverableTotalCOP)} · ${gs.missingAfidCount} casos AF-ID · ${gs.apcWatchlistTotalCount} casos APC no indexados.`}
             />
           </>
         }
       />
 
-      {/* 2. Tira Ejecutiva Superior + Barra Patrimonial Proporcional */}
+      {/* 2. Barra Sticky Multi-Año VIGENCIA (transversal a las 4 pestañas) */}
+      <MetrikVigenciaBar
+        items={vigenciaItems}
+        selectedYears={selectedYears}
+        onToggleYear={(val) =>
+          setSelectedYears((prev) => toggleVigenciaYear(prev, val))
+        }
+        onClear={() => setSelectedYears([])}
+      />
+
+      {/* 3. Tira Ejecutiva Superior + Barra Patrimonial Proporcional */}
       <MetrikKpiStrip columns={4} items={topKpiItems} />
 
       <Card className="w-full max-w-full min-w-0 rounded-xl bg-surface shadow-xs">
@@ -2257,17 +2778,31 @@ export default function AuditoriaRetornoPage() {
       </Card>
 
       <MetrikActiveFilterBar
-        visible={facultyFilter !== 'all'}
+        visible={facultyFilter !== 'all' || selectedYears.length > 0}
         summary={
           <span>
-            Filtro transversal de facultad activo: <strong>{facultyFilter}</strong>
+            {selectedYears.length > 0 ? (
+              <>
+                Vigencia:{' '}
+                <strong>{formatVigenciaSelectionLabel(selectedYears)}</strong>
+              </>
+            ) : null}
+            {selectedYears.length > 0 && facultyFilter !== 'all' ? ' · ' : null}
+            {facultyFilter !== 'all' ? (
+              <>
+                Facultad: <strong>{facultyFilter}</strong>
+              </>
+            ) : null}
           </span>
         }
-        onReset={() => setFacultyFilter('all')}
-        resetLabel="Mostrar las 6 facultades"
+        onReset={() => {
+          setFacultyFilter('all');
+          setSelectedYears([]);
+        }}
+        resetLabel="Restablecer filtros globales"
       />
 
-      {/* 3. Navegación Principal en 4 Pestañas */}
+      {/* 4. Navegación Principal en 4 Pestañas */}
       <Tabs
         value={activeTab}
         onValueChange={(val) => setActiveTab(val as AuditTabKey)}
@@ -2282,7 +2817,11 @@ export default function AuditoriaRetornoPage() {
             {`APC No Indexados (${formatInt(gs.apcWatchlistTotalCount)})`}
           </TabsTrigger>
           <TabsTrigger value="traducciones" className="tabular-nums">
-            {`Traducciones ENAGO (${formatInt(gs.translationsNominal2024_2026Count)})`}
+            {`Traducciones ENAGO (${formatInt(
+              gs.translationsNominal2024_2026Count > 0
+                ? gs.translationsNominal2024_2026Count
+                : gs.translationsTotalCount,
+            )})`}
           </TabsTrigger>
         </MetrikScrollableTabsList>
 
@@ -2611,7 +3150,7 @@ export default function AuditoriaRetornoPage() {
               data={enrichedFaculties}
               hideToolbar
               pageSize={10}
-              resetKey={`faculties::${facultyFilter}`}
+              resetKey={`faculties::${facultyFilter}::${vigenciaResetToken}`}
             />
           </MetrikSectionCard>
         </TabsContent>
@@ -2677,17 +3216,18 @@ export default function AuditoriaRetornoPage() {
               <MetrikDataTable
                 columns={afidColumns}
                 data={filteredAfidItems}
-                resetKey={`afid::${afidFilter}::${facultyFilter}::${afidCampusFilter}`}
+                resetKey={`afid::${afidFilter}::${facultyFilter}::${afidCampusFilter}::${vigenciaResetToken}`}
                 searchFn={searchAfidFn}
                 searchPlaceholder="Buscar por título, autor, EID, DOI, AU-ID o ticket..."
                 searchAriaLabel="Buscar casos de recuperación AF-ID"
                 pageSize={15}
                 emptyTitle="No hay casos AF-ID con estos filtros"
-                emptyDescription="Prueba cambiando el segmento de diagnóstico o restableciendo la facultad."
+                emptyDescription="Prueba cambiando el segmento de diagnóstico, la vigencia o restableciendo la facultad."
                 onClearFilters={() => {
                   setAfidFilter('ACTIVOS');
                   setAfidCampusFilter('all');
                   setFacultyFilter('all');
+                  setSelectedYears([]);
                 }}
               />
             </div>
@@ -2774,29 +3314,35 @@ export default function AuditoriaRetornoPage() {
                 <MetrikDataTable
                   columns={watchArticleColumns}
                   data={filteredWatchItems}
-                  resetKey={`watch-art::${watchFilter}::${facultyFilter}::${watchJournalKey}`}
+                  resetKey={`watch-art::${watchFilter}::${facultyFilter}::${watchJournalKey}::${vigenciaResetToken}`}
                   searchFn={searchWatchArticleFn}
                   searchPlaceholder="Buscar por título, docente, revista, ISSN o DOI..."
                   searchAriaLabel="Buscar artículos en Watchlist APC"
                   pageSize={15}
                   emptyTitle="No hay artículos APC en este filtro"
-                  emptyDescription="Ajusta el filtro de cobertura Scopus o restablece la facultad."
+                  emptyDescription="Ajusta el filtro de cobertura Scopus, la vigencia o restablece la facultad."
                   onClearFilters={() => {
                     setWatchFilter('TODAS');
                     setWatchJournalKey('all');
                     setFacultyFilter('all');
+                    setSelectedYears([]);
                   }}
                 />
               ) : (
                 <MetrikDataTable
                   columns={watchJournalColumns}
                   data={filteredJournalSummary}
-                  resetKey={`watch-jrn::${watchFilter}::${facultyFilter}`}
+                  resetKey={`watch-jrn::${watchFilter}::${facultyFilter}::${vigenciaResetToken}`}
                   filterColumn="revista"
                   filterPlaceholder="Buscar revista o editorial..."
                   pageSize={15}
                   emptyTitle="No hay revistas con estos criterios"
-                  emptyDescription="Prueba seleccionando otra categoría de estado Scopus."
+                  emptyDescription="Prueba seleccionando otra categoría de estado Scopus o vigencia."
+                  onClearFilters={() => {
+                    setWatchFilter('TODAS');
+                    setFacultyFilter('all');
+                    setSelectedYears([]);
+                  }}
                 />
               )}
             </div>
@@ -2806,12 +3352,14 @@ export default function AuditoriaRetornoPage() {
         {/* ─── PESTAÑA 4: TRADUCCIONES ENAGO ──────────────────────────────── */}
         <TabsContent value="traducciones" className="min-w-0">
           <TranslationsBilingualAuditTab
-            items={data.translationAuditItems}
+            items={yearScopedTranslations}
             globalSummary={gs}
             canEdit={canEdit}
             facultyFilter={facultyFilter}
             onFacultyFilterChange={setFacultyFilter}
             onMutated={() => void loadAuditData(true)}
+            selectedYears={selectedYears}
+            onClearYears={() => setSelectedYears([])}
           />
         </TabsContent>
       </Tabs>

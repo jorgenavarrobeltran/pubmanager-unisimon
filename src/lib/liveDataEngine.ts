@@ -1740,37 +1740,117 @@ export async function loadCompilatioStore(forceRefresh = false): Promise<{
   updatedBy?: string;
   software: string;
   thresholdSimilarityPct: number;
-  collections: any[];
-  improvementCases: any[];
-  records: any[];
+  collections: Record<string, unknown>[];
+  improvementCases: Record<string, unknown>[];
+  records: Array<{
+    id: string;
+    year: number;
+    faculty?: string;
+    reviewerName?: string;
+    docHash?: string;
+    sourceFile?: string;
+    collectionId?: string;
+    collectionLabel?: string;
+    docType?: string;
+    fileName?: string;
+    inferredAuthor?: string | null;
+    depositorRaw?: string;
+    suspiciousPct?: number | null;
+    similarityPct?: number | null;
+    aiPct?: number | null;
+    unrecognizedLangPct?: number | null;
+    status?: string;
+    software?: string;
+    title?: string;
+    manuscript_title?: string;
+    author?: string;
+    author_name?: string;
+    similarity?: number | null;
+    similarity_pct?: number | null;
+    [key: string]: unknown;
+  }>;
 }> {
+  interface CompilatioRecordPayload {
+    year?: number | string | null;
+    faculty?: string;
+    reviewerName?: string;
+    docHash?: string;
+    sourceFile?: string;
+    collectionId?: string;
+    collectionLabel?: string;
+    docType?: string;
+    fileName?: string;
+    inferredAuthor?: string | null;
+    depositorRaw?: string;
+    suspiciousPct?: number | null;
+    similarityPct?: number | null;
+    aiPct?: number | null;
+    unrecognizedLangPct?: number | null;
+    status?: string;
+    software?: string;
+    title?: string;
+    manuscript_title?: string;
+    author?: string;
+    author_name?: string;
+    similarity?: number | null;
+    similarity_pct?: number | null;
+    [key: string]: unknown;
+  }
+
+  interface SimilarityReviewRow {
+    id: string;
+    year?: number | null;
+    faculty?: string | null;
+    reviewer_name?: string | null;
+    payload?: CompilatioRecordPayload | null;
+    updated_at?: string | null;
+  }
+
   return getOrComputeServerCache(
     'compilatio-store',
-    'all',
+    'v2',
     async () => {
       const admin = getArticlesServiceClient();
       const [{ data: meta }, recRows] = await Promise.all([
         admin.from('similarity_metadata').select('*').eq('id', 'default').maybeSingle(),
-        fetchAllPgRows<any>(admin, 'similarity_reviews', 'id, faculty, reviewer_name, payload, updated_at'),
+        fetchAllPgRows<SimilarityReviewRow>(
+          admin,
+          'similarity_reviews',
+          'id, year, faculty, reviewer_name, payload, updated_at'
+        ),
       ]);
 
       const records = recRows.map((r) => {
-        const base = r.payload && typeof r.payload === 'object' ? r.payload : {};
+        const base: CompilatioRecordPayload =
+          r.payload && typeof r.payload === 'object' ? r.payload : {};
+        const parsedYear = Number(
+          r.payload?.year ||
+            r.year ||
+            (r.updated_at ? new Date(r.updated_at).getFullYear() : new Date().getFullYear())
+        );
         return {
           ...base,
           id: r.id,
-          faculty: r.faculty || base.faculty,
-          reviewerName: r.reviewer_name || base.reviewerName,
+          year:
+            Number.isFinite(parsedYear) && parsedYear > 0
+              ? parsedYear
+              : new Date().getFullYear(),
+          faculty: r.faculty || base.faculty || undefined,
+          reviewerName: r.reviewer_name || base.reviewerName || undefined,
         };
       });
 
       return {
-        updatedAt: meta?.updated_at || new Date().toISOString(),
-        updatedBy: meta?.updated_by || 'postgresql',
-        software: meta?.software || 'Compilatio Magister+',
+        updatedAt: String(meta?.updated_at || new Date().toISOString()),
+        updatedBy: meta?.updated_by ? String(meta.updated_by) : 'postgresql',
+        software: String(meta?.software || 'Compilatio Magister+'),
         thresholdSimilarityPct: Number(meta?.threshold_similarity_pct || 20),
-        collections: Array.isArray(meta?.collections) ? meta.collections : [],
-        improvementCases: Array.isArray(meta?.improvement_cases) ? meta.improvement_cases : [],
+        collections: Array.isArray(meta?.collections)
+          ? (meta.collections as Record<string, unknown>[])
+          : [],
+        improvementCases: Array.isArray(meta?.improvement_cases)
+          ? (meta.improvement_cases as Record<string, unknown>[])
+          : [],
         records,
       };
     },

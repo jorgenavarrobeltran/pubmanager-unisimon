@@ -6,6 +6,15 @@ import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { OFFICIAL_UNISIMON_FACULTIES, normalizeUnisimonFaculty } from '@/lib/unisimonFaculties';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
+import {
+  VIGENCIA_LE_2019,
+  buildVigenciaItemsFromCounts,
+  formatVigenciaSelectionLabel,
+  matchesVigenciaYear,
+  parseInitialVigenciaYears,
+  serializeVigenciaYears,
+  toggleVigenciaYear,
+} from '@/lib/vigenciaMultiSelect';
 import type {
   TranslationOrder,
   TranslationDeposit,
@@ -28,7 +37,6 @@ import {
   Input,
   Label,
   MetrikActiveFilterBar,
-  MetrikChipFilterBar,
   MetrikCrossFilterCard,
   MetrikKpiStrip,
   MetrikLoadingState,
@@ -40,6 +48,7 @@ import {
   MetrikSectionCard,
   MetrikSegmentedBar,
   MetrikShareViewButton,
+  MetrikVigenciaBar,
   Progress,
   Select,
   SelectContent,
@@ -266,6 +275,15 @@ const researcherKey = (name: string) =>
 const shortFaculty = (f: string) =>
   normalizeUnisimonFaculty(f, '', { allowTransversal: true, fallback: f });
 
+function getOrderYear(o: EnrichedTranslationOrder): number | null {
+  if (o.year && Number.isFinite(o.year)) return o.year;
+  if (o.confirmed_on) {
+    const yr = Number(o.confirmed_on.slice(0, 4));
+    return Number.isFinite(yr) && yr > 0 ? yr : null;
+  }
+  return null;
+}
+
 const truncateAxisLabel = (value: string, maxLen = 14) =>
   value.length > maxLen ? `${value.slice(0, maxLen - 1)}…` : value;
 
@@ -323,8 +341,8 @@ export default function TraduccionesPage() {
   const [userFaculty, setUserFaculty] = useState<string>(() =>
     readInitialUrlParam('fac', ''),
   );
-  const [selectedYear, setSelectedYear] = useState<string>(() =>
-    readInitialUrlParam('year', 'all'),
+  const [selectedYears, setSelectedYears] = useState<string[]>(() =>
+    parseInitialVigenciaYears('year'),
   );
   const [selectedService, setSelectedService] = useState<string>(() =>
     readInitialUrlParam('srv', 'all'),
@@ -340,6 +358,15 @@ export default function TraduccionesPage() {
   );
   const [selectedResearcher, setSelectedResearcher] = useState<string>(() =>
     readInitialUrlParam('inv', 'all'),
+  );
+
+  const serializedYears = useMemo(
+    () => serializeVigenciaYears(selectedYears, 'all'),
+    [selectedYears],
+  );
+  const vigenciaLabel = useMemo(
+    () => formatVigenciaSelectionLabel(selectedYears),
+    [selectedYears],
   );
 
   const isFacultyEditor =
@@ -363,7 +390,7 @@ export default function TraduccionesPage() {
     syncParamsToUrl(
       {
         tab: activeTab,
-        year: selectedYear,
+        year: serializeVigenciaYears(selectedYears, 'all'),
         fac: selectedFaculty,
         srv: selectedService,
         q: selectedQuartile,
@@ -384,7 +411,7 @@ export default function TraduccionesPage() {
     );
   }, [
     activeTab,
-    selectedYear,
+    selectedYears,
     selectedFaculty,
     selectedService,
     selectedQuartile,
@@ -510,58 +537,50 @@ export default function TraduccionesPage() {
     [orders],
   );
 
-  const { availableYears, yearCountsMap, requesters, faculties, journals, researcherNameByKey } =
-    useMemo(() => {
-      const yCounts = new Map<number, number>();
-      const reqSet = new Set<string>();
-      const facSet = new Set<string>(OFFICIAL_UNISIMON_FACULTIES);
-      const jrnSet = new Set<string>();
-      const rNameMap = new Map<string, string>();
+  const { yearCountsMap, requesters, faculties, journals, researcherNameByKey } = useMemo(() => {
+    const yCounts = new Map<number, number>();
+    const reqSet = new Set<string>();
+    const facSet = new Set<string>(OFFICIAL_UNISIMON_FACULTIES);
+    const jrnSet = new Set<string>();
+    const rNameMap = new Map<string, string>();
 
-      for (const o of orders) {
-        if (o.year) {
-          yCounts.set(o.year, (yCounts.get(o.year) ?? 0) + 1);
-        }
-        if (o.requested_by) reqSet.add(o.requested_by);
-        if (o.facultad) {
-          facSet.add(normalizeUnisimonFaculty(o.facultad, '', { fallback: o.facultad }));
-        }
-        if (o.journal) jrnSet.add(o.journal);
+    for (const o of orders) {
+      const orderYr = getOrderYear(o);
+      if (orderYr) {
+        yCounts.set(orderYr, (yCounts.get(orderYr) ?? 0) + 1);
+      }
+      if (o.requested_by) reqSet.add(o.requested_by);
+      if (o.facultad) {
+        facSet.add(normalizeUnisimonFaculty(o.facultad, '', { fallback: o.facultad }));
+      }
+      if (o.journal) jrnSet.add(o.journal);
 
-        const label = o.investigador_estandarizado || o.researcher_team;
-        if (label) {
-          const rKey = researcherKey(label);
-          if (rKey) {
-            const current = rNameMap.get(rKey);
-            if (o.investigador_estandarizado) {
-              rNameMap.set(rKey, o.investigador_estandarizado);
-            } else if (!current || label.length > current.length) {
-              rNameMap.set(rKey, label);
-            }
+      const label = o.investigador_estandarizado || o.researcher_team;
+      if (label) {
+        const rKey = researcherKey(label);
+        if (rKey) {
+          const current = rNameMap.get(rKey);
+          if (o.investigador_estandarizado) {
+            rNameMap.set(rKey, o.investigador_estandarizado);
+          } else if (!current || label.length > current.length) {
+            rNameMap.set(rKey, label);
           }
         }
       }
+    }
 
-      return {
-        availableYears: Array.from(yCounts.keys()).sort((a, b) => b - a),
-        yearCountsMap: yCounts,
-        requesters: Array.from(reqSet).sort(),
-        faculties: Array.from(facSet),
-        journals: Array.from(jrnSet).sort(),
-        researcherNameByKey: rNameMap,
-      };
-    }, [orders]);
+    return {
+      yearCountsMap: yCounts,
+      requesters: Array.from(reqSet).sort(),
+      faculties: Array.from(facSet),
+      journals: Array.from(jrnSet).sort(),
+      researcherNameByKey: rNameMap,
+    };
+  }, [orders]);
 
   const yearChipItems = useMemo(
-    () => [
-      { value: 'all', label: 'Histórico Completo', count: orders.length },
-      ...availableYears.map((y) => ({
-        value: String(y),
-        label: String(y),
-        count: yearCountsMap.get(y) ?? 0,
-      })),
-    ],
-    [orders.length, availableYears, yearCountsMap],
+    () => buildVigenciaItemsFromCounts(yearCountsMap, orders.length),
+    [orders.length, yearCountsMap],
   );
 
   const matchesOrderFilters = useCallback(
@@ -569,7 +588,7 @@ export default function TraduccionesPage() {
       o: EnrichedTranslationOrder,
       omit?: 'service' | 'faculty' | 'researcher' | 'quartile',
     ): boolean => {
-      if (selectedYear !== 'all' && o.year !== parseInt(selectedYear, 10)) return false;
+      if (!matchesVigenciaYear(getOrderYear(o), selectedYears)) return false;
       if (omit !== 'service' && selectedService !== 'all' && o.service !== selectedService) {
         return false;
       }
@@ -595,7 +614,7 @@ export default function TraduccionesPage() {
       return true;
     },
     [
-      selectedYear,
+      selectedYears,
       selectedService,
       selectedStatus,
       selectedRequester,
@@ -611,7 +630,7 @@ export default function TraduccionesPage() {
   );
 
   const hasActiveFilters =
-    selectedYear !== 'all' ||
+    selectedYears.length > 0 ||
     selectedFaculty !== 'all' ||
     selectedService !== 'all' ||
     selectedQuartile !== 'all' ||
@@ -620,7 +639,7 @@ export default function TraduccionesPage() {
     selectedResearcher !== 'all';
 
   const resetFilters = useCallback(() => {
-    setSelectedYear('all');
+    setSelectedYears([]);
     setSelectedFaculty('all');
     setSelectedService('all');
     setSelectedQuartile('all');
@@ -729,14 +748,26 @@ export default function TraduccionesPage() {
   }, [orders, deposits]);
 
   const yearInfo = useMemo(() => {
-    if (selectedYear === 'all') return null;
-    const y = selectedYear;
-    const start = `${y}-01-01`;
-    const end = `${y}-12-31`;
+    if (selectedYears.length === 0) return null;
+
     const today = new Date();
-    const isCurrent = parseInt(y, 10) === today.getFullYear();
+    const currentCalendarYear = today.getFullYear();
+    const MONTHS = [
+      'Ene',
+      'Feb',
+      'Mar',
+      'Abr',
+      'May',
+      'Jun',
+      'Jul',
+      'Ago',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dic',
+    ];
     const charged = orders.filter(
-      (o) => o.charged_to_deposit && (Number(o.fee_usd) || 0) > 0 && o.confirmed_on,
+      (o) => o.charged_to_deposit && (Number(o.fee_usd) || 0) > 0 && Boolean(o.confirmed_on),
     );
     const sumDep = (arr: TranslationDeposit[]) =>
       arr.reduce((a, d) => a + (Number(d.received_usd) || 0), 0);
@@ -744,55 +775,171 @@ export default function TraduccionesPage() {
       arr.reduce((a, o) => a + Number(o.fee_usd), 0);
     const r2 = (n: number) => Math.round(n * 100) / 100;
 
+    // Caso 1: un único año individual explícito (ej. '2026', '2025')
+    if (selectedYears.length === 1 && selectedYears[0] !== VIGENCIA_LE_2019) {
+      const y = selectedYears[0];
+      const start = `${y}-01-01`;
+      const end = `${y}-12-31`;
+      const isCurrent = parseInt(y, 10) === currentCalendarYear;
+
+      const opening = r2(
+        sumDep(deposits.filter((d) => d.deposit_date < start)) -
+          sumFee(charged.filter((o) => (o.confirmed_on as string) < start)),
+      );
+      const yDeps = deposits
+        .filter((d) => d.deposit_date >= start && d.deposit_date <= end)
+        .sort((a, b) => a.deposit_date.localeCompare(b.deposit_date));
+      const yOrders = charged.filter(
+        (o) => (o.confirmed_on as string) >= start && (o.confirmed_on as string) <= end,
+      );
+      const recharged = r2(sumDep(yDeps));
+      const consumed = r2(sumFee(yOrders));
+      const closing = r2(opening + recharged - consumed);
+      const availableInYear = opening + recharged;
+
+      const lastMonth = isCurrent ? today.getMonth() : 11;
+      const { monthly } = MONTHS.slice(0, lastMonth + 1).reduce<{
+        running: number;
+        monthly: Array<{
+          mes: string;
+          consumo: number;
+          recarga: number;
+          saldo: number;
+          servicios: number;
+        }>;
+      }>(
+        (acc, mes, i) => {
+          const k = `${y}-${String(i + 1).padStart(2, '0')}`;
+          const rec = sumDep(yDeps.filter((d) => d.deposit_date.startsWith(k)));
+          const os = yOrders.filter((o) => (o.confirmed_on as string).startsWith(k));
+          const con = sumFee(os);
+          const nextRunning = acc.running + rec - con;
+          return {
+            running: nextRunning,
+            monthly: [
+              ...acc.monthly,
+              {
+                mes,
+                consumo: Math.round(con),
+                recarga: Math.round(rec),
+                saldo: Math.round(nextRunning),
+                servicios: os.length,
+              },
+            ],
+          };
+        },
+        { running: opening, monthly: [] },
+      );
+
+      const peak = monthly.reduce(
+        (m, r) => (r.consumo > (m?.consumo ?? 0) ? r : m),
+        null as null | (typeof monthly)[number],
+      );
+      const activeMonths = Math.max(1, monthly.length);
+      const pkg =
+        [...deposits]
+          .filter((d) => d.deposit_date <= end)
+          .sort((a, b) => b.deposit_date.localeCompare(a.deposit_date))[0] || null;
+
+      return {
+        y,
+        isMulti: false,
+        isCurrent,
+        opening,
+        recharged,
+        consumed,
+        closing,
+        yDeps,
+        count: yOrders.length,
+        pct:
+          availableInYear > 0
+            ? Math.min(100, Math.round((consumed / availableInYear) * 1000) / 10)
+            : 100,
+        monthly,
+        peak,
+        monthlyAvg: consumed / activeMonths,
+        pkg,
+        closeLabel: isCurrent
+          ? `Saldo a la fecha (${fmtDate(today.toISOString().slice(0, 10))})`
+          : `Saldo al cierre de ${y}`,
+      };
+    }
+
+    // Caso 2: múltiples años seleccionados (o corte histórico <= 2019)
+    const label = formatVigenciaSelectionLabel(selectedYears);
+    const concreteYearsSet = new Set<number>();
+    for (const token of selectedYears) {
+      if (token === VIGENCIA_LE_2019) {
+        for (const d of deposits) {
+          const dy = d.year || Number(d.deposit_date.slice(0, 4));
+          if (Number.isFinite(dy) && dy > 0 && dy <= 2019) concreteYearsSet.add(dy);
+        }
+        for (const o of charged) {
+          const oy = getOrderYear(o);
+          if (oy && oy <= 2019) concreteYearsSet.add(oy);
+        }
+        if (concreteYearsSet.size === 0) concreteYearsSet.add(2019);
+      } else {
+        const numY = parseInt(token, 10);
+        if (Number.isFinite(numY) && numY > 0) concreteYearsSet.add(numY);
+      }
+    }
+    const sortedConcreteYears = Array.from(concreteYearsSet).sort((a, b) => a - b);
+    const minYear = sortedConcreteYears[0] ?? currentCalendarYear;
+    const maxYear = sortedConcreteYears[sortedConcreteYears.length - 1] ?? currentCalendarYear;
+    const minStart = selectedYears.includes(VIGENCIA_LE_2019)
+      ? '0000-01-01'
+      : `${minYear}-01-01`;
+    const maxEnd = `${maxYear}-12-31`;
+    const isCurrent = sortedConcreteYears.includes(currentCalendarYear);
+
     const opening = r2(
-      sumDep(deposits.filter((d) => d.deposit_date < start)) -
-        sumFee(charged.filter((o) => (o.confirmed_on as string) < start)),
+      sumDep(deposits.filter((d) => d.deposit_date < minStart)) -
+        sumFee(charged.filter((o) => (o.confirmed_on as string) < minStart)),
     );
     const yDeps = deposits
-      .filter((d) => d.deposit_date >= start && d.deposit_date <= end)
+      .filter((d) =>
+        matchesVigenciaYear(d.year || Number(d.deposit_date.slice(0, 4)), selectedYears),
+      )
       .sort((a, b) => a.deposit_date.localeCompare(b.deposit_date));
-    const yOrders = charged.filter(
-      (o) => (o.confirmed_on as string) >= start && (o.confirmed_on as string) <= end,
-    );
+    const yOrders = charged.filter((o) => matchesVigenciaYear(getOrderYear(o), selectedYears));
+
     const recharged = r2(sumDep(yDeps));
     const consumed = r2(sumFee(yOrders));
-    const closing = r2(opening + recharged - consumed);
+    const closing = r2(
+      sumDep(deposits.filter((d) => d.deposit_date <= maxEnd)) -
+        sumFee(charged.filter((o) => (o.confirmed_on as string) <= maxEnd)),
+    );
     const availableInYear = opening + recharged;
 
-    const MONTHS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-    const lastMonth = isCurrent ? today.getMonth() : 11;
-    const { monthly } = MONTHS.slice(0, lastMonth + 1).reduce<{
-      running: number;
-      monthly: Array<{
-        mes: string;
-        consumo: number;
-        recarga: number;
-        saldo: number;
-        servicios: number;
-      }>;
-    }>(
-      (acc, mes, i) => {
-        const k = `${y}-${String(i + 1).padStart(2, '0')}`;
+    const monthly: Array<{
+      mes: string;
+      consumo: number;
+      recarga: number;
+      saldo: number;
+      servicios: number;
+    }> = [];
+
+    for (const yr of sortedConcreteYears) {
+      let running =
+        sumDep(deposits.filter((d) => d.deposit_date < `${yr}-01-01`)) -
+        sumFee(charged.filter((o) => (o.confirmed_on as string) < `${yr}-01-01`));
+      const lastM = yr === currentCalendarYear ? today.getMonth() : 11;
+      for (let i = 0; i <= lastM; i++) {
+        const k = `${yr}-${String(i + 1).padStart(2, '0')}`;
         const rec = sumDep(yDeps.filter((d) => d.deposit_date.startsWith(k)));
         const os = yOrders.filter((o) => (o.confirmed_on as string).startsWith(k));
         const con = sumFee(os);
-        const nextRunning = acc.running + rec - con;
-        return {
-          running: nextRunning,
-          monthly: [
-            ...acc.monthly,
-            {
-              mes,
-              consumo: Math.round(con),
-              recarga: Math.round(rec),
-              saldo: Math.round(nextRunning),
-              servicios: os.length,
-            },
-          ],
-        };
-      },
-      { running: opening, monthly: [] },
-    );
+        running = running + rec - con;
+        monthly.push({
+          mes: `${MONTHS[i]} ${String(yr).slice(2)}`,
+          consumo: Math.round(con),
+          recarga: Math.round(rec),
+          saldo: Math.round(running),
+          servicios: os.length,
+        });
+      }
+    }
 
     const peak = monthly.reduce(
       (m, r) => (r.consumo > (m?.consumo ?? 0) ? r : m),
@@ -801,11 +948,12 @@ export default function TraduccionesPage() {
     const activeMonths = Math.max(1, monthly.length);
     const pkg =
       [...deposits]
-        .filter((d) => d.deposit_date <= end)
+        .filter((d) => d.deposit_date <= maxEnd)
         .sort((a, b) => b.deposit_date.localeCompare(a.deposit_date))[0] || null;
 
     return {
-      y,
+      y: label,
+      isMulti: true,
       isCurrent,
       opening,
       recharged,
@@ -823,9 +971,9 @@ export default function TraduccionesPage() {
       pkg,
       closeLabel: isCurrent
         ? `Saldo a la fecha (${fmtDate(today.toISOString().slice(0, 10))})`
-        : `Saldo al cierre de ${y}`,
+        : `Saldo al cierre de ${maxYear}`,
     };
-  }, [selectedYear, orders, deposits]);
+  }, [selectedYears, orders, deposits]);
 
   const yearClosings = useMemo<YearClosingRow[]>(() => {
     const charged = orders.filter(
@@ -931,12 +1079,14 @@ export default function TraduccionesPage() {
 
   const ledgerRows = useMemo(
     () =>
-      yearInfo
-        ? ledger.filter((r) => r.date.startsWith(yearInfo.y))
+      selectedYears.length > 0
+        ? ledger.filter((r) =>
+            matchesVigenciaYear(r.date ? Number(r.date.slice(0, 4)) : null, selectedYears),
+          )
         : ledgerScope === 'paquete' && packageInfo
           ? ledger.filter((r) => r.date >= packageInfo.last.deposit_date)
           : ledger,
-    [ledger, ledgerScope, packageInfo, yearInfo],
+    [ledger, ledgerScope, packageInfo, selectedYears],
   );
 
   /* ─── Indicadores Reactivos y Series Analíticas ────────────────────────── */
@@ -1019,18 +1169,23 @@ export default function TraduccionesPage() {
   const monthlyTrend = useMemo(() => {
     const MONTHS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
     const pad = (n: number) => String(n).padStart(2, '0');
-    const act = orders.filter((o) => o.status !== 'Cancelado' && o.confirmed_on);
+    const act = orders.filter(
+      (o) =>
+        o.status !== 'Cancelado' &&
+        Boolean(o.confirmed_on) &&
+        matchesVigenciaYear(getOrderYear(o), selectedYears),
+    );
     if (act.length === 0) return null;
 
-    const allYears = Array.from(
+    const years = Array.from(
       new Set(act.map((o) => (o.confirmed_on as string).slice(0, 4))),
     ).sort();
-    const years = selectedYear === 'all' ? allYears : allYears.filter((y) => y === selectedYear);
     const first = act
       .reduce((m, o) => ((o.confirmed_on as string) < m ? (o.confirmed_on as string) : m), '9999')
       .slice(0, 7);
     const today = new Date();
-    const nowYM = `${today.getFullYear()}-${pad(today.getMonth() + 1)}`;
+    const currentCalendarYear = today.getFullYear();
+    const nowYM = `${currentCalendarYear}-${pad(today.getMonth() + 1)}`;
     const byYM: Record<string, { n: number; usd: number }> = {};
 
     for (const o of act) {
@@ -1061,26 +1216,38 @@ export default function TraduccionesPage() {
     });
 
     const timeline: Array<{ mes: string; encargos: number; usd: number; media3: number }> = [];
-    const startYM = selectedYear === 'all' ? first : `${selectedYear}-01`;
-    const endYM =
-      selectedYear === 'all' || parseInt(selectedYear, 10) === today.getFullYear()
-        ? nowYM
-        : `${selectedYear}-12`;
-    let [cy, cm] = startYM.split('-').map(Number);
-    while (`${cy}-${pad(cm)}` <= endYM) {
-      const k = `${cy}-${pad(cm)}`;
-      timeline.push({
-        mes: `${MONTHS[cm - 1]} ${String(cy).slice(2)}`,
-        encargos: byYM[k]?.n || 0,
-        usd: Math.round(byYM[k]?.usd || 0),
-        media3: 0,
-      });
-      cm++;
-      if (cm > 12) {
-        cm = 1;
-        cy++;
+    if (selectedYears.length === 0) {
+      let [cy, cm] = first.split('-').map(Number);
+      while (`${cy}-${pad(cm)}` <= nowYM) {
+        const k = `${cy}-${pad(cm)}`;
+        timeline.push({
+          mes: `${MONTHS[cm - 1]} ${String(cy).slice(2)}`,
+          encargos: byYM[k]?.n || 0,
+          usd: Math.round(byYM[k]?.usd || 0),
+          media3: 0,
+        });
+        cm++;
+        if (cm > 12) {
+          cm = 1;
+          cy++;
+        }
+      }
+    } else {
+      for (const yStr of years) {
+        const cy = Number(yStr);
+        const lastM = cy === currentCalendarYear ? today.getMonth() + 1 : 12;
+        for (let cm = 1; cm <= lastM; cm++) {
+          const k = `${yStr}-${pad(cm)}`;
+          timeline.push({
+            mes: `${MONTHS[cm - 1]} ${yStr.slice(2)}`,
+            encargos: byYM[k]?.n || 0,
+            usd: Math.round(byYM[k]?.usd || 0),
+            media3: 0,
+          });
+        }
       }
     }
+
     timeline.forEach((r, i) => {
       const win = timeline.slice(Math.max(0, i - 2), i + 1);
       r.media3 = Number((win.reduce((a, x) => a + x.encargos, 0) / win.length).toFixed(1));
@@ -1109,7 +1276,7 @@ export default function TraduccionesPage() {
       avgPerMonth: timeline.length ? totalN / timeline.length : 0,
       activeMonths,
     };
-  }, [orders, selectedYear]);
+  }, [orders, selectedYears]);
 
   const serviceData = useMemo(() => {
     const map: Record<
@@ -1729,6 +1896,8 @@ export default function TraduccionesPage() {
         accessorFn: (r) => Number(r.y),
         cell: ({ row }) => {
           const r = row.original;
+          const isRowActive =
+            selectedYears.length > 0 && matchesVigenciaYear(Number(r.y), selectedYears);
           return (
             <div className="inline-flex flex-wrap items-center gap-1.5 sm:whitespace-nowrap">
               <span className="font-mono text-xs font-semibold text-fg">{r.y}</span>
@@ -1737,7 +1906,7 @@ export default function TraduccionesPage() {
                   En curso
                 </Badge>
               ) : null}
-              {selectedYear === r.y ? (
+              {isRowActive ? (
                 <Badge tone="primary" size="sm">
                   Activo
                 </Badge>
@@ -1817,14 +1986,18 @@ export default function TraduccionesPage() {
         header: 'Corte',
         enableSorting: false,
         cell: ({ row }) => {
-          const active = selectedYear === row.original.y;
+          const active =
+            selectedYears.length > 0 &&
+            matchesVigenciaYear(Number(row.original.y), selectedYears);
           return (
             <div data-stack-full="true" className="w-full flex justify-end">
               <Button
                 type="button"
                 variant={active ? 'secondary' : 'outline'}
                 size="sm"
-                onClick={() => setSelectedYear(active ? 'all' : row.original.y)}
+                onClick={() =>
+                  setSelectedYears((prev) => toggleVigenciaYear(prev, String(row.original.y)))
+                }
               >
                 {active ? 'Quitar año' : 'Ver año'}
               </Button>
@@ -1833,7 +2006,7 @@ export default function TraduccionesPage() {
         },
       },
     ],
-    [selectedYear],
+    [selectedYears],
   );
 
   const depositColumns = useMemo<ColumnDef<TranslationDeposit>[]>(
@@ -1894,7 +2067,7 @@ export default function TraduccionesPage() {
       setExporting(true);
       const { exportTranslationsToExcel } = await import('@/lib/translationsExcelGenerator');
       exportTranslationsToExcel({
-        yearFilter: selectedYear,
+        yearFilter: selectedYears.length === 0 ? 'all' : vigenciaLabel,
         stats,
         balance,
         orders: filteredOrders,
@@ -2051,7 +2224,7 @@ export default function TraduccionesPage() {
 
   const activeFilterSummary = useMemo(() => {
     const parts: string[] = [];
-    if (selectedYear !== 'all') parts.push(`Vigencia: ${selectedYear}`);
+    if (selectedYears.length > 0) parts.push(`Vigencia: ${vigenciaLabel}`);
     if (selectedFaculty !== 'all') {
       parts.push(
         `Facultad: ${selectedFaculty === 'none' ? 'Sin facultad' : shortFaculty(selectedFaculty)}`,
@@ -2068,7 +2241,8 @@ export default function TraduccionesPage() {
     }
     return `${parts.join(' · ')} — ${num(filteredOrders.length)} encargo${filteredOrders.length === 1 ? '' : 's'} (${usd(stats.totalUSD)})`;
   }, [
-    selectedYear,
+    selectedYears.length,
+    vigenciaLabel,
     selectedFaculty,
     selectedService,
     selectedQuartile,
@@ -2267,7 +2441,7 @@ export default function TraduccionesPage() {
         id: 'm-peak',
         label: 'Mes con Más Solicitudes',
         value: String(monthlyTrend.peak.mes),
-        hint: `${monthlyTrend.peak.total as number} encargos${selectedYear === 'all' ? ` · prom. ${monthlyTrend.peak.promedio}/año` : ''}`,
+        hint: `${monthlyTrend.peak.total as number} encargos${monthlyTrend.years.length > 1 ? ` · prom. ${monthlyTrend.peak.promedio}/año` : ''}`,
         badge: { text: 'Pico', tone: 'primary' as MetrikBadgeTone },
       });
     }
@@ -2300,7 +2474,7 @@ export default function TraduccionesPage() {
       });
     }
     return items;
-  }, [monthlyTrend, selectedYear]);
+  }, [monthlyTrend]);
 
   const packageSegments = useMemo(() => {
     if (yearInfo) {
@@ -2455,30 +2629,13 @@ export default function TraduccionesPage() {
         <MetrikLoadingState kpiCount={4} rows={6} />
       ) : (
         <>
-          {/* 2. Filtro Rápido de Vigencia + Navegación de 3 Pestañas */}
-          <div className="w-full min-w-0 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
-                Vigencia
-              </span>
-              {selectedYear !== 'all' ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setSelectedYear('all')}
-                >
-                  Ver histórico completo
-                </Button>
-              ) : null}
-            </div>
-            <MetrikChipFilterBar
-              ariaLabel="Filtrar encargos de traducción por año"
-              value={selectedYear}
-              onChange={setSelectedYear}
-              items={yearChipItems}
-            />
-          </div>
+          {/* 2. Barra Fija (Sticky) Multi-Año de Vigencia + Navegación de 3 Pestañas */}
+          <MetrikVigenciaBar
+            items={yearChipItems}
+            selectedYears={selectedYears}
+            onToggleYear={(val) => setSelectedYears((prev) => toggleVigenciaYear(prev, val))}
+            onClear={() => setSelectedYears([])}
+          />
 
           <Tabs
             value={activeTab}
@@ -2512,12 +2669,14 @@ export default function TraduccionesPage() {
               <MetrikSectionCard
                 eyebrow={
                   yearInfo
-                    ? `CONCILIACIÓN ANUAL · VIGENCIA ${yearInfo.y}`
+                    ? `CONCILIACIÓN ${yearInfo.isMulti ? 'MULTIVIGENCIA' : 'ANUAL'} · VIGENCIA ${yearInfo.y}`
                     : 'PAQUETE PREPAGADO ENAGO · MEMBRESÍA UNISIL'
                 }
                 title={
                   yearInfo
-                    ? `Balance del depósito del 1 de enero al ${yearInfo.isCurrent ? 'día de hoy' : `31 de diciembre de ${yearInfo.y}`}`
+                    ? yearInfo.isMulti
+                      ? `Balance consolidado del depósito · Vigencia ${yearInfo.y}`
+                      : `Balance del depósito del 1 de enero al ${yearInfo.isCurrent ? 'día de hoy' : `31 de diciembre de ${yearInfo.y}`}`
                     : packageInfo
                       ? `Paquete vigente acreditado el ${fmtDate(packageInfo.last.deposit_date)} por ${usd(packageInfo.received, 2)}`
                       : 'Estado financiero acumulado del paquete prepagado'
@@ -2535,7 +2694,7 @@ export default function TraduccionesPage() {
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => setSelectedYear('all')}
+                      onClick={() => setSelectedYears([])}
                     >
                       Ver paquete vigente
                     </Button>
@@ -2628,7 +2787,11 @@ export default function TraduccionesPage() {
                             stroke={METRIK_CHART_COLORS.border}
                             vertical={false}
                           />
-                          <XAxis dataKey="mes" tick={METRIK_CHART_AXIS_TICK} />
+                          <XAxis
+                            dataKey="mes"
+                            tick={METRIK_CHART_AXIS_TICK}
+                            minTickGap={yearInfo.isMulti ? 18 : 6}
+                          />
                           <YAxis
                             tick={METRIK_CHART_AXIS_TICK}
                             tickFormatter={(v: number) => `$${Math.round(v / 1000)}k`}
@@ -2730,15 +2893,15 @@ export default function TraduccionesPage() {
                           onClick={(entry) => {
                             const yr = (entry?.payload as { year?: string } | undefined)?.year;
                             if (yr) {
-                              setSelectedYear(selectedYear === yr ? 'all' : yr);
+                              setSelectedYears((prev) => toggleVigenciaYear(prev, String(yr)));
                             }
                           }}
                         >
                           {yearlyTrend.map((r, i) => {
                             const highlighted =
-                              selectedYear === 'all'
+                              selectedYears.length === 0
                                 ? i === yearlyTrend.length - 1
-                                : r.year === selectedYear;
+                                : matchesVigenciaYear(Number(r.year), selectedYears);
                             return (
                               <Cell
                                 key={r.year}
@@ -2770,7 +2933,7 @@ export default function TraduccionesPage() {
                     pageSize={10}
                     hideToolbar
                     stackOnMobile
-                    resetKey={selectedYear}
+                    resetKey={serializedYears}
                     emptyTitle="Sin cierres anuales registrados"
                   />
                 </MetrikSectionCard>
@@ -2812,7 +2975,7 @@ export default function TraduccionesPage() {
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => setSelectedYear('all')}
+                      onClick={() => setSelectedYears([])}
                     >
                       Ver todos los años
                     </Button>
@@ -2844,7 +3007,7 @@ export default function TraduccionesPage() {
                   data={ledgerRows}
                   pageSize={20}
                   stackOnMobile
-                  resetKey={`${ledgerScope}-${selectedYear}-${ledgerRows.length}`}
+                  resetKey={`${ledgerScope}-${serializedYears}-${ledgerRows.length}`}
                   searchFn={ledgerSearchFn}
                   searchPlaceholder="Buscar movimiento por código UNISIL, investigador o concepto..."
                   searchAriaLabel="Buscar movimientos en el extracto del depósito"
@@ -2880,11 +3043,11 @@ export default function TraduccionesPage() {
               {monthlyTrend ? (
                 <MetrikSectionCard
                   eyebrow="COMPORTAMIENTO TEMPORAL"
-                  title={`Solicitudes de traducción por mes${selectedYear !== 'all' ? ` · ${selectedYear}` : ''}`}
+                  title={`Solicitudes de traducción por mes${selectedYears.length > 0 ? ` · ${vigenciaLabel}` : ''}`}
                   description={
                     monthlyView === 'estacional'
-                      ? selectedYear === 'all'
-                        ? 'Encargos confirmados en cada mes calendario apilados por vigencia, con línea de promedio histórico mensual.'
+                      ? monthlyTrend.years.length > 1 || selectedYears.length === 0
+                        ? 'Encargos confirmados en cada mes calendario apilados por vigencia, con línea de promedio mensual.'
                         : 'Encargos confirmados mes a mes y monto descontado en USD durante la vigencia seleccionada.'
                       : 'Serie cronológica continua con media móvil de 3 meses para identificar tendencias de demanda.'
                   }
@@ -2915,7 +3078,7 @@ export default function TraduccionesPage() {
                     <div className="h-64 sm:h-72 w-full min-w-0">
                       <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                         {monthlyView === 'estacional' ? (
-                          selectedYear === 'all' ? (
+                          monthlyTrend.years.length > 1 || selectedYears.length === 0 ? (
                             <ComposedChart
                               data={monthlyTrend.seasonal}
                               margin={{ top: 8, right: 8, left: -12, bottom: 0 }}
@@ -3623,7 +3786,7 @@ export default function TraduccionesPage() {
                   <MetrikDataTable
                     stackOnMobile
                     pageSize={15}
-                    resetKey={`${selectedYear}-${selectedFaculty}-${selectedService}-${selectedQuartile}-${selectedStatus}-${selectedRequester}-${selectedResearcher}`}
+                    resetKey={`${serializedYears}-${selectedFaculty}-${selectedService}-${selectedQuartile}-${selectedStatus}-${selectedRequester}-${selectedResearcher}`}
                     searchFn={orderSearchFn}
                     searchPlaceholder="Buscar por código UNISIL, investigador, título, revista o facultad..."
                     searchAriaLabel="Buscar encargos por código UNISIL, investigador, título, revista o facultad"

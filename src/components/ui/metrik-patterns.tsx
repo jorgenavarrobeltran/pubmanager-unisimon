@@ -7,7 +7,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
-import { FilterX, RotateCcw, Search, Share2, X } from 'lucide-react';
+import { Calendar, FilterX, RotateCcw, Search, Share2, X } from 'lucide-react';
 import { shareInstitutionalItem } from '@/lib/nativeShare';
 import {
   Alert,
@@ -638,6 +638,112 @@ export function MetrikChipFilterBar<T extends string = string>({
           </Button>
         );
       })}
+    </div>
+  );
+}
+
+/* ─── 6b. MetrikVigenciaBar (Barra sticky multi-año estándar SIGED) ──────── */
+
+export interface MetrikVigenciaItem {
+  value: string; // 'ALL' para Histórico Completo, '2026', '2025', ..., 'LE_2019'
+  label: string;
+  count?: number;
+}
+
+export interface MetrikVigenciaBarProps {
+  items: readonly MetrikVigenciaItem[];
+  selectedYears: readonly string[];
+  onToggleYear: (value: string) => void;
+  onClear?: () => void;
+  sticky?: boolean;
+  label?: string;
+  ariaLabel?: string;
+  className?: string;
+}
+
+export function MetrikVigenciaBar({
+  items,
+  selectedYears,
+  onToggleYear,
+  onClear,
+  sticky = true,
+  label = 'VIGENCIA',
+  ariaLabel = 'Filtrar por vigencia anual (selección múltiple)',
+  className,
+}: MetrikVigenciaBarProps) {
+  if (items.length === 0) return null;
+
+  return (
+    <div
+      className={cn(
+        'w-full max-w-full min-w-0 rounded-xl border border-border bg-surface/95 backdrop-blur px-3.5 py-2.5 sm:px-4 shadow-xs flex flex-col sm:flex-row sm:items-center gap-2.5',
+        sticky && 'sticky top-12 sm:top-14 z-sticky',
+        className,
+      )}
+    >
+      <div className="flex items-center justify-between sm:justify-start gap-2 text-fg-subtle shrink-0">
+        <div className="flex items-center gap-2">
+          <Calendar className="size-4 shrink-0" aria-hidden="true" />
+          <span className="font-mono text-[11px] uppercase tracking-widest">
+            {label}
+          </span>
+        </div>
+      </div>
+
+      <div
+        role="group"
+        aria-label={ariaLabel}
+        className="flex-1 min-w-0 flex items-center gap-2 overflow-x-auto sm:flex-wrap sm:overflow-visible overscroll-x-contain snap-x snap-proximity pb-1 sm:pb-0 [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {items.map((item) => {
+          const isAll = item.value === 'ALL' || item.value === 'all';
+          const isActive = isAll
+            ? selectedYears.length === 0
+            : selectedYears.includes(item.value);
+
+          return (
+            <Button
+              key={item.value}
+              type="button"
+              size="sm"
+              variant={isActive ? 'secondary' : 'outline'}
+              aria-pressed={isActive}
+              onClick={() => startTransition(() => onToggleYear(item.value))}
+              className={cn(
+                'shrink-0 snap-start',
+                isActive && 'border border-primary bg-primary-soft text-teal-800',
+              )}
+            >
+              <span>{item.label}</span>
+              {typeof item.count === 'number' ? (
+                <span
+                  className={cn(
+                    'font-mono text-[11px] tabular-nums',
+                    isActive ? 'text-teal-700' : 'text-fg-subtle',
+                  )}
+                >
+                  ({item.count.toLocaleString('es-CO')})
+                </span>
+              ) : null}
+            </Button>
+          );
+        })}
+
+        {selectedYears.length > 1 ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() =>
+              startTransition(() => (onClear ? onClear() : onToggleYear('ALL')))
+            }
+            className="shrink-0 text-xs text-fg-muted hover:text-fg"
+          >
+            <X className="size-3.5" aria-hidden="true" />
+            <span>{`${selectedYears.length} años · Todos`}</span>
+          </Button>
+        ) : null}
+      </div>
     </div>
   );
 }
