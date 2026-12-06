@@ -20,6 +20,7 @@ import {
   Save,
   ShieldAlert,
   ShieldCheck,
+  Users,
   Wallet,
 } from 'lucide-react';
 import {
@@ -158,6 +159,7 @@ interface AfidRecoveryItem {
   manuscript_id?: string | null;
   year: number;
   author_name: string;
+  author_email?: string | null;
   faculty_name: string;
   campus: string;
   target_afid: string;
@@ -178,6 +180,32 @@ interface AfidRecoveryItem {
   isMdpi: boolean;
   profileHealth: string;
   issueCategory: string;
+}
+
+type AfidForensicCode =
+  | 'CONTRADICCION_GEOGRAFICA_VENEZUELA'
+  | 'SIN_CIUDAD_SOLO_VENEZUELA'
+  | 'AFID_TEMPORAL_COLOMBIA';
+
+type AfidTemplatePreviewTab = 'autor_es' | 'elsevier_en' | 'revista_xml';
+
+interface AfidForensicDiagnosis {
+  code: AfidForensicCode;
+  badgeLabel: string;
+  tone: 'warning' | 'danger' | 'success';
+  title: string;
+  guidanceForFernando: string;
+  needsPublisherXmlFix: boolean;
+  needsProfileWizard: boolean;
+}
+
+interface AfidAuthorCluster {
+  key: string;
+  authorName: string;
+  auId: string | null;
+  campus: string;
+  totalCOP: number;
+  items: AfidRecoveryItem[];
 }
 
 interface ScopusJournalAuditInfo {
@@ -295,6 +323,10 @@ interface EnrichedFacultyChartRow extends FacultyAuditRow {
 /* ─── Constants & Pure Helpers ───────────────────────────────────────────── */
 
 const CACHE_KEY = 'auditoria-retorno-v2';
+
+const ELSEVIER_SCOPUS_CONTACT_URL = 'https://www.elsevier.support/scopus/contact';
+const SIGED_HELP_FLOWS_URL =
+  'https://pubmanager-unisimon.vercel.app/ayuda?tab=flujos';
 
 const STANDARD_VIGENCIA_YEARS = [
   2026,
@@ -472,61 +504,399 @@ function buildDoiUrl(doi: string): string {
   return `https://doi.org/${clean}`;
 }
 
-function buildElsevierSupportTemplate(item: AfidRecoveryItem): string {
-  const city = item.campus === 'Cúcuta' ? 'Cúcuta' : 'Barranquilla';
+function normalizeAfidAuthorName(raw?: string | null): string {
+  return normalizeSearch(raw).replace(/\s+/g, ' ');
+}
+
+function getAfidItemAuId(item: AfidRecoveryItem): string {
+  return String(
+    item.scopus_afid_audit?.scopusAuthorId || item.scopus_author_id || '',
+  ).trim();
+}
+
+function areSameAfidAuthor(a: AfidRecoveryItem, b: AfidRecoveryItem): boolean {
+  const auA = getAfidItemAuId(a);
+  const auB = getAfidItemAuId(b);
+  if (auA && auB && auA === auB) return true;
+  const nmA = normalizeAfidAuthorName(a.author_name);
+  const nmB = normalizeAfidAuthorName(b.author_name);
+  return Boolean(nmA && nmB && nmA === nmB);
+}
+
+function classifyAfidForensicCase(item: AfidRecoveryItem): AfidForensicDiagnosis {
+  const rawText = String(item.scopus_afid_audit?.articleRawAffiliationText || '');
+  const normRaw = normalizeSearch(rawText);
+  const hasVenezuelaInRaw = normRaw.includes('venezuela');
+  const hasColombianGeoOrCenter =
+    normRaw.includes('barranquilla') ||
+    normRaw.includes('cucuta') ||
+    normRaw.includes('ciencias de la vida') ||
+    normRaw.includes('estudios fronterizos') ||
+    normRaw.includes('colombia');
+  const needsProfileWizard = Boolean(
+    item.profileHealth && item.profileHealth !== 'UNISIMON_OK',
+  );
+
+  if (hasVenezuelaInRaw && hasColombianGeoOrCenter) {
+    return {
+      code: 'CONTRADICCION_GEOGRAFICA_VENEZUELA',
+      badgeLabel: 'Contradicción Geográfica (Ciudad CO + Venezuela)',
+      tone: 'warning',
+      title: 'Homonimia por autocompletado XML con ciudad o centro colombiano visible',
+      guidanceForFernando:
+        'El XML editorial autocompletó "Venezuela" pero dejó visible la ciudad o centro oficial de Unisimón en Colombia (Barranquilla / Cúcuta / CICV / CIEF). La plantilla en inglés para elsevier.support/scopus/contact incluye desambiguación geográfica expresa. Pide al docente revisar el PDF publicado: si el PDF también imprime "Venezuela", debe enviar en paralelo la nota de corrección XML/PDF a producción de la revista para blindar la política "As published" de Scopus.',
+      needsPublisherXmlFix: true,
+      needsProfileWizard,
+    };
+  }
+
+  if (hasVenezuelaInRaw || item.issueCategory === 'HOMONIMIA_USB_VENEZUELA') {
+    return {
+      code: 'SIN_CIUDAD_SOLO_VENEZUELA',
+      badgeLabel: 'Riesgo "As published" (Solo Venezuela sin ciudad CO)',
+      tone: 'danger',
+      title: 'Alerta prioritaria: filiación sin ciudad colombiana ni Colombia en el texto',
+      guidanceForFernando:
+        'Bajo la política estricta "As published", Scopus puede cerrar el ticket como Out of scope porque la filiación literal registrada dice "Venezuela" sin mencionar Barranquilla, Cúcuta ni Colombia. Es indispensable solicitar primero o simultáneamente a producción de la revista la corrección editorial del país y ciudad (Barranquilla/Cúcuta, Colombia), además de radicar el ticket en elsevier.support/scopus/contact.',
+      needsPublisherXmlFix: true,
+      needsProfileWizard,
+    };
+  }
+
+  return {
+    code: 'AFID_TEMPORAL_COLOMBIA',
+    badgeLabel: 'Aprobación Directa Scopus (AF-ID Temporal Colombia)',
+    tone: 'success',
+    title: 'Ruta directa en Scopus (~21 días hábiles) sin trámite ante la revista',
+    guidanceForFernando:
+      'El documento ya ubica a la institución en Colombia y solo generó un AF-ID temporal no canónico por variante ortográfica o centro interno (ej. Macondolab / Simón Bolivar University). Procede aprobación directa en elsevier.support/scopus/contact bajo Document Correction adjuntando el PDF publicado.',
+    needsPublisherXmlFix: false,
+    needsProfileWizard,
+  };
+}
+
+function buildElsevierSupportTemplate(
+  item: AfidRecoveryItem,
+  siblingItems?: AfidRecoveryItem[],
+): string {
+  const effectiveItems =
+    siblingItems && siblingItems.length > 1 ? siblingItems.slice(0, 9) : [item];
+  const isConsolidated = effectiveItems.length > 1;
+  const primaryCity = item.campus === 'Cúcuta' ? 'Cúcuta' : 'Barranquilla';
   const targetAfid =
     item.target_afid || (item.campus === 'Cúcuta' ? '60112687' : '60106970');
+
+  const analyzed = effectiveItems.map((it) => ({
+    item: it,
+    diag: classifyAfidForensicCase(it),
+    normRaw: normalizeSearch(it.scopus_afid_audit?.articleRawAffiliationText),
+  }));
+
+  const hasVenezuelaCase = analyzed.some(
+    (x) =>
+      x.diag.code === 'CONTRADICCION_GEOGRAFICA_VENEZUELA' ||
+      x.diag.code === 'SIN_CIUDAD_SOLO_VENEZUELA',
+  );
+  const hasCicv = analyzed.some((x) => x.normRaw.includes('ciencias de la vida'));
+  const hasCief = analyzed.some((x) => x.normRaw.includes('estudios fronterizos'));
+  const hasMacondolab = analyzed.some((x) => x.normRaw.includes('macondolab'));
+  const hasBarranquilla = analyzed.some(
+    (x) => x.normRaw.includes('barranquilla') || x.item.campus !== 'Cúcuta',
+  );
+  const hasCucuta = analyzed.some(
+    (x) => x.normRaw.includes('cucuta') || x.item.campus === 'Cúcuta',
+  );
+
+  const clarificationBlocks: string[] = [];
+
+  if (hasVenezuelaCase) {
+    const citiesClause =
+      hasBarranquilla && hasCucuta
+        ? 'Barranquilla and Cúcuta are cities in COLOMBIA (not Venezuela).'
+        : hasCucuta
+          ? 'Cúcuta is a city in COLOMBIA (not Venezuela).'
+          : 'Barranquilla is a city in COLOMBIA (not Venezuela).';
+
+    let centerClause =
+      'Likewise, our affiliated research centers belong exclusively to Universidad Simón Bolívar in Colombia (AF-ID 60106970 Barranquilla / AF-ID 60112687 Cúcuta).';
+    if (hasCicv && hasCief) {
+      centerClause =
+        'Likewise, the research centers "Centro de Investigaciones en Ciencias de la Vida" (CICV, AF-ID 60106970) and "Centro de Investigación en Estudios Fronterizos" (CIEF, AF-ID 60112687) belong exclusively to Universidad Simón Bolívar in Colombia.';
+    } else if (hasCicv) {
+      centerClause =
+        'Likewise, the research center "Centro de Investigaciones en Ciencias de la Vida" (CICV) belongs exclusively to Universidad Simón Bolívar (Barranquilla, Colombia, AF-ID 60106970).';
+    } else if (hasCief) {
+      centerClause =
+        'Likewise, the research center "Centro de Investigación en Estudios Fronterizos" (CIEF) belongs exclusively to Universidad Simón Bolívar (Cúcuta, Colombia, AF-ID 60112687).';
+    }
+
+    const emailHint = item.author_email
+      ? ` (${item.author_email})`
+      : ' (@unisimon.edu.co)';
+
+    clarificationBlocks.push(
+      [
+        'Geographic & Institutional Disambiguation Note:',
+        `Please note that ${citiesClause} ${centerClause} Furthermore, the Article Processing Charge (APC) for ${isConsolidated ? 'these publications' : 'this publication'} was institutionally funded by Universidad Simón Bolívar (Colombia), where I serve as an affiliated faculty researcher${emailHint}. The country tag "Venezuela" in the publisher XML metadata is an editorial auto-completion error caused by homonymy with "Universidad Simón Bolívar" in Caracas, Venezuela (AF-ID 60026438).`,
+      ].join('\n'),
+    );
+  }
+
+  if (hasMacondolab) {
+    clarificationBlocks.push(
+      [
+        'Institutional Research Center Clarification (Macondolab):',
+        'Please note that "Center for Business Growth — Macondolab" (Macondolab) is the official innovation and business growth center of Universidad Simón Bolívar (Barranquilla, Colombia) and belongs to our canonical institutional profile AF-ID 60106970.',
+      ].join('\n'),
+    );
+  }
+
+  if (!hasVenezuelaCase && !hasMacondolab) {
+    clarificationBlocks.push(
+      [
+        'Institutional Name Variant Clarification:',
+        `Please note that the affiliation printed in ${isConsolidated ? 'these articles' : 'this article'} corresponds to an English translation or spelling variant of Universidad Simón Bolívar (${primaryCity}, Colombia), which generated a temporary non-canonical affiliation ID instead of our official institutional profile AF-ID ${targetAfid}.`,
+      ].join('\n'),
+    );
+  }
+
+  if (isConsolidated) {
+    const articlesBlock = effectiveItems
+      .map((art, idx) => {
+        const artCity = art.campus === 'Cúcuta' ? 'Cúcuta' : 'Barranquilla';
+        const artTargetAfid =
+          art.target_afid ||
+          (art.campus === 'Cúcuta' ? '60112687' : '60106970');
+        const artAudit = art.scopus_afid_audit || {};
+        const artAuId = getAfidItemAuId(art) || 'N/A';
+
+        return [
+          `${idx + 1}. Title: ${art.title}`,
+          `   - Journal: ${art.journal || 'N/A'} (${art.year})`,
+          `   - EID: ${art.scopus_eid || 'N/A'}`,
+          `   - DOI: ${art.scopus_doi || 'N/A'}`,
+          `   - Scopus Author ID (AU-ID): ${artAuId}`,
+          `   - Currently Indexed Affiliation: ${artAudit.articleIndexedAffiliation || 'Unlinked / Non-canonical AF-ID'}`,
+          `   - Literal Affiliation in XML/PDF: "${artAudit.articleRawAffiliationText || `Universidad Simón Bolívar, ${artCity}, Colombia`}"`,
+          `   - Target Official AF-ID: ${artTargetAfid} (Universidad Simón Bolívar, ${artCity}, Colombia)`,
+        ].join('\n');
+      })
+      .join('\n\n');
+
+    return [
+      `Subject: Document Correction — Affiliation Link to AF-ID ${targetAfid} (Universidad Simón Bolívar, Colombia) [${effectiveItems.length} Articles]`,
+      '',
+      'Dear Elsevier Scopus Support Team,',
+      '',
+      `I am writing as an author (Role: Author / Contact Reason: Document Correction) to request linking the following ${effectiveItems.length} Scopus-indexed publications to the official institutional profile of Universidad Simón Bolívar (${primaryCity}, Colombia, AF-ID ${targetAfid}):`,
+      '',
+      articlesBlock,
+      '',
+      clarificationBlocks.join('\n\n'),
+      '',
+      'I have attached the published PDF files of the articles as supporting evidence. Thank you very much for updating the institutional affiliation metadata.',
+      '',
+      'Sincerely,',
+      item.author_name,
+      `Universidad Simón Bolívar (${primaryCity}, Colombia)`,
+    ].join('\n');
+  }
+
   const audit = item.scopus_afid_audit || {};
-  const auId = audit.scopusAuthorId || item.scopus_author_id || 'N/A';
-  const rawPdfAff = audit.articleRawAffiliationText
-    ? `\n- Literal Affiliation Printed in Article / PDF: "${audit.articleRawAffiliationText}"`
-    : '';
-  const wrongAff = audit.articleIndexedAffiliation
-    ? `\n- Currently Assigned Affiliation in Scopus: ${audit.articleIndexedAffiliation}`
-    : '';
+  const auId = getAfidItemAuId(item) || 'N/A';
 
   return [
-    `Subject: Affiliation Correction Request — Link Publication to AF-ID ${targetAfid} (Universidad Simón Bolívar, Colombia)`,
+    `Subject: Document Correction — Affiliation Link to AF-ID ${targetAfid} (Universidad Simón Bolívar, ${primaryCity}, Colombia) — EID ${item.scopus_eid || 'N/A'}`,
     '',
-    'Dear Elsevier Scopus Author & Affiliation Support Team,',
+    'Dear Elsevier Scopus Support Team,',
     '',
-    `Please link the following indexed publication to the official institutional profile of Universidad Simón Bolívar (${city}, Colombia), which funded and authored this research:`,
-    `- Article Title: ${item.title}`,
+    `I am writing as an author (Role: Author / Contact Reason: Document Correction) to request linking the following Scopus-indexed publication to the official institutional profile of Universidad Simón Bolívar (${primaryCity}, Colombia, AF-ID ${targetAfid}):`,
+    '',
+    `- Title: ${item.title}`,
     `- Journal: ${item.journal || 'N/A'} (${item.year})`,
-    `- Scopus EID: ${item.scopus_eid || 'N/A'}`,
+    `- EID: ${item.scopus_eid || 'N/A'}`,
     `- DOI: ${item.scopus_doi || 'N/A'}`,
     `- Author Name: ${item.author_name}`,
-    `- Scopus Author ID (AU-ID): ${auId}${wrongAff}${rawPdfAff}`,
-    `- Target Official Institution: Universidad Simón Bolívar, ${city}, Colombia`,
-    `- Target Scopus Affiliation ID (AF-ID): ${targetAfid}`,
+    `- Scopus Author ID (AU-ID): ${auId}`,
+    `- Currently Indexed Affiliation: ${audit.articleIndexedAffiliation || 'Unlinked / Non-canonical AF-ID'}`,
+    `- Literal Affiliation in XML/PDF: "${audit.articleRawAffiliationText || `Universidad Simón Bolívar, ${primaryCity}, Colombia`}"`,
+    `- Target Official Affiliation: Universidad Simón Bolívar, ${primaryCity}, Colombia (AF-ID ${targetAfid})`,
     '',
-    'Thank you for updating the institutional affiliation metadata.',
+    clarificationBlocks.join('\n\n'),
+    '',
+    'I have attached the published PDF of the article as supporting evidence. Thank you very much for updating the institutional affiliation metadata.',
     '',
     'Sincerely,',
-    'Departamento de Publicaciones — Universidad Simón Bolívar (Colombia)',
+    item.author_name,
+    `Universidad Simón Bolívar (${primaryCity}, Colombia)`,
   ].join('\n');
 }
 
-function buildAuthorAfidNotice(item: AfidRecoveryItem): string {
+function buildPublisherXmlCorrectionTemplate(item: AfidRecoveryItem): string {
   const city = item.campus === 'Cúcuta' ? 'Cúcuta' : 'Barranquilla';
   const targetAfid =
     item.target_afid || (item.campus === 'Cúcuta' ? '60112687' : '60106970');
+  const rawAff =
+    item.scopus_afid_audit?.articleRawAffiliationText ||
+    `Universidad Simón Bolívar, ${city}, Venezuela`;
+  const hasCityInRaw =
+    normalizeSearch(rawAff).includes('barranquilla') ||
+    normalizeSearch(rawAff).includes('cucuta');
+  const replacedCountry = rawAff.replace(
+    /Venezuela/gi,
+    hasCityInRaw ? 'Colombia' : `${city}, Colombia`,
+  );
+  const correctedAff = /colombia/i.test(replacedCountry)
+    ? replacedCountry
+    : `Universidad Simón Bolívar, ${city}, Colombia`;
+
   return [
-    `Asunto: Solicitud prioritaria de ajuste de filiación institucional AF-ID en Scopus (${item.scopus_eid || 'Publicación APC'})`,
+    `Subject: Metadata / Country Affiliation Correction Request — DOI: ${item.scopus_doi || 'N/A'}`,
+    '',
+    `Dear Production / Editorial Office Team (${item.journal || 'Journal'}),`,
+    '',
+    'I am writing as an author of the following published article to kindly request a minor metadata correction in our institutional affiliation country tag (XML, HTML, and PDF metadata, as applicable):',
+    '',
+    `- Article Title: ${item.title}`,
+    `- Journal: ${item.journal || 'N/A'} (${item.year})`,
+    `- DOI: ${item.scopus_doi || 'N/A'}`,
+    `- Author: ${item.author_name}`,
+    `- Current Affiliation Metadata: "${rawAff}"`,
+    `- Correct Affiliation Metadata: "${correctedAff}"`,
+    '',
+    `Reason for request: ${city} is a city located in COLOMBIA (not Venezuela). Due to auto-completion homonymy with a similarly named Venezuelan institution, the country tag was set to "Venezuela", causing Scopus to index our work under the wrong country instead of Universidad Simón Bolívar (${city}, Colombia — Scopus AF-ID ${targetAfid}), which institutionally funded this research.`,
+    '',
+    'Could you please update the country tag from "Venezuela" to "Colombia" and transmit the updated XML metadata feed to Scopus?',
+    '',
+    'Thank you very much for your assistance.',
+    '',
+    'Sincerely,',
+    item.author_name,
+    `Universidad Simón Bolívar (${city}, Colombia)`,
+  ].join('\n');
+}
+
+function buildAuthorAfidNotice(
+  item: AfidRecoveryItem,
+  siblingItems?: AfidRecoveryItem[],
+): string {
+  const effectiveItems =
+    siblingItems && siblingItems.length > 1 ? siblingItems.slice(0, 9) : [item];
+  const isConsolidated = effectiveItems.length > 1;
+  const city = item.campus === 'Cúcuta' ? 'Cúcuta' : 'Barranquilla';
+  const targetAfid =
+    item.target_afid || (item.campus === 'Cúcuta' ? '60112687' : '60106970');
+  const diags = effectiveItems.map((it) => classifyAfidForensicCase(it));
+  const anyNeedsXmlFix = diags.some((d) => d.needsPublisherXmlFix);
+  const anySoloVenezuela = diags.some(
+    (d) => d.code === 'SIN_CIUDAD_SOLO_VENEZUELA',
+  );
+  const anyNeedsWizard = diags.some((d) => d.needsProfileWizard);
+  const auId = getAfidItemAuId(item);
+  const elsevierTemplate = buildElsevierSupportTemplate(item, effectiveItems);
+
+  const subjectLine = isConsolidated
+    ? `Asunto: Acompañamiento APC: solicitud consolidada de filiación AF-ID en Scopus (${effectiveItems.length} artículos)`
+    : `Asunto: Acompañamiento APC: ajuste de filiación institucional AF-ID en Scopus (${item.scopus_eid || 'Publicación APC'})`;
+
+  const articlesSummary = isConsolidated
+    ? effectiveItems
+        .map((art, idx) => {
+          const artCity = art.campus === 'Cúcuta' ? 'Cúcuta' : 'Barranquilla';
+          const artAfid =
+            art.target_afid ||
+            (art.campus === 'Cúcuta' ? '60112687' : '60106970');
+          return [
+            `${idx + 1}) Título: ${art.title}`,
+            `   - Revista: ${art.journal || 'N/D'} (${art.year})`,
+            `   - EID Scopus: ${art.scopus_eid || 'N/D'} · DOI: ${art.scopus_doi || 'N/D'}`,
+            `   - AF-ID meta: ${artAfid} (Universidad Simón Bolívar, ${artCity}, Colombia)`,
+          ].join('\n');
+        })
+        .join('\n')
+    : [
+        `- Título: ${item.title}`,
+        `- Revista: ${item.journal || 'N/D'} (${item.year})`,
+        `- EID Scopus: ${item.scopus_eid || 'N/D'}${item.scopus_doi ? ` · DOI: ${item.scopus_doi}` : ''}`,
+        `- AF-ID meta: ${targetAfid} (Universidad Simón Bolívar, ${city}, Colombia)`,
+      ].join('\n');
+
+  const optionalBlocks: string[] = [];
+
+  if (anyNeedsXmlFix) {
+    optionalBlocks.push(
+      anySoloVenezuela
+        ? `NOTA PREVENTIVA IMPORTANTE (Política "As published" de Scopus): En el registro editorial aparece el país "Venezuela" sin mencionar ciudad colombiana. Para evitar que Scopus cierre el caso como fuera de alcance, le agradecemos escribir simultáneamente al correo de producción de la revista solicitando corregir el país y ciudad de su filiación a "Universidad Simón Bolívar, ${city}, Colombia" (si lo desea, podemos compartirle también la nota breve en inglés para la revista).`
+        : `NOTA PREVENTIVA (Verificación de PDF y revista): Por favor verifique si en el PDF publicado aparece impresa la palabra "Venezuela" junto a ${city}. De ser así, le recomendamos escribir también una nota breve al correo de producción de la revista solicitando ajustar el país a "Colombia" en el XML/PDF para respaldar plenamente la política "As published" de Scopus.`,
+    );
+  }
+
+  if (anyNeedsWizard) {
+    optionalBlocks.push(
+      `PASO COMPLEMENTARIO EN SU PERFIL SCOPUS${auId ? ` (AU-ID ${auId})` : ''}: Para evitar que futuras publicaciones vuelvan a indexarse en una entidad externa, le sugerimos ingresar a su perfil de autor en Scopus y usar la opción "Edit profile" (Author Feedback Wizard, tiempo estimado ~5 a 7 días hábiles) fijando como afiliación actual a "Universidad Simón Bolívar, ${city}, Colombia".`,
+    );
+  }
+
+  return [
+    subjectLine,
     '',
     `Estimado(a) investigador(a) ${item.author_name}:`,
     '',
-    'Desde el Departamento de Publicaciones verificamos que su artículo apoyado con pago de APC ya figura en Scopus, pero aún no se encuentra asociado al identificador institucional (AF-ID) de la Universidad Simón Bolívar:',
-    `- Título: ${item.title}`,
-    `- Revista: ${item.journal || 'N/D'} (${item.year})`,
-    `- EID Scopus: ${item.scopus_eid || 'N/D'}${item.scopus_doi ? ` · DOI: ${item.scopus_doi}` : ''}`,
-    `- AF-ID oficial requerido: ${targetAfid} (Universidad Simón Bolívar, ${city}, Colombia)`,
+    `Reciba un cordial saludo desde el Departamento de Publicaciones. En el seguimiento a las publicaciones apoyadas con recursos institucionales de APC, verificamos que ${isConsolidated ? `sus siguientes ${effectiveItems.length} artículos ya figuran en Scopus, pero aún no están asociados` : 'su artículo ya figura en Scopus, pero aún no se encuentra asociado'} al identificador institucional oficial (AF-ID) de la Universidad Simón Bolívar:`,
     '',
-    'Agradecemos radicar la vinculación desde el Scopus Support Hub (https://service.elsevier.com/app/contact/supporthub/scopuscontent/) y compartirnos el número de ticket asignado por Elsevier.',
+    articlesSummary,
+    '',
+    `PASO A PASO EN EL FORMULARIO OFICIAL (${ELSEVIER_SCOPUS_CONTACT_URL}):`,
+    `1) Ingresar a ${ELSEVIER_SCOPUS_CONTACT_URL}`,
+    '2) En "Your Role", seleccionar "Author" e ingresar su correo institucional (@unisimon.edu.co).',
+    '3) En "Contact Reason", seleccionar "Document Correction".',
+    '4) En "Subject" y "Your question", copiar y pegar literalmente el bloque en inglés incluido más abajo.',
+    `5) En "Attachments", adjuntar ${isConsolidated ? 'los PDF publicados de los artículos (descargables desde cada enlace DOI)' : 'el PDF publicado del artículo (descargable desde el enlace DOI)'} y pulsar "Send".`,
+    '6) Responder a este correo compartiéndonos el número de ticket asignado por Elsevier (tiempo oficial de respuesta de Scopus: ~21 días hábiles).',
+    ...(optionalBlocks.length > 0 ? ['', ...optionalBlocks] : []),
+    '',
+    `Guía visual en SIGED: ${SIGED_HELP_FLOWS_URL}`,
     '',
     'Cordialmente,',
-    'Departamento de Publicaciones — Universidad Simón Bolívar',
+    'Fernando Peñaranda — Coordinación de Proyectos de Publicaciones · Departamento de Publicaciones — Universidad Simón Bolívar',
+    '',
+    '------------------------------------------------------------------------',
+    `BLOQUE EN INGLÉS PARA COPIAR Y PEGAR EN ${ELSEVIER_SCOPUS_CONTACT_URL}`,
+    '------------------------------------------------------------------------',
+    elsevierTemplate,
   ].join('\n');
+}
+
+function buildAuthorMailtoHref(
+  item: AfidRecoveryItem,
+  fullSpanishNotice: string,
+): string {
+  const cleanEmail = String(item.author_email || '')
+    .trim()
+    .replace(/[^\w.+@-]/g, '');
+  const lines = fullSpanishNotice.split('\n');
+  const subject = (lines[0] || '').replace(/^Asunto:\s*/i, '').trim();
+  const rawBody = lines.slice(1).join('\n').replace(/^\n+/, '');
+
+  const maxEncodedBodyLength = 1550;
+  let safeBody = rawBody;
+  if (encodeURIComponent(safeBody).length > maxEncodedBodyLength) {
+    const suffix =
+      '\n\n[Pegue aquí el bloque técnico completo copiado con el botón "Copiar guía completa al autor (ES)" en SIGED Unisimón]';
+    let cut = Math.min(safeBody.length, 950);
+    while (
+      cut > 200 &&
+      encodeURIComponent(safeBody.slice(0, cut) + suffix).length >
+        maxEncodedBodyLength
+    ) {
+      cut -= 80;
+    }
+    const breakIdx = safeBody.lastIndexOf('\n', cut);
+    const sliceEnd = breakIdx > 200 ? breakIdx : cut;
+    safeBody = `${safeBody.slice(0, sliceEnd).trimEnd()}${suffix}`;
+  }
+
+  return `mailto:${cleanEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(safeBody)}`;
 }
 
 /* ─── Contextual Guides: Elsevier Scopus Support SLAs & Coverage Rules ───── */
@@ -573,15 +943,20 @@ function ElsevierAfidSlaGuide({ compact = false }: { compact?: boolean }) {
               Corrección de filiación <span className="font-mono">AF-ID</span> en
               documento publicado
             </strong>{' '}
-            (
-            <em>
-              &ldquo;Some of my information is missing or incorrect in my
-              document(s)&rdquo;
-            </em>
+            (<em>&ldquo;Document Correction&rdquo;</em> en{' '}
+            <a
+              href={ELSEVIER_SCOPUS_CONTACT_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="font-mono text-info hover:underline"
+            >
+              elsevier.support/scopus/contact
+            </a>
             ): SLA oficial Elsevier{' '}
-            <strong className="font-mono text-fg">~21 días hábiles</strong> (o
-            tiempo extendido si el ticket agrupa{' '}
-            <span className="font-mono font-semibold text-fg">10+</span> artículos).
+            <strong className="font-mono text-fg">~21 días hábiles</strong>{' '}
+            (permite agrupar hasta{' '}
+            <span className="font-mono font-semibold text-fg">&lt;10</span>{' '}
+            artículos del mismo autor sin extender el SLA).
           </p>
         </div>
 
@@ -765,6 +1140,10 @@ export default function AuditoriaRetornoPage() {
     verified: boolean;
     message: string;
   } | null>(null);
+  const [consolidateAuthorCases, setConsolidateAuthorCases] =
+    useState<boolean>(true);
+  const [templatePreviewTab, setTemplatePreviewTab] =
+    useState<AfidTemplatePreviewTab>('autor_es');
 
   // Watchlist APC tab filters & sheet state
   const [watchViewMode, setWatchViewMode] = useState<WatchViewMode>('articulos');
@@ -1491,6 +1870,133 @@ export default function AuditoriaRetornoPage() {
     [data?.afidRecoveries, selectedAfidId],
   );
 
+  const afidAuthorClustering = useMemo(() => {
+    const groups: AfidAuthorCluster[] = [];
+    const byIdentityKey = new Map<string, AfidAuthorCluster>();
+    let activeArticlesCount = 0;
+
+    for (const item of afidStats.scoped) {
+      if (
+        item.recovery_status === 'RECUPERADO_VERIFICADO' ||
+        item.recovery_status === 'DESCARTADO_EXTERNO'
+      ) {
+        continue;
+      }
+      activeArticlesCount += 1;
+
+      const auId = getAfidItemAuId(item);
+      const normName = normalizeAfidAuthorName(item.author_name);
+      const auKey = auId ? `au:${auId}` : '';
+      const nmKey = normName ? `nm:${normName}` : '';
+
+      let cluster =
+        (auKey ? byIdentityKey.get(auKey) : undefined) ||
+        (nmKey ? byIdentityKey.get(nmKey) : undefined);
+
+      if (!cluster) {
+        cluster = {
+          key: auKey || nmKey || item.id,
+          authorName: item.author_name,
+          auId: auId || null,
+          campus: item.campus,
+          totalCOP: 0,
+          items: [],
+        };
+        groups.push(cluster);
+      }
+
+      cluster.items.push(item);
+      cluster.totalCOP += item.paid_cop;
+      if (!cluster.auId && auId) {
+        cluster.auId = auId;
+      }
+      if (auKey) byIdentityKey.set(auKey, cluster);
+      if (nmKey) byIdentityKey.set(nmKey, cluster);
+    }
+
+    groups.sort(
+      (a, b) => b.items.length - a.items.length || b.totalCOP - a.totalCOP,
+    );
+
+    return {
+      activeArticlesCount,
+      uniqueAuthorsCount: groups.length,
+      multiCaseAuthors: groups.filter((g) => g.items.length >= 2),
+    };
+  }, [afidStats.scoped]);
+
+  const authorActiveSiblings = useMemo<AfidRecoveryItem[]>(() => {
+    if (!selectedAfid || !data?.afidRecoveries) return [];
+    const matches = data.afidRecoveries.filter(
+      (candidate) =>
+        candidate.recovery_status !== 'RECUPERADO_VERIFICADO' &&
+        candidate.recovery_status !== 'DESCARTADO_EXTERNO' &&
+        areSameAfidAuthor(selectedAfid, candidate),
+    );
+    matches.sort((a, b) => {
+      if (a.id === selectedAfid.id) return -1;
+      if (b.id === selectedAfid.id) return 1;
+      return b.year - a.year || b.paid_cop - a.paid_cop;
+    });
+    return matches;
+  }, [selectedAfid, data]);
+
+  const selectedAfidDiag = useMemo(
+    () => (selectedAfid ? classifyAfidForensicCase(selectedAfid) : null),
+    [selectedAfid],
+  );
+
+  const effectiveAfidSiblings = useMemo<AfidRecoveryItem[] | undefined>(() => {
+    if (!selectedAfid) return undefined;
+    if (consolidateAuthorCases && authorActiveSiblings.length > 1) {
+      return authorActiveSiblings;
+    }
+    return undefined;
+  }, [selectedAfid, consolidateAuthorCases, authorActiveSiblings]);
+
+  const activeElsevierTemplateEn = useMemo(
+    () =>
+      selectedAfid
+        ? buildElsevierSupportTemplate(selectedAfid, effectiveAfidSiblings)
+        : '',
+    [selectedAfid, effectiveAfidSiblings],
+  );
+
+  const activeAuthorNoticeEs = useMemo(
+    () =>
+      selectedAfid
+        ? buildAuthorAfidNotice(selectedAfid, effectiveAfidSiblings)
+        : '',
+    [selectedAfid, effectiveAfidSiblings],
+  );
+
+  const activePublisherXmlTemplateEn = useMemo(
+    () =>
+      selectedAfid ? buildPublisherXmlCorrectionTemplate(selectedAfid) : '',
+    [selectedAfid],
+  );
+
+  const authorMailtoHref = useMemo(
+    () =>
+      selectedAfid
+        ? buildAuthorMailtoHref(selectedAfid, activeAuthorNoticeEs)
+        : 'mailto:',
+    [selectedAfid, activeAuthorNoticeEs],
+  );
+
+  const effectivePreviewTab: AfidTemplatePreviewTab =
+    templatePreviewTab === 'revista_xml' &&
+    !selectedAfidDiag?.needsPublisherXmlFix
+      ? 'autor_es'
+      : templatePreviewTab;
+
+  const previewTemplateText =
+    effectivePreviewTab === 'elsevier_en'
+      ? activeElsevierTemplateEn
+      : effectivePreviewTab === 'revista_xml'
+        ? activePublisherXmlTemplateEn
+        : activeAuthorNoticeEs;
+
   /* ─── Watchlist APC Aggregations & Filtering ───────────────────────────── */
 
   const watchStats = useMemo(() => {
@@ -1601,6 +2107,8 @@ export default function AuditoriaRetornoPage() {
     setDraftAfidTicket(item.elsevier_ticket_code || '');
     setDraftAfidNotes(item.notes || '');
     setLiveVerifyBanner(null);
+    setConsolidateAuthorCases(true);
+    setTemplatePreviewTab('autor_es');
   }, []);
 
   const openWatchSheet = useCallback((item: ApcWatchlistItem) => {
@@ -3372,6 +3880,68 @@ export default function AuditoriaRetornoPage() {
 
           <ElsevierAfidSlaGuide />
 
+          {afidAuthorClustering.activeArticlesCount > 0 ? (
+            <section
+              aria-label="Priorización por investigadores con múltiples artículos pendientes"
+              className="rounded-xl border border-border bg-surface p-3.5 space-y-2.5 min-w-0 tabular-nums"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Users
+                    className="size-4 text-primary shrink-0"
+                    aria-hidden="true"
+                  />
+                  <h3 className="font-display text-xs sm:text-sm font-semibold text-fg break-words">
+                    Priorización para Coordinación APC: Autores con Múltiples
+                    Artículos (1 Ticket Consolidado &lt; 10 arts.)
+                  </h3>
+                </div>
+                <Badge
+                  tone="primary"
+                  size="sm"
+                  className="font-mono tabular-nums"
+                >
+                  {`${formatInt(afidAuthorClustering.activeArticlesCount)} artículos activos en ${formatInt(afidAuthorClustering.uniqueAuthorsCount)} investigadores únicos`}
+                </Badge>
+              </div>
+
+              <p className="text-xs text-fg-muted leading-relaxed break-words">
+                Selecciona un investigador con dos o más publicaciones pendientes
+                para abrir directamente su ficha con la guía consolidada lista
+                para enviar en un solo ticket oficial ante{' '}
+                <span className="font-mono text-fg">
+                  elsevier.support/scopus/contact
+                </span>{' '}
+                (<span className="font-mono text-fg">~21 días hábiles</span>).
+              </p>
+
+              {afidAuthorClustering.multiCaseAuthors.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  {afidAuthorClustering.multiCaseAuthors.map((cluster) => (
+                    <Button
+                      key={cluster.key}
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => openAfidSheet(cluster.items[0])}
+                      className="tabular-nums"
+                    >
+                      <span>{cluster.authorName}</span>
+                      <span className="font-mono text-[11px] font-semibold text-primary">
+                        {`· ${cluster.items.length}`}
+                      </span>
+                    </Button>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-fg-subtle">
+                  En el filtro actual cada investigador registra 1 artículo
+                  activo.
+                </p>
+              )}
+            </section>
+          ) : null}
+
           <MetrikSectionCard
             eyebrow="AUDITORÍA DE FILIACIÓN INSTITUCIONAL EN SCOPUS"
             title="Recuperación de AF-ID Unisimón (60106970 Barranquilla · 60112687 Cúcuta)"
@@ -3602,7 +4172,7 @@ export default function AuditoriaRetornoPage() {
             <div className="w-full flex flex-wrap items-center justify-between gap-2">
               <MetrikNativeShareButton
                 title={`Recuperación AF-ID ${selectedAfid.scopus_eid || ''} — Unisimón`}
-                text={buildElsevierSupportTemplate(selectedAfid)}
+                text={activeElsevierTemplateEn}
                 label="Compartir caso"
               />
               <div className="flex flex-wrap items-center gap-2">
@@ -3754,23 +4324,135 @@ export default function AuditoriaRetornoPage() {
                   rightIcon={<ExternalLink aria-hidden="true" />}
                 >
                   <a
-                    href="https://service.elsevier.com/app/contact/supporthub/scopuscontent/"
+                    href={ELSEVIER_SCOPUS_CONTACT_URL}
                     target="_blank"
                     rel="noreferrer"
                   >
-                    Scopus Support Hub
+                    Abrir elsevier.support/scopus/contact
                   </a>
                 </Button>
               </div>
             </div>
 
+            {/* Diagnóstico Forense y Ruta Recomendada */}
+            {selectedAfidDiag ? (
+              <div className="rounded-xl border border-border bg-surface p-3.5 space-y-2 min-w-0 tabular-nums">
+                <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                  <span className="font-mono text-[10.5px] uppercase tracking-widest text-fg-subtle">
+                    Diagnóstico Forense y Ruta Recomendada
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge tone={selectedAfidDiag.tone} size="sm" dot>
+                      {selectedAfidDiag.badgeLabel}
+                    </Badge>
+                    {selectedAfidDiag.needsProfileWizard ? (
+                      <Badge tone="info" size="sm">
+                        Actualizar AU-ID en Author Feedback Wizard (~5–7 días)
+                      </Badge>
+                    ) : null}
+                  </div>
+                </div>
+                <div className="text-xs sm:text-sm font-semibold text-fg break-words">
+                  {selectedAfidDiag.title}
+                </div>
+                <p className="text-xs text-fg-muted leading-relaxed break-words">
+                  {selectedAfidDiag.guidanceForFernando}
+                </p>
+                {selectedAfidDiag.needsProfileWizard &&
+                selectedAfid.scopus_afid_audit
+                  ?.authorCurrentProfileAffiliation ? (
+                  <div className="rounded-lg border border-border bg-bg/70 px-2.5 py-1.5 text-[11px] text-fg-muted break-words">
+                    <span className="font-semibold text-fg">
+                      Perfil AU-ID actual en Scopus:{' '}
+                    </span>
+                    {
+                      selectedAfid.scopus_afid_audit
+                        .authorCurrentProfileAffiliation
+                    }
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {/* Consolidación por Autor (cuando tiene >= 2 casos activos) */}
+            {authorActiveSiblings.length > 1 ? (
+              <div className="rounded-xl border border-primary/35 bg-primary-soft/20 p-3.5 space-y-2.5 min-w-0 tabular-nums">
+                <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                  <span className="font-mono text-[10.5px] uppercase tracking-widest text-fg-subtle">
+                    Agrupación Multi-Artículo del Mismo Investigador
+                  </span>
+                  <Badge
+                    tone="primary"
+                    size="sm"
+                    className="font-mono tabular-nums"
+                  >
+                    SLA estándar ~21 días hábiles (&lt;10 arts.)
+                  </Badge>
+                </div>
+                <p className="text-xs text-fg-muted leading-relaxed break-words">
+                  Elsevier Scopus Support permite agrupar hasta{' '}
+                  <strong className="font-mono text-fg">&lt;10</strong>{' '}
+                  artículos del mismo autor en un único ticket de{' '}
+                  <em>Document Correction</em> manteniendo el tiempo oficial de
+                  respuesta de{' '}
+                  <strong className="font-mono text-fg">
+                    ~21 días hábiles
+                  </strong>
+                  .
+                </p>
+                <div
+                  role="group"
+                  aria-label="Modo de agrupación de artículos del autor"
+                  className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-border bg-surface p-1 min-w-0"
+                >
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={consolidateAuthorCases ? 'secondary' : 'ghost'}
+                    onClick={() => setConsolidateAuthorCases(true)}
+                    className="tabular-nums"
+                  >
+                    {`Consolidar los ${authorActiveSiblings.length} artículos de este autor en 1 ticket`}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={!consolidateAuthorCases ? 'secondary' : 'ghost'}
+                    onClick={() => setConsolidateAuthorCases(false)}
+                  >
+                    Solo este artículo
+                  </Button>
+                </div>
+                {consolidateAuthorCases ? (
+                  <div className="rounded-lg border border-border bg-surface p-2.5 space-y-1 text-[11px] text-fg-muted min-w-0">
+                    {authorActiveSiblings.map((sib, idx) => (
+                      <div
+                        key={sib.id}
+                        className="flex flex-wrap items-baseline justify-between gap-1.5 min-w-0"
+                      >
+                        <span className="truncate max-w-full text-fg">
+                          <strong className="font-mono text-primary">
+                            {`${idx + 1}.`}
+                          </strong>{' '}
+                          {sib.title}
+                        </span>
+                        <span className="font-mono text-[10.5px] text-fg-subtle shrink-0">
+                          {sib.scopus_eid || sib.year}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
             <ElsevierAfidSlaGuide compact />
 
-            {/* Generador en 1 clic para Elsevier Scopus Support + Verificación en vivo */}
-            <div className="rounded-xl border border-border bg-surface p-3.5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
-                  Generador para Elsevier Scopus Support & API en Vivo
+            {/* Kit de Guía al Autor y Plantillas Oficiales + Verificación en vivo */}
+            <div className="rounded-xl border border-border bg-surface p-3.5 space-y-3 min-w-0 tabular-nums">
+              <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                <span className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle break-words">
+                  Kit de Guía al Autor y Plantillas Oficiales (elsevier.support/scopus/contact)
                 </span>
                 {canEdit ? (
                   <Button
@@ -3797,11 +4479,99 @@ export default function AuditoriaRetornoPage() {
                 </Alert>
               ) : null}
 
-              <pre className="max-h-44 overflow-y-auto rounded-lg border border-border bg-bg p-2.5 font-mono text-[11px] leading-relaxed text-fg whitespace-pre-wrap break-words">
-                {buildElsevierSupportTemplate(selectedAfid)}
+              {/* Resumen rápido de campos exactos del formulario Elsevier */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-lg border border-border bg-bg/60 p-2.5 text-xs min-w-0">
+                <div className="min-w-0 break-words">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle block">
+                    1. Your Role · Correo
+                  </span>
+                  <strong className="font-mono text-fg">Author</strong>{' '}
+                  <span className="text-fg-muted">
+                    ({selectedAfid.author_email || 'correo @unisimon.edu.co'})
+                  </span>
+                </div>
+                <div className="min-w-0 break-words">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle block">
+                    2. Contact Reason · Evidencia
+                  </span>
+                  <strong className="font-mono text-fg">
+                    Document Correction
+                  </strong>{' '}
+                  <span className="text-fg-muted">+ PDF publicado (DOI)</span>
+                </div>
+              </div>
+
+              {/* Selector de vista previa de plantillas */}
+              <div
+                role="group"
+                aria-label="Selector de plantilla para acompañamiento al autor"
+                className="flex flex-wrap items-center gap-1 rounded-lg border border-border bg-surface-muted p-1 min-w-0"
+              >
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={
+                    effectivePreviewTab === 'autor_es' ? 'secondary' : 'ghost'
+                  }
+                  onClick={() => setTemplatePreviewTab('autor_es')}
+                >
+                  Guía para el Autor (ES)
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={
+                    effectivePreviewTab === 'elsevier_en'
+                      ? 'secondary'
+                      : 'ghost'
+                  }
+                  onClick={() => setTemplatePreviewTab('elsevier_en')}
+                >
+                  Formulario Elsevier (EN)
+                </Button>
+                {selectedAfidDiag?.needsPublisherXmlFix ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={
+                      effectivePreviewTab === 'revista_xml'
+                        ? 'secondary'
+                        : 'ghost'
+                    }
+                    onClick={() => setTemplatePreviewTab('revista_xml')}
+                  >
+                    Nota a Revista XML (EN)
+                  </Button>
+                ) : null}
+              </div>
+
+              <pre className="max-h-56 overflow-y-auto rounded-lg border border-border bg-bg p-3 font-mono text-[11px] leading-relaxed text-fg whitespace-pre-wrap break-words tabular-nums">
+                {previewTemplateText}
               </pre>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  leftIcon={<Copy aria-hidden="true" />}
+                  onClick={() =>
+                    void copyTextToClipboard(
+                      activeAuthorNoticeEs,
+                      'Guía completa para el autor (ES + bloque Elsevier EN)',
+                    )
+                  }
+                >
+                  Copiar guía completa al autor (ES)
+                </Button>
+                <Button
+                  asChild
+                  size="sm"
+                  variant="outline"
+                  leftIcon={<Mail aria-hidden="true" />}
+                >
+                  <a href={authorMailtoHref}>Preparar correo al autor</a>
+                </Button>
                 <Button
                   type="button"
                   size="sm"
@@ -3809,27 +4579,29 @@ export default function AuditoriaRetornoPage() {
                   leftIcon={<Copy aria-hidden="true" />}
                   onClick={() =>
                     void copyTextToClipboard(
-                      buildElsevierSupportTemplate(selectedAfid),
-                      'Solicitud en inglés para Elsevier Support',
+                      activeElsevierTemplateEn,
+                      'Texto técnico en inglés para elsevier.support/scopus/contact',
                     )
                   }
                 >
-                  Copiar solicitud Elsevier (EN)
+                  Copiar texto Elsevier (EN)
                 </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  leftIcon={<Mail aria-hidden="true" />}
-                  onClick={() =>
-                    void copyTextToClipboard(
-                      buildAuthorAfidNotice(selectedAfid),
-                      'Correo para el investigador',
-                    )
-                  }
-                >
-                  Copiar correo al autor (ES)
-                </Button>
+                {selectedAfidDiag?.needsPublisherXmlFix ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    leftIcon={<Copy aria-hidden="true" />}
+                    onClick={() =>
+                      void copyTextToClipboard(
+                        activePublisherXmlTemplateEn,
+                        'Nota en inglés de corrección XML/PDF para la revista',
+                      )
+                    }
+                  >
+                    Copiar nota a revista (XML Fix)
+                  </Button>
+                ) : null}
               </div>
             </div>
 

@@ -13,6 +13,7 @@ import {
   ChevronDown,
   Clock,
   Compass,
+  ExternalLink,
   FileSearch,
   FileText,
   GitBranch,
@@ -152,6 +153,8 @@ interface WorkflowGuide {
   badgeText: string;
   badgeTone: MetrikBadgeTone;
   moduleAccessAny?: string[];
+  externalUrl?: string;
+  externalLabel?: string;
   steps: Array<{
     stepNumber: number;
     stepLabel: string;
@@ -565,36 +568,37 @@ const WORKFLOW_GUIDES: WorkflowGuide[] = [
   },
   {
     id: 'ruta-reclamacion-scopus-support',
-    eyebrow: 'Ruta Paso a Paso 03 · Auditoría Scopus',
+    eyebrow: 'Ruta Paso a Paso 03 · Autores y Coordinación Scopus',
     title:
-      'Ruta 3 · Cómo subsanar filiación AF-ID o reclamar artículos faltantes ante Elsevier Scopus Support',
+      'Ruta 3 · Cómo solicitar cambio de filiación AF-ID o reclamar artículos en elsevier.support/scopus/contact',
     badgeText: 'Guía Oficial Scopus 2026',
     badgeTone: 'warning',
-    moduleAccessAny: ['auditoria-retorno', 'scopus'],
+    externalUrl: 'https://www.elsevier.support/scopus/contact',
+    externalLabel: 'Abrir formulario oficial elsevier.support/scopus/contact',
     steps: [
       {
         stepNumber: 1,
         stepLabel: 'Paso 1',
-        name: 'Validar cobertura vigente y ventana de 4 semanas',
-        desc: 'Confirmar en Scopus Source List que la revista estaba activa en la fecha de publicación (Pre-corte) y esperar mínimo 4 semanas tras publicarse en la web editorial antes de abrir reclamo.',
+        name: 'Verificar cobertura vigente, ventana de 4 semanas y PDF publicado',
+        desc: 'Confirmar que hayan transcurrido mínimo 4 semanas para artículos faltantes (para corrección de filiación AF-ID de un artículo ya visible en Scopus se puede radicar de inmediato) y descargar el PDF publicado (DOI) revisando cómo quedó impresa la filiación: si por autocompletado editorial aparece "Barranquilla, Venezuela" o "Cúcuta, Venezuela", solicitar en paralelo a la revista corregir el país a "Colombia" (política "As published" de Scopus).',
       },
       {
         stepNumber: 2,
         stepLabel: 'Paso 2',
-        name: 'Unificar perfil AU-ID vía AFW (SLA ~5–7 días hábiles)',
-        desc: 'Si el artículo existe pero aparece en un perfil separado del docente, tramitar fusión en Scopus Author Feedback Wizard (AFW) sincronizado con ORCID, o ajuste jerárquico vía IPW.',
+        name: 'Ingresar a elsevier.support/scopus/contact y elegir Rol y Motivo exactos',
+        desc: 'Abrir https://www.elsevier.support/scopus/contact, seleccionar en Your Role la opción Author (con correo institucional @unisimon.edu.co) y en Contact Reason elegir Document Correction (para corregir la filiación del artículo hacia AF-ID 60106970 Barranquilla o 60112687 Cúcuta; se pueden incluir hasta <10 artículos propios en un mismo ticket).',
       },
       {
         stepNumber: 3,
         stepLabel: 'Paso 3',
-        name: 'Reclamar documento faltante (SLA ~17 días hábiles)',
-        desc: 'Superadas las 4 semanas en revista activa sin aparecer en Scopus, radicar Some of my documents are missing adjuntando el PDF final publicado con DOI, volumen y páginas.',
+        name: 'Pegar la plantilla técnica en inglés y adjuntar el PDF',
+        desc: 'Copiar el bloque en inglés remitido por la Coordinación de Proyectos (EID, DOI, AU-ID, desambiguación geográfica frente a USB Caracas 60026438 y AF-ID objetivo), adjuntar en Attachments el PDF publicado y enviar. Si además su perfil AU-ID muestra otra institución, entrar a su perfil Scopus → Edit profile (Author Feedback Wizard) (~5 a 7 días hábiles).',
       },
       {
         stepNumber: 4,
         stepLabel: 'Paso 4',
-        name: 'Corregir filiación AF-ID (SLA ~21 días hábiles)',
-        desc: 'Para asociar AF-ID 60106970 (Barranquilla) o 60112687 (Cúcuta) o corregir desvío hacia USB Caracas (60026438), radicar Some of my information is missing or incorrect y registrar el ticket en /auditoria-retorno.',
+        name: 'Reportar el código de ticket a Coordinación de Publicaciones (~21 días hábiles)',
+        desc: 'Compartir el número de ticket asignado por Elsevier con Coordinación de Proyectos (fernando.penaranda@unisimon.edu.co) para seguimiento en /auditoria-retorno y verificación automática en vivo contra Elsevier API (~21 días hábiles para corrección de documento, ~17 días hábiles para documento faltante).',
       },
     ],
   },
@@ -854,11 +858,11 @@ const SCOPUS_RULE_BLOCKS: ScopusRuleBlock[] = [
   {
     id: 'scopus-support-slas',
     eyebrow: 'Scopus Support · Octubre 2025',
-    title: 'Matriz Oficial de SLAs de Reclamación y Prerrequisito de 4 Semanas',
+    title: 'Matriz Oficial de SLAs de Reclamación y Formulario elsevier.support/scopus/contact',
     summary:
-      '~21 días hábiles para corrección de dato/filiación AF-ID, ~17 días hábiles para documento faltante (mínimo 4 semanas tras publicación) y ~5–7 días hábiles para perfil AU-ID vía AFW / IPW.',
+      '~21 días hábiles para corrección de filiación AF-ID en elsevier.support/scopus/contact (Your Role: Author → Contact Reason: Document Correction + PDF, regla "As published"), ~17 días hábiles para documento faltante y ~5–7 días hábiles vía AFW / IPW.',
     searchKeywords:
-      'scopus support octubre 2025 sla 21 dias habiles 17 dias habiles 5 a 7 dias habiles 7 dias 4 semanas afw author feedback wizard ipw institution profile wizard out of scope 60106970 60112687 60026438 au-id af-id',
+      'scopus support octubre 2025 sla 21 dias habiles 17 dias habiles 5 a 7 dias habiles 7 dias 4 semanas afw author feedback wizard ipw institution profile wizard out of scope 60106970 60112687 60026438 au-id af-id elsevier.support/scopus/contact your role author contact reason document correction as published venezuela colombia pdf attachments',
   },
 ];
 
@@ -1423,7 +1427,7 @@ export default function AyudaPage() {
     });
   }, [roleScopedModules, moduleCategory, normalizedQuery]);
 
-  // Strict RBAC filtering for step-by-step workflows (Ruta 3 restricted to scopus / auditoria-retorno)
+  // Optional RBAC filtering for step-by-step workflows (all current routes enabled for every role)
   const roleScopedWorkflows = useMemo(() => {
     return WORKFLOW_GUIDES.filter((flow) => {
       if (!flow.moduleAccessAny || flow.moduleAccessAny.length === 0) return true;
@@ -1436,7 +1440,7 @@ export default function AyudaPage() {
     if (!normalizedQuery) return roleScopedWorkflows;
     return roleScopedWorkflows.filter((flow) => {
       const hay =
-        `${flow.eyebrow} ${flow.title} ${flow.badgeText} ${flow.steps.map((s) => `${s.name} ${s.desc}`).join(' ')}`.toLowerCase();
+        `${flow.eyebrow} ${flow.title} ${flow.badgeText} ${flow.externalUrl ?? ''} ${flow.externalLabel ?? ''} ${flow.steps.map((s) => `${s.name} ${s.desc}`).join(' ')}`.toLowerCase();
       return hay.includes(normalizedQuery);
     });
   }, [roleScopedWorkflows, normalizedQuery]);
@@ -2341,25 +2345,44 @@ export default function AyudaPage() {
                   </Badge>
                 }
               >
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5 min-w-0">
-                  {flow.steps.map((s) => (
-                    <div
-                      key={s.stepLabel}
-                      className="rounded-xl border border-border bg-bg/60 p-4 space-y-1.5 min-w-0 flex flex-col justify-between"
-                    >
-                      <div className="space-y-1.5">
-                        <div className="font-mono text-[11px] font-semibold uppercase tracking-widest text-primary tabular-nums">
-                          {s.stepLabel}
+                <div className="space-y-3.5 min-w-0">
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5 min-w-0">
+                    {flow.steps.map((s) => (
+                      <div
+                        key={s.stepLabel}
+                        className="rounded-xl border border-border bg-bg/60 p-4 space-y-1.5 min-w-0 flex flex-col justify-between"
+                      >
+                        <div className="space-y-1.5 min-w-0">
+                          <div className="font-mono text-[11px] font-semibold uppercase tracking-widest text-primary tabular-nums">
+                            {s.stepLabel}
+                          </div>
+                          <div className="font-display text-sm font-semibold text-fg leading-snug tabular-nums break-words">
+                            {s.name}
+                          </div>
+                          <p className="text-xs text-fg-muted leading-relaxed tabular-nums break-words">
+                            {s.desc}
+                          </p>
                         </div>
-                        <div className="font-display text-sm font-semibold text-fg leading-snug tabular-nums">
-                          {s.name}
-                        </div>
-                        <p className="text-xs text-fg-muted leading-relaxed tabular-nums">
-                          {s.desc}
-                        </p>
                       </div>
+                    ))}
+                  </div>
+
+                  {flow.externalUrl && flow.externalLabel ? (
+                    <div className="pt-3 border-t border-border/70 flex flex-wrap items-center justify-between gap-2 min-w-0">
+                      <span className="font-mono text-[11px] text-fg-muted min-w-0 break-all">
+                        Enlace directo oficial: {flow.externalUrl}
+                      </span>
+                      <a
+                        href={flow.externalUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-3 py-1.5 text-xs font-medium text-info hover:bg-surface-muted/60 hover:border-border-strong transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-w-0 break-words"
+                      >
+                        <span>{flow.externalLabel}</span>
+                        <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
+                      </a>
                     </div>
-                  ))}
+                  ) : null}
                 </div>
               </MetrikSectionCard>
             ))
@@ -2595,11 +2618,13 @@ export default function AyudaPage() {
                         <div className="font-display text-sm font-semibold text-fg">
                           Dato faltante o erróneo en documento (Filiación AF-ID)
                         </div>
-                        <p className="text-xs text-fg-muted leading-relaxed tabular-nums">
-                          Canal: <em>Some of my information is missing or incorrect</em>. Aplica para
-                          vincular <strong className="text-fg">AF-ID 60106970</strong>{' '}
+                        <p className="text-xs text-fg-muted leading-relaxed tabular-nums break-words">
+                          Canal: <strong>Document Correction</strong> (
+                          <em>Some of my information is missing or incorrect</em>, hasta{' '}
+                          <span className="font-mono font-semibold text-fg">&lt;10</span> artículos
+                          por ticket). Vincula <strong className="text-fg">AF-ID 60106970</strong>{' '}
                           (Barranquilla) o <strong className="text-fg">60112687</strong> (Cúcuta) y
-                          corregir asignaciones erróneas hacia USB Caracas (60026438).
+                          corrige desvíos hacia USB Caracas (60026438).
                         </p>
                       </div>
 
@@ -2638,6 +2663,55 @@ export default function AyudaPage() {
                           organizacionales Unisimón.
                         </p>
                       </div>
+                    </div>
+
+                    <div className="rounded-lg border border-info/35 bg-surface p-3.5 sm:p-4 space-y-2 min-w-0">
+                      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                        <div className="font-display text-sm font-semibold text-fg min-w-0 break-words">
+                          Protocolo directo en formulario oficial y política editorial{' '}
+                          <em>“As published”</em>
+                        </div>
+                        <a
+                          href="https://www.elsevier.support/scopus/contact"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-md border border-border bg-bg/60 px-2.5 py-1.5 font-mono text-xs font-medium text-info hover:bg-surface-muted/60 hover:border-border-strong transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-w-0 break-all"
+                        >
+                          <span>elsevier.support/scopus/contact</span>
+                          <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
+                        </a>
+                      </div>
+                      <p className="text-xs text-fg-muted leading-relaxed tabular-nums break-words">
+                        Para corregir filiación institucional de un artículo ya visible en Scopus
+                        (radicación inmediata sin esperar 4 semanas), ingresar a{' '}
+                        <a
+                          href="https://www.elsevier.support/scopus/contact"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-mono text-info hover:underline underline-offset-2 break-all"
+                        >
+                          https://www.elsevier.support/scopus/contact
+                        </a>{' '}
+                        eligiendo <strong className="font-mono text-fg">Your Role: Author</strong>{' '}
+                        (correo <code className="font-mono text-primary">@unisimon.edu.co</code>) →{' '}
+                        <strong className="font-mono text-fg">
+                          Contact Reason: Document Correction
+                        </strong>{' '}
+                        + <strong className="text-fg">PDF publicado</strong> adjunto en{' '}
+                        <em>Attachments</em> (consolida hasta{' '}
+                        <span className="font-mono font-semibold text-fg">&lt;10</span> artículos
+                        propios por ticket). Por la regla{' '}
+                        <strong className="text-fg">
+                          <em>“As published”</em>
+                        </strong>{' '}
+                        de Elsevier, si el XML/PDF editorial imprimió por error{' '}
+                        <code className="font-mono text-fg">“Barranquilla, Venezuela”</code> o{' '}
+                        <code className="font-mono text-fg">“Cúcuta, Venezuela”</code>, el autor
+                        debe solicitar en paralelo a la revista corregir el país a{' '}
+                        <code className="font-mono text-fg">“Colombia”</code> para blindar la
+                        reasignación a <strong className="text-fg">AF-ID 60106970</strong> o{' '}
+                        <strong className="text-fg">60112687</strong>.
+                      </p>
                     </div>
                   </div>
                 ) : null}
