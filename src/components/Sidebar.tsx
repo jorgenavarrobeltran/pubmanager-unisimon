@@ -210,6 +210,7 @@ const NAV_ITEMS: NavEntry[] = [
   { key: 'similitud', label: 'Similitud Compilatio', icon: 'FileSearch', href: '/similitud', module: 'similitud' },
   { key: 'traducciones', label: 'Traducciones', icon: 'Languages', href: '/traducciones', module: 'traducciones' },
   { key: 'apc', label: 'Pagos APC', icon: 'Receipt', href: '/apc', module: 'apc' },
+  { key: 'auditoria-retorno', label: 'Auditoría y Retorno', icon: 'ShieldCheck', href: '/auditoria-retorno', module: 'auditoria-retorno' },
   { key: 'scopus', label: 'Producción Scopus', icon: 'Globe', href: '/scopus', module: 'scopus' },
 
   { section: 'Formación y Acompañamiento' },

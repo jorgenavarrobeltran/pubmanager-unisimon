@@ -13,11 +13,68 @@ import {
   normalizeCanonicalFaculty,
   recomputeArticleCosts,
   resolveAssignedProfessional,
+  type QuartileType,
   type ScientificArticle,
+  type SimilarityStatus,
 } from '@/lib/articlesTypesAndConstants';
+import { cleanDigits, normKey } from '@/lib/docentesRelationalEngine';
+import { loadResearcherPreviousManuscripts } from '@/lib/researcherPreviousManuscripts';
+
+interface PortalResearcherDbRow {
+  id: string;
+  doc_id?: string | null;
+  doc_id_alt?: string | null;
+  name?: string | null;
+  legal_name?: string | null;
+  email?: string | null;
+  campus?: string | null;
+  faculty?: string | null;
+  program?: string | null;
+  category_2024?: string | null;
+}
 
 function cleanStr(v: unknown): string {
   return String(v ?? '').trim();
+}
+
+const VALID_ARTICLE_LANGUAGES = new Set<ScientificArticle['language']>([
+  'Inglés',
+  'Español',
+  'Portugués',
+  'Otro',
+]);
+
+function normalizeIncomingQuartile(raw: unknown): QuartileType | null {
+  const s = cleanStr(raw).toUpperCase();
+  if (!s) return null;
+  if (s === 'Q1' || s === 'Q2' || s === 'Q3' || s === 'Q4') return s;
+  if (s === 'SIN_CUARTIL' || s === 'S/C' || s === 'SIN CUARTIL' || s === 'SC') return 'S/C';
+  return null;
+}
+
+async function linkTranslationOrderBestEffort(
+  admin: ReturnType<typeof getArticlesServiceClient>,
+  articleId: string,
+  refs: Array<string | null | undefined>
+): Promise<void> {
+  const uniqueRefs = Array.from(new Set(refs.map((r) => cleanStr(r)).filter(Boolean)));
+  if (uniqueRefs.length === 0) return;
+  try {
+    for (const ref of uniqueRefs) {
+      await admin
+        .from('translation_orders')
+        .update({ manuscript_id: articleId })
+        .eq('id', ref)
+        .is('manuscript_id', null);
+      await admin
+        .from('translation_orders')
+        .update({ manuscript_id: articleId })
+        .eq('assignment_number', ref)
+        .is('manuscript_id', null);
+    }
+  } catch (err) {
+    console.warn('[researcher-portal] Best-effort translation_orders link skipped:', err);
+  }
 }
 
 export async function GET(request: NextRequest) {
@@ -32,7 +89,7 @@ export async function GET(request: NextRequest) {
   // Case 1: Quick tracking lookup by article code ART-2026-XXXX
   if (code) {
     const found = store.articles.filter((a) => a.articleCode.toUpperCase() === code);
-    return Response.json({ researcher: null, articles: found });
+    return Response.json({ researcher: null, articles: found, previousManuscripts: [] });
   }
 
   if (!docId && !email) {
@@ -40,14 +97,19 @@ export async function GET(request: NextRequest) {
   }
 
   // Query researchers table (334 official researchers)
-  let researcherRow: any = null;
+  let researcherRow: PortalResearcherDbRow | null = null;
   if (docId) {
-    const { data } = await admin.from('researchers').select('*').eq('doc_id', docId).maybeSingle();
-    if (data) researcherRow = data;
+    const { data } = await admin
+      .from('researchers')
+      .select('*')
+      .or(`doc_id.eq.${docId},doc_id_alt.eq.${docId}`)
+      .limit(1)
+      .maybeSingle();
+    if (data) researcherRow = data as PortalResearcherDbRow;
   }
   if (!researcherRow && email) {
     const { data } = await admin.from('researchers').select('*').ilike('email', email).maybeSingle();
-    if (data) researcherRow = data;
+    if (data) researcherRow = data as PortalResearcherDbRow;
   }
 
   // Enrich research group from mentoring_sessions if available
@@ -118,17 +180,45 @@ export async function GET(request: NextRequest) {
         assignedArea: assigned.assignedArea,
       };
 
-  const targetDoc = researcherProfile.docId;
-  const targetMail = researcherProfile.email;
-  const myArticles = store.articles.filter(
-    (a) =>
-      (targetDoc && a.docId === targetDoc) ||
-      (targetMail && a.authorEmail.toLowerCase() === targetMail)
+  const myDocSet = new Set(
+    [cleanDigits(docId), cleanDigits(researcherRow?.doc_id), cleanDigits(researcherRow?.doc_id_alt)].filter(
+      Boolean
+    ) as string[]
   );
+  const myEmailSet = new Set(
+    [email, researcherRow?.email, researcherProfile.email]
+      .map((e) => cleanStr(e).toLowerCase())
+      .filter(Boolean)
+  );
+  const myNameSet = new Set(
+    [researcherRow?.name, researcherRow?.legal_name]
+      .map((n) => normKey(n))
+      .filter((k) => k.length >= 4)
+  );
+
+  const myArticles = store.articles.filter((a) => {
+    if (researcherRow?.id && a.researcherId === researcherRow.id) return true;
+    const aDoc = cleanDigits(a.docId);
+    if (aDoc && myDocSet.has(aDoc)) return true;
+    const aMail = cleanStr(a.authorEmail).toLowerCase();
+    if (aMail && myEmailSet.has(aMail)) return true;
+    const aName = normKey(a.authorName);
+    if (aName && myNameSet.has(aName)) return true;
+    return false;
+  });
+
+  const previousManuscripts = await loadResearcherPreviousManuscripts(admin, {
+    researcherId: researcherRow?.id,
+    docIds: [docId, researcherRow?.doc_id, researcherRow?.doc_id_alt],
+    emails: [email, researcherRow?.email, researcherProfile.email],
+    names: [researcherRow?.name, researcherRow?.legal_name],
+    existingOperativeArticles: myArticles,
+  });
 
   return Response.json({
     researcher: researcherProfile,
     articles: myArticles,
+    previousManuscripts,
     groups: allGroups || [],
   });
 }
@@ -153,8 +243,9 @@ export async function POST(request: NextRequest) {
     try {
       const uploaded = await uploadArticleAttachment({ articleCode, kind, file });
       return Response.json({ ok: true, ...uploaded });
-    } catch (e: any) {
-      return Response.json({ error: e.message || 'Error al subir archivo' }, { status: 500 });
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Error al subir archivo';
+      return Response.json({ error: msg }, { status: 500 });
     }
   }
 
@@ -322,14 +413,14 @@ export async function POST(request: NextRequest) {
       fundingType: body.fundingType || 'Sin financiación específica',
 
       title,
-      language: body.language || 'Inglés',
+      language: VALID_ARTICLE_LANGUAGES.has(body.language) ? body.language : 'Inglés',
       journalName,
       publisher: cleanStr(body.publisher),
       issn: cleanStr(body.issn),
       journalCountry: cleanStr(body.journalCountry),
       journalUrl: cleanStr(body.journalUrl),
       indexing: body.indexing || 'Scopus',
-      quartile: body.quartile || 'Q1',
+      quartile: normalizeIncomingQuartile(body.quartile) || 'Q1',
       journalActiveCoverage: body.journalActiveCoverage !== false,
       isOpenAccess: Boolean(body.isOpenAccess),
       usesConsorcioColombia: Boolean(body.usesConsorcioColombia),
@@ -383,6 +474,111 @@ export async function POST(request: NextRequest) {
 
     // Optional immediate initial service activation on creation
     const initialService = cleanStr(body.initialService);
+    const linkedPrevious =
+      body.linkedPrevious && typeof body.linkedPrevious === 'object' ? body.linkedPrevious : null;
+
+    if (linkedPrevious) {
+      const prevSimId = cleanStr(linkedPrevious.simId);
+      const prevTransId = cleanStr(linkedPrevious.transId);
+      const prevHistId = cleanStr(linkedPrevious.historicoDossierId);
+      const prevCode = cleanStr(linkedPrevious.code) || cleanStr(linkedPrevious.sourceRecordId) || 'antecedente';
+      const prevOrigTitle = cleanStr(linkedPrevious.originalTitle);
+
+      if (prevSimId) newArticle.simId = prevSimId;
+      if (prevTransId) newArticle.transId = prevTransId;
+      if (prevHistId) newArticle.historicoDossierId = prevHistId;
+
+      if (prevOrigTitle && normKey(prevOrigTitle) !== normKey(title)) {
+        newArticle.originalTitle = prevOrigTitle;
+        newArticle.titleHistory = [
+          {
+            title: prevOrigTitle,
+            service: 'ANTECEDENTE',
+            changedAt: now,
+          },
+          {
+            title,
+            language: newArticle.language,
+            service: initialService || 'EXPEDIENTE',
+            changedAt: now,
+          },
+        ];
+        newArticle.auditTrail.unshift({
+          id: crypto.randomUUID(),
+          at: now,
+          actorName: authorName,
+          actorEmail: authorEmail,
+          actorRole: 'Investigador',
+          service: 'EXPEDIENTE',
+          action: `Enlazado desde antecedente ${prevCode} con evolución de título: "${prevOrigTitle}" -> "${title}"`,
+        });
+      } else {
+        newArticle.auditTrail.unshift({
+          id: crypto.randomUUID(),
+          at: now,
+          actorName: authorName,
+          actorEmail: authorEmail,
+          actorRole: 'Investigador',
+          service: 'EXPEDIENTE',
+          action: `Expediente enlazado desde antecedente institucional ${prevCode}`,
+        });
+      }
+
+      const hasPrevSimilarity = linkedPrevious.similarityPct != null || Boolean(prevSimId);
+      if (hasPrevSimilarity && initialService !== 'SIMILITUD') {
+        const parsedPct =
+          linkedPrevious.similarityPct != null && !Number.isNaN(Number(linkedPrevious.similarityPct))
+            ? Number(linkedPrevious.similarityPct)
+            : null;
+        const simStatus: SimilarityStatus =
+          (parsedPct ?? 100) <= 20
+            ? 'APROBADO'
+            : String(linkedPrevious.similarityStatus || '').toUpperCase() === 'APROBADO' && parsedPct == null
+              ? 'APROBADO'
+              : 'REQUIERE_AJUSTES';
+
+        newArticle.similarityService = {
+          active: true,
+          status: simStatus,
+          requestedAt: now,
+          currentAttempt: 1,
+          latestPercentage: parsedPct,
+          attempts: [
+            {
+              attemptNumber: 1,
+              submittedAt: now,
+              reviewedAt: now,
+              similarityPct: parsedPct,
+              passed: simStatus === 'APROBADO',
+              observations: `Antecedente Compilatio enlazado (${prevCode})`,
+            },
+          ],
+        };
+      }
+
+      const prevUnisil = cleanStr(linkedPrevious.unisilCode);
+      const hasPrevTranslation = Boolean(prevUnisil) || Boolean(prevTransId);
+      if (hasPrevTranslation && initialService !== 'TRADUCCION') {
+        newArticle.translationService = {
+          active: true,
+          status: 'FINALIZADA',
+          requestedAt: now,
+          serviceType: 'Traducción + Edición',
+          unisilCode: prevUnisil || undefined,
+          quotedAmountUSD:
+            linkedPrevious.translationFeeUsd != null && !Number.isNaN(Number(linkedPrevious.translationFeeUsd))
+              ? Number(linkedPrevious.translationFeeUsd)
+              : undefined,
+          wordCount:
+            linkedPrevious.translationWordCount != null && !Number.isNaN(Number(linkedPrevious.translationWordCount))
+              ? Number(linkedPrevious.translationWordCount)
+              : undefined,
+          policyAlerts: [],
+          syncedToTranslationsModule: true,
+        };
+      }
+    }
+
     if (initialService === 'SIMILITUD') {
       newArticle.similarityService = {
         active: true,
@@ -484,11 +680,21 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    const savedArticle = recomputeArticleCosts(newArticle);
     store.lastSequence = nextSeq;
-    store.articles.unshift(recomputeArticleCosts(newArticle));
+    store.articles.unshift(savedArticle);
     await saveArticlesStore(store, authorEmail);
 
-    return Response.json({ ok: true, article: newArticle });
+    if (linkedPrevious && (linkedPrevious.unisilCode || linkedPrevious.transId)) {
+      await linkTranslationOrderBestEffort(admin, savedArticle.id, [
+        linkedPrevious.transId,
+        linkedPrevious.unisilCode,
+        savedArticle.transId,
+        savedArticle.translationService?.unisilCode,
+      ]);
+    }
+
+    return Response.json({ ok: true, article: savedArticle });
   }
 
   // B3: Activate or update a service on an EXISTING article (Zero Redundant Data!)
@@ -500,6 +706,61 @@ export async function POST(request: NextRequest) {
     }
     const art = store.articles[idx];
     const service = cleanStr(body.service);
+
+    // Optional bilingual title & destination journal updates before service evaluation
+    const incomingTitle = cleanStr(body.title);
+    const incomingLanguage = cleanStr(body.language);
+    const incomingJournal = cleanStr(body.journalName);
+    const incomingPublisher = cleanStr(body.publisher);
+    const incomingIssn = cleanStr(body.issn);
+    const incomingQuartile = normalizeIncomingQuartile(body.quartile);
+
+    const previousLanguage = art.language;
+    if (incomingLanguage && VALID_ARTICLE_LANGUAGES.has(incomingLanguage as ScientificArticle['language'])) {
+      art.language = incomingLanguage as ScientificArticle['language'];
+    }
+    if (incomingTitle && normKey(incomingTitle) !== normKey(art.title)) {
+      const previousTitle = art.title;
+      art.originalTitle = art.originalTitle || previousTitle;
+      if (!Array.isArray(art.titleHistory)) {
+        art.titleHistory = [
+          {
+            title: previousTitle,
+            language: previousLanguage,
+            service: 'ORIGINAL',
+            changedAt: art.createdAt || now,
+          },
+        ];
+      }
+      art.titleHistory.push({
+        title: incomingTitle,
+        language: art.language,
+        service: service || 'EXPEDIENTE',
+        changedAt: now,
+      });
+      art.auditTrail.unshift({
+        id: crypto.randomUUID(),
+        at: now,
+        actorName: art.authorName,
+        actorEmail: art.authorEmail,
+        actorRole: 'Investigador',
+        service: 'EXPEDIENTE',
+        action: `Actualización de título del manuscrito: "${previousTitle}" -> "${incomingTitle}"`,
+      });
+      art.title = incomingTitle;
+    }
+    if (incomingJournal) {
+      art.journalName = incomingJournal;
+    }
+    if (body.publisher !== undefined && incomingPublisher) {
+      art.publisher = incomingPublisher;
+    }
+    if (body.issn !== undefined && incomingIssn) {
+      art.issn = incomingIssn;
+    }
+    if (incomingQuartile) {
+      art.quartile = incomingQuartile;
+    }
 
     if (service === 'REVISTA') {
       const answers = body.answers || {};
@@ -629,7 +890,7 @@ export async function POST(request: NextRequest) {
         observations: cleanStr(body.observations) || art.publicationReport?.observations,
       };
       if (body.issn) art.issn = cleanStr(body.issn);
-      if (body.quartile) art.quartile = body.quartile;
+      if (incomingQuartile) art.quartile = incomingQuartile;
       art.auditTrail.unshift({
         id: crypto.randomUUID(),
         at: now,
@@ -646,6 +907,13 @@ export async function POST(request: NextRequest) {
     art.updatedAt = now;
     store.articles[idx] = recomputeArticleCosts(art);
     await saveArticlesStore(store, art.authorEmail);
+
+    if (art.transId || art.translationService?.unisilCode) {
+      await linkTranslationOrderBestEffort(admin, art.id, [
+        art.transId,
+        art.translationService?.unisilCode,
+      ]);
+    }
 
     return Response.json({ ok: true, article: store.articles[idx] });
   }

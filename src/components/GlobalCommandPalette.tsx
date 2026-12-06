@@ -69,6 +69,7 @@ const MODULE_QUICK_CATALOG: QuickModuleLink[] = [
   { mod: 'articulos', label: 'Expedientes Artículos', href: '/articulos', icon: GitBranch },
   { mod: 'apc', label: 'Pagos APC', href: '/apc', icon: Receipt },
   { mod: 'traducciones', label: 'Traducciones ENAGO', href: '/traducciones', icon: Languages },
+  { mod: 'auditoria-retorno', label: 'Auditoría y Retorno', href: '/auditoria-retorno', icon: ShieldCheck },
   { mod: 'similitud', label: 'Similitud Compilatio', href: '/similitud', icon: FileSearch },
   { mod: 'books', label: 'Libros', href: '/books', icon: Library },
   { mod: 'journals', label: 'Revistas', href: '/journals', icon: BookOpen },
@@ -80,7 +81,13 @@ const MODULE_QUICK_CATALOG: QuickModuleLink[] = [
 
 function resolveBadgeTone(item: CommandCenterResult): MetrikBadgeTone {
   if (item.category === 'Módulo Habilitado') return 'primary';
-  if (item.module === 'apc' || item.module === 'finances') return 'warning';
+  if (
+    item.module === 'apc' ||
+    item.module === 'finances' ||
+    item.module === 'auditoria-retorno'
+  ) {
+    return 'warning';
+  }
   if (item.module === 'scopus' || item.module === 'books' || item.module === 'journals') {
     return 'info';
   }

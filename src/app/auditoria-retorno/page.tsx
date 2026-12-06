@@ -1,0 +1,3452 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
+import {
+  AlertTriangle,
+  Award,
+  BookOpen,
+  Building2,
+  CheckCircle2,
+  Clock,
+  Copy,
+  ExternalLink,
+  FileSpreadsheet,
+  Languages,
+  Layers,
+  Mail,
+  RefreshCw,
+  Save,
+  ShieldAlert,
+  ShieldCheck,
+  Wallet,
+} from 'lucide-react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { OFFICIAL_UNISIMON_FACULTIES } from '@/lib/unisimonFaculties';
+import {
+  readInstantClientCache,
+  writeInstantClientCache,
+} from '@/lib/clientFastCache';
+import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
+import type {
+  GlobalSummary,
+  TranslationAuditItem,
+} from '@/components/TranslationsBilingualAuditTab';
+import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  Input,
+  Label,
+  METRIK_CHART_AXIS_TICK,
+  METRIK_CHART_COLORS,
+  METRIK_CHART_TOOLTIP_STYLE,
+  MetrikActiveFilterBar,
+  MetrikChipFilterBar,
+  MetrikCrossFilterCard,
+  MetrikErrorState,
+  MetrikKpiStrip,
+  MetrikLoadingState,
+  MetrikNativeShareButton,
+  MetrikPageHeader,
+  MetrikPageShell,
+  MetrikResponsiveSheet,
+  MetrikScrollableTabsList,
+  MetrikSectionCard,
+  MetrikSegmentedBar,
+  MetrikShareViewButton,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Tabs,
+  TabsContent,
+  TabsTrigger,
+  Textarea,
+  toast,
+  type MetrikBadgeTone,
+  type MetrikChipFilterItem,
+  type MetrikCrossFilterRow,
+  type MetrikKpiItem,
+  type MetrikSegmentItem,
+} from '@/components/ui/metrik-patterns';
+
+const TranslationsBilingualAuditTab = dynamic(
+  () => import('@/components/TranslationsBilingualAuditTab'),
+  { loading: () => <MetrikLoadingState kpiCount={4} rows={5} /> },
+);
+
+/* ─── Types Matching GET /api/auditoria-retorno ──────────────────────────── */
+
+type AuditTabKey = 'resumen' | 'afid' | 'apc-watchlist' | 'traducciones';
+
+type AfidFilterKey =
+  | 'ACTIVOS'
+  | 'HOMONIMIA_USB_VENEZUELA'
+  | 'AFID_TEMPORAL'
+  | 'MDPI'
+  | 'EN_TRAMITE'
+  | 'RECUPERADO_VERIFICADO'
+  | 'TODOS';
+
+type WatchFilterKey =
+  | 'TODAS'
+  | 'VIGENTES'
+  | 'DESCONTINUADAS'
+  | 'CON_SEGUIMIENTO';
+
+type WatchViewMode = 'articulos' | 'revistas';
+
+interface FacultyAuditRow {
+  faculty: string;
+  apcExecutedCount: number;
+  apcExecutedCOP: number;
+  consolidatedApcCount: number;
+  consolidatedApcCOP: number;
+  missingAfidCount: number;
+  missingAfidCOP: number;
+  watchlistCount: number;
+  watchlistCOP: number;
+  discontinuedCOP: number;
+  translationsNominalCount: number;
+  translationsNominalCOP: number;
+  translationsConfirmedCount: number;
+  translationsConfirmedCOP: number;
+  translationsSuggestedCount: number;
+  translationsInTransitCount: number;
+  translationsOverdueCount: number;
+}
+
+interface ScopusAfidAuditInfo {
+  issueType?: string | null;
+  articleIndexedAffiliation?: string | null;
+  articleRawAffiliationText?: string | null;
+  authorCurrentProfileAffiliation?: string | null;
+  scopusAuthorId?: string | null;
+}
+
+interface AfidRecoveryItem {
+  id: string;
+  apc_payment_id?: string | null;
+  manuscript_id?: string | null;
+  year: number;
+  author_name: string;
+  faculty_name: string;
+  campus: string;
+  target_afid: string;
+  title: string;
+  journal?: string | null;
+  quartile?: string | null;
+  scopus_eid?: string | null;
+  scopus_doi?: string | null;
+  scopus_author_id?: string | null;
+  paid_cop: number;
+  citations: number;
+  recovery_status: string;
+  elsevier_ticket_code?: string | null;
+  notes?: string | null;
+  assigned_staff_name: string;
+  assigned_staff_email: string;
+  scopus_afid_audit?: ScopusAfidAuditInfo | null;
+  isMdpi: boolean;
+  profileHealth: string;
+  issueCategory: string;
+}
+
+interface ScopusJournalAuditInfo {
+  officialTitle?: string | null;
+  publisher?: string | null;
+  issns?: string[];
+  sourceId?: string | null;
+  scopusSourceUrl?: string | null;
+  status?: string | null;
+  discontinuedDateLabel?: string | null;
+  latestScopusDocDate?: string | null;
+  coverageStartYear?: number | null;
+  coverageEndYear?: number | null;
+  citeScoreCurrent?: string | null;
+  citeScoreTracker?: string | null;
+  citeScoreTrackerYear?: number | null;
+  statusReason?: string | null;
+  hijackAlert?: string | null;
+}
+
+interface ApcWatchlistTracking {
+  trackingStatus: string;
+  reportedDoi: string | null;
+  notes: string | null;
+  updatedBy: string | null;
+  updatedAt: string | null;
+}
+
+interface ApcWatchlistItem {
+  id: string;
+  year: number;
+  authorName: string;
+  cedula?: string | null;
+  faculty: string;
+  title: string;
+  journal?: string | null;
+  issn?: string | null;
+  quartile: string;
+  paidCOP: number;
+  paidDate?: string | null;
+  cutoffDate?: string | null;
+  paidAfterCutoff: boolean;
+  forensicBucket: string;
+  status: string;
+  journalAudit?: ScopusJournalAuditInfo | null;
+  tracking: ApcWatchlistTracking;
+}
+
+interface ApcJournalSummaryItem {
+  key: string;
+  officialTitle: string;
+  publisher: string | null;
+  issns: string[];
+  sourceId: string | null;
+  scopusSourceUrl: string | null;
+  status: string;
+  discontinuedDateLabel: string | null;
+  latestScopusDocDate: string | null;
+  coverageStartYear: number | null;
+  coverageEndYear: number | null;
+  citeScoreCurrent: string | null;
+  citeScoreTracker: string | null;
+  citeScoreTrackerYear: number | null;
+  statusReason: string | null;
+  hijackAlert: string | null;
+  articlesCount: number;
+  paidAfterCutoffCount: number;
+  paidBeforeCutoffCount: number;
+  totalCOP: number;
+  years: number[];
+  faculties: string[];
+  forensicBuckets: string[];
+}
+
+interface AuditoriaRetornoApiResponse {
+  canEdit: boolean;
+  updatedAt: string;
+  globalSummary: GlobalSummary;
+  byFaculty: FacultyAuditRow[];
+  afidRecoveries: AfidRecoveryItem[];
+  apcWatchlist: ApcWatchlistItem[];
+  apcJournalSummary: ApcJournalSummaryItem[];
+  translationAuditItems: TranslationAuditItem[];
+}
+
+interface EnrichedFacultyChartRow extends FacultyAuditRow {
+  shortLabel: string;
+  totalAuditedCOP: number;
+  consolidatedTotalCOP: number;
+  recoverableTotalCOP: number;
+  consolidatedM: number;
+  recoverableM: number;
+  discontinuedM: number;
+  returnPct: number;
+}
+
+/* ─── Constants & Pure Helpers ───────────────────────────────────────────── */
+
+const CACHE_KEY = 'auditoria-retorno-v1';
+
+const ALLOWED_TABS: readonly AuditTabKey[] = [
+  'resumen',
+  'afid',
+  'apc-watchlist',
+  'traducciones',
+] as const;
+
+const FACULTY_SHORT_LABELS: Record<string, string> = {
+  'Administración y Negocios': 'Adm. y Negocios',
+  'Ciencias Jurídicas y Sociales': 'Jurídicas y Soc.',
+  'Ciencias Básicas y Biomédicas': 'Básicas y Biom.',
+  'Ciencias de la Salud': 'C. de la Salud',
+  'Facultad de Ingenierías': 'Ingenierías',
+  'Departamento de Ciencias Sociales y Humanas': 'Soc. y Humanas',
+};
+
+const AFID_STATUS_META: Record<
+  string,
+  { label: string; tone: MetrikBadgeTone }
+> = {
+  DETECTADO_SIN_AFID: { label: 'Detectado sin AF-ID', tone: 'danger' },
+  NOTIFICADO_AUTOR: { label: 'Notificado al Autor', tone: 'warning' },
+  RADICADO_ELSEVIER: { label: 'Radicado en Elsevier', tone: 'info' },
+  RECUPERADO_VERIFICADO: { label: 'AF-ID Recuperado', tone: 'success' },
+  DESCARTADO_EXTERNO: { label: 'No aplica / Externo', tone: 'neutral' },
+};
+
+const FORENSIC_BUCKET_META: Record<
+  string,
+  { label: string; shortLabel: string; tone: MetrikBadgeTone; guide: string }
+> = {
+  DESCONTINUADA_TRAS_CORTE: {
+    label: 'Descontinuada tras corte Scopus',
+    shortLabel: 'Descontinuada (Post-corte)',
+    tone: 'danger',
+    guide:
+      'El desembolso APC ocurrió cuando la revista ya había cerrado su cobertura indexada en Scopus. Documentar siniestro editorial y soporte de autorización.',
+  },
+  DESCONTINUADA_ANTES_CORTE: {
+    label: 'Descontinuada antes del corte (Reclamable)',
+    shortLabel: 'Descontinuada (Pre-corte)',
+    tone: 'warning',
+    guide:
+      'El pago ocurrió antes de la fecha oficial de corte en Scopus. Si el artículo se publicó dentro de la ventana cubierta, procede reclamo de indexación retroactiva ante Elsevier.',
+  },
+  ALERTA_CLONACION: {
+    label: 'Alerta portal clonado / secuestro ISSN',
+    shortLabel: 'Alerta Clonación',
+    tone: 'warning',
+    guide:
+      'La revista oficial sigue vigente en Scopus pero registra alertas internacionales de portales espejo (hijacked journal). Verificar dominio exacto y validez del DOI.',
+  },
+  TRANSITO_RECIENTE: {
+    label: 'En tránsito editorial reciente (2025–2026)',
+    shortLabel: 'Tránsito Reciente',
+    tone: 'success',
+    guide:
+      'La revista permanece vigente en Scopus. Hacer seguimiento a galeras, publicación definitiva e indexación automática del DOI con AF-ID institucional.',
+  },
+  REZAGADO_VIGENTE: {
+    label: 'Rezago crítico (≤ 2024) en revista activa',
+    shortLabel: 'Rezagado Vigente',
+    tone: 'primary',
+    guide:
+      'La revista sigue activa en Scopus pero el desembolso data de 2024 o antes. Requerir al docente el DOI definitivo, cambio de título o estado del proceso editorial.',
+  },
+  OPEN_PEER_REVIEW: {
+    label: 'Revisión abierta F1000Research',
+    shortLabel: 'Open Peer Review',
+    tone: 'info',
+    guide:
+      'En F1000Research el artículo ingresa a Scopus únicamente tras recibir los dictámenes aprobatorios de pares abiertos. Verificar rondas de arbitraje.',
+  },
+  NO_SCOPUS_O_LIBRO: {
+    label: 'No indexada en Scopus / Capítulo de libro',
+    shortLabel: 'No Scopus / Libro',
+    tone: 'neutral',
+    guide:
+      'El pago corresponde a fuente no seriada en Scopus o capítulo de libro.',
+  },
+};
+
+const WATCH_TRACKING_META: Record<
+  string,
+  { label: string; tone: MetrikBadgeTone }
+> = {
+  PENDIENTE_REVISION: { label: 'Sin gestión', tone: 'neutral' },
+  SIN_GESTION: { label: 'Sin gestión', tone: 'neutral' },
+  RECLAMADO_DOI_DOCENTE: { label: 'Reclamado DOI al docente', tone: 'warning' },
+  EN_GALERAS_EDITORIAL: { label: 'En galeras / proceso editorial', tone: 'info' },
+  INDEXADO_RECUPERADO: { label: 'Indexado y recuperado', tone: 'success' },
+  DESCARGO_PRE_CORTE: { label: 'Descargo pre-corte documentado', tone: 'primary' },
+  SINIESTRO_POST_CORTE: { label: 'Siniestro post-corte', tone: 'danger' },
+};
+
+const JOURNAL_STATUS_META: Record<
+  string,
+  { label: string; tone: MetrikBadgeTone }
+> = {
+  VIGENTE_SCOPUS: { label: 'Vigente en Scopus', tone: 'success' },
+  DESCONTINUADA_SCOPUS: { label: 'Descontinuada de Scopus', tone: 'danger' },
+  NO_INDEXADA_SCOPUS: { label: 'No indexada en Scopus', tone: 'warning' },
+  CAPITULO_LIBRO: { label: 'Capítulo de libro', tone: 'neutral' },
+  SIN_VERIFICAR: { label: 'Sin verificar', tone: 'neutral' },
+};
+
+const formatCOP = (n: number) =>
+  new Intl.NumberFormat('es-CO', {
+    style: 'currency',
+    currency: 'COP',
+    maximumFractionDigits: 0,
+  }).format(n || 0);
+
+const formatCompactCOP = (n: number) => {
+  const v = Number(n || 0);
+  if (v >= 1_000_000_000) return `$ ${(v / 1_000_000_000).toFixed(2)} mil M`;
+  if (v >= 1_000_000) return `$ ${(v / 1_000_000).toFixed(1)} M`;
+  return formatCOP(v);
+};
+
+const formatUSD = (n: number) =>
+  new Intl.NumberFormat('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(n || 0);
+
+const formatInt = (n: number) => new Intl.NumberFormat('es-CO').format(n || 0);
+
+const pctStr = (part: number, total: number) =>
+  total > 0 ? `${((part / total) * 100).toFixed(1)}%` : '0.0%';
+
+const normalizeSearch = (raw?: string | null) =>
+  String(raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
+function getQuartileTone(q?: string | null): MetrikBadgeTone {
+  if (q === 'Q1') return 'success';
+  if (q === 'Q2') return 'info';
+  if (q === 'Q3') return 'warning';
+  if (q === 'Q4') return 'primary';
+  return 'neutral';
+}
+
+function normalizeWatchTrackingForSelect(raw?: string | null): string {
+  if (!raw || raw === 'PENDIENTE_REVISION') return 'SIN_GESTION';
+  return raw;
+}
+
+function isWatchCaseActivelyTracked(status?: string | null): boolean {
+  return Boolean(
+    status && status !== 'PENDIENTE_REVISION' && status !== 'SIN_GESTION',
+  );
+}
+
+function buildScopusRecordUrl(eid: string): string {
+  return `https://www.scopus.com/record/display.uri?eid=${encodeURIComponent(eid)}&origin=resultslist`;
+}
+
+function buildDoiUrl(doi: string): string {
+  const clean = doi.replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').trim();
+  return `https://doi.org/${clean}`;
+}
+
+function buildElsevierSupportTemplate(item: AfidRecoveryItem): string {
+  const city = item.campus === 'Cúcuta' ? 'Cúcuta' : 'Barranquilla';
+  const targetAfid =
+    item.target_afid || (item.campus === 'Cúcuta' ? '60112687' : '60106970');
+  const audit = item.scopus_afid_audit || {};
+  const auId = audit.scopusAuthorId || item.scopus_author_id || 'N/A';
+  const rawPdfAff = audit.articleRawAffiliationText
+    ? `\n- Literal Affiliation Printed in Article / PDF: "${audit.articleRawAffiliationText}"`
+    : '';
+  const wrongAff = audit.articleIndexedAffiliation
+    ? `\n- Currently Assigned Affiliation in Scopus: ${audit.articleIndexedAffiliation}`
+    : '';
+
+  return [
+    `Subject: Affiliation Correction Request — Link Publication to AF-ID ${targetAfid} (Universidad Simón Bolívar, Colombia)`,
+    '',
+    'Dear Elsevier Scopus Author & Affiliation Support Team,',
+    '',
+    `Please link the following indexed publication to the official institutional profile of Universidad Simón Bolívar (${city}, Colombia), which funded and authored this research:`,
+    `- Article Title: ${item.title}`,
+    `- Journal: ${item.journal || 'N/A'} (${item.year})`,
+    `- Scopus EID: ${item.scopus_eid || 'N/A'}`,
+    `- DOI: ${item.scopus_doi || 'N/A'}`,
+    `- Author Name: ${item.author_name}`,
+    `- Scopus Author ID (AU-ID): ${auId}${wrongAff}${rawPdfAff}`,
+    `- Target Official Institution: Universidad Simón Bolívar, ${city}, Colombia`,
+    `- Target Scopus Affiliation ID (AF-ID): ${targetAfid}`,
+    '',
+    'Thank you for updating the institutional affiliation metadata.',
+    '',
+    'Sincerely,',
+    'Departamento de Publicaciones — Universidad Simón Bolívar (Colombia)',
+  ].join('\n');
+}
+
+function buildAuthorAfidNotice(item: AfidRecoveryItem): string {
+  const city = item.campus === 'Cúcuta' ? 'Cúcuta' : 'Barranquilla';
+  const targetAfid =
+    item.target_afid || (item.campus === 'Cúcuta' ? '60112687' : '60106970');
+  return [
+    `Asunto: Solicitud prioritaria de ajuste de filiación institucional AF-ID en Scopus (${item.scopus_eid || 'Publicación APC'})`,
+    '',
+    `Estimado(a) investigador(a) ${item.author_name}:`,
+    '',
+    'Desde el Departamento de Publicaciones verificamos que su artículo apoyado con pago de APC ya figura en Scopus, pero aún no se encuentra asociado al identificador institucional (AF-ID) de la Universidad Simón Bolívar:',
+    `- Título: ${item.title}`,
+    `- Revista: ${item.journal || 'N/D'} (${item.year})`,
+    `- EID Scopus: ${item.scopus_eid || 'N/D'}${item.scopus_doi ? ` · DOI: ${item.scopus_doi}` : ''}`,
+    `- AF-ID oficial requerido: ${targetAfid} (Universidad Simón Bolívar, ${city}, Colombia)`,
+    '',
+    'Agradecemos radicar la vinculación desde el Scopus Support Hub (https://service.elsevier.com/app/contact/supporthub/scopuscontent/) y compartirnos el número de ticket asignado por Elsevier.',
+    '',
+    'Cordialmente,',
+    'Departamento de Publicaciones — Universidad Simón Bolívar',
+  ].join('\n');
+}
+
+/* ─── Page Component ─────────────────────────────────────────────────────── */
+
+export default function AuditoriaRetornoPage() {
+  const [activeTab, setActiveTab] = useState<AuditTabKey>(() =>
+    readInitialUrlParam<AuditTabKey>('tab', 'resumen', ALLOWED_TABS),
+  );
+  const [facultyFilter, setFacultyFilter] = useState<string>(() =>
+    readInitialUrlParam<string>('facultad', 'all'),
+  );
+
+  // AF-ID tab filters & sheet state
+  const [afidFilter, setAfidFilter] = useState<AfidFilterKey>('ACTIVOS');
+  const [afidCampusFilter, setAfidCampusFilter] = useState<string>('all');
+  const [selectedAfidId, setSelectedAfidId] = useState<string | null>(null);
+  const [draftAfidStatus, setDraftAfidStatus] = useState<string>('DETECTADO_SIN_AFID');
+  const [draftAfidTicket, setDraftAfidTicket] = useState<string>('');
+  const [draftAfidNotes, setDraftAfidNotes] = useState<string>('');
+  const [savingAfid, setSavingAfid] = useState(false);
+  const [verifyingLiveAfid, setVerifyingLiveAfid] = useState(false);
+  const [liveVerifyBanner, setLiveVerifyBanner] = useState<{
+    verified: boolean;
+    message: string;
+  } | null>(null);
+
+  // Watchlist APC tab filters & sheet state
+  const [watchViewMode, setWatchViewMode] = useState<WatchViewMode>('articulos');
+  const [watchFilter, setWatchFilter] = useState<WatchFilterKey>('TODAS');
+  const [watchJournalKey, setWatchJournalKey] = useState<string>('all');
+  const [selectedWatchId, setSelectedWatchId] = useState<string | null>(null);
+  const [draftWatchStatus, setDraftWatchStatus] = useState<string>('SIN_GESTION');
+  const [draftWatchDoi, setDraftWatchDoi] = useState<string>('');
+  const [draftWatchNotes, setDraftWatchNotes] = useState<string>('');
+  const [savingWatch, setSavingWatch] = useState(false);
+
+  // Master data state
+  const [data, setData] = useState<AuditoriaRetornoApiResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [exportingIntegral, setExportingIntegral] = useState(false);
+
+  const loadAuditData = useCallback(async (forceRefresh = false) => {
+    if (forceRefresh) {
+      setRefreshing(true);
+    } else {
+      const cached = readInstantClientCache<AuditoriaRetornoApiResponse>(CACHE_KEY);
+      if (cached && cached.globalSummary) {
+        setData(cached);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
+    }
+
+    try {
+      const url = `/api/auditoria-retorno${forceRefresh ? '?refresh=1' : ''}`;
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        const msg =
+          errBody?.error ||
+          `No fue posible consultar el módulo de Auditoría y Retorno (HTTP ${res.status}).`;
+        setLoadError(msg);
+        if (forceRefresh) toast.error(msg);
+        return;
+      }
+
+      const json = (await res.json()) as AuditoriaRetornoApiResponse;
+      writeInstantClientCache(CACHE_KEY, json);
+      setData(json);
+      setLoadError(null);
+    } catch {
+      const msg = 'Error de conexión al sincronizar el portafolio de Auditoría y Retorno.';
+      setLoadError(msg);
+      if (forceRefresh) toast.error(msg);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadAuditData(false);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadAuditData]);
+
+  useEffect(() => {
+    syncParamsToUrl(
+      {
+        tab: activeTab,
+        facultad: facultyFilter,
+      },
+      {
+        tab: 'resumen',
+        facultad: 'all',
+      },
+    );
+  }, [activeTab, facultyFilter]);
+
+  const handleManualRefresh = async () => {
+    await loadAuditData(true);
+    toast.success('Portafolio de Auditoría y Retorno actualizado.');
+  };
+
+  /* ─── Derived Datasets & Single-Pass Aggregations ──────────────────────── */
+
+  const canEdit = Boolean(data?.canEdit);
+  const gs = data?.globalSummary;
+
+  const enrichedFaculties = useMemo<EnrichedFacultyChartRow[]>(() => {
+    const rows = data?.byFaculty ?? [];
+    return rows
+      .map((f) => {
+        const totalAuditedCOP = f.apcExecutedCOP + f.translationsNominalCOP;
+        const consolidatedTotalCOP =
+          f.consolidatedApcCOP + f.translationsConfirmedCOP;
+        const activeWatchlistCOP = Math.max(0, f.watchlistCOP - f.discontinuedCOP);
+        const recoverableTransCOP = Math.max(
+          0,
+          f.translationsNominalCOP - f.translationsConfirmedCOP,
+        );
+        const recoverableTotalCOP =
+          f.missingAfidCOP + activeWatchlistCOP + recoverableTransCOP;
+
+        return {
+          ...f,
+          shortLabel: FACULTY_SHORT_LABELS[f.faculty] || f.faculty,
+          totalAuditedCOP,
+          consolidatedTotalCOP,
+          recoverableTotalCOP,
+          consolidatedM: Number((consolidatedTotalCOP / 1_000_000).toFixed(1)),
+          recoverableM: Number((recoverableTotalCOP / 1_000_000).toFixed(1)),
+          discontinuedM: Number((f.discontinuedCOP / 1_000_000).toFixed(1)),
+          returnPct:
+            totalAuditedCOP > 0
+              ? (consolidatedTotalCOP / totalAuditedCOP) * 100
+              : 0,
+        };
+      })
+      .sort((a, b) => b.totalAuditedCOP - a.totalAuditedCOP);
+  }, [data?.byFaculty]);
+
+  const facultyCrossRows = useMemo<MetrikCrossFilterRow[]>(() => {
+    const maxTotal = enrichedFaculties.reduce(
+      (mx, r) => Math.max(mx, r.totalAuditedCOP),
+      0,
+    );
+    return enrichedFaculties.map((r) => {
+      const sharePct = maxTotal > 0 ? (r.consolidatedTotalCOP / maxTotal) * 100 : 0;
+      const secondarySharePct =
+        maxTotal > 0 ? (r.recoverableTotalCOP / maxTotal) * 100 : 0;
+      return {
+        id: r.faculty,
+        label: r.faculty,
+        primaryMetric: formatCompactCOP(r.totalAuditedCOP),
+        secondaryLeft: `${r.consolidatedApcCount + r.translationsConfirmedCount} consolidados`,
+        secondaryRight: `${r.missingAfidCount} sin AF-ID · ${r.watchlistCount} APC pend.`,
+        sharePct,
+        tone: 'success',
+        secondarySharePct,
+        secondaryTone: 'info',
+      };
+    });
+  }, [enrichedFaculties]);
+
+  /* ─── AF-ID Aggregations & Filtering ───────────────────────────────────── */
+
+  const afidStats = useMemo(() => {
+    const all = data?.afidRecoveries ?? [];
+    const scoped: AfidRecoveryItem[] = [];
+    let activeCount = 0;
+    let activeCOP = 0;
+    let activeCites = 0;
+    let homonimiaCount = 0;
+    let homonimiaCOP = 0;
+    let temporalCount = 0;
+    let mdpiCount = 0;
+    let inProgressCount = 0;
+    let inProgressCOP = 0;
+    let recoveredCount = 0;
+    let recoveredCOP = 0;
+
+    for (const item of all) {
+      if (facultyFilter !== 'all' && item.faculty_name !== facultyFilter) continue;
+      if (afidCampusFilter !== 'all' && item.campus !== afidCampusFilter) continue;
+      scoped.push(item);
+
+      if (item.recovery_status === 'RECUPERADO_VERIFICADO') {
+        recoveredCount += 1;
+        recoveredCOP += item.paid_cop;
+        continue;
+      }
+      if (item.recovery_status === 'DESCARTADO_EXTERNO') {
+        continue;
+      }
+
+      activeCount += 1;
+      activeCOP += item.paid_cop;
+      activeCites += item.citations;
+
+      if (item.issueCategory === 'HOMONIMIA_USB_VENEZUELA') {
+        homonimiaCount += 1;
+        homonimiaCOP += item.paid_cop;
+      } else {
+        temporalCount += 1;
+      }
+
+      if (item.isMdpi) mdpiCount += 1;
+
+      if (
+        item.recovery_status === 'NOTIFICADO_AUTOR' ||
+        item.recovery_status === 'RADICADO_ELSEVIER'
+      ) {
+        inProgressCount += 1;
+        inProgressCOP += item.paid_cop;
+      }
+    }
+
+    return {
+      scoped,
+      totalCount: scoped.length,
+      activeCount,
+      activeCOP,
+      activeCites,
+      homonimiaCount,
+      homonimiaCOP,
+      temporalCount,
+      mdpiCount,
+      inProgressCount,
+      inProgressCOP,
+      recoveredCount,
+      recoveredCOP,
+    };
+  }, [data?.afidRecoveries, facultyFilter, afidCampusFilter]);
+
+  const filteredAfidItems = useMemo(() => {
+    const base = afidStats.scoped;
+    switch (afidFilter) {
+      case 'ACTIVOS':
+        return base.filter(
+          (r) =>
+            r.recovery_status !== 'RECUPERADO_VERIFICADO' &&
+            r.recovery_status !== 'DESCARTADO_EXTERNO',
+        );
+      case 'HOMONIMIA_USB_VENEZUELA':
+        return base.filter(
+          (r) =>
+            r.recovery_status !== 'RECUPERADO_VERIFICADO' &&
+            r.recovery_status !== 'DESCARTADO_EXTERNO' &&
+            r.issueCategory === 'HOMONIMIA_USB_VENEZUELA',
+        );
+      case 'AFID_TEMPORAL':
+        return base.filter(
+          (r) =>
+            r.recovery_status !== 'RECUPERADO_VERIFICADO' &&
+            r.recovery_status !== 'DESCARTADO_EXTERNO' &&
+            r.issueCategory !== 'HOMONIMIA_USB_VENEZUELA',
+        );
+      case 'MDPI':
+        return base.filter(
+          (r) =>
+            r.recovery_status !== 'RECUPERADO_VERIFICADO' &&
+            r.recovery_status !== 'DESCARTADO_EXTERNO' &&
+            r.isMdpi,
+        );
+      case 'EN_TRAMITE':
+        return base.filter(
+          (r) =>
+            r.recovery_status === 'NOTIFICADO_AUTOR' ||
+            r.recovery_status === 'RADICADO_ELSEVIER',
+        );
+      case 'RECUPERADO_VERIFICADO':
+        return base.filter((r) => r.recovery_status === 'RECUPERADO_VERIFICADO');
+      case 'TODOS':
+      default:
+        return base;
+    }
+  }, [afidStats.scoped, afidFilter]);
+
+  const selectedAfid = useMemo(
+    () =>
+      selectedAfidId
+        ? (data?.afidRecoveries ?? []).find((x) => x.id === selectedAfidId) ?? null
+        : null,
+    [data?.afidRecoveries, selectedAfidId],
+  );
+
+  /* ─── Watchlist APC Aggregations & Filtering ───────────────────────────── */
+
+  const watchStats = useMemo(() => {
+    const all = data?.apcWatchlist ?? [];
+    const scoped: ApcWatchlistItem[] = [];
+    let totalCOP = 0;
+    let activeCount = 0;
+    let activeCOP = 0;
+    let discontinuedCount = 0;
+    let discontinuedCOP = 0;
+    let postCutoffCount = 0;
+    let trackedCount = 0;
+    let trackedCOP = 0;
+
+    for (const item of all) {
+      if (facultyFilter !== 'all' && item.faculty !== facultyFilter) continue;
+      if (watchJournalKey !== 'all') {
+        const jKey =
+          item.journalAudit?.sourceId ||
+          item.journalAudit?.officialTitle ||
+          String(item.journal || 'Sin revista').trim();
+        if (jKey !== watchJournalKey) continue;
+      }
+      scoped.push(item);
+      totalCOP += item.paidCOP;
+
+      const jStatus = item.journalAudit?.status;
+      if (jStatus === 'VIGENTE_SCOPUS') {
+        activeCount += 1;
+        activeCOP += item.paidCOP;
+      } else if (jStatus === 'DESCONTINUADA_SCOPUS') {
+        discontinuedCount += 1;
+        discontinuedCOP += item.paidCOP;
+        if (item.paidAfterCutoff) postCutoffCount += 1;
+      }
+
+      if (isWatchCaseActivelyTracked(item.tracking?.trackingStatus)) {
+        trackedCount += 1;
+        trackedCOP += item.paidCOP;
+      }
+    }
+
+    return {
+      scoped,
+      totalCount: scoped.length,
+      totalCOP,
+      activeCount,
+      activeCOP,
+      discontinuedCount,
+      discontinuedCOP,
+      postCutoffCount,
+      trackedCount,
+      trackedCOP,
+    };
+  }, [data?.apcWatchlist, facultyFilter, watchJournalKey]);
+
+  const filteredWatchItems = useMemo(() => {
+    const base = watchStats.scoped;
+    switch (watchFilter) {
+      case 'VIGENTES':
+        return base.filter((w) => w.journalAudit?.status === 'VIGENTE_SCOPUS');
+      case 'DESCONTINUADAS':
+        return base.filter(
+          (w) => w.journalAudit?.status === 'DESCONTINUADA_SCOPUS',
+        );
+      case 'CON_SEGUIMIENTO':
+        return base.filter((w) =>
+          isWatchCaseActivelyTracked(w.tracking?.trackingStatus),
+        );
+      case 'TODAS':
+      default:
+        return base;
+    }
+  }, [watchStats.scoped, watchFilter]);
+
+  const filteredJournalSummary = useMemo(() => {
+    const journals = data?.apcJournalSummary ?? [];
+    return journals.filter((j) => {
+      if (facultyFilter !== 'all' && !j.faculties.includes(facultyFilter)) {
+        return false;
+      }
+      if (watchFilter === 'VIGENTES') return j.status === 'VIGENTE_SCOPUS';
+      if (watchFilter === 'DESCONTINUADAS') {
+        return j.status === 'DESCONTINUADA_SCOPUS';
+      }
+      return true;
+    });
+  }, [data?.apcJournalSummary, facultyFilter, watchFilter]);
+
+  const selectedWatch = useMemo(
+    () =>
+      selectedWatchId
+        ? (data?.apcWatchlist ?? []).find((x) => x.id === selectedWatchId) ?? null
+        : null,
+    [data?.apcWatchlist, selectedWatchId],
+  );
+
+  /* ─── Event Handlers: Sheets, Clipboard, Mutations & Export ────────────── */
+
+  const openAfidSheet = useCallback((item: AfidRecoveryItem) => {
+    setSelectedAfidId(item.id);
+    setDraftAfidStatus(item.recovery_status || 'DETECTADO_SIN_AFID');
+    setDraftAfidTicket(item.elsevier_ticket_code || '');
+    setDraftAfidNotes(item.notes || '');
+    setLiveVerifyBanner(null);
+  }, []);
+
+  const openWatchSheet = useCallback((item: ApcWatchlistItem) => {
+    setSelectedWatchId(item.id);
+    setDraftWatchStatus(
+      normalizeWatchTrackingForSelect(item.tracking?.trackingStatus),
+    );
+    setDraftWatchDoi(item.tracking?.reportedDoi || '');
+    setDraftWatchNotes(item.tracking?.notes || '');
+  }, []);
+
+  const copyTextToClipboard = useCallback(async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(`${label} copiado al portapapeles.`);
+    } catch {
+      toast.error('No fue posible copiar el texto en este navegador.');
+    }
+  }, []);
+
+  const handleSaveAfidRecovery = useCallback(async () => {
+    if (!selectedAfid) return;
+    try {
+      setSavingAfid(true);
+      const res = await fetch('/api/auditoria-retorno', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'update_afid_recovery',
+          id: selectedAfid.id,
+          recovery_status: draftAfidStatus,
+          elsevier_ticket_code: draftAfidTicket.trim(),
+          notes: draftAfidNotes.trim(),
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !json.ok) {
+        throw new Error(
+          json.error || 'No se pudo actualizar el caso de recuperación AF-ID.',
+        );
+      }
+      toast.success('Gestión de recuperación AF-ID guardada.');
+      await loadAuditData(true);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : 'Error guardando recuperación AF-ID.';
+      toast.error(msg);
+    } finally {
+      setSavingAfid(false);
+    }
+  }, [selectedAfid, draftAfidStatus, draftAfidTicket, draftAfidNotes, loadAuditData]);
+
+  const handleVerifyLiveAfid = useCallback(async () => {
+    if (!selectedAfid) return;
+    try {
+      setVerifyingLiveAfid(true);
+      setLiveVerifyBanner(null);
+      const res = await fetch('/api/auditoria-retorno', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'verify_live_afid',
+          id: selectedAfid.id,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        verifiedInScopus?: boolean;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok && json.error) {
+        throw new Error(json.error);
+      }
+      const verified = Boolean(json.verifiedInScopus);
+      const message =
+        json.message ||
+        (verified
+          ? 'AF-ID institucional verificado en Elsevier Scopus.'
+          : 'El artículo aún no refleja el AF-ID institucional en Elsevier Scopus.');
+      setLiveVerifyBanner({ verified, message });
+      if (verified) {
+        setDraftAfidStatus('RECUPERADO_VERIFICADO');
+        toast.success(message);
+        await loadAuditData(true);
+      } else {
+        toast.info(message);
+      }
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'No fue posible consultar Elsevier API en vivo.';
+      toast.error(msg);
+    } finally {
+      setVerifyingLiveAfid(false);
+    }
+  }, [selectedAfid, loadAuditData]);
+
+  const handleSaveWatchlistCase = useCallback(async () => {
+    if (!selectedWatch) return;
+    try {
+      setSavingWatch(true);
+      const res = await fetch('/api/auditoria-retorno', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'update_apc_watchlist_case',
+          id: selectedWatch.id,
+          trackingStatus: draftWatchStatus,
+          reportedDoi: draftWatchDoi.trim(),
+          notes: draftWatchNotes.trim(),
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !json.ok) {
+        throw new Error(
+          json.error || 'No fue posible actualizar el caso de Watchlist APC.',
+        );
+      }
+      toast.success(
+        draftWatchStatus === 'INDEXADO_RECUPERADO'
+          ? 'Artículo marcado como indexado y consolidado en el portafolio Scopus.'
+          : 'Seguimiento operativo de APC guardado.',
+      );
+      if (draftWatchStatus === 'INDEXADO_RECUPERADO') {
+        setSelectedWatchId(null);
+      }
+      await loadAuditData(true);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Error actualizando el seguimiento de Watchlist APC.';
+      toast.error(msg);
+    } finally {
+      setSavingWatch(false);
+    }
+  }, [
+    selectedWatch,
+    draftWatchStatus,
+    draftWatchDoi,
+    draftWatchNotes,
+    loadAuditData,
+  ]);
+
+  const handleExportIntegralExcel = useCallback(async () => {
+    if (!data) return;
+    try {
+      setExportingIntegral(true);
+      const XLSX = await import('xlsx');
+
+      const sheetResumen = enrichedFaculties.map((f) => ({
+        Facultad_Oficial: f.faculty,
+        APC_Ejecutados: f.apcExecutedCount,
+        APC_Ejecutado_COP: f.apcExecutedCOP,
+        APC_Consolidados_Scopus: f.consolidatedApcCount,
+        APC_Consolidado_COP: f.consolidatedApcCOP,
+        Sin_AFID_Casos: f.missingAfidCount,
+        Sin_AFID_COP: f.missingAfidCOP,
+        Watchlist_APC_Casos: f.watchlistCount,
+        Watchlist_APC_COP: f.watchlistCOP,
+        Revistas_Descontinuadas_COP: f.discontinuedCOP,
+        ENAGO_Nominal_2024_2026_Casos: f.translationsNominalCount,
+        ENAGO_Nominal_2024_2026_COP: f.translationsNominalCOP,
+        ENAGO_Conciliados_Scopus: f.translationsConfirmedCount,
+        ENAGO_Conciliado_COP: f.translationsConfirmedCOP,
+        ENAGO_Sugerencias_Bilingues: f.translationsSuggestedCount,
+        ENAGO_Rezagados_12m: f.translationsOverdueCount,
+        Retorno_Consolidado_Pct: Number(f.returnPct.toFixed(1)),
+      }));
+
+      const sheetAfid = data.afidRecoveries.map((r) => ({
+        Anio: r.year,
+        Investigador: r.author_name,
+        Facultad: r.faculty_name,
+        Sede: r.campus,
+        AFID_Objetivo: r.target_afid,
+        Titulo: r.title,
+        Revista: r.journal || '',
+        Cuartil: r.quartile || '',
+        Scopus_EID: r.scopus_eid || '',
+        DOI: r.scopus_doi || '',
+        Scopus_AU_ID: r.scopus_author_id || '',
+        Categoria_Hallazgo: r.issueCategory,
+        Filiacion_Indexada_Scopus:
+          r.scopus_afid_audit?.articleIndexedAffiliation || '',
+        Filiacion_Literal_PDF:
+          r.scopus_afid_audit?.articleRawAffiliationText || '',
+        APC_Pagado_COP: r.paid_cop,
+        Citas_Scopus: r.citations,
+        Estado_Recuperacion:
+          AFID_STATUS_META[r.recovery_status]?.label || r.recovery_status,
+        Ticket_Elsevier: r.elsevier_ticket_code || '',
+        Notas: r.notes || '',
+      }));
+
+      const sheetWatchlist = data.apcWatchlist.map((w) => ({
+        Anio_Pago: w.year,
+        Investigador: w.authorName,
+        Cedula: w.cedula || '',
+        Facultad: w.faculty,
+        Titulo_Articulo: w.title,
+        Revista_Declarada: w.journal || '',
+        Revista_Oficial_Scopus: w.journalAudit?.officialTitle || '',
+        ISSN: w.issn || '',
+        Cuartil: w.quartile,
+        Estado_Revista_Scopus: w.journalAudit?.status || 'SIN_VERIFICAR',
+        Fecha_Corte_Scopus:
+          w.journalAudit?.discontinuedDateLabel || w.cutoffDate || '',
+        Diagnostico_Forense:
+          FORENSIC_BUCKET_META[w.forensicBucket]?.label || w.forensicBucket,
+        Pagado_Post_Corte: w.paidAfterCutoff ? 'SÍ' : 'NO',
+        Monto_Pagado_COP: w.paidCOP,
+        Fecha_Pago: w.paidDate || '',
+        Seguimiento_Operativo:
+          WATCH_TRACKING_META[w.tracking?.trackingStatus]?.label ||
+          w.tracking?.trackingStatus ||
+          '',
+        DOI_Reportado: w.tracking?.reportedDoi || '',
+        Notas_Auditoria: w.tracking?.notes || '',
+      }));
+
+      const sheetTraducciones = data.translationAuditItems.map((t) => ({
+        Orden_ENAGO: t.assignmentNumber,
+        Anio: t.year,
+        Investigador: t.authorName,
+        Cedula: t.cedula || '',
+        Facultad: t.faculty,
+        Alcance: t.scope,
+        Estado_Reconciliacion: t.reconciliationStatus,
+        Seguimiento_Editorial: t.trackingStatus,
+        Palabras: t.wordCount,
+        Monto_USD: t.feeUSD,
+        Monto_COP: t.feeCOP,
+        Doble_Inversion_APC: t.alsoHasApc ? 'SÍ' : 'NO',
+        Meses_Transcurridos: t.monthsElapsed,
+        Titulo_ENAGO: t.title || '',
+        Scopus_Confirmado_EID: t.confirmedScopus?.eid || '',
+        Scopus_Confirmado_Titulo: t.confirmedScopus?.title || '',
+        Sugerencia_Score_Pct: t.bestSuggestion?.score ?? '',
+        Sugerencia_EID: t.bestSuggestion?.eid || '',
+        Sugerencia_Titulo_EN: t.bestSuggestion?.title || '',
+        DOI_Reportado: t.reportedDoi || '',
+        Notas: t.notes || '',
+      }));
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(sheetResumen),
+        'Resumen_Facultades',
+      );
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(sheetAfid),
+        'Recuperacion_AFID',
+      );
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(sheetWatchlist),
+        'Watchlist_APC',
+      );
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(sheetTraducciones),
+        'Traducciones_Enago',
+      );
+
+      const stamp = new Date().toISOString().slice(0, 10);
+      XLSX.writeFile(wb, `Auditoria_Retorno_Integral_Unisimon_${stamp}.xlsx`);
+      toast.success(
+        'Libro Excel integral generado con las 4 hojas de auditoría.',
+      );
+    } catch {
+      toast.error('No fue posible exportar el libro Excel integral.');
+    } finally {
+      setExportingIntegral(false);
+    }
+  }, [data, enrichedFaculties]);
+
+  /* ─── Executive Top KPIs & Segmented Bars ──────────────────────────────── */
+
+  const topKpiItems = useMemo<MetrikKpiItem[]>(() => {
+    if (!gs) return [];
+    return [
+      {
+        id: 'portafolio-total',
+        label: 'Portafolio Total Auditado',
+        value: formatCOP(gs.totalPortfolioCOP),
+        hint: `${formatInt(gs.apcExecutedCount)} APC + ${formatInt(gs.translationsTotalCount)} ENAGO`,
+        icon: <Wallet aria-hidden="true" />,
+        active: activeTab === 'resumen',
+        onClick: () => setActiveTab('resumen'),
+      },
+      {
+        id: 'capital-recuperable',
+        label: 'Capital Recuperable en Gestión',
+        value: formatCOP(gs.recoverableTotalCOP),
+        badge: {
+          text: pctStr(gs.recoverableTotalCOP, gs.totalPortfolioCOP),
+          tone: 'primary',
+        },
+        hint: 'AF-ID + APC vigentes + ENAGO conciliables',
+        icon: <ShieldCheck aria-hidden="true" />,
+        onClick: () => setActiveTab('afid'),
+      },
+      {
+        id: 'sin-afid',
+        label: 'Sin Filiación Unisimón (AF-ID)',
+        value: formatCOP(gs.missingAfidCOP),
+        badge: {
+          text: `${formatInt(gs.missingAfidCount)} art.`,
+          tone: 'danger',
+        },
+        hint: `${formatInt(gs.missingAfidCount)} artículos · ${formatInt(gs.missingAfidCitations)} citas Scopus en riesgo`,
+        icon: <ShieldAlert aria-hidden="true" />,
+        active: activeTab === 'afid',
+        onClick: () => setActiveTab('afid'),
+      },
+      {
+        id: 'apc-watchlist',
+        label: 'APC No Indexados & Descontinuadas',
+        value: formatCOP(gs.apcWatchlistTotalCOP),
+        badge: {
+          text: `${formatInt(gs.apcWatchlistTotalCount)} casos`,
+          tone: 'warning',
+        },
+        hint: `${formatInt(gs.apcWatchlistTotalCount)} casos · ${formatInt(gs.apcDiscontinuedCount)} en revistas expulsadas`,
+        icon: <AlertTriangle aria-hidden="true" />,
+        active: activeTab === 'apc-watchlist',
+        onClick: () => setActiveTab('apc-watchlist'),
+      },
+    ];
+  }, [gs, activeTab]);
+
+  const globalPortfolioSegments = useMemo<MetrikSegmentItem[]>(() => {
+    if (!gs) return [];
+    const consolidatedCOP = gs.consolidatedApcCOP + gs.consolidatedTranslationsCOP;
+    const activeTransitCOP = gs.apcWatchlistActiveCOP + gs.translationsRecoverableCOP;
+    const closedOrNonScopusCOP = gs.apcDiscontinuedCOP + gs.apcNonScopusCOP;
+    const exemptAndHistoricCOP =
+      gs.exemptTranslationsCOP + gs.historicPreNominalTranslationsCOP;
+
+    return [
+      {
+        id: 'consolidado',
+        label: 'Consolidado en Scopus con AF-ID',
+        value: consolidatedCOP,
+        tone: 'success',
+        detail: formatCompactCOP(consolidatedCOP),
+      },
+      {
+        id: 'sin-afid',
+        label: 'Scopus sin AF-ID Unisimón',
+        value: gs.missingAfidCOP,
+        tone: 'warning',
+        detail: formatCompactCOP(gs.missingAfidCOP),
+      },
+      {
+        id: 'recuperable-transito',
+        label: 'En Tránsito / Conciliables',
+        value: activeTransitCOP,
+        tone: 'info',
+        detail: formatCompactCOP(activeTransitCOP),
+      },
+      {
+        id: 'descontinuadas',
+        label: 'Revistas Descontinuadas / No Scopus',
+        value: closedOrNonScopusCOP,
+        tone: 'danger',
+        detail: formatCompactCOP(closedOrNonScopusCOP),
+      },
+      {
+        id: 'exentos-historico',
+        label: 'Exentos OJS + Histórico 2021–2023',
+        value: exemptAndHistoricCOP,
+        tone: 'neutral',
+        detail: formatCompactCOP(exemptAndHistoricCOP),
+      },
+    ];
+  }, [gs]);
+
+  const apcCardSegments = useMemo<MetrikSegmentItem[]>(() => {
+    if (!gs) return [];
+    return [
+      {
+        id: 'apc-ok',
+        label: 'Consolidados AF-ID Unisimón',
+        value: gs.consolidatedApcCOP,
+        tone: 'success',
+        detail: `${gs.consolidatedApcCount} (${formatCompactCOP(gs.consolidatedApcCOP)})`,
+      },
+      {
+        id: 'apc-afid',
+        label: 'Indexados sin AF-ID',
+        value: gs.missingAfidCOP,
+        tone: 'warning',
+        detail: `${gs.missingAfidCount} (${formatCompactCOP(gs.missingAfidCOP)})`,
+      },
+      {
+        id: 'apc-vigente',
+        label: 'Pendientes en revista vigente',
+        value: gs.apcWatchlistActiveCOP,
+        tone: 'info',
+        detail: `${gs.apcWatchlistActiveCount} (${formatCompactCOP(gs.apcWatchlistActiveCOP)})`,
+      },
+      {
+        id: 'apc-disc',
+        label: 'Descontinuadas / No Scopus',
+        value: gs.apcDiscontinuedCOP + gs.apcNonScopusCOP,
+        tone: 'danger',
+        detail: `${gs.apcDiscontinuedCount + gs.apcNonScopusCount} (${formatCompactCOP(gs.apcDiscontinuedCOP + gs.apcNonScopusCOP)})`,
+      },
+    ];
+  }, [gs]);
+
+  const enagoCardSegments = useMemo<MetrikSegmentItem[]>(() => {
+    if (!gs) return [];
+    return [
+      {
+        id: 'enago-ok',
+        label: 'Conciliados Scopus',
+        value: gs.consolidatedTranslationsCOP,
+        tone: 'success',
+        detail: `${gs.consolidatedTranslationsCount} (${formatCompactCOP(gs.consolidatedTranslationsCOP)})`,
+      },
+      {
+        id: 'enago-sug',
+        label: 'Sugerencias ES↔EN',
+        value: gs.translationsSuggestedMatchCOP,
+        tone: 'primary',
+        detail: `${gs.translationsSuggestedMatchCount} (${formatCompactCOP(gs.translationsSuggestedMatchCOP)})`,
+      },
+      {
+        id: 'enago-seg',
+        label: 'Tránsito / Rezagados 2024–2026',
+        value: gs.translationsInTransitCOP + gs.translationsOverdueCOP,
+        tone: 'warning',
+        detail: `${gs.translationsInTransitCount + gs.translationsOverdueCount} (${formatCompactCOP(gs.translationsInTransitCOP + gs.translationsOverdueCOP)})`,
+      },
+      {
+        id: 'enago-exento',
+        label: 'Exentos OJS / Inst.',
+        value: gs.exemptTranslationsCOP,
+        tone: 'info',
+        detail: `${gs.exemptTranslationsCount} (${formatCompactCOP(gs.exemptTranslationsCOP)})`,
+      },
+      {
+        id: 'enago-hist',
+        label: 'Histórico 2021–2023',
+        value: gs.historicPreNominalTranslationsCOP,
+        tone: 'neutral',
+        detail: `${gs.historicPreNominalTranslationsCount} (${formatCompactCOP(gs.historicPreNominalTranslationsCOP)})`,
+      },
+    ];
+  }, [gs]);
+
+  /* ─── Tab 1 Columns: 6 Official Faculties ──────────────────────────────── */
+
+  const facultyColumns = useMemo<ColumnDef<EnrichedFacultyChartRow>[]>(
+    () => [
+      {
+        id: 'facultad',
+        header: 'Facultad / Unidad Oficial',
+        accessorFn: (r) => r.faculty,
+        cell: ({ row }) => (
+          <div className="min-w-0">
+            <div className="text-sm font-semibold text-fg break-words">
+              {row.original.faculty}
+            </div>
+            <div className="text-[11px] text-fg-muted tabular-nums">
+              {row.original.apcExecutedCount} APC ·{' '}
+              {row.original.translationsNominalCount} ENAGO nominales
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'inversion_auditada',
+        header: 'Inversión Auditada',
+        accessorFn: (r) => r.totalAuditedCOP,
+        cell: ({ row }) => (
+          <div className="text-right tabular-nums">
+            <div className="font-mono text-xs sm:text-sm font-semibold text-fg">
+              {formatCOP(row.original.totalAuditedCOP)}
+            </div>
+            <div className="font-mono text-[11px] text-fg-muted">
+              APC {formatCompactCOP(row.original.apcExecutedCOP)}
+            </div>
+          </div>
+        ),
+      },
+      {
+        id: 'consolidado_scopus',
+        header: 'Consolidado Scopus',
+        accessorFn: (r) => r.consolidatedTotalCOP,
+        cell: ({ row }) => {
+          const r = row.original;
+          return (
+            <div className="text-right tabular-nums space-y-0.5">
+              <div className="font-mono text-xs sm:text-sm font-semibold text-success">
+                {formatCOP(r.consolidatedTotalCOP)}
+              </div>
+              <div className="font-mono text-[11px] text-fg-muted">
+                {r.returnPct.toFixed(1)}% retorno ·{' '}
+                {r.consolidatedApcCount + r.translationsConfirmedCount} pub.
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'sin_afid',
+        header: 'Sin AF-ID',
+        accessorFn: (r) => r.missingAfidCOP,
+        cell: ({ row }) => {
+          const r = row.original;
+          return (
+            <div className="text-right tabular-nums">
+              {r.missingAfidCount > 0 ? (
+                <>
+                  <div className="font-mono text-xs font-semibold text-warning">
+                    {formatCOP(r.missingAfidCOP)}
+                  </div>
+                  <div className="text-[11px] text-fg-muted">
+                    {r.missingAfidCount} caso{r.missingAfidCount === 1 ? '' : 's'}
+                  </div>
+                </>
+              ) : (
+                <span className="font-mono text-xs text-fg-subtle">$ 0</span>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'watchlist_apc',
+        header: 'APC No Indexado',
+        accessorFn: (r) => r.watchlistCOP,
+        cell: ({ row }) => {
+          const r = row.original;
+          return (
+            <div className="text-right tabular-nums">
+              {r.watchlistCount > 0 ? (
+                <>
+                  <div className="font-mono text-xs font-semibold text-fg">
+                    {formatCOP(r.watchlistCOP)}
+                  </div>
+                  <div className="text-[11px] text-fg-muted">
+                    {r.watchlistCount} caso{r.watchlistCount === 1 ? '' : 's'}
+                    {r.discontinuedCOP > 0
+                      ? ` · Desc. ${formatCompactCOP(r.discontinuedCOP)}`
+                      : ''}
+                  </div>
+                </>
+              ) : (
+                <span className="font-mono text-xs text-fg-subtle">$ 0</span>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'enago_nominal',
+        header: 'ENAGO 2024–2026',
+        accessorFn: (r) => r.translationsNominalCOP,
+        cell: ({ row }) => {
+          const r = row.original;
+          return (
+            <div className="text-right tabular-nums">
+              <div className="font-mono text-xs font-semibold text-fg">
+                {formatCOP(r.translationsNominalCOP)}
+              </div>
+              <div className="text-[11px] text-fg-muted">
+                {r.translationsConfirmedCount} ok · {r.translationsSuggestedCount} sug. ·{' '}
+                {r.translationsOverdueCount} rez.
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'acciones',
+        header: 'Auditar Facultad',
+        cell: ({ row }) => {
+          const fac = row.original.faculty;
+          return (
+            <div
+              data-stack-full="true"
+              className="w-full flex flex-wrap items-center justify-end gap-1.5"
+            >
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setFacultyFilter(fac);
+                  setActiveTab('afid');
+                }}
+              >
+                AF-ID
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setFacultyFilter(fac);
+                  setActiveTab('apc-watchlist');
+                }}
+              >
+                APC
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setFacultyFilter(fac);
+                  setActiveTab('traducciones');
+                }}
+              >
+                ENAGO
+              </Button>
+            </div>
+          );
+        },
+      },
+    ],
+    [],
+  );
+
+  /* ─── Tab 2 Columns & KPIs: Recuperación AF-ID ─────────────────────────── */
+
+  const afidKpiItems = useMemo<MetrikKpiItem[]>(
+    () => [
+      {
+        id: 'afid-activos',
+        label: 'Capital Activo sin AF-ID',
+        value: formatCOP(afidStats.activeCOP),
+        badge: {
+          text: `${afidStats.activeCount} art.`,
+          tone: 'danger',
+        },
+        hint: `${afidStats.activeCount} artículos · ${formatInt(afidStats.activeCites)} citas en riesgo`,
+        icon: <ShieldAlert aria-hidden="true" />,
+        active: afidFilter === 'ACTIVOS',
+        onClick: () => setAfidFilter('ACTIVOS'),
+      },
+      {
+        id: 'afid-homonimia',
+        label: 'Homonimia USB Caracas (60026438)',
+        value: formatCOP(afidStats.homonimiaCOP),
+        badge: {
+          text: `${afidStats.homonimiaCount} casos`,
+          tone: 'warning',
+        },
+        hint: 'Indexados por error en Universidad Simón Bolívar de Venezuela',
+        icon: <Building2 aria-hidden="true" />,
+        active: afidFilter === 'HOMONIMIA_USB_VENEZUELA',
+        onClick: () => setAfidFilter('HOMONIMIA_USB_VENEZUELA'),
+      },
+      {
+        id: 'afid-tramite',
+        label: 'En Trámite Autor / Elsevier',
+        value: formatCOP(afidStats.inProgressCOP),
+        badge: {
+          text: `${afidStats.inProgressCount} casos`,
+          tone: 'info',
+        },
+        hint: 'Con solicitud enviada al autor o ticket radicado en Scopus Support',
+        icon: <Clock aria-hidden="true" />,
+        active: afidFilter === 'EN_TRAMITE',
+        onClick: () => setAfidFilter('EN_TRAMITE'),
+      },
+      {
+        id: 'afid-recuperados',
+        label: 'Recuperados y Verificados',
+        value: formatCOP(afidStats.recoveredCOP),
+        badge: {
+          text: `${afidStats.recoveredCount} casos`,
+          tone: 'success',
+        },
+        hint: 'Confirmados con AF-ID 60106970 / 60112687 en Elsevier API',
+        icon: <CheckCircle2 aria-hidden="true" />,
+        active: afidFilter === 'RECUPERADO_VERIFICADO',
+        onClick: () => setAfidFilter('RECUPERADO_VERIFICADO'),
+      },
+    ],
+    [afidStats, afidFilter],
+  );
+
+  const afidChipItems = useMemo<MetrikChipFilterItem<AfidFilterKey>[]>(
+    () => [
+      { value: 'ACTIVOS', label: 'Pendientes sin AF-ID', count: afidStats.activeCount },
+      {
+        value: 'HOMONIMIA_USB_VENEZUELA',
+        label: 'Homonimia USB Caracas',
+        count: afidStats.homonimiaCount,
+      },
+      {
+        value: 'AFID_TEMPORAL',
+        label: 'AF-ID Temporal / Externo',
+        count: afidStats.temporalCount,
+      },
+      { value: 'MDPI', label: 'Editorial MDPI', count: afidStats.mdpiCount },
+      { value: 'EN_TRAMITE', label: 'En trámite', count: afidStats.inProgressCount },
+      {
+        value: 'RECUPERADO_VERIFICADO',
+        label: 'Recuperados',
+        count: afidStats.recoveredCount,
+      },
+      { value: 'TODOS', label: 'Todos', count: afidStats.totalCount },
+    ],
+    [afidStats],
+  );
+
+  const searchAfidFn = useCallback((row: AfidRecoveryItem, q: string) => {
+    const hay = normalizeSearch(
+      [
+        row.title,
+        row.author_name,
+        row.faculty_name,
+        row.campus,
+        row.journal,
+        row.scopus_eid,
+        row.scopus_doi,
+        row.scopus_author_id,
+        row.elsevier_ticket_code,
+        row.scopus_afid_audit?.articleIndexedAffiliation,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    );
+    return normalizeSearch(q)
+      .split(' ')
+      .filter(Boolean)
+      .every((t) => hay.includes(t));
+  }, []);
+
+  const afidColumns = useMemo<ColumnDef<AfidRecoveryItem>[]>(
+    () => [
+      {
+        id: 'publicacion',
+        header: 'Artículo Indexado y Metadatos',
+        accessorFn: (r) => r.title,
+        cell: ({ row }) => {
+          const item = row.original;
+          return (
+            <div className="min-w-0 max-w-lg space-y-1">
+              <div className="text-xs sm:text-sm font-semibold text-fg leading-snug break-words">
+                {item.title}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-fg-muted tabular-nums">
+                <span>{item.journal || 'Revista Scopus'}</span>
+                <span>({item.year})</span>
+                {item.quartile ? (
+                  <Badge tone={getQuartileTone(item.quartile)} size="sm">
+                    {item.quartile}
+                  </Badge>
+                ) : null}
+                {item.isMdpi ? (
+                  <Badge tone="info" size="sm">
+                    MDPI
+                  </Badge>
+                ) : null}
+              </div>
+              <div className="font-mono text-[11px] text-fg-subtle break-all tabular-nums">
+                {item.scopus_eid || 'Sin EID'}
+                {item.scopus_doi ? ` · DOI: ${item.scopus_doi}` : ''}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'autor',
+        header: 'Autor y Sede',
+        accessorFn: (r) => r.author_name,
+        cell: ({ row }) => {
+          const item = row.original;
+          return (
+            <div className="min-w-0 space-y-0.5">
+              <div className="text-sm font-semibold text-fg break-words">
+                {item.author_name}
+              </div>
+              <div className="text-xs text-fg-muted break-words">
+                {item.faculty_name} · {item.campus}
+              </div>
+              {item.scopus_author_id ? (
+                <div className="font-mono text-[11px] text-fg-subtle tabular-nums">
+                  AU-ID {item.scopus_author_id}
+                </div>
+              ) : null}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'diagnostico_afid',
+        header: 'Filiación Detectada vs Meta',
+        accessorFn: (r) => r.issueCategory,
+        cell: ({ row }) => {
+          const item = row.original;
+          const isHom = item.issueCategory === 'HOMONIMIA_USB_VENEZUELA';
+          const targetAfid =
+            item.target_afid || (item.campus === 'Cúcuta' ? '60112687' : '60106970');
+          return (
+            <div className="min-w-0 max-w-xs space-y-1">
+              <Badge tone={isHom ? 'warning' : 'danger'} size="sm">
+                {isHom ? 'Homonimia USB Caracas' : 'AF-ID Temporal / Otro'}
+              </Badge>
+              {item.scopus_afid_audit?.articleIndexedAffiliation ? (
+                <div className="text-[11px] text-fg-muted line-clamp-2 break-words">
+                  {item.scopus_afid_audit.articleIndexedAffiliation}
+                </div>
+              ) : null}
+              <div className="font-mono text-[11px] font-medium text-primary tabular-nums">
+                Meta AF-ID: {targetAfid} ({item.campus})
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'inversion_impacto',
+        header: 'APC y Citas',
+        accessorFn: (r) => r.paid_cop,
+        cell: ({ row }) => {
+          const item = row.original;
+          return (
+            <div className="text-right tabular-nums space-y-0.5">
+              <div className="font-mono text-xs sm:text-sm font-semibold text-fg">
+                {formatCOP(item.paid_cop)}
+              </div>
+              <div className="font-mono text-[11px] text-fg-muted">
+                {formatInt(item.citations)} citas Scopus
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'estado_recuperacion',
+        header: 'Estado',
+        accessorFn: (r) => r.recovery_status,
+        cell: ({ row }) => {
+          const item = row.original;
+          const st = AFID_STATUS_META[item.recovery_status] || {
+            label: item.recovery_status,
+            tone: 'neutral' as MetrikBadgeTone,
+          };
+          return (
+            <div className="min-w-0 space-y-1">
+              <Badge tone={st.tone} size="sm" dot>
+                {st.label}
+              </Badge>
+              {item.elsevier_ticket_code ? (
+                <div className="font-mono text-[11px] text-info">
+                  Ticket: {item.elsevier_ticket_code}
+                </div>
+              ) : null}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'acciones',
+        header: 'Acciones',
+        cell: ({ row }) => {
+          const item = row.original;
+          return (
+            <div
+              data-stack-full="true"
+              className="w-full flex flex-wrap items-center justify-end gap-1.5"
+            >
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                leftIcon={<Copy aria-hidden="true" />}
+                onClick={() =>
+                  void copyTextToClipboard(
+                    buildElsevierSupportTemplate(item),
+                    'Solicitud en inglés para Elsevier Support',
+                  )
+                }
+              >
+                Copiar ticket
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => openAfidSheet(item)}
+              >
+                Gestionar
+              </Button>
+            </div>
+          );
+        },
+      },
+    ],
+    [copyTextToClipboard, openAfidSheet],
+  );
+
+  /* ─── Tab 3 Columns & KPIs: Watchlist APC ──────────────────────────────── */
+
+  const watchKpiItems = useMemo<MetrikKpiItem[]>(
+    () => [
+      {
+        id: 'watch-total',
+        label: 'Total APC Pendientes de Scopus',
+        value: formatCOP(watchStats.totalCOP),
+        badge: { text: `${watchStats.totalCount} pagos`, tone: 'neutral' },
+        hint: 'Pagos ejecutados aún no localizados en producción Scopus',
+        icon: <BookOpen aria-hidden="true" />,
+        active: watchFilter === 'TODAS',
+        onClick: () => setWatchFilter('TODAS'),
+      },
+      {
+        id: 'watch-vigentes',
+        label: 'Revistas Vigentes (Recuperables)',
+        value: formatCOP(watchStats.activeCOP),
+        badge: { text: `${watchStats.activeCount} casos`, tone: 'success' },
+        hint: 'Revistas con cobertura activa en Scopus (tránsito o rezago)',
+        icon: <ShieldCheck aria-hidden="true" />,
+        active: watchFilter === 'VIGENTES',
+        onClick: () => setWatchFilter('VIGENTES'),
+      },
+      {
+        id: 'watch-descontinuadas',
+        label: 'Revistas Descontinuadas',
+        value: formatCOP(watchStats.discontinuedCOP),
+        badge: {
+          text: `${watchStats.discontinuedCount} casos`,
+          tone: 'danger',
+        },
+        hint: `${watchStats.postCutoffCount} pagados post-corte · ${Math.max(0, watchStats.discontinuedCount - watchStats.postCutoffCount)} pre-corte`,
+        icon: <AlertTriangle aria-hidden="true" />,
+        active: watchFilter === 'DESCONTINUADAS',
+        onClick: () => setWatchFilter('DESCONTINUADAS'),
+      },
+      {
+        id: 'watch-seguimiento',
+        label: 'Con Seguimiento Activo',
+        value: formatCOP(watchStats.trackedCOP),
+        badge: { text: `${watchStats.trackedCount} casos`, tone: 'info' },
+        hint: 'Casos con requerimiento al docente, galeras o descargo forense',
+        icon: <Award aria-hidden="true" />,
+        active: watchFilter === 'CON_SEGUIMIENTO',
+        onClick: () => setWatchFilter('CON_SEGUIMIENTO'),
+      },
+    ],
+    [watchStats, watchFilter],
+  );
+
+  const watchChipItems = useMemo<MetrikChipFilterItem<WatchFilterKey>[]>(
+    () => [
+      { value: 'TODAS', label: 'Todas', count: watchStats.totalCount },
+      {
+        value: 'VIGENTES',
+        label: 'Revistas Vigentes (Recuperables)',
+        count: watchStats.activeCount,
+      },
+      {
+        value: 'DESCONTINUADAS',
+        label: 'Revistas Descontinuadas (Pre/Post corte)',
+        count: watchStats.discontinuedCount,
+      },
+      {
+        value: 'CON_SEGUIMIENTO',
+        label: 'Con seguimiento activo',
+        count: watchStats.trackedCount,
+      },
+    ],
+    [watchStats],
+  );
+
+  const searchWatchArticleFn = useCallback((row: ApcWatchlistItem, q: string) => {
+    const hay = normalizeSearch(
+      [
+        row.title,
+        row.authorName,
+        row.cedula,
+        row.faculty,
+        row.journal,
+        row.journalAudit?.officialTitle,
+        row.issn,
+        row.forensicBucket,
+        row.tracking?.reportedDoi,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    );
+    return normalizeSearch(q)
+      .split(' ')
+      .filter(Boolean)
+      .every((t) => hay.includes(t));
+  }, []);
+
+  const watchArticleColumns = useMemo<ColumnDef<ApcWatchlistItem>[]>(
+    () => [
+      {
+        id: 'articulo',
+        header: 'Artículo e Investigador',
+        accessorFn: (r) => r.title,
+        cell: ({ row }) => {
+          const item = row.original;
+          return (
+            <div className="min-w-0 max-w-md space-y-1">
+              <div className="text-xs sm:text-sm font-semibold text-fg leading-snug break-words">
+                {item.title}
+              </div>
+              <div className="text-xs text-fg-muted break-words">
+                <span className="font-medium text-fg">{item.authorName}</span> ·{' '}
+                {item.faculty}
+              </div>
+              <div className="font-mono text-[11px] text-fg-subtle tabular-nums">
+                Pago {item.year}
+                {item.paidDate ? ` (${String(item.paidDate).slice(0, 10)})` : ''}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'revista',
+        header: 'Revista y Cobertura Scopus',
+        accessorFn: (r) => r.journalAudit?.officialTitle || r.journal || '',
+        cell: ({ row }) => {
+          const item = row.original;
+          const ja = item.journalAudit;
+          const jMeta =
+            JOURNAL_STATUS_META[ja?.status || 'SIN_VERIFICAR'] ||
+            JOURNAL_STATUS_META.SIN_VERIFICAR;
+          return (
+            <div className="min-w-0 max-w-xs space-y-1">
+              <div className="text-xs font-semibold text-fg break-words">
+                {ja?.officialTitle || item.journal || 'Sin revista'}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge tone={jMeta.tone} size="sm">
+                  {jMeta.label}
+                </Badge>
+                <Badge tone={getQuartileTone(item.quartile)} size="sm">
+                  {item.quartile}
+                </Badge>
+              </div>
+              {ja?.discontinuedDateLabel ? (
+                <div className="font-mono text-[10.5px] text-danger tabular-nums">
+                  Corte Scopus: {ja.discontinuedDateLabel}
+                </div>
+              ) : item.issn ? (
+                <div className="font-mono text-[10.5px] text-fg-subtle">
+                  ISSN {item.issn}
+                </div>
+              ) : null}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'diagnostico_forense',
+        header: 'Diagnóstico Forense',
+        accessorFn: (r) => r.forensicBucket,
+        cell: ({ row }) => {
+          const item = row.original;
+          const fb = FORENSIC_BUCKET_META[item.forensicBucket] || {
+            label: item.forensicBucket,
+            shortLabel: item.forensicBucket,
+            tone: 'neutral' as MetrikBadgeTone,
+            guide: '',
+          };
+          return (
+            <div className="min-w-0 space-y-1">
+              <Badge tone={fb.tone} size="sm" dot>
+                {fb.shortLabel}
+              </Badge>
+              {item.journalAudit?.hijackAlert ? (
+                <div className="text-[11px] font-medium text-warning">
+                  Verificar dominio (alerta clonación)
+                </div>
+              ) : null}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'seguimiento',
+        header: 'Seguimiento Operativo',
+        accessorFn: (r) => r.tracking?.trackingStatus || 'PENDIENTE_REVISION',
+        cell: ({ row }) => {
+          const item = row.original;
+          const tr =
+            WATCH_TRACKING_META[item.tracking?.trackingStatus] ||
+            WATCH_TRACKING_META.SIN_GESTION;
+          return (
+            <div className="min-w-0 space-y-1">
+              <Badge tone={tr.tone} size="sm">
+                {tr.label}
+              </Badge>
+              {item.tracking?.reportedDoi ? (
+                <div className="font-mono text-[10.5px] text-info break-all">
+                  DOI: {item.tracking.reportedDoi}
+                </div>
+              ) : null}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'monto_apc',
+        header: 'Monto Pagado',
+        accessorFn: (r) => r.paidCOP,
+        cell: ({ row }) => (
+          <div className="text-right font-mono text-xs sm:text-sm font-semibold text-fg tabular-nums">
+            {formatCOP(row.original.paidCOP)}
+          </div>
+        ),
+      },
+      {
+        id: 'acciones',
+        header: 'Acciones',
+        cell: ({ row }) => (
+          <div
+            data-stack-full="true"
+            className="w-full flex flex-wrap items-center justify-end gap-1.5"
+          >
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => openWatchSheet(row.original)}
+            >
+              Gestionar
+            </Button>
+          </div>
+        ),
+      },
+    ],
+    [openWatchSheet],
+  );
+
+  const watchJournalColumns = useMemo<ColumnDef<ApcJournalSummaryItem>[]>(
+    () => [
+      {
+        id: 'revista',
+        header: 'Revista Auditada',
+        accessorFn: (r) => r.officialTitle,
+        cell: ({ row }) => {
+          const j = row.original;
+          return (
+            <div className="min-w-0 max-w-md space-y-0.5">
+              <div className="text-xs sm:text-sm font-semibold text-fg break-words">
+                {j.officialTitle}
+              </div>
+              <div className="text-xs text-fg-muted">
+                {j.publisher || 'Editorial no especificada'}
+                {j.issns.length > 0 ? ` · ISSN ${j.issns.join(', ')}` : ''}
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'estado_scopus',
+        header: 'Estado en Scopus',
+        accessorFn: (r) => r.status,
+        cell: ({ row }) => {
+          const j = row.original;
+          const st =
+            JOURNAL_STATUS_META[j.status] || JOURNAL_STATUS_META.SIN_VERIFICAR;
+          return (
+            <div className="min-w-0 space-y-1 tabular-nums">
+              <Badge tone={st.tone} size="sm" dot>
+                {st.label}
+              </Badge>
+              {j.discontinuedDateLabel ? (
+                <div className="font-mono text-[11px] text-danger">
+                  Corte: {j.discontinuedDateLabel}
+                </div>
+              ) : j.citeScoreCurrent ? (
+                <div className="font-mono text-[11px] text-fg-muted">
+                  CiteScore: {j.citeScoreCurrent}
+                  {j.citeScoreTracker ? ` · Tracker: ${j.citeScoreTracker}` : ''}
+                </div>
+              ) : null}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'casos',
+        header: 'Artículos (Pre / Post Corte)',
+        accessorFn: (r) => r.articlesCount,
+        cell: ({ row }) => {
+          const j = row.original;
+          return (
+            <div className="text-right tabular-nums space-y-0.5">
+              <div className="font-mono text-xs font-semibold text-fg">
+                {j.articlesCount} artículo{j.articlesCount === 1 ? '' : 's'}
+              </div>
+              {j.status === 'DESCONTINUADA_SCOPUS' ? (
+                <div className="text-[11px] text-fg-muted">
+                  {j.paidBeforeCutoffCount} pre-corte · {j.paidAfterCutoffCount}{' '}
+                  post-corte
+                </div>
+              ) : (
+                <div className="text-[11px] text-fg-muted">
+                  Años: {j.years.join(', ')}
+                </div>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'total_cop',
+        header: 'Inversión Acumulada',
+        accessorFn: (r) => r.totalCOP,
+        cell: ({ row }) => (
+          <div className="text-right font-mono text-xs sm:text-sm font-semibold text-fg tabular-nums">
+            {formatCOP(row.original.totalCOP)}
+          </div>
+        ),
+      },
+      {
+        id: 'acciones',
+        header: 'Acciones',
+        cell: ({ row }) => {
+          const j = row.original;
+          return (
+            <div
+              data-stack-full="true"
+              className="w-full flex flex-wrap items-center justify-end gap-1.5"
+            >
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setWatchJournalKey(j.key);
+                  setWatchViewMode('articulos');
+                }}
+              >
+                Ver artículos
+              </Button>
+              {j.scopusSourceUrl ? (
+                <Button
+                  asChild
+                  size="sm"
+                  variant="ghost"
+                  rightIcon={<ExternalLink aria-hidden="true" />}
+                >
+                  <a href={j.scopusSourceUrl} target="_blank" rel="noreferrer">
+                    Scopus
+                  </a>
+                </Button>
+              ) : null}
+            </div>
+          );
+        },
+      },
+    ],
+    [],
+  );
+
+  /* ─── Loading & Error States ───────────────────────────────────────────── */
+
+  if (loading && !data) {
+    return (
+      <MetrikPageShell>
+        <MetrikLoadingState kpiCount={4} rows={6} />
+      </MetrikPageShell>
+    );
+  }
+
+  if (loadError && !data) {
+    return (
+      <MetrikPageShell>
+        <MetrikPageHeader
+          eyebrow="GOBERNANZA Y RETORNO DE INVERSIÓN CIENTÍFICA · UNISIMÓN"
+          title="Auditoría y Retorno (APC + Traducciones)"
+          description="Trazabilidad patrimonial sobre pagos APC y traducciones ENAGO."
+        />
+        <MetrikErrorState
+          title="No fue posible abrir el módulo de Auditoría y Retorno"
+          message={loadError}
+          onRetry={() => void loadAuditData(true)}
+        />
+      </MetrikPageShell>
+    );
+  }
+
+  if (!data || !gs) {
+    return null;
+  }
+
+  return (
+    <MetrikPageShell>
+      {/* 1. Cabecera Ejecutiva */}
+      <MetrikPageHeader
+        eyebrow="GOBERNANZA Y RETORNO DE INVERSIÓN CIENTÍFICA · UNISIMÓN"
+        badgeText={canEdit ? 'Modo Gestión Activa' : 'Vista Ejecutiva'}
+        badgeTone={canEdit ? 'primary' : 'info'}
+        title="Auditoría y Retorno (APC + Traducciones)"
+        description="Trazabilidad patrimonial sobre pagos APC y traducciones ENAGO: recuperación de filiación institucional AF-ID en Scopus, seguimiento de artículos pendientes, revistas descontinuadas y conciliación bilingüe Español ↔ Inglés."
+        actions={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              loading={refreshing}
+              leftIcon={<RefreshCw aria-hidden="true" />}
+              onClick={() => void handleManualRefresh()}
+            >
+              Actualizar
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              loading={exportingIntegral}
+              leftIcon={<FileSpreadsheet aria-hidden="true" />}
+              onClick={() => void handleExportIntegralExcel()}
+            >
+              Exportar Excel Integral
+            </Button>
+            <MetrikShareViewButton
+              title="Auditoría y Retorno (APC + Traducciones) — SIGED Unisimón"
+              summaryText={`Portafolio auditado: ${formatCompactCOP(gs.totalPortfolioCOP)} · Capital recuperable en gestión: ${formatCompactCOP(gs.recoverableTotalCOP)} · ${gs.missingAfidCount} casos AF-ID · ${gs.apcWatchlistTotalCount} casos APC no indexados.`}
+            />
+          </>
+        }
+      />
+
+      {/* 2. Tira Ejecutiva Superior + Barra Patrimonial Proporcional */}
+      <MetrikKpiStrip columns={4} items={topKpiItems} />
+
+      <Card className="w-full max-w-full min-w-0 rounded-xl bg-surface shadow-xs">
+        <CardContent className="px-4 py-3.5 sm:px-5 sm:py-4 space-y-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="font-mono text-[10.5px] uppercase tracking-widest text-fg-subtle">
+                ESTRUCTURA PATRIMONIAL DEL PORTAFOLIO (APC + ENAGO)
+              </span>
+              <Badge tone="neutral" size="sm" className="tabular-nums">
+                {formatCOP(gs.totalPortfolioCOP)}
+              </Badge>
+            </div>
+            <span className="text-xs text-fg-muted tabular-nums">
+              {formatInt(gs.consolidatedApcCitations)} citas Scopus acumuladas en APC
+              consolidados
+            </span>
+          </div>
+          <MetrikSegmentedBar
+            segments={globalPortfolioSegments}
+            ariaLabel="Composición patrimonial de pagos APC y traducciones ENAGO"
+          />
+        </CardContent>
+      </Card>
+
+      <MetrikActiveFilterBar
+        visible={facultyFilter !== 'all'}
+        summary={
+          <span>
+            Filtro transversal de facultad activo: <strong>{facultyFilter}</strong>
+          </span>
+        }
+        onReset={() => setFacultyFilter('all')}
+        resetLabel="Mostrar las 6 facultades"
+      />
+
+      {/* 3. Navegación Principal en 4 Pestañas */}
+      <Tabs
+        value={activeTab}
+        onValueChange={(val) => setActiveTab(val as AuditTabKey)}
+        className="w-full max-w-full min-w-0 space-y-4"
+      >
+        <MetrikScrollableTabsList>
+          <TabsTrigger value="resumen">Balance Global</TabsTrigger>
+          <TabsTrigger value="afid" className="tabular-nums">
+            {`Recuperación AF-ID (${formatInt(gs.missingAfidCount)})`}
+          </TabsTrigger>
+          <TabsTrigger value="apc-watchlist" className="tabular-nums">
+            {`APC No Indexados (${formatInt(gs.apcWatchlistTotalCount)})`}
+          </TabsTrigger>
+          <TabsTrigger value="traducciones" className="tabular-nums">
+            {`Traducciones ENAGO (${formatInt(gs.translationsNominal2024_2026Count)})`}
+          </TabsTrigger>
+        </MetrikScrollableTabsList>
+
+        {/* ─── PESTAÑA 1: BALANCE GLOBAL ──────────────────────────────────── */}
+        <TabsContent value="resumen" className="space-y-4 min-w-0">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 min-w-0">
+            {/* Tarjeta comparativa 1: Portafolio Pagos APC */}
+            <MetrikSectionCard
+              eyebrow="FRENTE 1 · CARGOS POR PUBLICACIÓN"
+              title="Portafolio Pagos APC"
+              description={`${formatInt(gs.apcExecutedCount)} apoyos ejecutados por ${formatCOP(gs.apcExecutedCOP)}`}
+              actions={
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setActiveTab('apc-watchlist')}
+                >
+                  Auditar APC
+                </Button>
+              }
+            >
+              <div className="space-y-3.5 min-w-0">
+                <MetrikSegmentedBar
+                  segments={apcCardSegments}
+                  showLegend={false}
+                  ariaLabel="Distribución del portafolio APC"
+                />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 tabular-nums">
+                  <div className="rounded-lg border border-border bg-bg/60 px-3 py-2.5">
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                      Consolidados AF-ID Unisimón
+                    </div>
+                    <div className="font-display text-base font-bold text-success mt-0.5">
+                      {formatCOP(gs.consolidatedApcCOP)}
+                    </div>
+                    <div className="text-[11px] text-fg-muted">
+                      {formatInt(gs.consolidatedApcCount)} artículos ·{' '}
+                      {pctStr(gs.consolidatedApcCOP, gs.apcExecutedCOP)}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('afid')}
+                    className="text-left rounded-lg border border-border bg-bg/60 hover:bg-surface-muted/70 px-3 py-2.5 transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                      En Scopus sin AF-ID (Recuperable)
+                    </div>
+                    <div className="font-display text-base font-bold text-warning mt-0.5">
+                      {formatCOP(gs.missingAfidCOP)}
+                    </div>
+                    <div className="text-[11px] text-fg-muted">
+                      {formatInt(gs.missingAfidCount)} artículos ·{' '}
+                      {formatInt(gs.missingAfidCitations)} citas en riesgo
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWatchFilter('VIGENTES');
+                      setActiveTab('apc-watchlist');
+                    }}
+                    className="text-left rounded-lg border border-border bg-bg/60 hover:bg-surface-muted/70 px-3 py-2.5 transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                      Pendientes en Revista Vigente
+                    </div>
+                    <div className="font-display text-base font-bold text-info mt-0.5">
+                      {formatCOP(gs.apcWatchlistActiveCOP)}
+                    </div>
+                    <div className="text-[11px] text-fg-muted">
+                      {formatInt(gs.apcWatchlistActiveCount)} pagos en tránsito o rezago
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWatchFilter('DESCONTINUADAS');
+                      setActiveTab('apc-watchlist');
+                    }}
+                    className="text-left rounded-lg border border-border bg-bg/60 hover:bg-surface-muted/70 px-3 py-2.5 transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                      Revistas Descontinuadas / Otras
+                    </div>
+                    <div className="font-display text-base font-bold text-danger mt-0.5">
+                      {formatCOP(gs.apcDiscontinuedCOP + gs.apcNonScopusCOP)}
+                    </div>
+                    <div className="text-[11px] text-fg-muted">
+                      {formatInt(gs.apcDiscontinuedCount)} en expulsadas ·{' '}
+                      {formatInt(gs.apcNonScopusCount)} no Scopus
+                    </div>
+                  </button>
+                </div>
+              </div>
+            </MetrikSectionCard>
+
+            {/* Tarjeta comparativa 2: Portafolio Traducciones ENAGO */}
+            <MetrikSectionCard
+              eyebrow="FRENTE 2 · TRADUCCIÓN Y ESTILO CIENTÍFICO"
+              title="Portafolio Traducciones ENAGO"
+              description={`${formatInt(gs.translationsTotalCount)} órdenes por ${formatCOP(gs.translationsTotalCOP)} (US$ ${formatUSD(gs.translationsTotalUSD)})`}
+              actions={
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setActiveTab('traducciones')}
+                >
+                  Conciliar ENAGO
+                </Button>
+              }
+            >
+              <div className="space-y-3.5 min-w-0">
+                <MetrikSegmentedBar
+                  segments={enagoCardSegments}
+                  showLegend={false}
+                  ariaLabel="Distribución del portafolio de traducciones ENAGO"
+                />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 tabular-nums">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('traducciones')}
+                    className="text-left rounded-lg border border-border bg-bg/60 hover:bg-surface-muted/70 px-3 py-2.5 transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                      Universo Docente 2024–2026
+                    </div>
+                    <div className="font-display text-base font-bold text-fg mt-0.5">
+                      {formatCOP(gs.translationsNominal2024_2026COP)}
+                    </div>
+                    <div className="text-[11px] text-fg-muted">
+                      {formatInt(gs.translationsNominal2024_2026Count)} órdenes ·{' '}
+                      {formatInt(gs.consolidatedTranslationsCount)} en Scopus
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('traducciones')}
+                    className="text-left rounded-lg border border-primary/35 bg-primary-soft/25 hover:bg-primary-soft/40 px-3 py-2.5 transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                      Sugerencias Bilingües ES ↔ EN
+                    </div>
+                    <div className="font-display text-base font-bold text-primary mt-0.5">
+                      {formatCOP(gs.translationsSuggestedMatchCOP)}
+                    </div>
+                    <div className="text-[11px] text-fg-muted">
+                      {formatInt(gs.translationsSuggestedMatchCount)} hallazgos listos
+                      para confirmar
+                    </div>
+                  </button>
+
+                  <div className="rounded-lg border border-border bg-bg/60 px-3 py-2.5">
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                      Exentos Institucionales OJS
+                    </div>
+                    <div className="font-display text-base font-bold text-fg mt-0.5">
+                      {formatCOP(gs.exemptTranslationsCOP)}
+                    </div>
+                    <div className="text-[11px] text-fg-muted">
+                      {formatInt(gs.exemptTranslationsCount)} órdenes (Revistas propias
+                      OJS / UNESCO)
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-border bg-bg/60 px-3 py-2.5">
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                      Histórico Pre-Nominal 2021–2023
+                    </div>
+                    <div className="font-display text-base font-bold text-fg-muted mt-0.5">
+                      {formatCOP(gs.historicPreNominalTranslationsCOP)}
+                    </div>
+                    <div className="text-[11px] text-fg-muted">
+                      {formatInt(gs.historicPreNominalTranslationsCount)} órdenes sin
+                      título en factura
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </MetrikSectionCard>
+          </div>
+
+          {/* Indicador de Doble Inversión (Traducción + APC) */}
+          <Card className="w-full max-w-full min-w-0 rounded-xl border border-info/35 bg-info-soft/25 shadow-xs">
+            <CardContent className="px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <span
+                  aria-hidden="true"
+                  className="mt-0.5 inline-flex size-8 items-center justify-center rounded-lg bg-surface border border-border text-info shrink-0"
+                >
+                  <Layers className="size-4" aria-hidden="true" />
+                </span>
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-[10.5px] uppercase tracking-widest text-fg-subtle">
+                      TRAZABILIDAD CRUZADA DE EXPEDIENTES
+                    </span>
+                    <Badge tone="accent" size="sm" className="tabular-nums">
+                      {`${formatInt(gs.doubleInvestedCount)} artículos`}
+                    </Badge>
+                  </div>
+                  <div className="font-display text-sm sm:text-base font-semibold text-fg tabular-nums">
+                    Doble Inversión Científica (Traducción ENAGO + Pago APC):{' '}
+                    <span className="text-info">{formatCOP(gs.doubleInvestedCOP)}</span>
+                  </div>
+                  <p className="text-xs text-fg-muted">
+                    Manuscritos que recibieron simultáneamente traducción/edición en ENAGO
+                    y financiación de cargos APC sobre el mismo expediente científico.
+                  </p>
+                </div>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                leftIcon={<Languages aria-hidden="true" />}
+                onClick={() => setActiveTab('traducciones')}
+                className="bg-surface shrink-0"
+              >
+                Ver en Traducciones
+              </Button>
+            </CardContent>
+          </Card>
+
+          {/* Gráfico Recharts + Cross-Filter por Facultad */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 min-w-0">
+            <div className="lg:col-span-8 min-w-0">
+              <MetrikSectionCard
+                eyebrow="COMPARATIVO PATRIMONIAL POR FACULTAD"
+                title="Consolidado vs Recuperable vs Revistas Descontinuadas (Millones COP)"
+                description="Contraste del capital ya acreditado en Scopus frente al capital recuperable en gestión y siniestros en fuentes descontinuadas."
+              >
+                <div className="h-64 sm:h-72 w-full min-w-0">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={enrichedFaculties}
+                      layout="vertical"
+                      margin={{ top: 4, right: 16, left: 4, bottom: 4 }}
+                    >
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        horizontal={false}
+                        stroke={METRIK_CHART_COLORS.border}
+                      />
+                      <XAxis
+                        type="number"
+                        unit="M"
+                        tick={METRIK_CHART_AXIS_TICK}
+                        stroke={METRIK_CHART_COLORS.border}
+                      />
+                      <YAxis
+                        dataKey="shortLabel"
+                        type="category"
+                        width={112}
+                        tick={METRIK_CHART_AXIS_TICK}
+                        stroke={METRIK_CHART_COLORS.border}
+                      />
+                      <Tooltip
+                        contentStyle={METRIK_CHART_TOOLTIP_STYLE}
+                        formatter={(val, name) => [
+                          `$ ${Number(val ?? 0).toFixed(1)} M COP`,
+                          String(name),
+                        ]}
+                        labelFormatter={(label, payload) => {
+                          const first = payload?.[0]?.payload as
+                            | EnrichedFacultyChartRow
+                            | undefined;
+                          return first?.faculty ?? String(label);
+                        }}
+                      />
+                      <Legend />
+                      <Bar
+                        dataKey="consolidatedM"
+                        name="Consolidado Scopus"
+                        fill={METRIK_CHART_COLORS.teal}
+                        radius={[0, 3, 3, 0]}
+                      />
+                      <Bar
+                        dataKey="recoverableM"
+                        name="Recuperable en Gestión"
+                        fill={METRIK_CHART_COLORS.blue}
+                        radius={[0, 3, 3, 0]}
+                      />
+                      <Bar
+                        dataKey="discontinuedM"
+                        name="Revistas Descontinuadas"
+                        fill={METRIK_CHART_COLORS.coral}
+                        radius={[0, 3, 3, 0]}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </MetrikSectionCard>
+            </div>
+
+            <div className="lg:col-span-4 min-w-0">
+              <MetrikCrossFilterCard
+                eyebrow="FILTRO TRANSVERSAL"
+                title="Concentración por Unidad Oficial"
+                icon={<Building2 aria-hidden="true" />}
+                rows={facultyCrossRows}
+                selectedId={facultyFilter === 'all' ? null : facultyFilter}
+                onSelect={(fac) =>
+                  setFacultyFilter((prev) => (prev === fac ? 'all' : fac))
+                }
+              />
+            </div>
+          </div>
+
+          {/* Tabla de las 6 Facultades Oficiales */}
+          <MetrikSectionCard
+            eyebrow="MATRIZ EJECUTIVA POR UNIDAD ACADÉMICA"
+            title="Balance de Auditoría en las 6 Facultades Oficiales"
+            description="Pulsa AF-ID, APC o ENAGO en cualquier fila para abrir directamente la bandeja operativa filtrada por esa facultad."
+          >
+            <MetrikDataTable
+              columns={facultyColumns}
+              data={enrichedFaculties}
+              hideToolbar
+              pageSize={10}
+              resetKey={`faculties::${facultyFilter}`}
+            />
+          </MetrikSectionCard>
+        </TabsContent>
+
+        {/* ─── PESTAÑA 2: RECUPERACIÓN AF-ID ──────────────────────────────── */}
+        <TabsContent value="afid" className="space-y-4 min-w-0">
+          <MetrikKpiStrip columns={4} items={afidKpiItems} />
+
+          <MetrikSectionCard
+            eyebrow="AUDITORÍA DE FILIACIÓN INSTITUCIONAL EN SCOPUS"
+            title="Recuperación de AF-ID Unisimón (60106970 Barranquilla · 60112687 Cúcuta)"
+            description="Artículos con APC ejecutado que ya figuran en Scopus pero están asociados a homonimia USB Caracas (60026438) o afiliaciones temporales sin AF-ID oficial."
+            actions={
+              <>
+                <div className="w-full sm:w-56 min-w-0">
+                  <Label htmlFor="afid-faculty-select" className="sr-only">
+                    Filtrar AF-ID por facultad
+                  </Label>
+                  <Select value={facultyFilter} onValueChange={setFacultyFilter}>
+                    <SelectTrigger id="afid-faculty-select" className="w-full">
+                      <SelectValue placeholder="Todas las facultades" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todas las facultades</SelectItem>
+                      {OFFICIAL_UNISIMON_FACULTIES.map((fac) => (
+                        <SelectItem key={fac} value={fac}>
+                          {fac}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="w-full sm:w-40 min-w-0">
+                  <Label htmlFor="afid-campus-select" className="sr-only">
+                    Filtrar AF-ID por sede
+                  </Label>
+                  <Select
+                    value={afidCampusFilter}
+                    onValueChange={setAfidCampusFilter}
+                  >
+                    <SelectTrigger id="afid-campus-select" className="w-full">
+                      <SelectValue placeholder="Ambas sedes" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Ambas sedes</SelectItem>
+                      <SelectItem value="Barranquilla">Barranquilla</SelectItem>
+                      <SelectItem value="Cúcuta">Cúcuta</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </>
+            }
+          >
+            <div className="space-y-3.5 min-w-0">
+              <MetrikChipFilterBar
+                items={afidChipItems}
+                value={afidFilter}
+                onChange={setAfidFilter}
+                ariaLabel="Filtros de diagnóstico AF-ID"
+              />
+
+              <MetrikDataTable
+                columns={afidColumns}
+                data={filteredAfidItems}
+                resetKey={`afid::${afidFilter}::${facultyFilter}::${afidCampusFilter}`}
+                searchFn={searchAfidFn}
+                searchPlaceholder="Buscar por título, autor, EID, DOI, AU-ID o ticket..."
+                searchAriaLabel="Buscar casos de recuperación AF-ID"
+                pageSize={15}
+                emptyTitle="No hay casos AF-ID con estos filtros"
+                emptyDescription="Prueba cambiando el segmento de diagnóstico o restableciendo la facultad."
+                onClearFilters={() => {
+                  setAfidFilter('ACTIVOS');
+                  setAfidCampusFilter('all');
+                  setFacultyFilter('all');
+                }}
+              />
+            </div>
+          </MetrikSectionCard>
+        </TabsContent>
+
+        {/* ─── PESTAÑA 3: APC NO INDEXADOS (WATCHLIST) ────────────────────── */}
+        <TabsContent value="apc-watchlist" className="space-y-4 min-w-0">
+          <MetrikKpiStrip columns={4} items={watchKpiItems} />
+
+          <MetrikSectionCard
+            eyebrow="SEGUIMIENTO FORENSE DE REVISTAS Y PAGOS APC"
+            title="Watchlist de Artículos APC No Indexados en Scopus"
+            description="Diferenciación forense entre artículos en tránsito dentro de revistas activas, alertas de clonación y pagos en revistas descontinuadas antes o después de la fecha de corte."
+            actions={
+              <>
+                <div
+                  role="group"
+                  aria-label="Modo de visualización Watchlist APC"
+                  className="inline-flex items-center rounded-lg border border-border bg-surface-muted p-0.5"
+                >
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={watchViewMode === 'articulos' ? 'secondary' : 'ghost'}
+                    onClick={() => setWatchViewMode('articulos')}
+                    className="tabular-nums"
+                  >
+                    {`Por Artículo (${formatInt(filteredWatchItems.length)})`}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={watchViewMode === 'revistas' ? 'secondary' : 'ghost'}
+                    onClick={() => setWatchViewMode('revistas')}
+                    className="tabular-nums"
+                  >
+                    {`Por Revista (${formatInt(filteredJournalSummary.length)})`}
+                  </Button>
+                </div>
+
+                <div className="w-full sm:w-60 min-w-0">
+                  <Label htmlFor="watch-faculty-select" className="sr-only">
+                    Filtrar Watchlist APC por facultad
+                  </Label>
+                  <Select value={facultyFilter} onValueChange={setFacultyFilter}>
+                    <SelectTrigger id="watch-faculty-select" className="w-full">
+                      <SelectValue placeholder="Todas las facultades" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todas las facultades</SelectItem>
+                      {OFFICIAL_UNISIMON_FACULTIES.map((fac) => (
+                        <SelectItem key={fac} value={fac}>
+                          {fac}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </>
+            }
+          >
+            <div className="space-y-3.5 min-w-0">
+              <MetrikChipFilterBar
+                items={watchChipItems}
+                value={watchFilter}
+                onChange={setWatchFilter}
+                ariaLabel="Filtros de cobertura y seguimiento APC"
+              />
+
+              <MetrikActiveFilterBar
+                visible={watchJournalKey !== 'all'}
+                summary={
+                  <span>
+                    Filtrando artículos de revista específica seleccionada (
+                    <strong>{filteredWatchItems.length}</strong> casos)
+                  </span>
+                }
+                onReset={() => setWatchJournalKey('all')}
+                resetLabel="Mostrar todas las revistas"
+              />
+
+              {watchViewMode === 'articulos' ? (
+                <MetrikDataTable
+                  columns={watchArticleColumns}
+                  data={filteredWatchItems}
+                  resetKey={`watch-art::${watchFilter}::${facultyFilter}::${watchJournalKey}`}
+                  searchFn={searchWatchArticleFn}
+                  searchPlaceholder="Buscar por título, docente, revista, ISSN o DOI..."
+                  searchAriaLabel="Buscar artículos en Watchlist APC"
+                  pageSize={15}
+                  emptyTitle="No hay artículos APC en este filtro"
+                  emptyDescription="Ajusta el filtro de cobertura Scopus o restablece la facultad."
+                  onClearFilters={() => {
+                    setWatchFilter('TODAS');
+                    setWatchJournalKey('all');
+                    setFacultyFilter('all');
+                  }}
+                />
+              ) : (
+                <MetrikDataTable
+                  columns={watchJournalColumns}
+                  data={filteredJournalSummary}
+                  resetKey={`watch-jrn::${watchFilter}::${facultyFilter}`}
+                  filterColumn="revista"
+                  filterPlaceholder="Buscar revista o editorial..."
+                  pageSize={15}
+                  emptyTitle="No hay revistas con estos criterios"
+                  emptyDescription="Prueba seleccionando otra categoría de estado Scopus."
+                />
+              )}
+            </div>
+          </MetrikSectionCard>
+        </TabsContent>
+
+        {/* ─── PESTAÑA 4: TRADUCCIONES ENAGO ──────────────────────────────── */}
+        <TabsContent value="traducciones" className="min-w-0">
+          <TranslationsBilingualAuditTab
+            items={data.translationAuditItems}
+            globalSummary={gs}
+            canEdit={canEdit}
+            facultyFilter={facultyFilter}
+            onFacultyFilterChange={setFacultyFilter}
+            onMutated={() => void loadAuditData(true)}
+          />
+        </TabsContent>
+      </Tabs>
+
+      {/* ─── SHEET 1: GESTIÓN FORENSE DE RECUPERACIÓN AF-ID ───────────────── */}
+      <MetrikResponsiveSheet
+        open={Boolean(selectedAfid)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedAfidId(null);
+        }}
+        eyebrow={
+          selectedAfid
+            ? `RECUPERACIÓN AF-ID · SEDE ${selectedAfid.campus.toUpperCase()} · META ${selectedAfid.target_afid || (selectedAfid.campus === 'Cúcuta' ? '60112687' : '60106970')}`
+            : 'RECUPERACIÓN AF-ID'
+        }
+        title={selectedAfid?.author_name || 'Caso AF-ID'}
+        description={
+          selectedAfid
+            ? `${selectedAfid.faculty_name} · APC ${formatCOP(selectedAfid.paid_cop)} · ${selectedAfid.citations} citas Scopus`
+            : undefined
+        }
+        desktopClassName="sm:max-w-2xl"
+        footer={
+          selectedAfid ? (
+            <div className="w-full flex flex-wrap items-center justify-between gap-2">
+              <MetrikNativeShareButton
+                title={`Recuperación AF-ID ${selectedAfid.scopus_eid || ''} — Unisimón`}
+                text={buildElsevierSupportTemplate(selectedAfid)}
+                label="Compartir caso"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setSelectedAfidId(null)}
+                >
+                  Cerrar
+                </Button>
+                {canEdit ? (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    loading={savingAfid}
+                    leftIcon={<Save aria-hidden="true" />}
+                    onClick={() => void handleSaveAfidRecovery()}
+                  >
+                    Guardar gestión
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          ) : undefined
+        }
+      >
+        {selectedAfid ? (
+          <div className="space-y-4 min-w-0">
+            {/* Metadatos forenses del artículo */}
+            <div className="rounded-xl border border-border bg-bg/60 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Badge
+                  tone={
+                    AFID_STATUS_META[selectedAfid.recovery_status]?.tone ||
+                    'neutral'
+                  }
+                  size="sm"
+                  dot
+                >
+                  {AFID_STATUS_META[selectedAfid.recovery_status]?.label ||
+                    selectedAfid.recovery_status}
+                </Badge>
+                {selectedAfid.quartile ? (
+                  <Badge tone={getQuartileTone(selectedAfid.quartile)} size="sm">
+                    {selectedAfid.quartile}
+                  </Badge>
+                ) : null}
+              </div>
+
+              <div className="text-sm font-semibold text-fg leading-snug break-words">
+                {selectedAfid.title}
+              </div>
+
+              <div className="text-xs text-fg-muted tabular-nums">
+                {selectedAfid.journal || 'Revista Scopus'} ({selectedAfid.year})
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-xs">
+                <div className="rounded-lg border border-border bg-surface p-2.5 space-y-0.5">
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                    Identificadores Scopus
+                  </div>
+                  <div className="font-mono text-xs text-fg break-all tabular-nums">
+                    EID: {selectedAfid.scopus_eid || 'N/D'}
+                  </div>
+                  <div className="font-mono text-[11px] text-fg-muted break-all tabular-nums">
+                    AU-ID:{' '}
+                    {selectedAfid.scopus_afid_audit?.scopusAuthorId ||
+                      selectedAfid.scopus_author_id ||
+                      'N/D'}
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-border bg-surface p-2.5 space-y-0.5">
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                    AF-ID Institucional Objetivo
+                  </div>
+                  <div className="font-mono text-xs font-bold text-primary tabular-nums">
+                    {selectedAfid.target_afid ||
+                      (selectedAfid.campus === 'Cúcuta' ? '60112687' : '60106970')}
+                  </div>
+                  <div className="text-[11px] text-fg-muted">
+                    Universidad Simón Bolívar ({selectedAfid.campus}, Colombia)
+                  </div>
+                </div>
+              </div>
+
+              {selectedAfid.scopus_afid_audit?.articleIndexedAffiliation ? (
+                <div className="rounded-lg border border-warning/35 bg-warning-soft/35 p-2.5 text-xs space-y-0.5">
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                    Filiación errónea indexada actualmente en Scopus
+                  </div>
+                  <div className="font-medium text-fg break-words">
+                    {selectedAfid.scopus_afid_audit.articleIndexedAffiliation}
+                  </div>
+                </div>
+              ) : null}
+
+              {selectedAfid.scopus_afid_audit?.articleRawAffiliationText ? (
+                <div className="rounded-lg border border-border bg-surface p-2.5 text-xs space-y-0.5">
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                    Filiación literal impresa en el PDF / XML editorial
+                  </div>
+                  <div className="text-fg-muted break-words">
+                    {selectedAfid.scopus_afid_audit.articleRawAffiliationText}
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {selectedAfid.scopus_eid ? (
+                  <Button
+                    asChild
+                    size="sm"
+                    variant="outline"
+                    rightIcon={<ExternalLink aria-hidden="true" />}
+                  >
+                    <a
+                      href={buildScopusRecordUrl(selectedAfid.scopus_eid)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Abrir en Scopus
+                    </a>
+                  </Button>
+                ) : null}
+                {selectedAfid.scopus_doi ? (
+                  <Button
+                    asChild
+                    size="sm"
+                    variant="outline"
+                    rightIcon={<ExternalLink aria-hidden="true" />}
+                  >
+                    <a
+                      href={buildDoiUrl(selectedAfid.scopus_doi)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Ver PDF / DOI
+                    </a>
+                  </Button>
+                ) : null}
+                <Button
+                  asChild
+                  size="sm"
+                  variant="ghost"
+                  rightIcon={<ExternalLink aria-hidden="true" />}
+                >
+                  <a
+                    href="https://service.elsevier.com/app/contact/supporthub/scopuscontent/"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Scopus Support Hub
+                  </a>
+                </Button>
+              </div>
+            </div>
+
+            {/* Generador en 1 clic para Elsevier Scopus Support + Verificación en vivo */}
+            <div className="rounded-xl border border-border bg-surface p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+                  Generador para Elsevier Scopus Support & API en Vivo
+                </span>
+                {canEdit ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    loading={verifyingLiveAfid}
+                    leftIcon={<RefreshCw aria-hidden="true" />}
+                    onClick={() => void handleVerifyLiveAfid()}
+                  >
+                    Verificar AF-ID en vivo (Elsevier API)
+                  </Button>
+                ) : null}
+              </div>
+
+              {liveVerifyBanner ? (
+                <Alert tone={liveVerifyBanner.verified ? 'success' : 'info'}>
+                  <AlertTitle>
+                    {liveVerifyBanner.verified
+                      ? 'Verificación exitosa en Elsevier Scopus'
+                      : 'Consulta en vivo realizada'}
+                  </AlertTitle>
+                  <AlertDescription>{liveVerifyBanner.message}</AlertDescription>
+                </Alert>
+              ) : null}
+
+              <pre className="max-h-44 overflow-y-auto rounded-lg border border-border bg-bg p-2.5 font-mono text-[11px] leading-relaxed text-fg whitespace-pre-wrap break-words">
+                {buildElsevierSupportTemplate(selectedAfid)}
+              </pre>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  leftIcon={<Copy aria-hidden="true" />}
+                  onClick={() =>
+                    void copyTextToClipboard(
+                      buildElsevierSupportTemplate(selectedAfid),
+                      'Solicitud en inglés para Elsevier Support',
+                    )
+                  }
+                >
+                  Copiar solicitud Elsevier (EN)
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  leftIcon={<Mail aria-hidden="true" />}
+                  onClick={() =>
+                    void copyTextToClipboard(
+                      buildAuthorAfidNotice(selectedAfid),
+                      'Correo para el investigador',
+                    )
+                  }
+                >
+                  Copiar correo al autor (ES)
+                </Button>
+              </div>
+            </div>
+
+            {/* Formulario de estado y ticket */}
+            {canEdit ? (
+              <div className="rounded-xl border border-border bg-surface p-3.5 space-y-3.5">
+                <div className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+                  Registro de Ticket y Estado de Recuperación
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="afid-status-select">Estado del caso</Label>
+                  <Select value={draftAfidStatus} onValueChange={setDraftAfidStatus}>
+                    <SelectTrigger id="afid-status-select" className="w-full">
+                      <SelectValue placeholder="Seleccionar estado" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="DETECTADO_SIN_AFID">
+                        Detectado sin AF-ID
+                      </SelectItem>
+                      <SelectItem value="NOTIFICADO_AUTOR">
+                        Notificado al Autor
+                      </SelectItem>
+                      <SelectItem value="RADICADO_ELSEVIER">
+                        Radicado en Elsevier Scopus Support
+                      </SelectItem>
+                      <SelectItem value="RECUPERADO_VERIFICADO">
+                        AF-ID Recuperado y Verificado
+                      </SelectItem>
+                      <SelectItem value="DESCARTADO_EXTERNO">
+                        No aplica / Autor externo
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="afid-ticket-input">
+                    Código de ticket Elsevier Support
+                  </Label>
+                  <Input
+                    id="afid-ticket-input"
+                    value={draftAfidTicket}
+                    onChange={(e) => setDraftAfidTicket(e.target.value)}
+                    placeholder="Ej. 260415-001842"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="afid-notes-textarea">Notas de seguimiento</Label>
+                  <Textarea
+                    id="afid-notes-textarea"
+                    rows={3}
+                    value={draftAfidNotes}
+                    onChange={(e) => setDraftAfidNotes(e.target.value)}
+                    placeholder="Observaciones de respuesta Elsevier o confirmación del docente..."
+                  />
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </MetrikResponsiveSheet>
+
+      {/* ─── SHEET 2: AUDITORÍA FORENSE DE ARTÍCULO EN WATCHLIST APC ──────── */}
+      <MetrikResponsiveSheet
+        open={Boolean(selectedWatch)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedWatchId(null);
+        }}
+        eyebrow={
+          selectedWatch
+            ? `AUDITORÍA FORENSE APC · VIGENCIA ${selectedWatch.year}`
+            : 'AUDITORÍA FORENSE APC'
+        }
+        title={selectedWatch?.authorName || 'Detalle Watchlist APC'}
+        description={
+          selectedWatch
+            ? `${selectedWatch.faculty} · Pago ejecutado: ${formatCOP(selectedWatch.paidCOP)}`
+            : undefined
+        }
+        desktopClassName="sm:max-w-2xl"
+        footer={
+          selectedWatch ? (
+            <div className="w-full flex flex-wrap items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setSelectedWatchId(null)}
+              >
+                Cerrar
+              </Button>
+              {canEdit ? (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  loading={savingWatch}
+                  leftIcon={<Save aria-hidden="true" />}
+                  onClick={() => void handleSaveWatchlistCase()}
+                >
+                  Guardar seguimiento
+                </Button>
+              ) : null}
+            </div>
+          ) : undefined
+        }
+      >
+        {selectedWatch ? (
+          <div className="space-y-4 min-w-0">
+            {/* Ficha del artículo y diagnóstico forense */}
+            <div className="rounded-xl border border-border bg-bg/60 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Badge
+                  tone={
+                    FORENSIC_BUCKET_META[selectedWatch.forensicBucket]?.tone ||
+                    'neutral'
+                  }
+                  size="sm"
+                  dot
+                >
+                  {FORENSIC_BUCKET_META[selectedWatch.forensicBucket]?.label ||
+                    selectedWatch.forensicBucket}
+                </Badge>
+                <Badge tone={getQuartileTone(selectedWatch.quartile)} size="sm">
+                  {selectedWatch.quartile}
+                </Badge>
+              </div>
+
+              <div className="text-sm font-semibold text-fg leading-snug break-words">
+                {selectedWatch.title}
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 tabular-nums text-xs">
+                <div className="rounded-lg border border-border bg-surface px-2.5 py-2">
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                    Desembolso APC
+                  </div>
+                  <div className="font-mono font-bold text-fg mt-0.5">
+                    {formatCOP(selectedWatch.paidCOP)}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-border bg-surface px-2.5 py-2">
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                    Fecha de Pago
+                  </div>
+                  <div className="font-mono font-semibold text-fg mt-0.5">
+                    {selectedWatch.paidDate
+                      ? String(selectedWatch.paidDate).slice(0, 10)
+                      : `Vigencia ${selectedWatch.year}`}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-border bg-surface px-2.5 py-2 col-span-2 sm:col-span-1">
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                    Corte Scopus
+                  </div>
+                  <div className="font-mono font-semibold text-fg mt-0.5">
+                    {selectedWatch.journalAudit?.discontinuedDateLabel ||
+                      selectedWatch.cutoffDate ||
+                      'Cobertura activa'}
+                  </div>
+                </div>
+              </div>
+
+              {FORENSIC_BUCKET_META[selectedWatch.forensicBucket]?.guide ? (
+                <p className="text-xs text-fg-muted leading-relaxed pt-1">
+                  {FORENSIC_BUCKET_META[selectedWatch.forensicBucket].guide}
+                </p>
+              ) : null}
+            </div>
+
+            {/* Auditoría de la Revista en Scopus */}
+            <div className="rounded-xl border border-border bg-surface p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+                  Ficha Forense de la Revista en Scopus
+                </span>
+                <Badge
+                  tone={
+                    JOURNAL_STATUS_META[
+                      selectedWatch.journalAudit?.status || 'SIN_VERIFICAR'
+                    ]?.tone || 'neutral'
+                  }
+                  size="sm"
+                >
+                  {JOURNAL_STATUS_META[
+                    selectedWatch.journalAudit?.status || 'SIN_VERIFICAR'
+                  ]?.label || 'Sin verificar'}
+                </Badge>
+              </div>
+
+              <div className="text-sm font-semibold text-fg break-words">
+                {selectedWatch.journalAudit?.officialTitle ||
+                  selectedWatch.journal ||
+                  'Revista sin identificar'}
+              </div>
+
+              <div className="text-xs text-fg-muted space-y-1 tabular-nums">
+                {selectedWatch.journalAudit?.publisher ? (
+                  <div>
+                    Editorial:{' '}
+                    <strong className="text-fg">
+                      {selectedWatch.journalAudit.publisher}
+                    </strong>
+                  </div>
+                ) : null}
+                {selectedWatch.journalAudit?.issns?.length || selectedWatch.issn ? (
+                  <div className="font-mono">
+                    ISSN:{' '}
+                    {selectedWatch.journalAudit?.issns?.join(', ') ||
+                      selectedWatch.issn}
+                  </div>
+                ) : null}
+                {selectedWatch.journalAudit?.coverageStartYear ||
+                selectedWatch.journalAudit?.coverageEndYear ? (
+                  <div>
+                    Ventana cobertura Scopus:{' '}
+                    <span className="font-mono">
+                      {selectedWatch.journalAudit?.coverageStartYear || '—'} a{' '}
+                      {selectedWatch.journalAudit?.coverageEndYear || 'Presente'}
+                    </span>
+                  </div>
+                ) : null}
+                {selectedWatch.journalAudit?.citeScoreCurrent ||
+                selectedWatch.journalAudit?.citeScoreTracker ? (
+                  <div>
+                    CiteScore:{' '}
+                    <span className="font-mono">
+                      {selectedWatch.journalAudit?.citeScoreCurrent || 'N/D'}
+                    </span>
+                    {selectedWatch.journalAudit?.citeScoreTracker ? (
+                      <span>
+                        {' '}
+                        · CiteScore Tracker
+                        {selectedWatch.journalAudit.citeScoreTrackerYear
+                          ? ` (${selectedWatch.journalAudit.citeScoreTrackerYear})`
+                          : ''}
+                        :{' '}
+                        <span className="font-mono">
+                          {selectedWatch.journalAudit.citeScoreTracker}
+                        </span>
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+                {selectedWatch.journalAudit?.statusReason ? (
+                  <div>Motivo: {selectedWatch.journalAudit.statusReason}</div>
+                ) : null}
+              </div>
+
+              {selectedWatch.journalAudit?.hijackAlert ? (
+                <Alert tone="warning">
+                  <AlertTitle>Alerta de Portal Clonado (Hijacked Journal)</AlertTitle>
+                  <AlertDescription>
+                    {selectedWatch.journalAudit.hijackAlert}
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+
+              {selectedWatch.journalAudit?.scopusSourceUrl ? (
+                <div className="pt-1">
+                  <Button
+                    asChild
+                    size="sm"
+                    variant="outline"
+                    rightIcon={<ExternalLink aria-hidden="true" />}
+                  >
+                    <a
+                      href={selectedWatch.journalAudit.scopusSourceUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Abrir ficha de la revista en Scopus
+                    </a>
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+
+            {/* Formulario de seguimiento operativo APC */}
+            {canEdit ? (
+              <div className="rounded-xl border border-border bg-surface p-3.5 space-y-3.5">
+                <div className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+                  Gestión Operativa del Caso APC
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="watch-tracking-select">
+                    Estado de Seguimiento
+                  </Label>
+                  <Select
+                    value={draftWatchStatus}
+                    onValueChange={setDraftWatchStatus}
+                  >
+                    <SelectTrigger id="watch-tracking-select" className="w-full">
+                      <SelectValue placeholder="Seleccionar estado" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="SIN_GESTION">
+                        SIN_GESTION — Sin gestión iniciada
+                      </SelectItem>
+                      <SelectItem value="RECLAMADO_DOI_DOCENTE">
+                        RECLAMADO_DOI_DOCENTE — Reclamado DOI / soporte al docente
+                      </SelectItem>
+                      <SelectItem value="EN_GALERAS_EDITORIAL">
+                        EN_GALERAS_EDITORIAL — En galeras / proceso editorial
+                      </SelectItem>
+                      <SelectItem value="INDEXADO_RECUPERADO">
+                        INDEXADO_RECUPERADO — Indexado y recuperado en Scopus
+                      </SelectItem>
+                      <SelectItem value="DESCARGO_PRE_CORTE">
+                        DESCARGO_PRE_CORTE — Descargo documentado (pago previo al corte)
+                      </SelectItem>
+                      <SelectItem value="SINIESTRO_POST_CORTE">
+                        SINIESTRO_POST_CORTE — Siniestro editorial (pago post-corte)
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {draftWatchStatus === 'INDEXADO_RECUPERADO' ? (
+                  <Alert tone="success">
+                    <AlertTitle>Consolidación en Portafolio Scopus</AlertTitle>
+                    <AlertDescription>
+                      Al guardar este estado, el pago APC se marca como indexado en
+                      Scopus con AF-ID Unisimón y actualiza su expediente maestro.
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="watch-doi-input">
+                    DOI reportado / verificado
+                  </Label>
+                  <Input
+                    id="watch-doi-input"
+                    value={draftWatchDoi}
+                    onChange={(e) => setDraftWatchDoi(e.target.value)}
+                    placeholder="Ej. 10.1186/s12889-025-19876-2"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="watch-notes-textarea">
+                    Notas de auditoría
+                  </Label>
+                  <Textarea
+                    id="watch-notes-textarea"
+                    rows={3}
+                    value={draftWatchNotes}
+                    onChange={(e) => setDraftWatchNotes(e.target.value)}
+                    placeholder="Documenta soportes del docente, respuesta editorial o dictamen de auditoría..."
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-border bg-bg/50 p-3.5 space-y-2 text-xs text-fg-muted">
+                <div>
+                  <span className="font-semibold text-fg">Seguimiento actual: </span>
+                  {WATCH_TRACKING_META[selectedWatch.tracking?.trackingStatus]
+                    ?.label || selectedWatch.tracking?.trackingStatus}
+                </div>
+                {selectedWatch.tracking?.reportedDoi ? (
+                  <div className="font-mono">
+                    <span className="font-sans font-semibold text-fg">
+                      DOI reportado:{' '}
+                    </span>
+                    {selectedWatch.tracking.reportedDoi}
+                  </div>
+                ) : null}
+                {selectedWatch.tracking?.notes ? (
+                  <div>
+                    <span className="font-semibold text-fg">Notas: </span>
+                    {selectedWatch.tracking.notes}
+                  </div>
+                ) : null}
+              </div>
+            )}
+          </div>
+        ) : null}
+      </MetrikResponsiveSheet>
+    </MetrikPageShell>
+  );
+}

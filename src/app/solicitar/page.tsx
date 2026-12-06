@@ -27,7 +27,11 @@ import {
   FileText,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import type { QuartileType, ScientificArticle } from '@/lib/articlesTypesAndConstants';
+import type {
+  PreviousManuscriptItem,
+  QuartileType,
+  ScientificArticle,
+} from '@/lib/articlesTypesAndConstants';
 import {
   Alert,
   AlertDescription,
@@ -159,6 +163,7 @@ interface UploadedFileInfo {
 interface DocenteServicesGetResponse {
   docente?: DocenteProfile | null;
   articles?: ScientificArticle[];
+  previousManuscripts?: PreviousManuscriptItem[];
   mentoring?: MentoringSessionItem[];
   certificates?: CertificateSummaryItem[];
   bookSubmissions?: BookSubmissionItem[];
@@ -181,6 +186,7 @@ interface ResearcherLookupResponse {
     assignedProfessionalEmail?: string;
   } | null;
   articles?: ScientificArticle[];
+  previousManuscripts?: PreviousManuscriptItem[];
   error?: string;
 }
 
@@ -294,6 +300,49 @@ function formatBookSubType(raw?: string | null): string {
   return raw || 'Obra editorial';
 }
 
+function normalizeSearchText(raw?: string | null): string {
+  return (raw || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+function pickBestPrevManuscript(
+  items: PreviousManuscriptItem[],
+  targetService: ServiceKey,
+): PreviousManuscriptItem | null {
+  if (items.length === 0) return null;
+  if (targetService === 'traduccion') {
+    return (
+      items.find(
+        (m) => m.serviceSummary.hasSimilarity && !m.serviceSummary.hasTranslation,
+      ) ?? items[0]
+    );
+  }
+  if (targetService === 'apc') {
+    return (
+      items.find(
+        (m) =>
+          (m.serviceSummary.hasTranslation || m.serviceSummary.hasSimilarity) &&
+          !m.serviceSummary.hasApc,
+      ) ?? items[0]
+    );
+  }
+  if (targetService === 'publicacion') {
+    return (
+      items.find(
+        (m) =>
+          (m.serviceSummary.hasApc ||
+            m.serviceSummary.hasTranslation ||
+            m.serviceSummary.hasSimilarity) &&
+          !m.serviceSummary.inScopus,
+      ) ?? items[0]
+    );
+  }
+  return items[0];
+}
+
 export default function SolicitarServiciosPage() {
   const { hasAccess } = useAuth();
 
@@ -308,6 +357,7 @@ export default function SolicitarServiciosPage() {
   const [loading, setLoading] = useState(true);
   const [docente, setDocente] = useState<DocenteProfile | null>(null);
   const [articles, setArticles] = useState<ScientificArticle[]>([]);
+  const [previousManuscripts, setPreviousManuscripts] = useState<PreviousManuscriptItem[]>([]);
   const [mentoringList, setMentoringList] = useState<MentoringSessionItem[]>([]);
   const [certificatesList, setCertificatesList] = useState<CertificateSummaryItem[]>([]);
   const [bookSubmissionsList, setBookSubmissionsList] = useState<BookSubmissionItem[]>([]);
@@ -325,9 +375,11 @@ export default function SolicitarServiciosPage() {
   const [bookCoauthors, setBookCoauthors] = useState('');
   const [bookPages, setBookPages] = useState('160');
 
-  // Vincular a expediente existente vs. crear nuevo
+  // Vincular a manuscrito previo vs. crear nuevo
   const [articleMode, setArticleMode] = useState<'new' | 'existing'>('new');
   const [selectedArticleId, setSelectedArticleId] = useState<string>('');
+  const [selectedPrevKey, setSelectedPrevKey] = useState<string>('');
+  const [prevSearchQuery, setPrevSearchQuery] = useState<string>('');
 
   // Metadatos compartidos del manuscrito (modo artículo nuevo)
   const [title, setTitle] = useState('');
@@ -391,41 +443,241 @@ export default function SolicitarServiciosPage() {
     );
   }, [activeService, tramitesTab]);
 
-  const loadWorkspace = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch('/api/docente-services', { cache: 'no-store' });
-      if (res.ok) {
-        const data = (await res.json()) as DocenteServicesGetResponse;
-        const nextArticles = data.articles || [];
-        setDocente(data.docente || null);
-        setArticles(nextArticles);
-        setMentoringList(data.mentoring || []);
-        setCertificatesList(data.certificates || []);
-        setBookSubmissionsList(data.bookSubmissions || []);
-        if (nextArticles.length > 0) {
-          setSelectedArticleId((prev) => prev || nextArticles[0].id);
-        }
+  const applyPrevManuscriptFields = useCallback(
+    (item: PreviousManuscriptItem, targetService: ServiceKey) => {
+      setSelectedPrevKey(item.key);
+      setSelectedArticleId(item.operationalArticleId || '');
+      setTitle(item.title || '');
+      setJournalName(
+        item.journalName &&
+          item.journalName !== 'Por definir' &&
+          item.journalName !== 'Por definir / En selección'
+          ? item.journalName
+          : '',
+      );
+      setPublisher(item.publisher || '');
+      setIssn(item.issn || '');
+      setQuartile(item.quartile || 'Q1');
+      setLanguage(
+        (targetService === 'apc' || targetService === 'publicacion') &&
+          item.serviceSummary.hasTranslation
+          ? 'Inglés'
+          : item.language || 'Inglés',
+      );
+      if (item.serviceSummary.doi) {
+        setDoi((prev) => (prev ? prev : item.serviceSummary.doi || ''));
       }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    },
+    [],
+  );
+
+  const syncServiceDefaultsWithManuscripts = useCallback(
+    (nextPrevList: PreviousManuscriptItem[], targetService: ServiceKey) => {
+      if (
+        (targetService === 'traduccion' ||
+          targetService === 'apc' ||
+          targetService === 'publicacion') &&
+        nextPrevList.length > 0
+      ) {
+        setArticleMode('existing');
+        const candidate = pickBestPrevManuscript(nextPrevList, targetService);
+        if (candidate) {
+          applyPrevManuscriptFields(candidate, targetService);
+        }
+      } else if (targetService === 'similitud') {
+        setArticleMode('new');
+      } else if (nextPrevList.length === 0) {
+        setArticleMode('new');
+        setSelectedPrevKey('');
+        setSelectedArticleId('');
+      }
+    },
+    [applyPrevManuscriptFields],
+  );
+
+  const loadWorkspace = useCallback(
+    async (options?: {
+      targetService?: ServiceKey;
+      preferredArticleId?: string;
+      fallbackIdentity?: { docId?: string; email?: string };
+    }) => {
+      setLoading(true);
+      try {
+        const res = await fetch('/api/docente-services', { cache: 'no-store' });
+        if (res.ok) {
+          const data = (await res.json()) as DocenteServicesGetResponse;
+          const nextArticles = data.articles || [];
+          const nextPrev = data.previousManuscripts || [];
+          setDocente(data.docente || null);
+          setArticles(nextArticles);
+          setPreviousManuscripts(nextPrev);
+          setMentoringList(data.mentoring || []);
+          setCertificatesList(data.certificates || []);
+          setBookSubmissionsList(data.bookSubmissions || []);
+
+          if (options?.preferredArticleId) {
+            const preferred = nextPrev.find(
+              (m) => m.operationalArticleId === options.preferredArticleId,
+            );
+            if (preferred) {
+              setSelectedPrevKey(preferred.key);
+              setSelectedArticleId(preferred.operationalArticleId || '');
+            }
+          } else if (options?.targetService) {
+            syncServiceDefaultsWithManuscripts(nextPrev, options.targetService);
+          } else if (nextArticles.length > 0) {
+            setSelectedArticleId((prev) => prev || nextArticles[0].id);
+          }
+          return;
+        }
+
+        // Respaldo cuando el investigador consultó por cédula/correo sin sesión iniciada
+        const fbDoc = options?.fallbackIdentity?.docId?.trim() || '';
+        const fbEmail = options?.fallbackIdentity?.email?.trim() || '';
+        if (fbDoc || fbEmail) {
+          const query = fbDoc
+            ? `doc_id=${encodeURIComponent(fbDoc)}`
+            : `email=${encodeURIComponent(fbEmail)}`;
+          const portalRes = await fetch(`/api/public/researcher-portal?${query}`, {
+            cache: 'no-store',
+          });
+          if (portalRes.ok) {
+            const portalData = (await portalRes.json()) as ResearcherLookupResponse;
+            const nextArticles = portalData.articles || [];
+            const nextPrev = portalData.previousManuscripts || [];
+            setArticles(nextArticles);
+            setPreviousManuscripts(nextPrev);
+
+            if (options?.preferredArticleId) {
+              const preferred = nextPrev.find(
+                (m) => m.operationalArticleId === options.preferredArticleId,
+              );
+              if (preferred) {
+                setSelectedPrevKey(preferred.key);
+                setSelectedArticleId(preferred.operationalArticleId || '');
+              }
+            } else if (options?.targetService) {
+              syncServiceDefaultsWithManuscripts(nextPrev, options.targetService);
+            }
+          }
+        }
+      } finally {
+        setLoading(false);
+      }
+    },
+    [syncServiceDefaultsWithManuscripts],
+  );
 
   // Carga inicial diferida asíncronamente (cumple react-hooks/set-state-in-effect)
   useEffect(() => {
+    const initialSvc = readInitialUrlParam('servicio', 'similitud', ALLOWED_SERVICES);
     const timer = window.setTimeout(() => {
-      void loadWorkspace();
+      void loadWorkspace({ targetService: initialSvc });
     }, 0);
     return () => window.clearTimeout(timer);
   }, [loadWorkspace]);
 
-  const selectService = useCallback((next: ServiceKey) => {
-    setActiveService(next);
-    setSuccessMsg(null);
-    setLastRadicadoCode(null);
-    setErrorMsg(null);
-  }, []);
+  const selectService = useCallback(
+    (next: ServiceKey) => {
+      setActiveService(next);
+      setSuccessMsg(null);
+      setLastRadicadoCode(null);
+      setErrorMsg(null);
+
+      if (
+        (next === 'traduccion' || next === 'apc' || next === 'publicacion') &&
+        previousManuscripts.length > 0
+      ) {
+        setArticleMode('existing');
+        const candidate = pickBestPrevManuscript(previousManuscripts, next);
+        if (candidate) {
+          applyPrevManuscriptFields(candidate, next);
+        }
+      } else if (next === 'similitud') {
+        setArticleMode('new');
+        if (articleMode === 'existing' || selectedPrevKey !== '') {
+          setSelectedPrevKey('');
+          setSelectedArticleId('');
+          setTitle('');
+          setJournalName('');
+          setPublisher('');
+          setIssn('');
+          setQuartile('Q1');
+          setLanguage('Inglés');
+        }
+      }
+    },
+    [
+      applyPrevManuscriptFields,
+      articleMode,
+      previousManuscripts,
+      selectedPrevKey,
+    ],
+  );
+
+  const handleArticleModeChange = useCallback(
+    (nextMode: 'existing' | 'new') => {
+      setArticleMode(nextMode);
+      if (nextMode === 'existing') {
+        const candidate =
+          previousManuscripts.find((m) => m.key === selectedPrevKey) ??
+          pickBestPrevManuscript(previousManuscripts, activeService);
+        if (candidate) {
+          applyPrevManuscriptFields(candidate, activeService);
+        }
+      } else {
+        setSelectedPrevKey('');
+        setSelectedArticleId('');
+        setTitle('');
+        setJournalName('');
+        setPublisher('');
+        setIssn('');
+        setQuartile('Q1');
+        setLanguage('Inglés');
+      }
+    },
+    [activeService, applyPrevManuscriptFields, previousManuscripts, selectedPrevKey],
+  );
+
+  const activateServiceForOperativeArticle = useCallback(
+    (art: ScientificArticle) => {
+      const nextSvc: ServiceKey =
+        !art.similarityService.active || art.similarityService.status === 'REQUIERE_AJUSTES'
+          ? 'similitud'
+          : !art.translationService.active
+            ? 'traduccion'
+            : !art.apcService.active
+              ? 'apc'
+              : 'publicacion';
+
+      setActiveService(nextSvc);
+      setSuccessMsg(null);
+      setLastRadicadoCode(null);
+      setErrorMsg(null);
+      setArticleMode('existing');
+
+      const matchingPrev = previousManuscripts.find((m) => m.operationalArticleId === art.id);
+      if (matchingPrev) {
+        applyPrevManuscriptFields(matchingPrev, nextSvc);
+      } else {
+        setSelectedPrevKey(`op:${art.id}`);
+        setSelectedArticleId(art.id);
+        setTitle(art.title || '');
+        setJournalName(
+          art.journalName &&
+            art.journalName !== 'Por definir' &&
+            art.journalName !== 'Por definir / En selección'
+            ? art.journalName
+            : '',
+        );
+        setPublisher(art.publisher || '');
+        setIssn(art.issn || '');
+        setQuartile(art.quartile || 'Q1');
+        setLanguage(art.language || 'Inglés');
+      }
+    },
+    [applyPrevManuscriptFields, previousManuscripts],
+  );
 
   const handleLookupResearcherIdentity = async (e?: FormEvent) => {
     if (e) e.preventDefault();
@@ -462,10 +714,14 @@ export default function SolicitarServiciosPage() {
         assignedProfessionalEmail:
           r.assignedProfessionalEmail || prev?.assignedProfessionalEmail || '',
       }));
-      if (data.articles && data.articles.length > 0) {
-        setArticles(data.articles);
-        setSelectedArticleId((prev) => prev || data.articles![0].id);
+      const nextArticles = data.articles || [];
+      const nextPrev = data.previousManuscripts || [];
+      setArticles(nextArticles);
+      setPreviousManuscripts(nextPrev);
+      if (nextArticles.length > 0) {
+        setSelectedArticleId((prev) => prev || nextArticles[0].id);
       }
+      syncServiceDefaultsWithManuscripts(nextPrev, activeService);
       setShowIdentityLookup(false);
       toast.success(
         r.foundInDb
@@ -570,6 +826,29 @@ export default function SolicitarServiciosPage() {
     }
   };
 
+  const selectedPrevItem = useMemo<PreviousManuscriptItem | null>(
+    () =>
+      previousManuscripts.find((item) => item.key === selectedPrevKey) ??
+      (selectedArticleId
+        ? previousManuscripts.find((item) => item.operationalArticleId === selectedArticleId)
+        : undefined) ??
+      (previousManuscripts.length > 0 ? previousManuscripts[0] : null),
+    [previousManuscripts, selectedArticleId, selectedPrevKey],
+  );
+
+  const filteredPrevManuscripts = useMemo(() => {
+    const q = normalizeSearchText(prevSearchQuery);
+    if (!q) return previousManuscripts;
+    return previousManuscripts.filter(
+      (item) =>
+        normalizeSearchText(item.title).includes(q) ||
+        normalizeSearchText(item.originalTitle).includes(q) ||
+        normalizeSearchText(item.code).includes(q) ||
+        normalizeSearchText(item.journalName).includes(q) ||
+        normalizeSearchText(item.serviceSummary.unisilCode).includes(q),
+    );
+  }, [previousManuscripts, prevSearchQuery]);
+
   const handleSubmitArticleService = async (e: FormEvent) => {
     e.preventDefault();
     if (!docente) {
@@ -577,6 +856,10 @@ export default function SolicitarServiciosPage() {
         'Identifica primero tu perfil docente con tu número de cédula o correo @unisimon.edu.co.',
       );
       setShowIdentityLookup(true);
+      return;
+    }
+    if (!title.trim()) {
+      setErrorMsg('Ingresa el título del artículo o manuscrito.');
       return;
     }
     setErrorMsg(null);
@@ -594,11 +877,22 @@ export default function SolicitarServiciosPage() {
             : 'REPORTE_METRIK';
 
     try {
-      if (articleMode === 'existing' && selectedArticleId) {
+      // Caso A: Antecedente con expediente operativo existente -> activate_or_update_service
+      if (
+        articleMode === 'existing' &&
+        selectedPrevItem &&
+        selectedPrevItem.operationalArticleId !== null
+      ) {
         const body: Record<string, unknown> = {
           action: 'activate_or_update_service',
-          articleId: selectedArticleId,
+          articleId: selectedPrevItem.operationalArticleId,
           service: svcEnum,
+          title: title.trim(),
+          language,
+          journalName: journalName.trim(),
+          publisher: publisher.trim(),
+          issn: issn.trim(),
+          quartile,
           authorNotes: notes,
           observations: notes,
         };
@@ -610,8 +904,8 @@ export default function SolicitarServiciosPage() {
           body.manuscriptUrl = uploadedFiles.manuscript?.url;
           body.manuscriptName = uploadedFiles.manuscript?.fileName;
         } else if (svcEnum === 'APC') {
-          body.beneficiaryPublisher = publisher || journalName;
-          body.invoiceNumber = invoiceNumber;
+          body.beneficiaryPublisher = publisher.trim() || journalName.trim();
+          body.invoiceNumber = invoiceNumber.trim();
           body.currency = currency;
           body.invoiceAmountOriginal = invoiceAmount;
           body.acceptanceLetterUrl = uploadedFiles.acceptance_letter?.url;
@@ -623,9 +917,9 @@ export default function SolicitarServiciosPage() {
         } else if (svcEnum === 'REPORTE_METRIK') {
           body.articleStage = pubStage;
           body.publicationYear = pubYear;
-          body.doi = doi;
-          body.eidScopus = eidScopus;
-          body.publicUrl = publicUrl;
+          body.doi = doi.trim();
+          body.eidScopus = eidScopus.trim();
+          body.publicUrl = publicUrl.trim();
           body.publishedPdfUrl = uploadedFiles.published_pdf?.url;
           body.publishedPdfName = uploadedFiles.published_pdf?.fileName;
         }
@@ -636,7 +930,11 @@ export default function SolicitarServiciosPage() {
           body: JSON.stringify(body),
         });
         const data = (await res.json()) as {
-          article?: { articleCode: string; assignedProfessionalName: string };
+          article?: {
+            id?: string;
+            articleCode: string;
+            assignedProfessionalName: string;
+          };
           error?: string;
         };
         if (!res.ok || !data.article) {
@@ -649,12 +947,21 @@ export default function SolicitarServiciosPage() {
         setSuccessMsg(
           `Solicitud de ${svcEnum} registrada exitosamente sobre el expediente ${data.article.articleCode}. Atiende: ${data.article.assignedProfessionalName}.`,
         );
+        setNotes('');
+        setUploadedFiles({});
+        void loadWorkspace({
+          preferredArticleId: data.article.id || selectedPrevItem.operationalArticleId,
+          fallbackIdentity: { docId: docente.docId, email: docente.email },
+        });
       } else {
-        if (!title.trim()) {
-          setErrorMsg('Ingresa el título del artículo o manuscrito.');
-          return;
-        }
-        const payload = {
+        // Caso B (antecedente de Compilatio, UNISIL-* o histórico con operationalArticleId === null)
+        // o Modo 'new' (manuscrito sin trámite previo)
+        const isMaterializingPrevious =
+          articleMode === 'existing' &&
+          selectedPrevItem !== null &&
+          selectedPrevItem.operationalArticleId === null;
+
+        const payload: Record<string, unknown> = {
           action: 'create_article',
           docId: docente.docId,
           authorName: docente.name,
@@ -682,6 +989,7 @@ export default function SolicitarServiciosPage() {
           initialService: svcEnum,
           translationServiceType: transType,
           articleStage: pubStage,
+          publicationYear: pubYear,
           doi: doi.trim(),
           eidScopus: eidScopus.trim(),
           publicUrl: publicUrl.trim(),
@@ -701,6 +1009,24 @@ export default function SolicitarServiciosPage() {
           publishedPdfName: uploadedFiles.published_pdf?.fileName,
         };
 
+        if (isMaterializingPrevious && selectedPrevItem) {
+          payload.linkedPrevious = {
+            sourceKind: selectedPrevItem.sourceKind,
+            sourceRecordId: selectedPrevItem.sourceRecordId,
+            code: selectedPrevItem.code,
+            originalTitle: selectedPrevItem.originalTitle || selectedPrevItem.title,
+            simId: selectedPrevItem.linkRefs.simId || null,
+            transId: selectedPrevItem.linkRefs.transId || null,
+            historicoDossierId: selectedPrevItem.linkRefs.historicoDossierId || null,
+            similarityPct: selectedPrevItem.serviceSummary.similarityPct,
+            similarityStatus: selectedPrevItem.serviceSummary.similarityStatus,
+            unisilCode: selectedPrevItem.serviceSummary.unisilCode,
+            translationStatus: selectedPrevItem.serviceSummary.translationStatus,
+            translationFeeUsd: selectedPrevItem.serviceSummary.translationFeeUsd,
+            translationWordCount: selectedPrevItem.serviceSummary.translationWordCount,
+          };
+        }
+
         const res = await fetch('/api/public/researcher-portal', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -708,6 +1034,7 @@ export default function SolicitarServiciosPage() {
         });
         const data = (await res.json()) as {
           article?: {
+            id?: string;
             articleCode: string;
             assignedProfessionalName: string;
             assignedArea: string;
@@ -716,18 +1043,27 @@ export default function SolicitarServiciosPage() {
         };
         if (!res.ok || !data.article) {
           setErrorMsg(data.error || 'No se pudo radicar la solicitud.');
+          if (res.status === 400 && !docente.docId) {
+            setShowIdentityLookup(true);
+          }
           return;
         }
         setLastRadicadoCode(data.article.articleCode);
         setSuccessMsg(
-          `Solicitud radicada con código ${data.article.articleCode}. Enrutada automáticamente a ${data.article.assignedProfessionalName} (${data.article.assignedArea}).`,
+          isMaterializingPrevious && selectedPrevItem
+            ? `Expediente maestro ${data.article.articleCode} generado y vinculado al antecedente ${selectedPrevItem.code}. Enrutado a ${data.article.assignedProfessionalName} (${data.article.assignedArea}).`
+            : `Solicitud radicada con código ${data.article.articleCode}. Enrutada automáticamente a ${data.article.assignedProfessionalName} (${data.article.assignedArea}).`,
         );
-        setTitle('');
+        if (!isMaterializingPrevious) {
+          setTitle('');
+        }
         setNotes('');
         setUploadedFiles({});
+        void loadWorkspace({
+          preferredArticleId: data.article.id,
+          fallbackIdentity: { docId: docente.docId, email: docente.email },
+        });
       }
-
-      await loadWorkspace();
     } finally {
       setSubmitting(false);
     }
@@ -912,21 +1248,20 @@ export default function SolicitarServiciosPage() {
     ],
   );
 
-  const articleModeChips = useMemo<MetrikChipFilterItem<'new' | 'existing'>[]>(
+  const articleModeChips = useMemo<MetrikChipFilterItem<'existing' | 'new'>[]>(
     () => [
       {
-        value: 'new',
-        label: 'Manuscrito nuevo',
-        icon: <Plus aria-hidden="true" />,
-      },
-      {
         value: 'existing',
-        label: 'Vincular a expediente existente',
-        count: articles.length,
+        label: `Vincular a manuscrito previo (${previousManuscripts.length})`,
         icon: <FolderOpen aria-hidden="true" />,
       },
+      {
+        value: 'new',
+        label: 'Manuscrito nuevo (sin trámite previo)',
+        icon: <Plus aria-hidden="true" />,
+      },
     ],
-    [articles.length],
+    [previousManuscripts.length],
   );
 
   /* ─── ColumnDefs para MetrikDataTable en Mis Trámites ──────────────────── */
@@ -1024,9 +1359,7 @@ export default function SolicitarServiciosPage() {
                   variant="secondary"
                   size="sm"
                   onClick={() => {
-                    setArticleMode('existing');
-                    setSelectedArticleId(a.id);
-                    selectService('similitud');
+                    activateServiceForOperativeArticle(a);
                   }}
                 >
                   Radicar servicio
@@ -1042,7 +1375,7 @@ export default function SolicitarServiciosPage() {
         },
       },
     ],
-    [hasAccess, selectService],
+    [activateServiceForOperativeArticle, hasAccess],
   );
 
   const mentoringColumns = useMemo<ColumnDef<MentoringSessionItem>[]>(
@@ -1330,7 +1663,10 @@ export default function SolicitarServiciosPage() {
                   size="sm"
                   leftIcon={<RefreshCw aria-hidden="true" />}
                   onClick={() => {
-                    void loadWorkspace();
+                    void loadWorkspace({
+                      targetService: activeService,
+                      fallbackIdentity: { docId: docente.docId, email: docente.email },
+                    });
                   }}
                 >
                   Actualizar
@@ -1534,16 +1870,16 @@ export default function SolicitarServiciosPage() {
           }
         >
           <div className="space-y-4">
-            {articles.length > 0 ? (
-              <div className="rounded-xl border border-border bg-surface-muted/40 p-3 space-y-2">
+            {previousManuscripts.length > 0 ? (
+              <div className="rounded-xl border border-border bg-surface-muted/40 p-3 space-y-2 min-w-0">
                 <span className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle block">
                   Modalidad de radicación
                 </span>
                 <MetrikChipFilterBar
                   items={articleModeChips}
                   value={articleMode}
-                  onChange={setArticleMode}
-                  ariaLabel="Vincular a artículo nuevo o existente"
+                  onChange={handleArticleModeChange}
+                  ariaLabel="Vincular a manuscrito previo o iniciar manuscrito nuevo"
                 />
               </div>
             ) : null}
@@ -1554,192 +1890,307 @@ export default function SolicitarServiciosPage() {
               }}
               className="space-y-4"
             >
-              {articleMode === 'existing' && articles.length > 0 ? (
-                <div className="space-y-1.5">
-                  <Label htmlFor="select-existing-article" required>
-                    Selecciona tu expediente de artículo existente
-                  </Label>
-                  <Select
-                    value={selectedArticleId || articles[0].id}
-                    onValueChange={setSelectedArticleId}
+              {articleMode === 'existing' && previousManuscripts.length > 0 ? (
+                <div className="rounded-xl border border-border bg-surface-muted/30 p-3.5 sm:p-4 space-y-3 min-w-0">
+                  <Label
+                    htmlFor="prev-manuscript-search"
+                    className="text-xs sm:text-sm font-semibold text-fg"
                   >
-                    <SelectTrigger id="select-existing-article">
-                      <SelectValue placeholder="Selecciona un expediente" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {articles.map((a) => (
-                        <SelectItem key={a.id} value={a.id}>
-                          {a.articleCode} — {a.title} ({a.journalName})
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              ) : (
-                <div className="rounded-xl border border-border bg-surface-muted/30 p-3.5 sm:p-4 space-y-3.5">
-                  {activeService === 'publicacion' ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2.5 items-end">
-                      <div className="space-y-1.5 min-w-0">
-                        <Label htmlFor="article-doi-lookup">
-                          DOI o EID de Scopus (autocompleta título, revista, ISSN y año)
-                        </Label>
-                        <Input
-                          id="article-doi-lookup"
-                          value={doi}
-                          onChange={(e) => setDoi(e.target.value)}
-                          placeholder="Ej: 10.1016/j.heliyon.2025... o 2-s2.0-851..."
-                          className="font-mono min-w-0"
-                        />
-                      </div>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        loading={lookingUpDoi}
-                        leftIcon={<Sparkles aria-hidden="true" />}
-                        onClick={() => {
-                          void handleLookupArticleByDoi();
-                        }}
-                        className="w-full sm:w-auto"
-                      >
-                        Autocompletar con DOI
-                      </Button>
-                    </div>
-                  ) : null}
+                    1. Busca y selecciona tu manuscrito previo (Similitud Compilatio, Traducción ENAGO o Expediente)
+                  </Label>
 
-                  <div className="space-y-1.5">
-                    <Label htmlFor="article-title" required>
-                      Título del Manuscrito / Artículo
-                    </Label>
+                  <div className="relative flex items-center min-w-0">
+                    <Search
+                      aria-hidden="true"
+                      className="absolute left-3 size-4 text-fg-subtle pointer-events-none"
+                    />
                     <Input
-                      id="article-title"
-                      required
-                      value={title}
-                      onChange={(e) => setTitle(e.target.value)}
-                      placeholder="Título completo del artículo científico"
+                      id="prev-manuscript-search"
+                      type="search"
+                      value={prevSearchQuery}
+                      onChange={(e) => setPrevSearchQuery(e.target.value)}
+                      placeholder="Buscar por título ES/EN, código UNISIL / ART o revista..."
+                      className="pl-9 min-w-0"
                     />
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end">
+                  {filteredPrevManuscripts.length > 0 ? (
+                    <div className="max-h-64 overflow-y-auto space-y-2 pr-1">
+                      {filteredPrevManuscripts.map((item) => {
+                        const isSelected = selectedPrevItem?.key === item.key;
+                        const {
+                          hasSimilarity,
+                          similarityPct,
+                          hasTranslation,
+                          unisilCode,
+                          hasApc,
+                          apcStatus,
+                          inScopus,
+                        } = item.serviceSummary;
+
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => applyPrevManuscriptFields(item, activeService)}
+                            className={cn(
+                              'w-full min-w-0 text-left rounded-lg border p-3 transition-colors duration-fast',
+                              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                              isSelected
+                                ? 'border-primary bg-primary-soft/40'
+                                : 'border-border bg-surface hover:bg-surface-muted/60',
+                            )}
+                          >
+                            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                              <span className="font-mono text-xs font-semibold text-primary">
+                                {item.code}
+                              </span>
+                              <span className="font-mono text-[11px] text-fg-muted tabular-nums">
+                                · {item.year}
+                              </span>
+                              {hasSimilarity ? (
+                                <Badge
+                                  size="sm"
+                                  tone={(similarityPct ?? 100) <= 20 ? 'success' : 'warning'}
+                                >
+                                  Similitud{' '}
+                                  {similarityPct != null ? `${similarityPct}%` : 'Evaluada'}
+                                </Badge>
+                              ) : null}
+                              {hasTranslation ? (
+                                <Badge size="sm" tone="primary">
+                                  {unisilCode ? `ENAGO ${unisilCode}` : 'Traducción'}
+                                </Badge>
+                              ) : null}
+                              {hasApc ? (
+                                <Badge size="sm" tone="info">
+                                  APC {apcStatus ? formatCleanStatus(apcStatus) : 'Registrado'}
+                                </Badge>
+                              ) : null}
+                              {inScopus ? (
+                                <Badge size="sm" tone="success">
+                                  En Scopus
+                                </Badge>
+                              ) : null}
+                            </div>
+
+                            <div className="mt-1.5 space-y-0.5 min-w-0">
+                              <div className="font-medium text-xs sm:text-sm text-fg line-clamp-2">
+                                {item.title}
+                              </div>
+                              {item.originalTitle && item.originalTitle !== item.title ? (
+                                <div className="text-[11px] text-fg-subtle truncate">
+                                  Título antecedente: {item.originalTitle}
+                                </div>
+                              ) : null}
+                              <div className="text-xs text-fg-muted truncate">
+                                {item.journalName && item.journalName !== 'Por definir'
+                                  ? item.journalName
+                                  : 'Revista por confirmar'}
+                                {item.quartile ? ` · ${item.quartile}` : ''}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="rounded-lg border border-dashed border-border bg-surface px-3 py-4 text-center text-xs text-fg-muted">
+                      No se encontraron manuscritos previos para «{prevSearchQuery}».
+                    </div>
+                  )}
+                </div>
+              ) : null}
+
+              <div className="rounded-xl border border-border bg-surface-muted/30 p-3.5 sm:p-4 space-y-3.5 min-w-0">
+                {articleMode === 'existing' && previousManuscripts.length > 0 ? (
+                  <div className="text-xs sm:text-sm font-semibold text-fg">
+                    2. Confirma o actualiza el título actual (ej. traducido al inglés o ajustado por pares) y la revista definitiva
+                  </div>
+                ) : null}
+
+                {activeService === 'publicacion' ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2.5 items-end">
                     <div className="space-y-1.5 min-w-0">
-                      <Label
-                        htmlFor="article-journal"
-                        required={activeService === 'apc' || activeService === 'publicacion'}
-                      >
-                        Revista Destino{' '}
-                        {activeService === 'apc' || activeService === 'publicacion'
-                          ? ''
-                          : '(opcional en borrador)'}
+                      <Label htmlFor="article-doi-lookup">
+                        DOI o EID de Scopus (autocompleta título, revista, ISSN y año)
                       </Label>
                       <Input
-                        id="article-journal"
-                        required={activeService === 'apc' || activeService === 'publicacion'}
-                        value={journalName}
-                        onChange={(e) => setJournalName(e.target.value)}
-                        placeholder="Nombre de la revista"
+                        id="article-doi-lookup"
+                        value={doi}
+                        onChange={(e) => setDoi(e.target.value)}
+                        placeholder="Ej: 10.1016/j.heliyon.2025... o 2-s2.0-851..."
+                        className="font-mono min-w-0"
                       />
                     </div>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      loading={lookingUpDoi}
+                      leftIcon={<Sparkles aria-hidden="true" />}
+                      onClick={() => {
+                        void handleLookupArticleByDoi();
+                      }}
+                      className="w-full sm:w-auto"
+                    >
+                      Autocompletar con DOI
+                    </Button>
+                  </div>
+                ) : null}
 
-                    <div className="space-y-1.5 min-w-0">
-                      <Label htmlFor="article-issn">ISSN (autocompleta cuartil)</Label>
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Input
-                          id="article-issn"
-                          value={issn}
-                          onChange={(e) => setIssn(e.target.value)}
-                          placeholder="Ej: 2405-8440"
-                          className="font-mono min-w-0 flex-1"
-                        />
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          loading={lookingUpJournal}
-                          onClick={() => {
-                            void handleLookupJournalMeta();
-                          }}
-                          className="shrink-0"
-                        >
-                          Validar
-                        </Button>
-                      </div>
-                    </div>
+                <div className="space-y-1.5 min-w-0">
+                  <Label htmlFor="article-title" required>
+                    Título del Manuscrito / Artículo
+                  </Label>
+                  <Input
+                    id="article-title"
+                    required
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="Título completo del artículo científico"
+                  />
+                  {articleMode === 'existing' &&
+                  selectedPrevItem &&
+                  title.trim().length > 0 &&
+                  title.trim() !== selectedPrevItem.title ? (
+                    <p className="text-xs text-info-fg bg-info-soft/50 border border-border rounded-md px-2.5 py-1.5">
+                      Se actualizará el título del expediente conservando en el historial su título antecedente («{selectedPrevItem.title}») bajo el mismo registro.
+                    </p>
+                  ) : null}
+                </div>
 
-                    <div className="space-y-1.5 min-w-0">
-                      <Label htmlFor="article-quartile">Cuartil Scopus / SCImago</Label>
-                      <Select
-                        value={quartile}
-                        onValueChange={(v) => setQuartile(v as QuartileType)}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end">
+                  <div className="space-y-1.5 min-w-0">
+                    <Label
+                      htmlFor="article-journal"
+                      required={activeService === 'apc' || activeService === 'publicacion'}
+                    >
+                      Revista Destino{' '}
+                      {activeService === 'apc' || activeService === 'publicacion'
+                        ? ''
+                        : '(opcional en borrador)'}
+                    </Label>
+                    <Input
+                      id="article-journal"
+                      required={activeService === 'apc' || activeService === 'publicacion'}
+                      value={journalName}
+                      onChange={(e) => setJournalName(e.target.value)}
+                      placeholder="Nombre de la revista"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor="article-issn">ISSN (autocompleta cuartil)</Label>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Input
+                        id="article-issn"
+                        value={issn}
+                        onChange={(e) => setIssn(e.target.value)}
+                        placeholder="Ej: 2405-8440"
+                        className="font-mono min-w-0 flex-1"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        loading={lookingUpJournal}
+                        onClick={() => {
+                          void handleLookupJournalMeta();
+                        }}
+                        className="shrink-0"
                       >
-                        <SelectTrigger id="article-quartile">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="Q1">Q1</SelectItem>
-                          <SelectItem value="Q2">Q2</SelectItem>
-                          <SelectItem value="Q3">Q3</SelectItem>
-                          <SelectItem value="Q4">Q4</SelectItem>
-                          <SelectItem value="SIN_CUARTIL">Sin cuartil / En revisión</SelectItem>
-                        </SelectContent>
-                      </Select>
+                        Validar
+                      </Button>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                    <div className="space-y-1.5 min-w-0">
-                      <Label htmlFor="article-language">Idioma del manuscrito</Label>
-                      <Select value={language} onValueChange={setLanguage}>
-                        <SelectTrigger id="article-language">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="Inglés">Inglés</SelectItem>
-                          <SelectItem value="Español">Español</SelectItem>
-                          <SelectItem value="Portugués">Portugués</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-
-                    <div className="flex flex-col justify-end gap-2">
-                      <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2">
-                        <Label htmlFor="switch-corr-usb" className="text-xs cursor-pointer">
-                          Autor de correspondencia con filiación Unisimón
-                        </Label>
-                        <Switch
-                          id="switch-corr-usb"
-                          checked={correspondingIsUSB}
-                          onCheckedChange={setCorrespondingIsUSB}
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2">
-                      <Label htmlFor="switch-students" className="text-xs cursor-pointer">
-                        Incluye estudiantes de pregrado / posgrado como coautores
-                      </Label>
-                      <Switch
-                        id="switch-students"
-                        checked={hasStudents}
-                        onCheckedChange={setHasStudents}
-                      />
-                    </div>
-                    {hasStudents ? (
-                      <div className="space-y-1">
-                        <Label htmlFor="article-students">
-                          Nombres de estudiantes coautores (semillero / posgrado)
-                        </Label>
-                        <Input
-                          id="article-students"
-                          value={studentNames}
-                          onChange={(e) => setStudentNames(e.target.value)}
-                          placeholder="Nombres completos separados por coma"
-                        />
-                      </div>
-                    ) : null}
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor="article-publisher">Editorial</Label>
+                    <Input
+                      id="article-publisher"
+                      value={publisher}
+                      onChange={(e) => setPublisher(e.target.value)}
+                      placeholder="Ej: Elsevier, Springer Nature, MDPI..."
+                    />
                   </div>
                 </div>
-              )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end pt-1">
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor="article-language">Idioma del manuscrito</Label>
+                    <Select value={language} onValueChange={setLanguage}>
+                      <SelectTrigger id="article-language">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Inglés">Inglés</SelectItem>
+                        <SelectItem value="Español">Español</SelectItem>
+                        <SelectItem value="Portugués">Portugués</SelectItem>
+                        <SelectItem value="Otro">Otro</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor="article-quartile">Cuartil Scopus / SCImago</Label>
+                    <Select
+                      value={quartile}
+                      onValueChange={(v) => setQuartile(v as QuartileType)}
+                    >
+                      <SelectTrigger id="article-quartile">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Q1">Q1</SelectItem>
+                        <SelectItem value="Q2">Q2</SelectItem>
+                        <SelectItem value="Q3">Q3</SelectItem>
+                        <SelectItem value="Q4">Q4</SelectItem>
+                        <SelectItem value="S/C">Sin cuartil / En evaluación</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="flex flex-col justify-end gap-2 min-w-0">
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2">
+                      <Label htmlFor="switch-corr-usb" className="text-xs cursor-pointer">
+                        Autor de correspondencia con filiación Unisimón
+                      </Label>
+                      <Switch
+                        id="switch-corr-usb"
+                        checked={correspondingIsUSB}
+                        onCheckedChange={setCorrespondingIsUSB}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2">
+                    <Label htmlFor="switch-students" className="text-xs cursor-pointer">
+                      Incluye estudiantes de pregrado / posgrado como coautores
+                    </Label>
+                    <Switch
+                      id="switch-students"
+                      checked={hasStudents}
+                      onCheckedChange={setHasStudents}
+                    />
+                  </div>
+                  {hasStudents ? (
+                    <div className="space-y-1">
+                      <Label htmlFor="article-students">
+                        Nombres de estudiantes coautores (semillero / posgrado)
+                      </Label>
+                      <Input
+                        id="article-students"
+                        value={studentNames}
+                        onChange={(e) => setStudentNames(e.target.value)}
+                        placeholder="Nombres completos separados por coma"
+                      />
+                    </div>
+                  ) : null}
+                </div>
+              </div>
 
               {/* Controles específicos por servicio */}
               {activeService === 'similitud' ? (
@@ -2491,11 +2942,9 @@ export default function SolicitarServiciosPage() {
                 variant="primary"
                 size="sm"
                 onClick={() => {
-                  const id = detailArticle.id;
+                  const target = detailArticle;
                   setDetailArticle(null);
-                  setArticleMode('existing');
-                  setSelectedArticleId(id);
-                  selectService('similitud');
+                  activateServiceForOperativeArticle(target);
                 }}
               >
                 Activar otro servicio en este artículo
@@ -2569,6 +3018,13 @@ export default function SolicitarServiciosPage() {
             <Separator />
 
             <div className="space-y-1 text-fg-muted">
+              {detailArticle.originalTitle &&
+              detailArticle.originalTitle !== detailArticle.title ? (
+                <div>
+                  <strong className="text-fg">Título antecedente:</strong>{' '}
+                  {detailArticle.originalTitle}
+                </div>
+              ) : null}
               <div>
                 <strong className="text-fg">Facultad:</strong> {detailArticle.faculty} (
                 {detailArticle.campus})

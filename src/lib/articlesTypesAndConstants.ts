@@ -295,6 +295,8 @@ export interface ScientificArticle {
 
   // Datos del Artículo y Revista Destino
   title: string;
+  originalTitle?: string;
+  titleHistory?: Array<{ title: string; language?: string; service: string; changedAt: string }>;
   language: 'Inglés' | 'Español' | 'Portugués' | 'Otro';
   journalName: string;
   publisher?: string;
@@ -306,6 +308,11 @@ export interface ScientificArticle {
   journalActiveCoverage: boolean;
   isOpenAccess: boolean;
   usesConsorcioColombia?: boolean;
+
+  // Vínculos opcionales a antecedentes previos (Compilatio / ENAGO / Histórico)
+  simId?: string;
+  transId?: string;
+  historicoDossierId?: string;
 
   // Profesional de Publicaciones asignado automáticamente según Lineamiento 2026
   assignedProfessionalName: string;
@@ -332,6 +339,42 @@ export interface ScientificArticle {
 
   // Bitácora Inmutable
   auditTrail: ArticleAuditEntry[];
+}
+
+export interface PreviousManuscriptItem {
+  key: string; // 'op:<id>' | 'hist:<id>' | 'trans:<id>' | 'sim:<id>'
+  sourceKind: 'operativo' | 'historico_consolidado' | 'translation_order' | 'compilatio';
+  operationalArticleId: string | null;
+  sourceRecordId: string;
+  code: string;
+  title: string;
+  originalTitle?: string | null;
+  journalName: string | null;
+  publisher?: string | null;
+  issn: string | null;
+  quartile: QuartileType | null;
+  language: 'Español' | 'Inglés' | 'Portugués' | 'Otro';
+  year: number;
+  serviceSummary: {
+    hasSimilarity: boolean;
+    similarityPct: number | null;
+    similarityStatus: string | null;
+    hasTranslation: boolean;
+    unisilCode: string | null;
+    translationStatus: string | null;
+    translationFeeUsd: number | null;
+    translationWordCount: number | null;
+    hasApc: boolean;
+    apcStatus: string | null;
+    inScopus: boolean;
+    publicationStatus: string | null;
+    doi: string | null;
+  };
+  linkRefs: {
+    simId?: string | null;
+    transId?: string | null;
+    historicoDossierId?: string | null;
+  };
 }
 
 /* ============================================================================

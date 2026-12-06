@@ -1,0 +1,63 @@
+# Bitácora de Sincronización entre Equipos (Portátil Mac ↔ PC Oficina)
+
+> **Propósito:** Mantener sincronizado el contexto técnico, funcional y de pendientes entre el agente de **Portátil Mac** (`/Users/joarnabe/Proyectos/pubmanager-unisimon`, 100 % local) y el agente del **PC de Oficina** (Windows sincronizado con OneDrive).
+>
+> **Protocolo obligatorio al cambiar de equipo:**
+> 1. **Al iniciar en el PC de la Oficina (o en el Portátil):** esperar a que OneDrive esté en reposo (en Windows), revisar `git status`, ejecutar `git pull origin main` y leer la última entrada de este documento.
+> 2. **Antes de cerrar sesión en cualquier equipo:** actualizar este archivo con lo realizado, decisiones tomadas y tareas pendientes, y hacer `git commit` + `git push origin main`.
+
+---
+
+## Sesión: 2026-12-05 / 2026-12-06 — Equipo: Portátil Mac (`joarnabe`)
+
+### 1. Resumen Ejecutivo de lo Implementado
+
+Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0` errores/advertencias) dos frentes estratégicos sobre la trazabilidad y el retorno financiero de los apoyos a publicación científica (**\$3.616,7 M COP** entre **Pagos APC \$2.852,3 M** y **Traducciones ENAGO \$764,4 M**):
+
+#### A. Frente 1 — Amarre Continuo `Similitud → Traducción → APC → Publicación` en `/solicitar`
+- **Problema resuelto:** Antes, `/api/docente-services` y `/api/public/researcher-portal` solo consultaban `articlesStore` (`origin_kind = 'operativo'`), ignorando las revisiones de **Compilatio** (`similarity_reviews`), las órdenes **`UNISIL-*` de ENAGO** (`translation_orders`) y los expedientes consolidados (`manuscript_dossiers`). Además, al elegir un expediente existente en `/solicitar`, se ocultaban los campos de **Título** y **Revista**, impidiendo actualizar el título cuando pasaba de **español a inglés** o cambiaba tras arbitraje por pares.
+- **Solución implementada:**
+  - Nuevo motor compartido `src/lib/researcherPreviousManuscripts.ts` (`loadResearcherPreviousManuscripts`) que unifica y deduplica en cascada: `(1) operativo -> (2) historico_consolidado -> (3) translation_orders -> (4) similarity_reviews` para el investigador autenticado o consultado por cédula/correo.
+  - En `src/app/solicitar/page.tsx`: cuando el docente entra a **Paso 02 (`traduccion`)**, **Paso 03 (`apc`)** o **Paso 04 (`publicacion`)** y tiene manuscritos previos, el formulario abre por defecto en **"Vincular a manuscrito previo"**, ofrece buscador instantáneo, preselecciona el mejor candidato del flujo y **mantiene visibles y editables el Título actual (ej. versión en inglés) y la Revista definitiva**.
+  - Si el título cambia respecto al antecedente, se conserva `originalTitle` + `titleHistory` + `auditTrail` sobre el **mismo expediente maestro**, y si el antecedente provenía de Compilatio o de una orden `UNISIL-*` sin expediente operativo previo, `POST /api/public/researcher-portal` (`create_article` con `linkedPrevious`) lo materializa conservando sus pasos previos y enlazando `translation_orders.manuscript_id`.
+
+#### B. Frente 2 — Nuevo Módulo Independiente: **`Auditoría y Retorno`** (`/auditoria-retorno`)
+- **Ubicación en menú lateral:** Sección `Artículos y Apoyos` → **`Auditoría y Retorno`** (entre `Pagos APC` y `Producción Scopus`) + acceso rápido en `Ctrl+K` (`GlobalCommandPalette`).
+- **Permisos RBAC estrictos (`src/lib/roleAccessMatrix.ts` y `/api/auditoria-retorno`):**
+  - `admin` (Jorge Navarro): `'full'` (gestión activa completa).
+  - `coord_proyectos` (Fernando Peñaranda): `'full'` (gestión activa completa).
+  - `director` (Dr. Luis Ortiz — Vicerrector y Dra. Nataly Galán — Directora de Investigación): `'read'` (vista ejecutiva y exportación Excel, sin edición).
+  - Todos los demás 13 roles: `false`.
+- **Arquitectura del módulo (`/auditoria-retorno` + `/api/auditoria-retorno`):**
+  1. **Pestaña `resumen` (`Balance Global APC + ENAGO`):** Cuadre contable completo sobre los **\$3.616,7 M COP**, separando *Consolidado en Scopus con AF-ID Unisimón*, *Capital Recuperable en Gestión*, *Doble Inversión (`Traducción + APC`)*, *Exentos Institucionales* (revistas propias OJS como *Desarrollo Gerencial* / documentos UNESCO) e *Histórico pre-nominal ENAGO `2021–2023`* (147 facturas sin título para no distorsionar la conversión nominal `2024–2026`), más desglose interactivo por las 6 Facultades Oficiales.
+  2. **Pestaña `afid` (`Recuperación AF-ID Scopus` · 17 casos · \$162,9 M · 76 citas):** Gestión directa de artículos financiados publicados en Scopus sin `AF-ID` Unisimón (homonimia USB Caracas `60026438`, MDPI XML, perfiles desviados), con generador en 1 clic de reclamo en inglés para *Elsevier Scopus Support* (`EID`, `DOI`, `AU-ID`, filiación literal del PDF y `AF-ID` objetivo `60106970` / `60112687`), verificación en vivo contra Elsevier API (`verify_live_afid`) y registro de tickets (`update_afid_recovery`).
+  3. **Pestaña `apc-watchlist` (`APC No Indexados` · 81 casos · \$326,5 M):** Convierte la antigua lista pasiva en **bandeja operativa activa** (`update_apc_watchlist_case` persistido en `apc_payments.payload.watchlist_tracking`), separando los **32 artículos recuperables en revistas vigentes (\$192,8 M)** de los **46 en revistas descontinuadas por Scopus (\$123,5 M, pre-corte vs post-corte / clonación)** con vista *Por Artículo* y *Por Revista*.
+  4. **Pestaña `traducciones` (`Traducciones ENAGO` · \$764,4 M — `src/components/TranslationsBilingualAuditTab.tsx`):**
+     - Motor bilingüe `src/lib/translationBilingualMatcher.ts` (~170 términos académicos ES → EN + raíces/cognados científicos + rescate ponderado en `abstract_text` y `auth_keywords` para títulos recortados o reformulados por revisores pares, ej. `UNISIL-408`, `UNISIL-352`, `UNISIL-373`).
+     - Confirmación de vínculo `UNISIL-* ↔ EID Scopus` en **1 clic** (`confirm_translation_scopus_match`), guardando dentro de `translation_orders.payload.audit_reconciliation` (seguro frente a `saveTranslationsCloudStore`), marcando `scopus_institutional_publications.has_enago_support = true` y actualizando `manuscript_dossiers`.
+     - Botón bajo demanda **"Analizar casos dudosos con IA Bilingüe"** (`ai_match_translations` con `@google/genai` `gemini-2.5-flash`) y reclasificación manual de alcance (`PROPIA_REVISTA_OJS`, `DOCUMENTO_INSTITUCIONAL`, `MANUSCRITO_DOCENTE`) y seguimiento (`>= 12 meses` rezagados).
+
+### 2. Archivos Creados y Modificados en esta Sesión
+- **Creados:**
+  - `src/lib/researcherPreviousManuscripts.ts`
+  - `src/lib/translationBilingualMatcher.ts`
+  - `src/app/api/auditoria-retorno/route.ts`
+  - `src/components/TranslationsBilingualAuditTab.tsx`
+  - `src/app/auditoria-retorno/page.tsx`
+  - `docs/BITACORA-ENTRE-EQUIPOS.md`
+- **Modificados:**
+  - `src/lib/articlesTypesAndConstants.ts`
+  - `src/app/api/docente-services/route.ts`
+  - `src/app/api/public/researcher-portal/route.ts`
+  - `src/app/solicitar/page.tsx`
+  - `src/lib/roleAccessMatrix.ts`
+  - `src/components/AppShell.tsx`
+  - `src/components/Sidebar.tsx`
+  - `src/components/GlobalCommandPalette.tsx`
+  - `AGENTS.md`
+
+### 3. Siguientes Evoluciones Opcionales / Ideas Conversadas (Pendientes de Decisión)
+1. **Conector de Corresponsabilidad Docente (`Mi Panel 360°` / `/solicitar` / `/aprobaciones`):** Mostrar alerta preventiva cuando un investigador solicita un nuevo pago APC o traducción teniendo un artículo financiado anterior pendiente de subsanar filiación `AF-ID`, con APC pagado sin DOI o con traducción entregada `≥ 12 meses` sin reporte editorial.
+2. **Bloqueo Preventivo Ex-Ante de Revistas Descontinuadas / Clonadas:** Alimentar automáticamente `/verificar-revista`, `/solicitar?servicio=apc` y `/aprobaciones` con las revistas marcadas `DESCONTINUADA_SCOPUS` o `ALERTA_CLONACION` en la auditoría para impedir nuevos giros en esas fuentes.
+3. **Amarres internos para gestores:** Extender el selector de manuscritos previos también a los modales administrativos internos de `+ Nueva orden` en `/traducciones` y registro manual en `/apc` cuando el trámite lo radica un gestor en nombre del docente.
+4. **Nota técnica sobre `.agents/agents/programador.md`:** En Antigravity conviene revisar su frontmatter de permisos de escritura si en alguna sesión se instancia en modo solo lectura (en esta sesión se resolvió con `define_subagent` `EnableWriteTools: true`).

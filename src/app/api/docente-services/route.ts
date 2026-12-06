@@ -9,6 +9,57 @@ import {
   getRelationalAdminClient,
   normKey,
 } from '@/lib/docentesRelationalEngine';
+import { loadResearcherPreviousManuscripts } from '@/lib/researcherPreviousManuscripts';
+
+interface ResearcherDbRow {
+  id: string;
+  doc_id?: string | null;
+  doc_id_alt?: string | null;
+  name?: string | null;
+  legal_name?: string | null;
+  email?: string | null;
+  faculty?: string | null;
+  program?: string | null;
+  campus?: string | null;
+  group_name?: string | null;
+  group_code?: string | null;
+  category_2024?: string | null;
+  orcid?: string | null;
+  scopus_author_id?: string | null;
+}
+
+interface MentoringSessionDbRow {
+  id: string;
+  session_date?: string | null;
+  action?: string | null;
+  contact_method?: string | null;
+  mentor_name?: string | null;
+  researcher_id?: string | null;
+  researcher_name?: string | null;
+  researcher_email?: string | null;
+  group_name?: string | null;
+  observations?: string | null;
+  created_at?: string | null;
+}
+
+interface CertificateDbRow {
+  id: string;
+  consecutive_number?: string | null;
+  certificate_type?: string | null;
+  recipient_name?: string | null;
+  recipient_cedula?: string | null;
+  title_reference?: string | null;
+  status?: string | null;
+  issue_date?: string | null;
+  file_url?: string | null;
+  created_at?: string | null;
+}
+
+interface BookSubmissionDbRow extends Record<string, unknown> {
+  id: string;
+  researcher_doc_id?: string | null;
+  researcher_name?: string | null;
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -29,7 +80,7 @@ export async function GET(req: NextRequest) {
     const reqDigits = cleanDigits(requestedDocId);
     const cleanEmail = user.email && !user.email.endsWith('@docentes.unisimon.edu.co') ? user.email.toLowerCase() : '';
 
-    let matchedDocente: any = null;
+    let matchedDocente: ResearcherDbRow | null = null;
     if (reqDigits) {
       const { data } = await admin
         .from('researchers')
@@ -37,7 +88,7 @@ export async function GET(req: NextRequest) {
         .or(`doc_id.eq.${reqDigits},doc_id_alt.eq.${reqDigits}`)
         .limit(1)
         .maybeSingle();
-      matchedDocente = data;
+      matchedDocente = (data as ResearcherDbRow | null) ?? null;
     }
     if (!matchedDocente && cleanEmail) {
       const { data } = await admin
@@ -46,7 +97,7 @@ export async function GET(req: NextRequest) {
         .ilike('email', cleanEmail)
         .limit(1)
         .maybeSingle();
-      matchedDocente = data;
+      matchedDocente = (data as ResearcherDbRow | null) ?? null;
     }
 
     const docId = matchedDocente?.doc_id || requestedDocId || '';
@@ -74,28 +125,57 @@ export async function GET(req: NextRequest) {
         .order('created_at', { ascending: false }),
     ]);
 
-    const myArticles = (articlesStore.articles || []).filter(
-      (a: any) =>
-        (docId && String(a.docId || '').replace(/\D/g, '') === docId.replace(/\D/g, '')) ||
-        (cleanEmail && String(a.authorEmail || '').toLowerCase() === cleanEmail) ||
-        (fullName && normKey(a.authorName) === normKey(fullName))
+    const docDigitsSet = new Set(
+      [cleanDigits(docId), cleanDigits(matchedDocente?.doc_id), cleanDigits(matchedDocente?.doc_id_alt)].filter(
+        Boolean
+      ) as string[]
+    );
+    const docenteEmailsSet = new Set(
+      [cleanEmail, matchedDocente?.email ? String(matchedDocente.email).trim().toLowerCase() : ''].filter(Boolean)
+    );
+    const docenteNamesSet = new Set(
+      [normKey(fullName), normKey(matchedDocente?.name), normKey(matchedDocente?.legal_name)].filter(
+        (k) => k.length >= 4
+      )
     );
 
-    const myMentoring = (mentoringRes.data || []).filter(
-      (m: any) =>
+    const myArticles = (articlesStore.articles || []).filter((a) => {
+      if (matchedDocente?.id && a.researcherId === matchedDocente.id) return true;
+      const aDigits = cleanDigits(a.docId);
+      if (aDigits && docDigitsSet.has(aDigits)) return true;
+      const aMail = String(a.authorEmail || '').trim().toLowerCase();
+      if (aMail && docenteEmailsSet.has(aMail)) return true;
+      const aName = normKey(a.authorName);
+      if (aName && docenteNamesSet.has(aName)) return true;
+      return false;
+    });
+
+    const previousManuscripts = await loadResearcherPreviousManuscripts(admin, {
+      researcherId: matchedDocente?.id,
+      docIds: [docId, matchedDocente?.doc_id, matchedDocente?.doc_id_alt],
+      emails: [cleanEmail, matchedDocente?.email],
+      names: [fullName, matchedDocente?.name, matchedDocente?.legal_name],
+      existingOperativeArticles: myArticles,
+    });
+
+    const mentoringRows = (mentoringRes.data || []) as MentoringSessionDbRow[];
+    const myMentoring = mentoringRows.filter(
+      (m) =>
         (matchedDocente?.id && m.researcher_id === matchedDocente.id) ||
         (fullName && normKey(m.researcher_name) === normKey(fullName)) ||
         (cleanEmail && normKey(m.researcher_email) === normKey(cleanEmail))
     );
 
-    const myCertificates = (certsRes.data || []).filter(
-      (c: any) =>
+    const certRows = (certsRes.data || []) as CertificateDbRow[];
+    const myCertificates = certRows.filter(
+      (c) =>
         (docId && String(c.recipient_cedula || '').replace(/\D/g, '') === docId.replace(/\D/g, '')) ||
         (fullName && normKey(c.recipient_name).includes(normKey(fullName)))
     );
 
-    const myBookSubmissions = (bookSubsRes.data || []).filter(
-      (b: any) =>
+    const bookSubRows = (bookSubsRes.data || []) as BookSubmissionDbRow[];
+    const myBookSubmissions = bookSubRows.filter(
+      (b) =>
         (docId && String(b.researcher_doc_id || '').replace(/\D/g, '') === docId.replace(/\D/g, '')) ||
         (fullName && normKey(b.researcher_name) === normKey(fullName))
     );
@@ -117,13 +197,15 @@ export async function GET(req: NextRequest) {
         assignedProfessionalEmail: assigned.professionalEmail,
       },
       articles: myArticles,
+      previousManuscripts,
       mentoring: myMentoring,
       certificates: myCertificates,
       bookSubmissions: myBookSubmissions,
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('[GET /api/docente-services] Error:', err);
-    return NextResponse.json({ error: err?.message || 'Error consultando perfil docente' }, { status: 500 });
+    const msg = err instanceof Error ? err.message : 'Error consultando perfil docente';
+    return NextResponse.json({ error: msg }, { status: 500 });
   }
 }
 
@@ -277,8 +359,9 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({ error: 'Acción no reconocida' }, { status: 400 });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('[POST /api/docente-services] Error:', err);
-    return NextResponse.json({ error: err?.message || 'Error procesando solicitud' }, { status: 500 });
+    const msg = err instanceof Error ? err.message : 'Error procesando solicitud';
+    return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

@@ -32,6 +32,7 @@ function resolveModuleFromPath(pathname: string): string | null {
   if (pathname.startsWith('/books')) return 'books';
   if (pathname.startsWith('/apc')) return 'apc';
   if (pathname.startsWith('/traducciones')) return 'traducciones';
+  if (pathname.startsWith('/auditoria-retorno')) return 'auditoria-retorno';
   if (pathname.startsWith('/mentorias')) return 'mentorias';
   if (pathname.startsWith('/jornadas')) return 'jornadas';
   if (pathname.startsWith('/editors-school')) return 'editors-school';
