@@ -67,7 +67,7 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
   3. `/traducciones` (`src/app/traducciones/page.tsx`)
   4. `/apc` (`src/app/apc/page.tsx` + `src/components/PipelineAfidWorkspace.tsx`)
   5. `/auditoria-retorno` (`src/app/auditoria-retorno/page.tsx` + `src/components/TranslationsBilingualAuditTab.tsx` + `apcAnnualSummary` / `doubleInvestedItems` en `src/app/api/auditoria-retorno/route.ts`)
-  6. `/scopus` (`src/app/scopus/page.tsx` + `src/components/PipelineAfidWorkspace.tsx`)
+  6. `/scopus` (`src/app/scopus/page.tsx` — además se retiró la antigua pestaña duplicada `Recuperación y Auditoría AF-ID` dejando `/scopus` 100 % enfocado en las 4 pestañas de producción consolidada, con redirección automática de enlaces heredados `/scopus?tab=afid` hacia `/auditoria-retorno`)
 
 ### 3. Siguientes Evoluciones Opcionales / Ideas Conversadas (Pendientes de Decisión)
 1. **Conector de Corresponsabilidad Docente (`Mi Panel 360°` / `/solicitar` / `/aprobaciones`):** Mostrar alerta preventiva cuando un investigador solicita un nuevo pago APC o traducción teniendo un artículo financiado anterior pendiente de subsanar filiación `AF-ID`, con APC pagado sin DOI o con traducción entregada `≥ 12 meses` sin reporte editorial.

@@ -1,8 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import dynamic from 'next/dynamic';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useAuth } from '@/contexts/AuthContext';
 import { readInstantClientCache, writeInstantClientCache } from '@/lib/clientFastCache';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
 import {
@@ -40,7 +41,6 @@ import {
   Layers,
   Receipt,
   RefreshCw,
-  ShieldAlert,
   Sparkles,
   TrendingUp,
   Users,
@@ -86,12 +86,7 @@ import {
 } from '@/components/ui/metrik-patterns';
 import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
 
-const PipelineAfidWorkspace = dynamic(
-  () => import('@/components/PipelineAfidWorkspace'),
-  { loading: () => <MetrikLoadingState kpiCount={4} rows={5} /> },
-);
-
-const SCOPUS_TABS = ['dashboard', 'catalogo', 'autores', 'ods', 'afid'] as const;
+const SCOPUS_TABS = ['dashboard', 'catalogo', 'autores', 'ods'] as const;
 type ScopusTab = (typeof SCOPUS_TABS)[number];
 
 type RechartsTooltipValue =
@@ -240,6 +235,8 @@ function toNumericTooltipValue(v: RechartsTooltipValue): number {
 }
 
 export default function ScopusInstitutionalCatalogPage() {
+  const router = useRouter();
+  const { hasAccess } = useAuth();
   const [data, setData] = useState<ScopusCatalogPayload | null>(() =>
     readInstantClientCache<ScopusCatalogPayload>('scopus-catalog'),
   );
@@ -250,9 +247,17 @@ export default function ScopusInstitutionalCatalogPage() {
   const [syncing, setSyncing] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [afidRecoveriesMeta, setAfidRecoveriesMeta] = useState<
-    Array<{ year?: number; recovery_status?: string }> | null
-  >(null);
+
+  // Redirección limpia de enlaces heredados (?tab=afid -> /auditoria-retorno)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('tab') === 'afid' && hasAccess('auditoria-retorno')) {
+      const sub = params.get('subTab');
+      const targetTab = sub === 'watchlist' ? 'apc-watchlist' : 'afid';
+      router.replace(`/auditoria-retorno?tab=${targetTab}`);
+    }
+  }, [hasAccess, router]);
 
   // URL-synced filters (?tab=...&year=...&fac=...&q=...&apc=...&scope=...&docType=...&sdg=...)
   const [activeTab, setActiveTab] = useState<ScopusTab>(() =>
@@ -325,39 +330,14 @@ export default function ScopusInstitutionalCatalogPage() {
     entityFilter,
   ]);
 
-  const afidPendingCount = useMemo(() => {
-    if (!afidRecoveriesMeta) return null;
-    return afidRecoveriesMeta.filter(
-      (item) =>
-        matchesVigenciaYear(item.year, selectedYears) &&
-        item.recovery_status !== 'RECUPERADO_VERIFICADO' &&
-        item.recovery_status !== 'DESCARTADO_EXTERNO',
-    ).length;
-  }, [afidRecoveriesMeta, selectedYears]);
-
   const loadCatalog = useCallback(async (forceRefresh = false) => {
     try {
-      const [catalogRes] = await Promise.all([
-        fetch(`/api/scopus-catalog${forceRefresh ? '?refresh=1' : ''}`, {
+      const catalogRes = await fetch(
+        `/api/scopus-catalog${forceRefresh ? '?refresh=1' : ''}`,
+        {
           cache: 'no-store',
-        }),
-        fetch(`/api/pipeline-afid${forceRefresh ? '?refresh=1' : ''}`, {
-          cache: 'no-store',
-        })
-          .then((r) => (r.ok ? r.json() : null))
-          .then(
-            (
-              j: {
-                afidRecoveries?: Array<{ year?: number; recovery_status?: string }>;
-              } | null,
-            ) => {
-              if (j && Array.isArray(j.afidRecoveries)) {
-                setAfidRecoveriesMeta(j.afidRecoveries);
-              }
-            },
-          )
-          .catch(() => null),
-      ]);
+        },
+      );
 
       if (!catalogRes.ok) {
         const errBody = await catalogRes.json().catch(() => null);
@@ -1769,108 +1749,106 @@ export default function ScopusInstitutionalCatalogPage() {
       />
 
       {/* 2b. Cinta de Filtros + 5 KPIs + Barra Proporcional Orgánica vs APC */}
-      {activeTab !== 'afid' ? (
-        <div className="space-y-3 sm:space-y-4 min-w-0">
-          <MetrikActiveFilterBar
-            visible={hasActiveFilters}
-            summary={activeFilterSummary}
-            onReset={resetAllFilters}
+      <div className="space-y-3 sm:space-y-4 min-w-0">
+        <MetrikActiveFilterBar
+          visible={hasActiveFilters}
+          summary={activeFilterSummary}
+          onReset={resetAllFilters}
+        />
+
+        <MetrikKpiStrip columns={5} items={kpiItems} />
+
+        <Card className="w-full max-w-full min-w-0 rounded-xl bg-surface px-4 py-3.5 shadow-xs space-y-2.5">
+          <MetrikSegmentedBar
+            showLegend={false}
+            ariaLabel="Conciliación proporcional entre producción orgánica y financiada por Fondo APC"
+            segments={[
+              {
+                id: 'org',
+                label: 'Producción Orgánica / Diamante / Read & Publish',
+                value: metrics.organic,
+                tone: 'primary',
+                detail: `${metrics.organic.toLocaleString('es-CO')} (${metrics.organicPct}%)`,
+              },
+              {
+                id: 'apc',
+                label: 'Financiados por Fondo APC Unisimón',
+                value: metrics.withApc,
+                tone: 'info',
+                detail: `${metrics.withApc.toLocaleString('es-CO')} (${apcSharePct}%)`,
+              },
+            ]}
           />
 
-          <MetrikKpiStrip columns={5} items={kpiItems} />
-
-          <Card className="w-full max-w-full min-w-0 rounded-xl bg-surface px-4 py-3.5 shadow-xs space-y-2.5">
-            <MetrikSegmentedBar
-              showLegend={false}
-              ariaLabel="Conciliación proporcional entre producción orgánica y financiada por Fondo APC"
-              segments={[
-                {
-                  id: 'org',
-                  label: 'Producción Orgánica / Diamante / Read & Publish',
-                  value: metrics.organic,
-                  tone: 'primary',
-                  detail: `${metrics.organic.toLocaleString('es-CO')} (${metrics.organicPct}%)`,
-                },
-                {
-                  id: 'apc',
-                  label: 'Financiados por Fondo APC Unisimón',
-                  value: metrics.withApc,
-                  tone: 'info',
-                  detail: `${metrics.withApc.toLocaleString('es-CO')} (${apcSharePct}%)`,
-                },
-              ]}
-            />
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs tabular-nums">
-              <button
-                type="button"
-                aria-pressed={
-                  apcFilter === 'ORGANIC' || apcFilter === 'ORGANIC_NO_APC'
-                }
-                onClick={() => {
-                  setApcFilter((cur) =>
-                    cur === 'ORGANIC' || cur === 'ORGANIC_NO_APC'
-                      ? 'ALL'
-                      : 'ORGANIC',
-                  );
-                  setActiveTab('catalogo');
-                }}
-                className={cn(
-                  'flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  apcFilter === 'ORGANIC' || apcFilter === 'ORGANIC_NO_APC'
-                    ? 'border-primary bg-primary-soft/35'
-                    : 'border-border bg-bg/60 hover:bg-surface-muted/70',
-                )}
-              >
-                <span className="inline-flex items-center gap-2 min-w-0">
-                  <span
-                    aria-hidden="true"
-                    className="size-2.5 rounded-full bg-primary shrink-0"
-                  />
-                  <span className="font-medium text-fg truncate">
-                    Producción Orgánica / Diamante / Read &amp; Publish
-                  </span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs tabular-nums">
+            <button
+              type="button"
+              aria-pressed={
+                apcFilter === 'ORGANIC' || apcFilter === 'ORGANIC_NO_APC'
+              }
+              onClick={() => {
+                setApcFilter((cur) =>
+                  cur === 'ORGANIC' || cur === 'ORGANIC_NO_APC'
+                    ? 'ALL'
+                    : 'ORGANIC',
+                );
+                setActiveTab('catalogo');
+              }}
+              className={cn(
+                'flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                apcFilter === 'ORGANIC' || apcFilter === 'ORGANIC_NO_APC'
+                  ? 'border-primary bg-primary-soft/35'
+                  : 'border-border bg-bg/60 hover:bg-surface-muted/70',
+              )}
+            >
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <span
+                  aria-hidden="true"
+                  className="size-2.5 rounded-full bg-primary shrink-0"
+                />
+                <span className="font-medium text-fg truncate">
+                  Producción Orgánica / Diamante / Read &amp; Publish
                 </span>
-                <span className="font-mono text-[11px] font-semibold text-fg shrink-0">
-                  {`${metrics.organic.toLocaleString('es-CO')} (${metrics.organicPct}%)`}
-                </span>
-              </button>
+              </span>
+              <span className="font-mono text-[11px] font-semibold text-fg shrink-0">
+                {`${metrics.organic.toLocaleString('es-CO')} (${metrics.organicPct}%)`}
+              </span>
+            </button>
 
-              <button
-                type="button"
-                aria-pressed={apcFilter === 'APC' || apcFilter === 'WITH_APC'}
-                onClick={() => {
-                  setApcFilter((cur) =>
-                    cur === 'APC' || cur === 'WITH_APC' ? 'ALL' : 'APC',
-                  );
-                  setActiveTab('catalogo');
-                }}
-                className={cn(
-                  'flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  apcFilter === 'APC' || apcFilter === 'WITH_APC'
-                    ? 'border-primary bg-primary-soft/35'
-                    : 'border-border bg-bg/60 hover:bg-surface-muted/70',
-                )}
-              >
-                <span className="inline-flex items-center gap-2 min-w-0">
-                  <span
-                    aria-hidden="true"
-                    className="size-2.5 rounded-full bg-info shrink-0"
-                  />
-                  <span className="font-medium text-fg truncate">
-                    Financiados por Fondo APC Unisimón
-                  </span>
+            <button
+              type="button"
+              aria-pressed={apcFilter === 'APC' || apcFilter === 'WITH_APC'}
+              onClick={() => {
+                setApcFilter((cur) =>
+                  cur === 'APC' || cur === 'WITH_APC' ? 'ALL' : 'APC',
+                );
+                setActiveTab('catalogo');
+              }}
+              className={cn(
+                'flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                apcFilter === 'APC' || apcFilter === 'WITH_APC'
+                  ? 'border-primary bg-primary-soft/35'
+                  : 'border-border bg-bg/60 hover:bg-surface-muted/70',
+              )}
+            >
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <span
+                  aria-hidden="true"
+                  className="size-2.5 rounded-full bg-info shrink-0"
+                />
+                <span className="font-medium text-fg truncate">
+                  Financiados por Fondo APC Unisimón
                 </span>
-                <span className="font-mono text-[11px] font-semibold text-fg shrink-0">
-                  {`${metrics.withApc.toLocaleString('es-CO')} (${apcSharePct}%)`}
-                </span>
-              </button>
-            </div>
-          </Card>
-        </div>
-      ) : null}
+              </span>
+              <span className="font-mono text-[11px] font-semibold text-fg shrink-0">
+                {`${metrics.withApc.toLocaleString('es-CO')} (${apcSharePct}%)`}
+              </span>
+            </button>
+          </div>
+        </Card>
+      </div>
 
-      {/* 3. Navegación de 5 Pestañas con Swipe Móvil */}
+      {/* 3. Navegación de 4 Pestañas Oficiales con Swipe Móvil */}
       <Tabs
         value={activeTab}
         onValueChange={(v) => setActiveTab(v as ScopusTab)}
@@ -1901,26 +1879,6 @@ export default function ScopusInstitutionalCatalogPage() {
           <TabsTrigger value="ods" className="gap-1.5 sm:gap-2 shrink-0">
             <Sparkles className="size-4 shrink-0" aria-hidden="true" />
             <span>Mapa 17 ODS</span>
-          </TabsTrigger>
-
-          <TabsTrigger value="afid" className="gap-1.5 sm:gap-2 shrink-0">
-            <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
-            <span>Recuperación y Auditoría AF-ID</span>
-            {afidPendingCount !== null ? (
-              <Badge
-                size="sm"
-                tone={afidPendingCount > 0 ? 'danger' : 'info'}
-                className="tabular-nums"
-              >
-                {afidPendingCount > 0
-                  ? afidPendingCount.toLocaleString('es-CO')
-                  : 'Al día'}
-              </Badge>
-            ) : (
-              <Badge size="sm" tone="info">
-                AF-ID
-              </Badge>
-            )}
           </TabsTrigger>
         </MetrikScrollableTabsList>
 
@@ -2509,17 +2467,6 @@ export default function ScopusInstitutionalCatalogPage() {
               })}
             </div>
           </MetrikSectionCard>
-        </TabsContent>
-
-        {/* ==================================================================== */}
-        {/* PESTAÑA 5: RECUPERACIÓN Y AUDITORÍA AF-ID                            */}
-        {/* ==================================================================== */}
-        <TabsContent value="afid" className="mt-0">
-          <PipelineAfidWorkspace
-            initialSubTab="afid"
-            externalSelectedYears={selectedYears}
-            onDataMutated={() => void loadCatalog(true)}
-          />
         </TabsContent>
       </Tabs>
 
