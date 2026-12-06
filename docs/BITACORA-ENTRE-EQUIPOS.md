@@ -65,7 +65,7 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
   1. `/articulos` (`src/app/articulos/page.tsx` + `src/components/UnifiedArticleLifecycleExplorer.tsx`)
   2. `/similitud` (`src/app/similitud/page.tsx` + `loadCompilatioStore` en `src/lib/liveDataEngine.ts` proyectando columna SQL `year`)
   3. `/traducciones` (`src/app/traducciones/page.tsx`)
-  4. `/apc` (`src/app/apc/page.tsx` + `src/components/PipelineAfidWorkspace.tsx`)
+  4. `/apc` (`src/app/apc/page.tsx` — además se retiró la antigua pestaña duplicada `Auditoría AF-ID Scopus` dejando `/apc` enfocado en sus 5 pestañas presupuestales y operativas, con redirección automática de `/apc?tab=afid` hacia `/auditoria-retorno`)
   5. `/auditoria-retorno` (`src/app/auditoria-retorno/page.tsx` + `src/components/TranslationsBilingualAuditTab.tsx` + `apcAnnualSummary` / `doubleInvestedItems` en `src/app/api/auditoria-retorno/route.ts`)
   6. `/scopus` (`src/app/scopus/page.tsx` — además se retiró la antigua pestaña duplicada `Recuperación y Auditoría AF-ID` dejando `/scopus` 100 % enfocado en las 4 pestañas de producción consolidada, con redirección automática de enlaces heredados `/scopus?tab=afid` hacia `/auditoria-retorno`)
 

@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo, useCallback, type FormEvent } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   OFFICIAL_UNISIMON_FACULTIES,
@@ -56,7 +57,6 @@ import {
   Pencil,
   ShieldCheck,
   Sparkles,
-  Layers,
   SlidersHorizontal,
   RefreshCw,
   Globe,
@@ -110,11 +110,6 @@ import {
   toast,
   type MetrikBadgeTone,
 } from '@/components/ui/metrik-patterns';
-
-const PipelineAfidWorkspace = dynamic(
-  () => import('@/components/PipelineAfidWorkspace'),
-  { loading: () => <MetrikLoadingState kpiCount={3} rows={4} /> },
-);
 
 const ReadAndPublishAdvisor = dynamic(
   () => import('@/components/ReadAndPublishAdvisor'),
@@ -305,7 +300,6 @@ const ALLOWED_TABS = [
   'tabla',
   'bolsa',
   'rnp',
-  'afid',
 ] as const;
 type ApcTab = (typeof ALLOWED_TABS)[number];
 
@@ -641,8 +635,19 @@ function createFormStateFromPayment(
 /* ─── Main Page Component ────────────────────────────────────────────────── */
 
 export default function APCPage() {
-  const { profile, isReadOnly } = useAuth();
+  const router = useRouter();
+  const { profile, isReadOnly, hasAccess } = useAuth();
   const canEdit = !isReadOnly('apc');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('tab') === 'afid' && hasAccess('auditoria-retorno')) {
+      const sub = params.get('subTab');
+      const targetTab = sub === 'watchlist' ? 'apc-watchlist' : 'afid';
+      router.replace(`/auditoria-retorno?tab=${targetTab}`);
+    }
+  }, [hasAccess, router]);
 
   // Data states (PostgreSQL Cloud Store + Elsevier Scopus Live API + Superfinanciera TRM)
   const [payments, setPayments] = useState<APCPayment[]>([]);
@@ -3110,10 +3115,6 @@ export default function APCPage() {
             <ShieldCheck className="size-4" aria-hidden="true" />
             <span>Convenios Read &amp; Publish</span>
           </TabsTrigger>
-          <TabsTrigger value="afid" className="gap-1.5">
-            <Layers className="size-4" aria-hidden="true" />
-            <span>Auditoría AF-ID Scopus</span>
-          </TabsTrigger>
         </MetrikScrollableTabsList>
 
         {/* ─── PESTAÑA 1: ANALÍTICA E IMPACTO (DASHBOARD) ──────────────────── */}
@@ -4233,15 +4234,6 @@ export default function APCPage() {
         {/* ─── PESTAÑA 5: CONVENIOS READ & PUBLISH ─────────────────────────── */}
         <TabsContent value="rnp" className="mt-4 min-w-0">
           <ReadAndPublishAdvisor mode="manager" canEdit={canEdit} />
-        </TabsContent>
-
-        {/* ─── PESTAÑA 6: AUDITORÍA AF-ID SCOPUS ───────────────────────────── */}
-        <TabsContent value="afid" className="mt-4 min-w-0">
-          <PipelineAfidWorkspace
-            initialSubTab="afid"
-            externalSelectedYears={selectedYears}
-            onDataMutated={loadSupabaseData}
-          />
         </TabsContent>
       </Tabs>
 
