@@ -137,3 +137,31 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
 1. **Conector de Corresponsabilidad Docente (`Mi Panel 360°` / `/solicitar` / `/aprobaciones`):** Mostrar alerta preventiva cuando un investigador solicita un nuevo pago APC o traducción teniendo un artículo financiado anterior pendiente de subsanar filiación `AF-ID`, con APC pagado sin DOI o con traducción entregada `≥ 12 meses` sin reporte editorial.
 2. **Amarres internos para gestores:** Extender el selector de manuscritos previos también a los modales administrativos internos de `+ Nueva orden` en `/traducciones` y registro manual en `/apc` cuando el trámite lo radica un gestor en nombre del docente.
 3. **Nota técnica sobre `.agents/agents/programador.md`:** En Antigravity conviene revisar su frontmatter de permisos de escritura si en alguna sesión se instancia en modo solo lectura (en esta sesión se resolvió con `define_subagent` `EnableWriteTools: true`).
+
+---
+
+## Sesión: 2026-12-07 — Equipo: PC Oficina (Windows)
+
+### 1. Resumen Ejecutivo de lo Implementado
+
+#### A. Barrido Masivo y Saneamiento Forense de Falsos Positivos en Producción Investigadora (`764` investigadores)
+- **Diagnóstico forense ejecutado sobre el 100 % del directorio (`764` investigadores, `298` con `Scopus AU-ID`, `483` perfiles únicos consultados contra `Elsevier Author Retrieval API ?view=ENHANCED`, `2.412` artículos en `scopus_institutional_publications`, `523` registros en `researcher_verified_works` y `3.757` personas en `people` / `book_authors` / `chapter_authors`):**
+  1. **Endurecimiento de 6 reglas en `src/lib/unisimonProductionVerifier.ts` (`tsc --noEmit` = `0`, `eslint` = `0`):**
+     - Bloqueo de variaciones masculino/femenino a distancia Levenshtein 1 (`hasSpanishGenderFlip`: ej. *Fernando/Fernanda*, *Camilo/Camila*, *Andrés/Andrea*, *Daniel/Daniela*, *Mario/María*).
+     - Validación posicional y de conteo completo de iniciales (`areInitialsCompatibleWithUnusedTokens`, bloqueando ej. `García L.L.` frente a `Luis Eduardo`, `Luis Humberto` o `Diego Luis`).
+     - Exigencia de nombre de pila completo (`requireFullGivenName: true`) o coincidencia exacta de `ORCID` antes de auto-adoptar nuevos `Scopus AU-ID` u `OpenAlex Author ID` (impidiendo adoptar perfiles solo con inicial como `I. Romero-Pérez` `58204146500`).
+     - Verificación de afiliación **individual por autor** en OpenAlex (`checkOpenAlexWorkForResearcher`) y verificación previa de autor + `AF-ID` Unisimón en el puente `DOI → Scopus`, eliminando la contaminación por coautoría en consorcios médicos internacionales de cientos de autores.
+     - Soporte lingüístico colombiano sin falsos negativos: detección automática del orden en `legal_name` (`APELLIDO NOMBRE` vs. `NOMBRE APELLIDO`), preservación de apóstrofos (`D'Janon`), uso legítimo del 2.º nombre de pila (*Aliz Yaneth → Yaneth*, *Edith Dayana → Dayana*, *Jihde Tatiana → Tatiana*, bloqueando explícitamente la ambigüedad de género *José María → María*), tolerancia de 2.º nombre omitido en ficha cuando coinciden 1.er nombre + ambos apellidos (*Dr. José Eusebio Consuegra Bolívar*, *Eduardo Antonio Palencia Ramos*), y ampliación de paginación Scopus (`start < 350` + `.overlaps('unisimon_author_ids', ...)` hasta `400` registros) para investigadores prolíficos (`>100` artículos como *Dr. Valmore Bermúdez*).
+  2. **Saneamiento aplicado en Supabase (`public.researchers`, `public.scopus_institutional_publications`, `public.researcher_verified_works` y `public.doi_original_metadata_cache`):**
+     - **`74` investigadores saneados en `public.researchers`** (`0` colisiones de `AU-ID` restantes en toda la base): eliminadas **`13` asignaciones homónimas confirmadas** (incluyendo `56906908900` y `57209244116` con **45 artículos** de *Alexander De Jesús Pulido-Rojano* que inflaban a *Ronald Antonio Prieto Pulido*; `58399544800` *García L.L.* de robótica asignado a 3 docentes de Salud; `58343859600` *Martha Martínez* en Fisioterapia; `57221314396` *Manuel Andrés Cantillo Villanueva* en *Jeyms Villanueva Cantillo*; `58204146500` en *Ivon Catherine Romero Pérez*; `57203140933` en *Juan Carlos Calabria*; `57217157108` en *Kenny Jesús García*) + **`81` `AU-ID` fantasma/fusionados** sin documentos, recalculando `h_index_unisimon`, `i10_index_unisimon`, `unisimon_docs_total` y métricas Scopus globales.
+     - **`56` publicaciones corregidas en `public.scopus_institutional_publications`** (`unisimon_author_names` reconciliados con el autor real para no estampar nombres de docentes homónimos en `/scopus`).
+     - **`2` libros homónimos depurados en `researchers.books_snapshot`** (*Juan Diego Hernández Albarracín* vs. *Juan Diego Hernández Lalinde* en `c3702c57...`, y *José María Rincón Ramón* vs. *María Rincón* en `5e482933...`).
+     - **Auditoría completa `Crossref / DataCite / OpenAlex` sobre la totalidad de perfiles en `public.researcher_verified_works`:** eliminadas **`56` obras falsas positivas** adicionales (ej. los 4 consorcios médicos extranjeros `INICC`/`ARIA` en *Alexander Ruz Gómez*, 26 registros sin filiación Unisimón Colombia en *Valmore Bermúdez*, 9 en *Leonardo Pacheco*, 5 en *Anderson Díaz*, 4 en *Roosvel Soto*, 3 en *Elkin Navarro*, 2 en *Luis Eduardo Ortiz*, 1 en *Ivon Romero*, 1 en *Nataly Galán*, 1 en *Melissa Teherán*), clasificados `6` casos de metadato parcial en `PENDING_CONFIRMATION` y completadas las `253` obras institucionales verificadas del *Dr. Valmore Bermúdez* (`h_index_unisimon = 30`, `i10_index_unisimon = 72`).
+
+### 2. Archivos Modificados en esta Sesión
+- `src/lib/unisimonProductionVerifier.ts`
+- `docs/BITACORA-ENTRE-EQUIPOS.md`
+
+### 3. Pendientes Abiertos para Siguiente Paso
+1. **Integración API bidireccional `SIGED ↔ Metri-K`** (exposición de endpoints certificados `/api/v1/external/metrik/*` para Libros, 5 Revistas OJS, Apoyos APC/ENAGO y Avales + definición del contrato de maestros entrantes desde Metri-K: vinculación contractual docente con fechas alta/baja, diccionario canónico `Cédula ↔ ORCID ↔ Scopus AU-ID ↔ CvLAC`, grupos GrupLAC y proyectos financiados SI2).
+2. **Conector de Corresponsabilidad Docente** (`Mi Panel 360°` / `/solicitar` / `/aprobaciones`) y **selector de manuscritos previos en modales internos** (`/traducciones` y `/apc`).

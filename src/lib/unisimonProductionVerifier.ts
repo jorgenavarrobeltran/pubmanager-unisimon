@@ -136,7 +136,7 @@ export async function fetchAndPersistAuthorImpactMetrics(params: {
     }
   }
 
-  const updatePayload: Record<string, any> = {
+  const updatePayload: Record<string, unknown> = {
     author_metrics_synced_at: new Date().toISOString(),
   };
 
@@ -207,6 +207,7 @@ export function normalizeTextPlain(raw?: string | null): string {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
+    .replace(/([a-z])['’`´]([a-z])/g, '$1$2')
     .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -269,15 +270,32 @@ function isPreprintWork(type?: string | null, venue?: string | null, doi?: strin
   return false;
 }
 
+const NAME_PARTICLES = new Set(['de', 'del', 'la', 'las', 'los', 'da', 'do', 'dos', 'van', 'von', 'san']);
+
 function extractResearcherTokens(fullName: string, legalName?: string | null): {
   firstTokens: string[];
   lastTokens: string[];
 } {
-  const clean = normalizeTextPlain(fullName).split(' ').filter((w) => w.length >= 2);
+  const clean = normalizeTextPlain(fullName)
+    .split(' ')
+    .filter((w) => w.length >= 2 && !NAME_PARTICLES.has(w));
   if (legalName) {
-    const leg = normalizeTextPlain(legalName).split(' ').filter((w) => w.length >= 2);
-    // legal_name in USB DB is typically "APELLIDO1 APELLIDO2 NOMBRE1 NOMBRE2"
+    const leg = normalizeTextPlain(legalName)
+      .split(' ')
+      .filter((w) => w.length >= 2 && !NAME_PARTICLES.has(w));
     if (leg.length >= 3) {
+      // Detect if legal_name was stored in "NOMBRE APELLIDO" order instead of standard "APELLIDO1 APELLIDO2 NOMBRE..."
+      const sameOrderAsFullName =
+        clean.length >= 3 &&
+        leg[0] === clean[0] &&
+        leg[leg.length - 1] === clean[clean.length - 1] &&
+        leg[0] !== leg[leg.length - 1];
+      if (sameOrderAsFullName) {
+        return {
+          firstTokens: leg.slice(0, leg.length - 2),
+          lastTokens: leg.slice(-2),
+        };
+      }
       return {
         lastTokens: leg.slice(0, 2),
         firstTokens: leg.slice(2),
@@ -286,7 +304,7 @@ function extractResearcherTokens(fullName: string, legalName?: string | null): {
   }
   if (clean.length >= 4) {
     return {
-      firstTokens: clean.slice(0, 2),
+      firstTokens: clean.slice(0, clean.length - 2),
       lastTokens: clean.slice(-2),
     };
   }
@@ -318,13 +336,26 @@ function phoneticSpanishKey(word: string): string {
     .replace(/(.)\1+/g, '$1');
 }
 
+function hasSpanishGenderFlip(a: string, b: string): boolean {
+  const endA = a[a.length - 1];
+  const endB = b[b.length - 1];
+  if (endA === endB) return false;
+  // Block masculine/feminine flips like fernando/fernanda, camilo/camila, mario/maria, andres/andrea, daniel/daniela, manuel/manuela
+  if ((endA === 'o' && endB === 'a') || (endA === 'a' && endB === 'o')) return true;
+  if ((endA === 's' && endB === 'a') || (endA === 'a' && endB === 's')) return true;
+  if (a.length + 1 === b.length && endB === 'a' && b.startsWith(a)) return true;
+  if (b.length + 1 === a.length && endA === 'a' && a.startsWith(b)) return true;
+  return false;
+}
+
 function areTokensOrthographicallyClose(a: string, b: string): boolean {
   if (!a || !b) return false;
   if (a === b) return true;
   if (a.length < 4 || b.length < 4) return false;
+  if (hasSpanishGenderFlip(a, b)) return false;
   if (phoneticSpanishKey(a) === phoneticSpanishKey(b)) return true;
-  if (a.length >= 5 && b.length >= 5 && Math.abs(a.length - b.length) <= 1) {
-    // Levenshtein distance <= 1 check
+  if (a.length >= 7 && b.length >= 7 && Math.abs(a.length - b.length) <= 1) {
+    // Levenshtein distance <= 1 check for long surnames/names (>=7 chars) without gender flip
     let diffs = 0;
     let i = 0;
     let j = 0;
@@ -354,10 +385,27 @@ function listIncludesTokenClose(list: string[], target?: string): boolean {
   return list.some((item) => areTokensOrthographicallyClose(item, target));
 }
 
+function areInitialsCompatibleWithUnusedTokens(initials: string[], unusedResearcherTokens: string[]): boolean {
+  if (initials.length === 0) return true;
+  const pool = unusedResearcherTokens.map((t) => ({
+    raw: t[0],
+    phonetic: phoneticSpanishKey(t)[0] || t[0],
+    used: false,
+  }));
+  for (const init of initials) {
+    const pInit = phoneticSpanishKey(init)[0] || init;
+    const match = pool.find((item) => !item.used && (item.raw === init || item.phonetic === pInit));
+    if (!match) return false;
+    match.used = true;
+  }
+  return true;
+}
+
 export function doesAuthorNameMatchResearcher(
   candidateName: string,
   researcherName: string,
-  legalName?: string | null
+  legalName?: string | null,
+  options?: { requireFullGivenName?: boolean }
 ): boolean {
   const candNorm = normalizeTextPlain(candidateName);
   if (!candNorm) return false;
@@ -366,60 +414,115 @@ export function doesAuthorNameMatchResearcher(
   const secondLast = lastTokens[1];
   const firstMain = firstTokens[0];
   const candParts = candNorm.split(' ').filter(Boolean);
+  const requireFullGiven = Boolean(options?.requireFullGivenName);
 
-  const allowedMultiCharTokens = [...firstTokens, ...lastTokens].filter((t) => t && t.length >= 2);
-  const particles = new Set(['de', 'del', 'la', 'las', 'los', 'da', 'do', 'dos', 'van', 'von', 'san']);
+  const allResTokens = [...firstTokens, ...lastTokens].filter((t) => t && t.length >= 2);
+  const particles = NAME_PARTICLES;
+  const secondGiven = firstTokens[1];
+  // Allow 2nd given name (e.g. "Yaneth" in "Aliz Yaneth", "Dayana" in "Edith Dayana") EXCEPT gender-ambiguous "José María" -> "María"
+  const canUseSecondGivenStandalone = Boolean(
+    secondGiven &&
+      secondGiven.length >= 4 &&
+      !(firstMain === 'jose' && secondGiven === 'maria') &&
+      !(firstMain === 'maria' && secondGiven === 'jose')
+  );
 
-  // Fast-path: both Hispanic surnames AND primary given name match (tolerates orthographic variants like Catherine/Katherine or Nataly/Nathaly)
+  // Fast-path: both Hispanic surnames AND primary (or valid 2nd) given name match
+  // Also tolerates an unrecorded middle given name when researcher DB only has 1 given name (e.g. "José Consuegra Bolívar" -> "José Eusebio Consuegra Bolívar")
   if (
     primaryLast &&
     secondLast &&
     firstMain &&
     listIncludesTokenClose(candParts, primaryLast) &&
     listIncludesTokenClose(candParts, secondLast) &&
-    listIncludesTokenClose(candParts, firstMain)
+    (listIncludesTokenClose(candParts, firstMain) ||
+      (canUseSecondGivenStandalone && listIncludesTokenClose(candParts, secondGiven)))
   ) {
-    return true;
+    const foreignWords = candParts.filter(
+      (p) => p.length >= 3 && !particles.has(p) && !listIncludesTokenClose(allResTokens, p)
+    );
+    if (foreignWords.length === 0) return true;
+    if (
+      firstTokens.length === 1 &&
+      foreignWords.length === 1 &&
+      listIncludesTokenClose(candParts, firstMain) &&
+      candParts.indexOf(foreignWords[0]) > 0
+    ) {
+      return true;
+    }
   }
 
   // Anti-homonym Guard #1: If candidate contains ANY full word (>= 3 chars) not belonging to this researcher's given names or surnames
-  // (e.g. "Tirado Romero G.I." or "Galofre-Romero E.I." or "Juan Romero Pérez" vs "Ivon Catherine Romero Pérez"), reject immediately!
+  // (e.g. "Tirado Romero G.I." or "Galofre-Romero E.I." or "Iván Romero Pérez" vs "Ivon Catherine Romero Pérez"), reject immediately!
   for (const part of candParts) {
-    if (part.length >= 3 && !particles.has(part) && !listIncludesTokenClose(allowedMultiCharTokens, part)) {
+    if (part.length >= 3 && !particles.has(part) && !listIncludesTokenClose(allResTokens, part)) {
       return false;
     }
   }
 
-  // Extract 1-letter initials in order of appearance (e.g. "romero g i t" -> ['g','i','t'])
-  const singleInitials = candParts.filter((p) => p.length === 1);
+  // Extract 1-letter initials in order of appearance (and split 2-letter non-particle initials like "ng" or "ll" if not a real token)
+  const singleInitials: string[] = [];
+  for (const p of candParts) {
+    if (p.length === 1) {
+      singleInitials.push(p);
+    } else if (p.length === 2 && !particles.has(p) && !listIncludesTokenClose(allResTokens, p)) {
+      singleInitials.push(p[0], p[1]);
+    }
+  }
+
+  // Compute researcher tokens NOT already spelled out as full words (>=3 chars) in candParts
+  const unusedResTokens = allResTokens.filter(
+    (t) => !candParts.some((cp) => cp.length >= 3 && areTokensOrthographicallyClose(cp, t))
+  );
+  if (!areInitialsCompatibleWithUnusedTokens(singleInitials, unusedResTokens)) {
+    return false;
+  }
+
+  const hasFullFirstMain = Boolean(
+    (firstMain && listIncludesTokenClose(candParts, firstMain)) ||
+      (canUseSecondGivenStandalone && listIncludesTokenClose(candParts, secondGiven))
+  );
 
   if (primaryLast && listIncludesTokenClose(candParts, primaryLast)) {
-    // Both surnames explicitly present AND full first name or leading first initial matches
+    // Both surnames explicitly present
     if (secondLast && listIncludesTokenClose(candParts, secondLast)) {
-      if (!firstMain) return true;
-      if (listIncludesTokenClose(candParts, firstMain)) return true;
-      return singleInitials.length > 0 && singleInitials[0] === firstMain[0];
+      if (!firstMain) return !requireFullGiven;
+      if (hasFullFirstMain) return true;
+      if (requireFullGiven) return false;
+      return singleInitials.length > 0 && (singleInitials[0] === firstMain[0] || phoneticSpanishKey(singleInitials[0]) === phoneticSpanishKey(firstMain[0]));
     }
-    // Only primary surname present: require FULL first name match (never match "Romero I." alone when researcher has two surnames, to prevent homonyms!)
-    if (firstMain && listIncludesTokenClose(candParts, firstMain)) {
+    // Only primary surname present: ALWAYS require FULL primary given name match (never match "Romero I." or "García L.L." alone!)
+    if (hasFullFirstMain) {
+      // If researcher has two surnames and requireFullGiven is true, require either second surname, second surname initial, or second given name to avoid ultra-common "Luis García" collisions
+      if (requireFullGiven && secondLast) {
+        const hasSecondGiven = Boolean(firstTokens[1] && listIncludesTokenClose(candParts, firstTokens[1]));
+        const hasSecondSurnameInit = singleInitials.includes(secondLast[0]);
+        const primaryLastRare = primaryLast.length >= 7 && !['martinez', 'gonzalez', 'rodriguez', 'hernandez', 'fernandez', 'villamizar', 'castillo', 'guerrero', 'sarmiento'].includes(primaryLast);
+        return hasSecondGiven || hasSecondSurnameInit || primaryLastRare;
+      }
       return true;
     }
-    if (!secondLast && firstMain && singleInitials.length > 0 && singleInitials[0] === firstMain[0]) {
+    if (!secondLast && firstMain && !requireFullGiven && singleInitials.length > 0 && singleInitials[0] === firstMain[0]) {
       return true;
     }
     return false;
   }
 
-  // Anglo-American parser fallback: second Hispanic surname used as sole surname (e.g. "Nataly Galan Freyle" -> "Freyle, N.G." / "NG Freyle" / "Nataly Freyle")
+  // Anglo-American parser fallback: second Hispanic surname used as sole surname (e.g. "Nataly Galan Freyle" -> "Freyle, N.G." / "NG Freyle" / "Nataly G. Freyle")
   if (secondLast && secondLast.length >= 4 && listIncludesTokenClose(candParts, secondLast) && firstMain) {
-    if (
-      listIncludesTokenClose(candParts, firstMain) &&
-      (!primaryLast || listIncludesTokenClose(candParts, primaryLast) || singleInitials.includes(primaryLast[0]))
-    ) {
+    // Must ALWAYS carry at least evidence of primaryLast (either full primaryLast or its initial) so "Alexander Gómez" never matches "Alexander Ruz Gómez"!
+    const hasPrimaryLastEvidence =
+      !primaryLast ||
+      listIncludesTokenClose(candParts, primaryLast) ||
+      singleInitials.includes(primaryLast[0]);
+
+    if (!hasPrimaryLastEvidence) return false;
+
+    if (hasFullFirstMain) {
       return true;
     }
-    const expectedDoubleInit = `${firstMain[0]}${primaryLast ? primaryLast[0] : ''}`;
-    if (expectedDoubleInit.length === 2 && candParts.includes(expectedDoubleInit)) return true;
+    if (requireFullGiven) return false;
+
     if (
       primaryLast &&
       singleInitials.length >= 2 &&
@@ -498,7 +601,10 @@ async function fetchScholarPublicTitlesSafe(scholarUrl?: string | null): Promise
   return items;
 }
 
-async function fetchJsonSafe(url: string, timeoutMs = 8000): Promise<any | null> {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type ExternalApiRecord = Record<string, any>;
+
+async function fetchJsonSafe(url: string, timeoutMs = 8000): Promise<ExternalApiRecord | null> {
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -638,7 +744,7 @@ export async function getOrFetchOriginalMetadata(params: {
           ? (String(au.ORCID).match(/\d{4}-\d{4}-\d{4}-\d{3}[\dX]/i)?.[0]?.toUpperCase() || null)
           : null;
         const affs = Array.isArray(au.affiliation)
-          ? au.affiliation.map((x: any) => String(x?.name || '').trim()).filter(Boolean)
+          ? au.affiliation.map((x: { name?: string }) => String(x?.name || '').trim()).filter(Boolean)
           : [];
         registryAuthors.push({
           name: full,
@@ -660,14 +766,14 @@ export async function getOrFetchOriginalMetadata(params: {
             ? `${cr.givenName} ${cr.familyName}`.trim()
             : normalizeInvertedCreatorName(String(cr.name || ''));
           if (!full) continue;
-          const orcidObj = (cr.nameIdentifiers || []).find((ni: any) =>
+          const orcidObj = (cr.nameIdentifiers || []).find((ni: { nameIdentifierScheme?: string; nameIdentifier?: string }) =>
             String(ni?.nameIdentifierScheme || '').toUpperCase().includes('ORCID')
           );
           const auOrcid = orcidObj?.nameIdentifier
             ? (String(orcidObj.nameIdentifier).match(/\d{4}-\d{4}-\d{4}-\d{3}[\dX]/i)?.[0]?.toUpperCase() || null)
             : null;
           const affs = Array.isArray(cr.affiliation)
-            ? cr.affiliation.map((a: any) => String(typeof a === 'string' ? a : a?.name || '').trim()).filter(Boolean)
+            ? cr.affiliation.map((a: string | { name?: string }) => String(typeof a === 'string' ? a : a?.name || '').trim()).filter(Boolean)
             : [];
           registryAuthors.push({
             name: full,
@@ -830,6 +936,7 @@ export function evaluateAuthorTrafficLight(params: {
   researcherOrcid?: string | null;
   resolvedUrl?: string | null;
   doi?: string | null;
+  hasTrustedScopusAnchor?: boolean;
 }): {
   status: WorkConfidenceStatus;
   matchedAuthor: OriginalAuthorRecord | null;
@@ -838,7 +945,7 @@ export function evaluateAuthorTrafficLight(params: {
   authorsSummary: string;
   evidenceLabel: string;
 } {
-  const { authors, researcherName, legalName, researcherOrcid, resolvedUrl, doi } = params;
+  const { authors, researcherName, legalName, researcherOrcid, resolvedUrl, doi, hasTrustedScopusAnchor } = params;
   const cleanResOrcid = researcherOrcid
     ? (String(researcherOrcid).match(/\d{4}-\d{4}-\d{4}-\d{3}[\dX]/i)?.[0]?.toUpperCase() || null)
     : null;
@@ -885,7 +992,16 @@ export function evaluateAuthorTrafficLight(params: {
     }
 
     // 3. Full strict name match -> CONFIRMED_AUTO
-    if (doesAuthorNameMatchResearcher(au.name, researcherName, legalName)) {
+    // Require full given name for CONFIRMED_AUTO unless already backed by a verified Scopus EID/AU-ID anchor
+    if (
+      doesAuthorNameMatchResearcher(au.name, researcherName, legalName, {
+        requireFullGivenName: !hasTrustedScopusAnchor,
+      })
+    ) {
+      // Extra guard: if this specific author explicitly reports non-empty institutions on a non-Scopus work and NONE is Unisimón (foreign homonym on a consortium paper!), skip!
+      if (!hasTrustedScopusAnchor && au.institutions.length > 0 && !au.institutions.some((inst) => isUnisimonColombiaAffiliationText(inst))) {
+        continue;
+      }
       confirmedMatch = au;
       break;
     }
@@ -955,27 +1071,94 @@ export function evaluateAuthorTrafficLight(params: {
   };
 }
 
-function checkOpenAlexWorkHasUnisimon(work: any): { verified: boolean; evidence: string } {
+interface OpenAlexInstitutionRaw {
+  id?: string;
+  ror?: string;
+  country_code?: string;
+  display_name?: string;
+}
+
+function checkOpenAlexWorkForResearcher(
+  work: ExternalApiRecord,
+  researcherName: string,
+  legalName?: string | null,
+  knownOpenAlexIds?: Set<string>,
+  cleanOrcid?: string | null
+): { verified: boolean; evidence: string } {
   const authorships = Array.isArray(work?.authorships) ? work.authorships : [];
+  let globalUsbEvidence = '';
+
   for (const au of authorships) {
     const insts = Array.isArray(au?.institutions) ? au.institutions : [];
     for (const inst of insts) {
       const idStr = String(inst?.id || '');
       const rorStr = String(inst?.ror || '');
       if (idStr.endsWith(UNISIMON_OPENALEX_INST_ID) || rorStr === UNISIMON_ROR) {
-        return { verified: true, evidence: 'OpenAlex ROR Oficial Universidad Simón Bolívar (Colombia)' };
-      }
-      if (inst?.country_code === 'CO' && isUnisimonColombiaAffiliationText(inst?.display_name)) {
-        return { verified: true, evidence: `Filiación OpenAlex: ${inst.display_name}` };
+        globalUsbEvidence = 'OpenAlex ROR Oficial Universidad Simón Bolívar (Colombia)';
+      } else if (!globalUsbEvidence && inst?.country_code === 'CO' && isUnisimonColombiaAffiliationText(inst?.display_name)) {
+        globalUsbEvidence = `Filiación OpenAlex: ${inst.display_name}`;
       }
     }
     const rawAffs = Array.isArray(au?.raw_affiliation_strings) ? au.raw_affiliation_strings : [];
     for (const ra of rawAffs) {
-      if (isUnisimonColombiaAffiliationText(ra)) {
-        return { verified: true, evidence: `Filiación declarada en manuscrito: "${String(ra).slice(0, 95)}"` };
+      if (!globalUsbEvidence && isUnisimonColombiaAffiliationText(ra)) {
+        globalUsbEvidence = `Filiación declarada en manuscrito: "${String(ra).slice(0, 95)}"`;
       }
     }
   }
+
+  if (!globalUsbEvidence) return { verified: false, evidence: '' };
+
+  // Verify the SPECIFIC authorship belonging to this researcher!
+  for (const au of authorships) {
+    const auShortId = String(au?.author?.id || '').split('/').pop() || '';
+    const auOrcid = String(au?.author?.orcid || '');
+    const dispName = String(au?.author?.display_name || au?.raw_author_name || '').trim();
+
+    const sameOrcid = Boolean(cleanOrcid && auOrcid && auOrcid.toUpperCase().includes(cleanOrcid.toUpperCase()));
+    if (cleanOrcid && auOrcid && !sameOrcid) {
+      continue;
+    }
+
+    const matchesByName = doesAuthorNameMatchResearcher(dispName, researcherName, legalName);
+    const matchesByKnownId = Boolean(knownOpenAlexIds && auShortId && knownOpenAlexIds.has(auShortId));
+
+    // Even if OpenAlex grouped a paper into a knownOpenAlexId, its display_name on THIS paper must not contradict the researcher!
+    if (!sameOrcid && !matchesByName) {
+      continue;
+    }
+    if (!sameOrcid && !matchesByKnownId && !doesAuthorNameMatchResearcher(dispName, researcherName, legalName, { requireFullGivenName: true })) {
+      const insts = Array.isArray(au?.institutions) ? au.institutions : [];
+      const rawAffs = Array.isArray(au?.raw_affiliation_strings) ? au.raw_affiliation_strings : [];
+      const directUsb =
+        insts.some(
+          (inst: OpenAlexInstitutionRaw) =>
+            String(inst?.id || '').endsWith(UNISIMON_OPENALEX_INST_ID) ||
+            String(inst?.ror || '') === UNISIMON_ROR ||
+            (inst?.country_code === 'CO' && isUnisimonColombiaAffiliationText(inst?.display_name))
+        ) || rawAffs.some((ra: string) => isUnisimonColombiaAffiliationText(ra));
+      if (!directUsb) continue;
+    }
+
+    const insts = Array.isArray(au?.institutions) ? au.institutions : [];
+    const rawAffs = Array.isArray(au?.raw_affiliation_strings) ? au.raw_affiliation_strings : [];
+    const hasAnyExplicitAffiliation = insts.length > 0 || rawAffs.length > 0;
+    const authorHasUsb =
+      insts.some(
+        (inst: OpenAlexInstitutionRaw) =>
+          String(inst?.id || '').endsWith(UNISIMON_OPENALEX_INST_ID) ||
+          String(inst?.ror || '') === UNISIMON_ROR ||
+          (inst?.country_code === 'CO' && isUnisimonColombiaAffiliationText(inst?.display_name))
+      ) || rawAffs.some((ra: string) => isUnisimonColombiaAffiliationText(ra));
+
+    if (authorHasUsb) {
+      return { verified: true, evidence: globalUsbEvidence };
+    }
+    if (!hasAnyExplicitAffiliation && (sameOrcid || matchesByName)) {
+      return { verified: true, evidence: globalUsbEvidence };
+    }
+  }
+
   return { verified: false, evidence: '' };
 }
 
@@ -1050,14 +1233,23 @@ export async function syncResearcherUnisimonProduction(params: {
     for (const cand of oaSearch?.results || []) {
       const shortId = String(cand?.id || '').split('/').pop() || '';
       if (!/^A\d+$/.test(shortId)) continue;
-      if (!doesAuthorNameMatchResearcher(cand.display_name || '', docente.name, docente.legal_name)) continue;
+      const candOrcid = String(cand?.orcid || '');
+      const sameOrcid = Boolean(cleanOrcid && candOrcid && candOrcid.toUpperCase().includes(cleanOrcid.toUpperCase()));
+      if (cleanOrcid && candOrcid && !sameOrcid) continue;
+      if (
+        !sameOrcid &&
+        !doesAuthorNameMatchResearcher(cand.display_name || '', docente.name, docente.legal_name, {
+          requireFullGivenName: true,
+        })
+      ) {
+        continue;
+      }
 
       const hasUsbAffil = (cand.affiliations || []).some(
-        (af: any) =>
+        (af: { institution?: OpenAlexInstitutionRaw }) =>
           String(af?.institution?.id || '').endsWith(UNISIMON_OPENALEX_INST_ID) ||
           isUnisimonColombiaAffiliationText(af?.institution?.display_name)
       );
-      const sameOrcid = cleanOrcid && String(cand?.orcid || '').includes(cleanOrcid);
       if (hasUsbAffil || sameOrcid) {
         knownOpenAlexIds.add(shortId);
       }
@@ -1065,14 +1257,19 @@ export async function syncResearcherUnisimonProduction(params: {
   }
 
   // 2. Harvest OpenAlex Works WITH Unisimón Affiliation (I4210132036)
-  const openAlexWorksMap = new Map<string, any>();
+  const openAlexWorksMap = new Map<string, ExternalApiRecord>();
   if (knownOpenAlexIds.size > 0) {
     const authorPipe = Array.from(knownOpenAlexIds).join('|');
     const oaUsb = await fetchJsonSafe(
       `https://api.openalex.org/works?filter=institutions.id:${UNISIMON_OPENALEX_INST_ID},authorships.author.id:${authorPipe}&per-page=100`
     );
     for (const w of oaUsb?.results || []) {
-      if (w?.id) openAlexWorksMap.set(w.id, w);
+      if (
+        w?.id &&
+        checkOpenAlexWorkForResearcher(w, docente.name, docente.legal_name, knownOpenAlexIds, cleanOrcid).verified
+      ) {
+        openAlexWorksMap.set(w.id, w);
+      }
     }
 
     // Also check preprints across all profiles of the author where raw_affiliation_strings has Unisimón
@@ -1080,7 +1277,10 @@ export async function syncResearcherUnisimonProduction(params: {
       `https://api.openalex.org/works?filter=authorships.author.id:${authorPipe},type:preprint&per-page=50`
     );
     for (const w of oaPreprints?.results || []) {
-      if (w?.id && checkOpenAlexWorkHasUnisimon(w).verified) {
+      if (
+        w?.id &&
+        checkOpenAlexWorkForResearcher(w, docente.name, docente.legal_name, knownOpenAlexIds, cleanOrcid).verified
+      ) {
         openAlexWorksMap.set(w.id, w);
       }
     }
@@ -1104,15 +1304,25 @@ export async function syncResearcherUnisimonProduction(params: {
         const simNorm = normalizeTextPlain(w?.title);
         const targetNorm = normalizeTextPlain(gs.title);
         if (!simNorm || (simNorm !== targetNorm && !simNorm.includes(targetNorm.slice(0, 35)))) continue;
-        const authorMatches = (w?.authorships || []).some((au: any) =>
+        const authorMatches = (w?.authorships || []).some((au: { author?: { display_name?: string } }) =>
           doesAuthorNameMatchResearcher(au?.author?.display_name || '', docente.name, docente.legal_name)
         );
-        const usbCheck = checkOpenAlexWorkHasUnisimon(w);
+        const usbCheck = checkOpenAlexWorkForResearcher(
+          w,
+          docente.name,
+          docente.legal_name,
+          knownOpenAlexIds,
+          cleanOrcid
+        );
         if (authorMatches && usbCheck.verified && w?.id) {
           openAlexWorksMap.set(w.id, w);
-          // Also capture any newly seen OpenAlex author ID
+          // Also capture any newly seen OpenAlex author ID ONLY on full given-name match
           for (const au of w.authorships || []) {
-            if (doesAuthorNameMatchResearcher(au?.author?.display_name || '', docente.name, docente.legal_name)) {
+            if (
+              doesAuthorNameMatchResearcher(au?.author?.display_name || '', docente.name, docente.legal_name, {
+                requireFullGivenName: true,
+              })
+            ) {
               const aid = String(au?.author?.id || '').split('/').pop();
               if (aid && /^A\d+$/.test(aid)) knownOpenAlexIds.add(aid);
             }
@@ -1142,7 +1352,10 @@ export async function syncResearcherUnisimonProduction(params: {
         const auid = String(cand?.['dc:identifier'] || '').replace(/\D/g, '');
         const pref = cand?.['preferred-name'] || {};
         const fullPref = `${pref['given-name'] || ''} ${pref.surname || ''}`.trim();
-        if (auid.length >= 6 && doesAuthorNameMatchResearcher(fullPref, docente.name, docente.legal_name)) {
+        if (
+          auid.length >= 6 &&
+          doesAuthorNameMatchResearcher(fullPref, docente.name, docente.legal_name, { requireFullGivenName: true })
+        ) {
           if (!knownScopusIds.has(auid)) {
             knownScopusIds.add(auid);
             newlyDiscoveredScopusIds.push(auid);
@@ -1152,7 +1365,7 @@ export async function syncResearcherUnisimonProduction(params: {
     }
   }
 
-  const scopusEntriesByEid = new Map<string, any>();
+  const scopusEntriesByEid = new Map<string, ExternalApiRecord>();
 
   const idClauses: string[] = [];
   for (const sid of knownScopusIds) idClauses.push(`AU-ID(${sid})`);
@@ -1161,14 +1374,14 @@ export async function syncResearcherUnisimonProduction(params: {
   if (idClauses.length > 0) {
     const scopusUsbQuery = `(${idClauses.join(' OR ')}) AND ${scopusAfClause}`;
     let start = 0;
-    while (start < 100) {
+    while (start < 350) {
       const res = await elsevierFetchJson(
         `https://api.elsevier.com/content/search/scopus?query=${encodeURIComponent(scopusUsbQuery)}&count=25&start=${start}&sort=-coverDate`
       );
       if (!res.ok) break;
       const sr = res.data?.['search-results'] || {};
       const total = parseInt(String(sr['opensearch:totalResults'] || '0'), 10) || 0;
-      const entries = (Array.isArray(sr.entry) ? sr.entry : []).filter((e: any) => e && !e.error && e.eid);
+      const entries = (Array.isArray(sr.entry) ? sr.entry : []).filter((e: ExternalApiRecord) => e && !e.error && e.eid);
       if (entries.length === 0) break;
       for (const e of entries) scopusEntriesByEid.set(String(e.eid), e);
       start += entries.length;
@@ -1198,25 +1411,52 @@ export async function syncResearcherUnisimonProduction(params: {
       `https://api.elsevier.com/content/search/scopus?query=${encodeURIComponent(doiQuery)}&count=25`
     );
     if (!res.ok) continue;
-    const entries = (res.data?.['search-results']?.entry || []).filter((e: any) => e && !e.error && e.eid);
+    const entries = (res.data?.['search-results']?.entry || []).filter((e: ExternalApiRecord) => e && !e.error && e.eid);
     for (const e of entries) {
-      scopusEntriesByEid.set(String(e.eid), e);
-      // Inspect abstract/author metadata to discover the researcher's Scopus AU-ID on this paper!
+      // Inspect abstract/author metadata BEFORE accepting a DOI-bridge Scopus paper to block mega-consortium homonyms!
       const absRes = await elsevierFetchJson(
         `https://api.elsevier.com/content/abstract/eid/${encodeURIComponent(String(e.eid))}?view=FULL`
       );
-      const authors =
-        absRes.data?.['abstracts-retrieval-response']?.authors?.author || [];
-      const authorList = Array.isArray(authors) ? authors : [authors];
+      const resp = absRes.data?.['abstracts-retrieval-response'];
+      const authors = resp?.authors?.author || [];
+      const authorList = Array.isArray(authors) ? authors : authors ? [authors] : [];
+      const rawAffs = resp?.affiliation || e.affiliation || [];
+      const affList = Array.isArray(rawAffs) ? rawAffs : [rawAffs];
+
+      const hasUsbInScopus = affList.some((af: ExternalApiRecord) => {
+        const afid = String(af?.['@id'] || af?.afid || '');
+        const afName = String(af?.affilname || af?.['affiliation-name'] || '');
+        const afCountry = String(af?.['affiliation-country'] || '');
+        return UNISIMON_SCOPUS_AFIDS.includes(afid) || isUnisimonColombiaAffiliationText(`${afName} ${afCountry}`);
+      });
+
+      let matchedOnPaper = false;
       for (const au of authorList) {
         const fullPref = `${au?.['ce:given-name'] || au?.['preferred-name']?.['given-name'] || ''} ${au?.['ce:surname'] || au?.['preferred-name']?.surname || ''}`.trim();
         const auid = String(au?.['@auid'] || '').replace(/\D/g, '');
-        if (auid.length >= 6 && doesAuthorNameMatchResearcher(fullPref, docente.name, docente.legal_name)) {
-          if (!knownScopusIds.has(auid)) {
-            knownScopusIds.add(auid);
-            newlyDiscoveredScopusIds.push(auid);
+        if (auid && knownScopusIds.has(auid)) {
+          matchedOnPaper = true;
+        } else if (doesAuthorNameMatchResearcher(fullPref, docente.name, docente.legal_name)) {
+          matchedOnPaper = true;
+          if (
+            auid.length >= 6 &&
+            hasUsbInScopus &&
+            doesAuthorNameMatchResearcher(fullPref, docente.name, docente.legal_name, { requireFullGivenName: true })
+          ) {
+            if (!knownScopusIds.has(auid)) {
+              knownScopusIds.add(auid);
+              newlyDiscoveredScopusIds.push(auid);
+            }
           }
         }
+      }
+
+      if (!matchedOnPaper && authorList.length === 0 && e['dc:creator']) {
+        matchedOnPaper = doesAuthorNameMatchResearcher(String(e['dc:creator']), docente.name, docente.legal_name);
+      }
+
+      if (matchedOnPaper && hasUsbInScopus) {
+        scopusEntriesByEid.set(String(e.eid), e);
       }
     }
   }
@@ -1236,11 +1476,13 @@ export async function syncResearcherUnisimonProduction(params: {
 
   // Also cross-reference our local `scopus_institutional_publications` table strictly by verified Scopus AU-IDs
   // (or strict full-name match ONLY when researcher has no AU-ID yet AND the paper has no conflicting AU-IDs)
-  const { data: localScopusRows } = await admin
+  const localQuery = admin
     .from('scopus_institutional_publications')
-    .select('eid, doi, title, journal_name, issn, e_issn, pub_year, subtype_description, cited_by_count, open_access, authors_summary, unisimon_author_ids')
-    .ilike('authors_summary', `%${lastTokens[0] || docente.name}%`)
-    .limit(60);
+    .select('eid, doi, title, journal_name, issn, e_issn, pub_year, subtype_description, cited_by_count, open_access, authors_summary, unisimon_author_ids');
+  const { data: localScopusRows } =
+    knownScopusIds.size > 0
+      ? await localQuery.overlaps('unisimon_author_ids', Array.from(knownScopusIds)).limit(400)
+      : await localQuery.ilike('authors_summary', `%${lastTokens[0] || docente.name}%`).limit(80);
 
   for (const loc of localScopusRows || []) {
     if (!loc.eid || scopusEntriesByEid.has(loc.eid)) continue;
@@ -1350,7 +1592,13 @@ export async function syncResearcherUnisimonProduction(params: {
       continue;
     }
 
-    const usbCheck = checkOpenAlexWorkHasUnisimon(w);
+    const usbCheck = checkOpenAlexWorkForResearcher(
+      w,
+      docente.name,
+      docente.legal_name,
+      knownOpenAlexIds,
+      cleanOrcid
+    );
     if (!usbCheck.verified) continue;
 
     const oaShort = String(w.id || '').split('/').pop() || '';
@@ -1413,6 +1661,7 @@ export async function syncResearcherUnisimonProduction(params: {
           researcherOrcid: cleanOrcid,
           resolvedUrl: origMeta.resolvedUrl,
           doi: row.doi,
+          hasTrustedScopusAnchor: Boolean(row.eid),
         });
 
         const alreadyConfirmed = confirmedByProfessorKeys.has(row.work_key);
@@ -1465,8 +1714,8 @@ export async function syncResearcherUnisimonProduction(params: {
       .select('work_key, source_origin')
       .eq('doc_id', docId);
     const staleKeys = (existingAuto || [])
-      .filter((row: any) => row.source_origin !== 'manual_doi_verified' && !validKeys.has(row.work_key))
-      .map((row: any) => row.work_key);
+      .filter((row: { work_key: string; source_origin?: string | null }) => row.source_origin !== 'manual_doi_verified' && !validKeys.has(row.work_key))
+      .map((row: { work_key: string }) => row.work_key);
     if (staleKeys.length > 0) {
       await admin
         .from('researcher_verified_works')
@@ -1562,9 +1811,9 @@ export async function verifyAndIncludeWorkForResearcher(params: {
   const doiCandidate = normalizeDoi(raw) || (raw.match(/10\.\d{4,9}\/[^\s"<>]+/i)?.[0]?.toLowerCase() ?? null);
   const eidCandidate = raw.match(/2-s2\.0-\d{8,14}/i)?.[0] || null;
 
-  let scopusEntry: any = null;
-  let scopusAbstractAuthors: any[] = [];
-  let scopusAffils: any[] = [];
+  let scopusEntry: ExternalApiRecord | null = null;
+  let scopusAbstractAuthors: ExternalApiRecord[] = [];
+  let scopusAffils: ExternalApiRecord[] = [];
 
   // 1. Try Elsevier Scopus first
   const scopusSearchQuery = eidCandidate
@@ -1577,16 +1826,17 @@ export async function verifyAndIncludeWorkForResearcher(params: {
     `https://api.elsevier.com/content/search/scopus?query=${encodeURIComponent(scopusSearchQuery)}&count=3`
   );
   if (scopusSearch.ok) {
-    const entries = (scopusSearch.data?.['search-results']?.entry || []).filter((e: any) => e && !e.error && e.eid);
+    const entries = (scopusSearch.data?.['search-results']?.entry || []).filter((e: ExternalApiRecord) => e && !e.error && e.eid);
     if (entries.length > 0) {
-      scopusEntry = entries[0];
+      const hit: ExternalApiRecord = entries[0];
+      scopusEntry = hit;
       const absRes = await elsevierFetchJson(
-        `https://api.elsevier.com/content/abstract/eid/${encodeURIComponent(String(scopusEntry.eid))}?view=FULL`
+        `https://api.elsevier.com/content/abstract/eid/${encodeURIComponent(String(hit.eid))}?view=FULL`
       );
       const resp = absRes.data?.['abstracts-retrieval-response'];
       const rawAuthors = resp?.authors?.author || [];
       scopusAbstractAuthors = Array.isArray(rawAuthors) ? rawAuthors : [rawAuthors];
-      const rawAff = resp?.affiliation || scopusEntry.affiliation || [];
+      const rawAff = resp?.affiliation || hit.affiliation || [];
       scopusAffils = Array.isArray(rawAff) ? rawAff : [rawAff];
     }
   }
@@ -1596,7 +1846,7 @@ export async function verifyAndIncludeWorkForResearcher(params: {
     ? await fetchJsonSafe(`https://api.openalex.org/works/https://doi.org/${doiCandidate}`)
     : await fetchJsonSafe(`https://api.openalex.org/works?search=${encodeURIComponent(raw)}&per-page=3`).then((j) =>
         (j?.results || []).find(
-          (w: any) =>
+          (w: ExternalApiRecord) =>
             normalizeTextPlain(w?.title) === normalizeTextPlain(raw) ||
             normalizeTextPlain(w?.title).includes(normalizeTextPlain(raw).slice(0, 40))
         ) || null
@@ -1681,7 +1931,10 @@ export async function verifyAndIncludeWorkForResearcher(params: {
   }
 
   if (oaWork) {
-    const oaUsb = checkOpenAlexWorkHasUnisimon(oaWork);
+    const cleanResOrcid = docente.orcid
+      ? (String(docente.orcid).match(/\d{4}-\d{4}-\d{4}-\d{3}[\dX]/i)?.[0] || null)
+      : null;
+    const oaUsb = checkOpenAlexWorkForResearcher(oaWork, docente.name, docente.legal_name, undefined, cleanResOrcid);
     if (oaUsb.verified && !unisimonVerified) {
       unisimonVerified = true;
       affiliationEvidence = oaUsb.evidence;
@@ -1903,13 +2156,13 @@ export async function recomputeResearcherUnisimonMetricsFromDb(params: {
   }
 
   const confirmedCites = (works || [])
-    .filter((w: any) => {
+    .filter((w: { work_key: string; confidence_status?: string | null }) => {
       const dec = curMap.get(`scopus:${w.work_key}`);
       if (dec === 'EXCLUDED') return false;
       if (w.confidence_status === 'PENDING_CONFIRMATION' && dec !== 'CONFIRMED') return false;
       return true;
     })
-    .map((w: any) => Number(w.cited_by_count || 0));
+    .map((w: { cited_by_count?: number | null }) => Number(w.cited_by_count || 0));
 
   const { hIndex, i10Index } = computeBibliometricIndices(confirmedCites);
   const citationsTotal = confirmedCites.reduce((s, c) => s + c, 0);
@@ -1948,7 +2201,7 @@ export async function auditExistingResearcherWorksViaDoiOjs(params: {
     name: string;
     legal_name?: string | null;
     orcid?: string | null;
-    books_snapshot?: any;
+    books_snapshot?: { items?: ExternalApiRecord[]; [key: string]: unknown } | null;
   };
   forceRefresh?: boolean;
 }): Promise<{
@@ -1973,9 +2226,9 @@ export async function auditExistingResearcherWorksViaDoiOjs(params: {
       .eq('decision', 'CONFIRMED'),
   ]);
 
-  const confirmedKeys = new Set<string>((curRows || []).map((c: any) => String(c.item_key)));
+  const confirmedKeys = new Set<string>((curRows || []).map((c: { item_key?: string | null }) => String(c.item_key)));
 
-  const targetRows = (rows || []).filter((r: any) => {
+  const targetRows = (rows || []).filter((r: ExternalApiRecord) => {
     if (!r.doi && !/^https?:\/\//i.test(r.external_url || '')) return false;
     if (forceRefresh) return true;
     return r.original_authors_summary === null || r.original_authors_summary === undefined;
@@ -1990,7 +2243,7 @@ export async function auditExistingResearcherWorksViaDoiOjs(params: {
   for (let i = 0; i < targetRows.length; i += CONCURRENCY) {
     const chunk = targetRows.slice(i, i + CONCURRENCY);
     await Promise.all(
-      chunk.map(async (row: any) => {
+      chunk.map(async (row: ExternalApiRecord) => {
         const cleanDoi = normalizeDoi(row.doi);
         const directUrl = !cleanDoi && /^https?:\/\//i.test(row.external_url || '') && !String(row.external_url).includes('scopus.com')
           ? String(row.external_url)
@@ -2019,6 +2272,7 @@ export async function auditExistingResearcherWorksViaDoiOjs(params: {
           researcherOrcid: docente.orcid,
           resolvedUrl: origMeta.resolvedUrl,
           doi: cleanDoi,
+          hasTrustedScopusAnchor: Boolean(row.eid),
         });
 
         const alreadyConfirmed = confirmedKeys.has(row.work_key) || row.source_origin === 'manual_doi_verified';
@@ -2063,7 +2317,7 @@ export async function auditExistingResearcherWorksViaDoiOjs(params: {
   if (docente.books_snapshot?.items && Array.isArray(docente.books_snapshot.items)) {
     let snapshotMutated = false;
     const enrichedItems = await Promise.all(
-      docente.books_snapshot.items.map(async (b: any) => {
+      docente.books_snapshot.items.map(async (b: ExternalApiRecord) => {
         const bUrl = String(b?.bongaUrl || '').trim();
         if (!bUrl || !/^https?:\/\//i.test(bUrl)) return b;
         if (!forceRefresh && b.bongaAuthorsSummary !== undefined) return b;
