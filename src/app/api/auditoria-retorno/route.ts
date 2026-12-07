@@ -31,6 +31,7 @@ const READ_ROLES = new Set(['admin', 'coord_proyectos', 'director']);
 const EDIT_ROLES = new Set(['admin', 'coord_proyectos']);
 
 const AUDIT_CACHE_NAMESPACES = [
+  'auditoria-retorno-v2',
   'auditoria-retorno-v1',
   'pipeline-afid-v3',
   'pipeline-afid-v2',
@@ -212,16 +213,132 @@ interface TranslationOrderRow {
 interface ScopusPubRow extends ScopusAuthorPubLike {
   issn?: string | null;
   e_issn?: string | null;
+  cover_date?: string | null;
+  subtype?: string | null;
+  subtype_description?: string | null;
   open_access?: boolean | null;
   creator?: string | null;
   authors_summary?: string | null;
   unisimon_author_ids?: string[] | null;
   unisimon_author_names?: string[] | null;
+  campuses?: string[] | null;
   faculty_name?: string | null;
   has_apc_support?: boolean | null;
   apc_payment_id?: string | null;
   apc_paid_cop?: number | null;
   has_enago_support?: boolean | null;
+}
+
+type ScopusCoverageStatus =
+  | 'VIGENTE_SCOPUS'
+  | 'DESCONTINUADA_SCOPUS'
+  | 'NO_INDEXADA_SCOPUS';
+
+interface ScopusSourceCoverageAuditRow {
+  source_key: string;
+  source_id: string | null;
+  official_title: string;
+  publisher: string | null;
+  issns: string[] | null;
+  aggregation_type: string | null;
+  status: ScopusCoverageStatus;
+  coverage_start_year: number | null;
+  coverage_end_year: number | null;
+  max_citescore_year: number | null;
+  discontinued_date_label: string | null;
+  status_reason: string | null;
+  hijack_alert: string | null;
+}
+
+interface HistoricalDiscontinuedSummary {
+  totalHistoricalDocs: number;
+  discontinuedDocs: number;
+  discontinuedPct: number;
+  totalArReDocs: number;
+  discontinuedArReDocs: number;
+  discontinuedArRePct: number;
+  discontinuedJournalsCount: number;
+  totalCitations: number;
+  discontinuedCitations: number;
+  activeAvgCitations: number;
+  discontinuedAvgCitations: number;
+  preCutoffApcCount: number;
+  preCutoffApcCOP: number;
+  pct2016_2020: number;
+  pct2021_2026: number;
+  peak2018Pct: number;
+  pct2026: number;
+}
+
+interface HistoricalDiscontinuedYearRow {
+  year: number;
+  totalDocs: number;
+  discontinuedDocs: number;
+  totalArRe: number;
+  discontinuedArRe: number;
+  pctArRe: number;
+  discontinuedCitations: number;
+}
+
+interface HistoricalDiscontinuedFacultyRow {
+  faculty: string;
+  totalDocs: number;
+  discontinuedDocs: number;
+  totalArRe: number;
+  discontinuedArRe: number;
+  pctArRe: number;
+  citations: number;
+  apcCount: number;
+  apcCOP: number;
+}
+
+interface HistoricalDiscontinuedJournalRow {
+  sourceKey: string;
+  sourceId: string | null;
+  officialTitle: string;
+  publisher: string | null;
+  issns: string[];
+  discontinuedDateLabel: string | null;
+  statusReason: string | null;
+  docsCount: number;
+  arReCount: number;
+  citations: number;
+  apcCount: number;
+  apcCOP: number;
+  minYear: number;
+  maxYear: number;
+  years: number[];
+  faculties: string[];
+}
+
+interface HistoricalDiscontinuedArticleRow {
+  eid: string;
+  doi: string | null;
+  year: number;
+  subtype: string;
+  subtypeLabel: string;
+  title: string;
+  authors: string;
+  faculty: string;
+  campuses: string[];
+  journal: string;
+  officialJournalTitle: string;
+  issn: string | null;
+  sourceKey: string;
+  discontinuedDateLabel: string | null;
+  statusReason: string | null;
+  citations: number;
+  quartile: string | null;
+  hasApc: boolean;
+  apcCop: number;
+}
+
+interface HistoricalDiscontinuedPayload {
+  summary: HistoricalDiscontinuedSummary;
+  yearlyTrend: HistoricalDiscontinuedYearRow[];
+  byFaculty: HistoricalDiscontinuedFacultyRow[];
+  journals: HistoricalDiscontinuedJournalRow[];
+  articles: HistoricalDiscontinuedArticleRow[];
 }
 
 interface ResearcherRow {
@@ -294,18 +411,67 @@ function cleanAuthorLabel(raw?: string | null): string {
     .trim();
 }
 
+const SUBTYPE_LABELS_ES: Record<string, string> = {
+  ar: 'Artículo',
+  re: 'Revisión',
+  cp: 'Ponencia',
+  ch: 'Capítulo de libro',
+  bk: 'Libro',
+  le: 'Carta',
+  ed: 'Editorial',
+  no: 'Nota',
+  er: 'Fe de erratas',
+  sh: 'Encuesta corta',
+  dp: 'Artículo de datos',
+};
+
+function round1(val: number): number {
+  return Math.round(val * 10) / 10;
+}
+
+function round2(val: number): number {
+  return Math.round(val * 100) / 100;
+}
+
+function cleanIssn8(raw?: string | null): string | null {
+  if (!raw) return null;
+  const cleaned = String(raw).toUpperCase().replace(/[^0-9X]/g, '');
+  if (!cleaned || /^0+$/.test(cleaned)) return null;
+  if (cleaned.length === 8) return cleaned;
+  if (cleaned.length === 7) return `0${cleaned}`;
+  return null;
+}
+
 function extractNormalizedIssns(raw?: string | null): string[] {
   if (!raw) return [];
+  const trimmed = String(raw).trim();
+  if (!trimmed) return [];
+  const direct = cleanIssn8(trimmed);
+  if (direct) return [direct];
+  const out = new Set<string>();
   const matches =
-    String(raw)
+    trimmed
       .toUpperCase()
       .replace(/\s*-\s*/g, '-')
-      .match(/\b\d{4}-?\d{3}[\dX]\b|\b\d{7}[\dX]\b/g) || [];
-  const out = new Set<string>();
+      .match(/\b\d{3,4}-?\d{3}[\dX]\b|\b\d{6,7}[\dX]\b/g) || [];
   for (const m of matches) {
-    let c = m.replace(/[^0-9X]/g, '');
-    if (c.length === 7) c = '0' + c;
-    if (c.length === 8) out.add(c);
+    const c = cleanIssn8(m);
+    if (c) out.add(c);
+  }
+  for (const part of trimmed.split(/[,;|/\s[\]"']+/)) {
+    const c = cleanIssn8(part);
+    if (c) out.add(c);
+  }
+  return Array.from(out);
+}
+
+function extractAuditIssnArray(issns?: string[] | null): string[] {
+  if (!Array.isArray(issns)) return [];
+  const out = new Set<string>();
+  for (const raw of issns) {
+    for (const code of extractNormalizedIssns(raw)) {
+      out.add(code);
+    }
   }
   return Array.from(out);
 }
@@ -344,8 +510,8 @@ export async function GET(req: NextRequest) {
     const forceRefresh = new URL(req.url).searchParams.get('refresh') === '1';
 
     const cachedData = await getOrComputeServerCache(
-      'auditoria-retorno-v1',
-      'ALL_V2',
+      'auditoria-retorno-v2',
+      'ALL-v2',
       async () => {
         const [
           dossiersAll,
@@ -355,6 +521,7 @@ export async function GET(req: NextRequest) {
           scopusPubsAll,
           researchersAll,
           staffRows,
+          coverageAuditRows,
         ] = await Promise.all([
           fetchAllPgRows<DossierRow>(
             admin,
@@ -380,7 +547,7 @@ export async function GET(req: NextRequest) {
           fetchAllPgRows<ScopusPubRow>(
             admin,
             'scopus_institutional_publications',
-            'eid, doi, title, journal_name, issn, e_issn, pub_year, cited_by_count, open_access, creator, authors_summary, unisimon_author_ids, unisimon_author_names, faculty_name, scimago_quartile, has_apc_support, apc_payment_id, apc_paid_cop, has_enago_support, auth_keywords, abstract_text'
+            'eid, doi, title, journal_name, issn, e_issn, cover_date, pub_year, subtype, subtype_description, cited_by_count, open_access, creator, authors_summary, unisimon_author_ids, unisimon_author_names, campuses, faculty_name, scimago_quartile, has_apc_support, apc_payment_id, apc_paid_cop, has_enago_support, auth_keywords, abstract_text'
           ),
           fetchAllPgRows<ResearcherRow>(
             admin,
@@ -392,6 +559,17 @@ export async function GET(req: NextRequest) {
             'editorial_staff',
             'id, canonical_name, short_name, email'
           ),
+          (async (): Promise<ScopusSourceCoverageAuditRow[]> => {
+            try {
+              const { data, error } = await admin
+                .from('scopus_source_coverage_audit')
+                .select('*');
+              if (error || !Array.isArray(data)) return [];
+              return data as ScopusSourceCoverageAuditRow[];
+            } catch {
+              return [];
+            }
+          })(),
         ]);
 
         const nowMs = Date.now();
@@ -415,11 +593,69 @@ export async function GET(req: NextRequest) {
           for (const ii of Array.isArray(ja.issns) ? ja.issns : []) {
             const clean = String(ii).replace(/[^0-9Xx]/g, '').toUpperCase();
             if (clean) journalAuditByIssn.set(clean, ja);
+            const padded = cleanIssn8(ii);
+            if (padded && !journalAuditByIssn.has(padded)) {
+              journalAuditByIssn.set(padded, ja);
+            }
           }
           const rawTitleKey = String(row.revista || '').trim().toLowerCase();
           if (rawTitleKey) journalAuditByTitle.set(rawTitleKey, ja);
           const offTitleKey = String(ja.officialTitle || '').trim().toLowerCase();
           if (offTitleKey) journalAuditByTitle.set(offTitleKey, ja);
+        }
+
+        // Mapas de cobertura Scopus oficial (scopus_source_coverage_audit)
+        const discAuditByIssn = new Map<string, ScopusSourceCoverageAuditRow>();
+        const discAuditByNormTitle = new Map<string, ScopusSourceCoverageAuditRow>();
+        for (const auditRow of coverageAuditRows) {
+          const cleanCodes = extractAuditIssnArray(auditRow.issns);
+          const synthesizedJa: JournalAuditMeta = {
+            officialTitle: auditRow.official_title,
+            publisher: auditRow.publisher,
+            issns: cleanCodes.map((c) => `${c.slice(0, 4)}-${c.slice(4)}`),
+            sourceId: auditRow.source_id,
+            scopusSourceUrl: auditRow.source_id
+              ? `https://www.scopus.com/sourceid/${auditRow.source_id}`
+              : null,
+            status: auditRow.status,
+            discontinuedDateLabel: auditRow.discontinued_date_label,
+            latestScopusDocDate: null,
+            coverageStartYear: auditRow.coverage_start_year,
+            coverageEndYear: auditRow.coverage_end_year,
+            citeScoreCurrent: null,
+            citeScoreTracker: null,
+            citeScoreTrackerYear: auditRow.max_citescore_year,
+            statusReason: auditRow.status_reason,
+            hijackAlert: auditRow.hijack_alert,
+          };
+
+          for (const code of cleanCodes) {
+            if (!journalAuditByIssn.has(code)) {
+              journalAuditByIssn.set(code, synthesizedJa);
+            }
+            if (
+              auditRow.status === 'DESCONTINUADA_SCOPUS' &&
+              !discAuditByIssn.has(code)
+            ) {
+              discAuditByIssn.set(code, auditRow);
+            }
+          }
+
+          const lowerOff = String(auditRow.official_title || '').trim().toLowerCase();
+          if (lowerOff && !journalAuditByTitle.has(lowerOff)) {
+            journalAuditByTitle.set(lowerOff, synthesizedJa);
+          }
+          const normOff = normalizeAsciiText(auditRow.official_title);
+          if (normOff && !journalAuditByTitle.has(normOff)) {
+            journalAuditByTitle.set(normOff, synthesizedJa);
+          }
+          if (
+            auditRow.status === 'DESCONTINUADA_SCOPUS' &&
+            normOff.length >= 3 &&
+            !discAuditByNormTitle.has(normOff)
+          ) {
+            discAuditByNormTitle.set(normOff, auditRow);
+          }
         }
 
         // Índices rápidos de investigadores Unisimón
@@ -580,6 +816,7 @@ export async function GET(req: NextRequest) {
               if (!ja && p.revista) {
                 ja =
                   journalAuditByTitle.get(String(p.revista).trim().toLowerCase()) ||
+                  journalAuditByTitle.get(normalizeAsciiText(p.revista)) ||
                   null;
               }
             }
@@ -1433,6 +1670,386 @@ export async function GET(req: NextRequest) {
         const recoverableTotalCOP =
           missingAfidCOP + apcWatchlistActiveCOP + translationsRecoverableCOP;
 
+        // 5. Monitor de Revistas Descontinuadas en el Histórico Scopus (una sola pasada)
+        const officialFacultySet = new Set<string>(OFFICIAL_UNISIMON_FACULTIES);
+
+        const histYearlyMap = new Map<number, HistoricalDiscontinuedYearRow>();
+        for (let yr = 2015; yr <= 2026; yr += 1) {
+          histYearlyMap.set(yr, {
+            year: yr,
+            totalDocs: 0,
+            discontinuedDocs: 0,
+            totalArRe: 0,
+            discontinuedArRe: 0,
+            pctArRe: 0,
+            discontinuedCitations: 0,
+          });
+        }
+
+        const histFacultyMap = new Map<string, HistoricalDiscontinuedFacultyRow>();
+        for (const fac of OFFICIAL_UNISIMON_FACULTIES) {
+          histFacultyMap.set(fac, {
+            faculty: fac,
+            totalDocs: 0,
+            discontinuedDocs: 0,
+            totalArRe: 0,
+            discontinuedArRe: 0,
+            pctArRe: 0,
+            citations: 0,
+            apcCount: 0,
+            apcCOP: 0,
+          });
+        }
+
+        interface DiscontinuedJournalAccumulator {
+          sourceKey: string;
+          sourceId: string | null;
+          officialTitle: string;
+          publisher: string | null;
+          issns: string[];
+          discontinuedDateLabel: string | null;
+          statusReason: string | null;
+          docsCount: number;
+          arReCount: number;
+          citations: number;
+          apcCount: number;
+          apcCOP: number;
+          yearsSet: Set<number>;
+          facultiesSet: Set<string>;
+        }
+
+        const histJournalMap = new Map<string, DiscontinuedJournalAccumulator>();
+        const histDiscontinuedArticles: HistoricalDiscontinuedArticleRow[] = [];
+
+        let totalHistoricalDocs = 0;
+        let discontinuedDocs = 0;
+        let totalArReDocs = 0;
+        let discontinuedArReDocs = 0;
+        let totalCitations = 0;
+        let discontinuedCitations = 0;
+        let preCutoffApcCount = 0;
+        let preCutoffApcCOP = 0;
+
+        let arRe2016_2020 = 0;
+        let discArRe2016_2020 = 0;
+        let arRe2021_2026 = 0;
+        let discArRe2021_2026 = 0;
+        let arRe2018 = 0;
+        let discArRe2018 = 0;
+        let arRe2026 = 0;
+        let discArRe2026 = 0;
+
+        for (const pub of scopusPubsAll) {
+          if (!pub?.eid) continue;
+          totalHistoricalDocs += 1;
+
+          const pubYear = Number(pub.pub_year || 0);
+          const rawSubtype = String(pub.subtype || '').trim().toLowerCase();
+          const isArRe = rawSubtype === 'ar' || rawSubtype === 're';
+          const citations = Number(pub.cited_by_count || 0);
+
+          totalCitations += citations;
+          if (isArRe) {
+            totalArReDocs += 1;
+            if (pubYear >= 2016 && pubYear <= 2020) arRe2016_2020 += 1;
+            if (pubYear >= 2021 && pubYear <= 2026) arRe2021_2026 += 1;
+            if (pubYear === 2018) arRe2018 += 1;
+            if (pubYear === 2026) arRe2026 += 1;
+          }
+
+          const normFacCandidate = pub.faculty_name
+            ? normalizeUnisimonFaculty(pub.faculty_name, '', {
+                fallback: 'Sin facultad asignada',
+              })
+            : 'Sin facultad asignada';
+          const canonFac = officialFacultySet.has(normFacCandidate)
+            ? normFacCandidate
+            : 'Sin facultad asignada';
+
+          let facBucket = histFacultyMap.get(canonFac);
+          if (!facBucket) {
+            facBucket = {
+              faculty: 'Sin facultad asignada',
+              totalDocs: 0,
+              discontinuedDocs: 0,
+              totalArRe: 0,
+              discontinuedArRe: 0,
+              pctArRe: 0,
+              citations: 0,
+              apcCount: 0,
+              apcCOP: 0,
+            };
+            histFacultyMap.set('Sin facultad asignada', facBucket);
+          }
+          facBucket.totalDocs += 1;
+          if (isArRe) facBucket.totalArRe += 1;
+
+          const yrBucket = histYearlyMap.get(pubYear);
+          if (yrBucket) {
+            yrBucket.totalDocs += 1;
+            if (isArRe) yrBucket.totalArRe += 1;
+          }
+
+          const pubIssns = [
+            ...extractNormalizedIssns(pub.issn),
+            ...extractNormalizedIssns(pub.e_issn),
+          ];
+          let matchedAudit: ScopusSourceCoverageAuditRow | undefined;
+          for (const code of pubIssns) {
+            const found = discAuditByIssn.get(code);
+            if (found) {
+              matchedAudit = found;
+              break;
+            }
+          }
+          if (
+            !matchedAudit &&
+            pubIssns.length === 0 &&
+            rawSubtype !== 'cp' &&
+            rawSubtype !== 'ch' &&
+            rawSubtype !== 'bk'
+          ) {
+            const normJournal = normalizeAsciiText(pub.journal_name);
+            if (normJournal.length >= 3) {
+              matchedAudit = discAuditByNormTitle.get(normJournal);
+            }
+          }
+
+          if (!matchedAudit) continue;
+
+          discontinuedDocs += 1;
+          discontinuedCitations += citations;
+          if (isArRe) {
+            discontinuedArReDocs += 1;
+            if (pubYear >= 2016 && pubYear <= 2020) discArRe2016_2020 += 1;
+            if (pubYear >= 2021 && pubYear <= 2026) discArRe2021_2026 += 1;
+            if (pubYear === 2018) discArRe2018 += 1;
+            if (pubYear === 2026) discArRe2026 += 1;
+          }
+
+          const hasApc = Boolean(pub.has_apc_support);
+          const apcCop = hasApc
+            ? Number(pub.apc_paid_cop || 0) ||
+              (pub.apc_payment_id
+                ? Number(apcById.get(pub.apc_payment_id)?.valor_pagado_pesos || 0)
+                : 0)
+            : 0;
+
+          if (hasApc) {
+            preCutoffApcCount += 1;
+            preCutoffApcCOP += apcCop;
+          }
+
+          facBucket.discontinuedDocs += 1;
+          if (isArRe) facBucket.discontinuedArRe += 1;
+          facBucket.citations += citations;
+          if (hasApc) {
+            facBucket.apcCount += 1;
+            facBucket.apcCOP += apcCop;
+          }
+
+          if (yrBucket) {
+            yrBucket.discontinuedDocs += 1;
+            if (isArRe) yrBucket.discontinuedArRe += 1;
+            yrBucket.discontinuedCitations += citations;
+          }
+
+          let jAcc = histJournalMap.get(matchedAudit.source_key);
+          if (!jAcc) {
+            jAcc = {
+              sourceKey: matchedAudit.source_key,
+              sourceId: matchedAudit.source_id ?? null,
+              officialTitle: matchedAudit.official_title,
+              publisher: matchedAudit.publisher ?? null,
+              issns: extractAuditIssnArray(matchedAudit.issns),
+              discontinuedDateLabel: matchedAudit.discontinued_date_label ?? null,
+              statusReason: matchedAudit.status_reason ?? null,
+              docsCount: 0,
+              arReCount: 0,
+              citations: 0,
+              apcCount: 0,
+              apcCOP: 0,
+              yearsSet: new Set<number>(),
+              facultiesSet: new Set<string>(),
+            };
+            histJournalMap.set(matchedAudit.source_key, jAcc);
+          }
+          jAcc.docsCount += 1;
+          if (isArRe) jAcc.arReCount += 1;
+          jAcc.citations += citations;
+          if (hasApc) {
+            jAcc.apcCount += 1;
+            jAcc.apcCOP += apcCop;
+          }
+          if (pubYear > 0) jAcc.yearsSet.add(pubYear);
+          jAcc.facultiesSet.add(canonFac);
+
+          const usbAuthors = Array.isArray(pub.unisimon_author_names)
+            ? pub.unisimon_author_names.filter((nm): nm is string => Boolean(nm))
+            : [];
+          const authorsLabel =
+            usbAuthors.length > 0
+              ? usbAuthors.join('; ')
+              : String(pub.authors_summary || pub.creator || 'Autor Unisimón');
+          const campusesArr = Array.isArray(pub.campuses)
+            ? pub.campuses.filter((c): c is string => Boolean(c))
+            : [];
+          const subtypeCode = rawSubtype || 'ar';
+          const subtypeLabel =
+            SUBTYPE_LABELS_ES[subtypeCode] ||
+            String(pub.subtype_description || 'Artículo');
+          const displayIssn =
+            pub.issn ||
+            pub.e_issn ||
+            (pubIssns[0]
+              ? `${pubIssns[0].slice(0, 4)}-${pubIssns[0].slice(4)}`
+              : jAcc.issns[0]
+                ? `${jAcc.issns[0].slice(0, 4)}-${jAcc.issns[0].slice(4)}`
+                : null);
+
+          histDiscontinuedArticles.push({
+            eid: pub.eid,
+            doi: cleanDoiValue(pub.doi),
+            year: pubYear,
+            subtype: subtypeCode,
+            subtypeLabel,
+            title: String(pub.title || ''),
+            authors: authorsLabel,
+            faculty: canonFac,
+            campuses: campusesArr,
+            journal: String(pub.journal_name || matchedAudit.official_title || ''),
+            officialJournalTitle: matchedAudit.official_title,
+            issn: displayIssn,
+            sourceKey: matchedAudit.source_key,
+            discontinuedDateLabel: matchedAudit.discontinued_date_label ?? null,
+            statusReason: matchedAudit.status_reason ?? null,
+            citations,
+            quartile: pub.scimago_quartile ? String(pub.scimago_quartile) : null,
+            hasApc,
+            apcCop,
+          });
+        }
+
+        const histYearlyTrend: HistoricalDiscontinuedYearRow[] = Array.from(
+          histYearlyMap.values()
+        )
+          .map((row) => ({
+            ...row,
+            pctArRe:
+              row.totalArRe > 0
+                ? round1((row.discontinuedArRe / row.totalArRe) * 100)
+                : 0,
+          }))
+          .sort((a, b) => a.year - b.year);
+
+        const histByFaculty: HistoricalDiscontinuedFacultyRow[] = Array.from(
+          histFacultyMap.values()
+        )
+          .map((row) => ({
+            ...row,
+            pctArRe:
+              row.totalArRe > 0
+                ? round1((row.discontinuedArRe / row.totalArRe) * 100)
+                : 0,
+          }))
+          .sort(
+            (a, b) =>
+              b.discontinuedDocs - a.discontinuedDocs ||
+              b.totalDocs - a.totalDocs
+          );
+
+        const histJournals: HistoricalDiscontinuedJournalRow[] = Array.from(
+          histJournalMap.values()
+        )
+          .map((acc) => {
+            const years = Array.from(acc.yearsSet).sort((a, b) => a - b);
+            return {
+              sourceKey: acc.sourceKey,
+              sourceId: acc.sourceId,
+              officialTitle: acc.officialTitle,
+              publisher: acc.publisher,
+              issns: acc.issns,
+              discontinuedDateLabel: acc.discontinuedDateLabel,
+              statusReason: acc.statusReason,
+              docsCount: acc.docsCount,
+              arReCount: acc.arReCount,
+              citations: acc.citations,
+              apcCount: acc.apcCount,
+              apcCOP: acc.apcCOP,
+              minYear: years.length > 0 ? years[0] : 0,
+              maxYear: years.length > 0 ? years[years.length - 1] : 0,
+              years,
+              faculties: Array.from(acc.facultiesSet),
+            };
+          })
+          .sort(
+            (a, b) =>
+              b.docsCount - a.docsCount ||
+              b.citations - a.citations ||
+              a.officialTitle.localeCompare(b.officialTitle)
+          );
+
+        histDiscontinuedArticles.sort(
+          (a, b) =>
+            b.year - a.year ||
+            b.citations - a.citations ||
+            a.title.localeCompare(b.title)
+        );
+
+        const activeHistoricalDocs = Math.max(
+          0,
+          totalHistoricalDocs - discontinuedDocs
+        );
+        const activeHistoricalCitations = Math.max(
+          0,
+          totalCitations - discontinuedCitations
+        );
+
+        const historicalDiscontinued: HistoricalDiscontinuedPayload = {
+          summary: {
+            totalHistoricalDocs,
+            discontinuedDocs,
+            discontinuedPct:
+              totalHistoricalDocs > 0
+                ? round2((discontinuedDocs / totalHistoricalDocs) * 100)
+                : 0,
+            totalArReDocs,
+            discontinuedArReDocs,
+            discontinuedArRePct:
+              totalArReDocs > 0
+                ? round2((discontinuedArReDocs / totalArReDocs) * 100)
+                : 0,
+            discontinuedJournalsCount: histJournals.length,
+            totalCitations,
+            discontinuedCitations,
+            activeAvgCitations:
+              activeHistoricalDocs > 0
+                ? round2(activeHistoricalCitations / activeHistoricalDocs)
+                : 0,
+            discontinuedAvgCitations:
+              discontinuedDocs > 0
+                ? round2(discontinuedCitations / discontinuedDocs)
+                : 0,
+            preCutoffApcCount,
+            preCutoffApcCOP,
+            pct2016_2020:
+              arRe2016_2020 > 0
+                ? round1((discArRe2016_2020 / arRe2016_2020) * 100)
+                : 0,
+            pct2021_2026:
+              arRe2021_2026 > 0
+                ? round1((discArRe2021_2026 / arRe2021_2026) * 100)
+                : 0,
+            peak2018Pct:
+              arRe2018 > 0 ? round1((discArRe2018 / arRe2018) * 100) : 0,
+            pct2026: arRe2026 > 0 ? round1((discArRe2026 / arRe2026) * 100) : 0,
+          },
+          yearlyTrend: histYearlyTrend,
+          byFaculty: histByFaculty,
+          journals: histJournals,
+          articles: histDiscontinuedArticles,
+        };
+
         return {
           updatedAt: new Date().toISOString(),
           globalSummary: {
@@ -1485,6 +2102,7 @@ export async function GET(req: NextRequest) {
           apcWatchlist,
           apcJournalSummary,
           translationAuditItems,
+          historicalDiscontinued,
         };
       },
       { forceRefresh }

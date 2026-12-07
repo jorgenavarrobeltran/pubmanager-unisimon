@@ -53,6 +53,7 @@ import type {
   GlobalSummary,
   TranslationAuditItem,
 } from '@/components/TranslationsBilingualAuditTab';
+import type { HistoricalDiscontinuedPayload } from '@/components/HistoricalDiscontinuedTab';
 import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
 import {
   Alert,
@@ -104,9 +105,19 @@ const TranslationsBilingualAuditTab = dynamic(
   { loading: () => <MetrikLoadingState kpiCount={4} rows={5} /> },
 );
 
+const HistoricalDiscontinuedTab = dynamic(
+  () => import('@/components/HistoricalDiscontinuedTab'),
+  { loading: () => <MetrikLoadingState kpiCount={4} rows={5} /> },
+);
+
 /* ─── Types Matching GET /api/auditoria-retorno ──────────────────────────── */
 
-type AuditTabKey = 'resumen' | 'afid' | 'apc-watchlist' | 'traducciones';
+type AuditTabKey =
+  | 'resumen'
+  | 'afid'
+  | 'apc-watchlist'
+  | 'traducciones'
+  | 'historico-descontinuadas';
 
 type AfidFilterKey =
   | 'ACTIVOS'
@@ -307,6 +318,7 @@ interface AuditoriaRetornoApiResponse {
   apcWatchlist: ApcWatchlistItem[];
   apcJournalSummary: ApcJournalSummaryItem[];
   translationAuditItems: TranslationAuditItem[];
+  historicalDiscontinued?: HistoricalDiscontinuedPayload;
 }
 
 interface EnrichedFacultyChartRow extends FacultyAuditRow {
@@ -322,7 +334,7 @@ interface EnrichedFacultyChartRow extends FacultyAuditRow {
 
 /* ─── Constants & Pure Helpers ───────────────────────────────────────────── */
 
-const CACHE_KEY = 'auditoria-retorno-v2';
+const CACHE_KEY = 'auditoria-retorno-v3';
 
 const ELSEVIER_SCOPUS_CONTACT_URL = 'https://www.elsevier.support/scopus/contact';
 const SIGED_HELP_FLOWS_URL =
@@ -343,6 +355,7 @@ const ALLOWED_TABS: readonly AuditTabKey[] = [
   'afid',
   'apc-watchlist',
   'traducciones',
+  'historico-descontinuadas',
 ] as const;
 
 const FACULTY_SHORT_LABELS: Record<string, string> = {
@@ -1166,13 +1179,16 @@ export default function AuditoriaRetornoPage() {
   const vigenciaItems = useMemo(() => {
     if (!data) return [];
 
+    const historicalArticles = data.historicalDiscontinued?.articles ?? [];
+
     const hasGlobalLe2019 =
       (data.apcAnnualSummary ?? []).some(
         (r) => r.year > 0 && r.year <= 2019 && r.executedCount > 0,
       ) ||
       data.translationAuditItems.some((t) => t.year > 0 && t.year <= 2019) ||
       data.afidRecoveries.some((r) => r.year > 0 && r.year <= 2019) ||
-      data.apcWatchlist.some((w) => w.year > 0 && w.year <= 2019);
+      data.apcWatchlist.some((w) => w.year > 0 && w.year <= 2019) ||
+      historicalArticles.some((a) => a.year > 0 && a.year <= 2019);
 
     const counts = new Map<number, number>();
     let totalCount = 0;
@@ -1213,6 +1229,13 @@ export default function AuditoriaRetornoPage() {
           counts.set(w.year, (counts.get(w.year) ?? 0) + 1);
         }
       }
+    } else if (activeTab === 'historico-descontinuadas') {
+      for (const a of historicalArticles) {
+        totalCount += 1;
+        if (a.year > 0) {
+          counts.set(a.year, (counts.get(a.year) ?? 0) + 1);
+        }
+      }
     } else {
       for (const t of data.translationAuditItems) {
         totalCount += 1;
@@ -1233,13 +1256,13 @@ export default function AuditoriaRetornoPage() {
     const all = data?.afidRecoveries ?? [];
     if (selectedYears.length === 0) return all;
     return all.filter((r) => matchesVigenciaYear(r.year, selectedYears));
-  }, [data?.afidRecoveries, selectedYears]);
+  }, [data, selectedYears]);
 
   const yearScopedWatchlist = useMemo(() => {
     const all = data?.apcWatchlist ?? [];
     if (selectedYears.length === 0) return all;
     return all.filter((w) => matchesVigenciaYear(w.year, selectedYears));
-  }, [data?.apcWatchlist, selectedYears]);
+  }, [data, selectedYears]);
 
   const yearScopedJournalSummary = useMemo<ApcJournalSummaryItem[]>(() => {
     const baseJournals = data?.apcJournalSummary ?? [];
@@ -1349,13 +1372,13 @@ export default function AuditoriaRetornoPage() {
       }
       return b.totalCOP - a.totalCOP;
     });
-  }, [data?.apcJournalSummary, selectedYears, yearScopedWatchlist]);
+  }, [data, selectedYears, yearScopedWatchlist]);
 
   const yearScopedTranslations = useMemo(() => {
     const all = data?.translationAuditItems ?? [];
     if (selectedYears.length === 0) return all;
     return all.filter((t) => matchesVigenciaYear(t.year, selectedYears));
-  }, [data?.translationAuditItems, selectedYears]);
+  }, [data, selectedYears]);
 
   const effectivePortfolio = useMemo<{
     globalSummary: GlobalSummary | undefined;
@@ -1794,7 +1817,7 @@ export default function AuditoriaRetornoPage() {
       selectedAfidId
         ? (data?.afidRecoveries ?? []).find((x) => x.id === selectedAfidId) ?? null
         : null,
-    [data?.afidRecoveries, selectedAfidId],
+    [data, selectedAfidId],
   );
 
   const afidAuthorClustering = useMemo(() => {
@@ -2009,7 +2032,7 @@ export default function AuditoriaRetornoPage() {
       selectedWatchId
         ? (data?.apcWatchlist ?? []).find((x) => x.id === selectedWatchId) ?? null
         : null,
-    [data?.apcWatchlist, selectedWatchId],
+    [data, selectedWatchId],
   );
 
   /* ─── Event Handlers: Sheets, Clipboard, Mutations & Export ────────────── */
@@ -3373,7 +3396,7 @@ export default function AuditoriaRetornoPage() {
         }
       />
 
-      {/* 2. Barra Sticky Multi-Año VIGENCIA (transversal a las 4 pestañas) */}
+      {/* 2. Barra Sticky Multi-Año VIGENCIA (transversal a las 5 pestañas) */}
       <MetrikVigenciaBar
         items={vigenciaItems}
         selectedYears={selectedYears}
@@ -3434,7 +3457,7 @@ export default function AuditoriaRetornoPage() {
         resetLabel="Restablecer filtros globales"
       />
 
-      {/* 4. Navegación Principal en 4 Pestañas */}
+      {/* 4. Navegación Principal en 5 Pestañas */}
       <Tabs
         value={activeTab}
         onValueChange={(val) => setActiveTab(val as AuditTabKey)}
@@ -3454,6 +3477,17 @@ export default function AuditoriaRetornoPage() {
                 ? gs.translationsNominal2024_2026Count
                 : gs.translationsTotalCount,
             )})`}
+          </TabsTrigger>
+          <TabsTrigger
+            value="historico-descontinuadas"
+            className="inline-flex items-center gap-1.5 tabular-nums"
+          >
+            <BookOpen className="size-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              {`Histórico Descontinuadas (${formatInt(
+                data.historicalDiscontinued?.summary.discontinuedDocs ?? 0,
+              )})`}
+            </span>
           </TabsTrigger>
         </MetrikScrollableTabsList>
 
@@ -4058,6 +4092,17 @@ export default function AuditoriaRetornoPage() {
             onMutated={() => void loadAuditData(true)}
             selectedYears={selectedYears}
             onClearYears={() => setSelectedYears([])}
+          />
+        </TabsContent>
+
+        {/* ─── PESTAÑA 5: HISTÓRICO DESCONTINUADAS ────────────────────────── */}
+        <TabsContent value="historico-descontinuadas" className="min-w-0">
+          <HistoricalDiscontinuedTab
+            payload={data.historicalDiscontinued}
+            selectedYears={selectedYears}
+            onClearYears={() => setSelectedYears([])}
+            facultyFilter={facultyFilter}
+            onFacultyFilterChange={setFacultyFilter}
           />
         </TabsContent>
       </Tabs>

@@ -1,4 +1,4 @@
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import {
   getArticlesServiceClient,
   loadArticlesStore,
@@ -49,6 +49,84 @@ function normalizeIncomingQuartile(raw: unknown): QuartileType | null {
   if (!s) return null;
   if (s === 'Q1' || s === 'Q2' || s === 'Q3' || s === 'Q4') return s;
   if (s === 'SIN_CUARTIL' || s === 'S/C' || s === 'SIN CUARTIL' || s === 'SC') return 'S/C';
+  return null;
+}
+
+interface ScopusCoverageAuditPortalRow {
+  official_title: string;
+  issns?: string[] | null;
+  status: string;
+  discontinued_date_label?: string | null;
+}
+
+function extractCompactIssns8(raw: unknown): string[] {
+  const text = cleanStr(raw);
+  if (!text) return [];
+  const matches = text.match(/\d{4}-?\d{3}[\dXx]/g) || [];
+  const out = new Set<string>();
+  for (const m of matches) {
+    const compact = m.replace(/[^0-9Xx]/g, '').toUpperCase();
+    if (compact.length === 8) out.add(compact);
+  }
+  const direct = text.replace(/[^0-9Xx]/g, '').toUpperCase();
+  if (direct.length === 8) out.add(direct);
+  return Array.from(out);
+}
+
+function normalizeExactJournalTitle(raw: unknown): string {
+  return cleanStr(raw)
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function findDiscontinuedScopusAuditMatch(
+  admin: ReturnType<typeof getArticlesServiceClient>,
+  rawIssn: unknown,
+  rawJournalName: unknown
+): Promise<ScopusCoverageAuditPortalRow | null> {
+  const candidateIssns = extractCompactIssns8(rawIssn);
+  const candidateTitle = normalizeExactJournalTitle(rawJournalName);
+  if (candidateIssns.length === 0 && !candidateTitle) return null;
+
+  const { data, error } = await admin
+    .from('scopus_source_coverage_audit')
+    .select('official_title, issns, status, discontinued_date_label')
+    .in('status', ['DESCONTINUADA_SCOPUS', 'NO_INDEXADA_SCOPUS']);
+
+  if (error || !Array.isArray(data)) {
+    return null;
+  }
+
+  const rows = data as ScopusCoverageAuditPortalRow[];
+
+  if (candidateIssns.length > 0) {
+    const candidateSet = new Set(candidateIssns);
+    const byIssn = rows.find(
+      (row) =>
+        Array.isArray(row.issns) &&
+        row.issns.some((item) => {
+          const compact = cleanStr(item).replace(/[^0-9Xx]/g, '').toUpperCase();
+          return compact.length === 8 && candidateSet.has(compact);
+        })
+    );
+    if (byIssn) return byIssn;
+  }
+
+  if (
+    candidateTitle &&
+    candidateTitle !== 'por definir' &&
+    candidateTitle !== 'por definir en seleccion'
+  ) {
+    const byTitle = rows.find(
+      (row) => normalizeExactJournalTitle(row.official_title) === candidateTitle
+    );
+    if (byTitle) return byTitle;
+  }
+
   return null;
 }
 
@@ -349,6 +427,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const initialServiceCheck = cleanStr(body.initialService || body.service).toUpperCase();
+    if (initialServiceCheck === 'APC' || body.requestApc === true) {
+      const match = await findDiscontinuedScopusAuditMatch(admin, body.issn, journalName);
+      if (match) {
+        return NextResponse.json(
+          {
+            error: `No es posible radicar solicitud de Pago APC para "${match.official_title}": esta revista figura descontinuada o sin cobertura activa en Scopus (${match.discontinued_date_label || 'cobertura cerrada'}). Por favor evalúa una revista vigente en /verificar-revista.`,
+          },
+          { status: 400 }
+        );
+      }
+    }
+
     const nextSeq = (store.lastSequence || store.articles.length || 0) + 1;
     const articleCode = `ART-${currentYear}-${String(nextSeq).padStart(4, '0')}`;
     const campus: 'Barranquilla' | 'Cúcuta' = body.campus === 'Cúcuta' ? 'Cúcuta' : 'Barranquilla';
@@ -473,7 +564,7 @@ export async function POST(request: NextRequest) {
     };
 
     // Optional immediate initial service activation on creation
-    const initialService = cleanStr(body.initialService);
+    const initialService = cleanStr(body.initialService || body.service).toUpperCase();
     const linkedPrevious =
       body.linkedPrevious && typeof body.linkedPrevious === 'object' ? body.linkedPrevious : null;
 
@@ -705,7 +796,7 @@ export async function POST(request: NextRequest) {
       return Response.json({ error: 'Expediente de artículo no encontrado.' }, { status: 404 });
     }
     const art = store.articles[idx];
-    const service = cleanStr(body.service);
+    const service = cleanStr(body.service).toUpperCase();
 
     // Optional bilingual title & destination journal updates before service evaluation
     const incomingTitle = cleanStr(body.title);
@@ -714,6 +805,20 @@ export async function POST(request: NextRequest) {
     const incomingPublisher = cleanStr(body.publisher);
     const incomingIssn = cleanStr(body.issn);
     const incomingQuartile = normalizeIncomingQuartile(body.quartile);
+
+    if (service === 'APC' || body.requestApc === true) {
+      const checkIssn = incomingIssn || cleanStr(art.issn);
+      const checkJournal = incomingJournal || cleanStr(art.journalName);
+      const match = await findDiscontinuedScopusAuditMatch(admin, checkIssn, checkJournal);
+      if (match) {
+        return NextResponse.json(
+          {
+            error: `No es posible radicar solicitud de Pago APC para "${match.official_title}": esta revista figura descontinuada o sin cobertura activa en Scopus (${match.discontinued_date_label || 'cobertura cerrada'}). Por favor evalúa una revista vigente en /verificar-revista.`,
+          },
+          { status: 400 }
+        );
+      }
+    }
 
     const previousLanguage = art.language;
     if (incomingLanguage && VALID_ARTICLE_LANGUAGES.has(incomingLanguage as ScientificArticle['language'])) {

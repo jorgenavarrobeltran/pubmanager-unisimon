@@ -129,6 +129,8 @@ interface ScopusPublication {
   auth_keywords?: string | null;
   abstract_text?: string | null;
   synced_at?: string | null;
+  source_discontinued?: boolean;
+  source_discontinued_label?: string | null;
 }
 
 interface SdgDefinition {
@@ -1199,6 +1201,9 @@ export default function ScopusInstitutionalCatalogPage() {
         Sedes_AFID: (p.campuses ?? []).join(' + '),
         Revista_Fuente: p.journal_name ?? '',
         ISSN: p.issn || p.e_issn || '',
+        Estado_Cobertura_Revista_Scopus: p.source_discontinued
+          ? `Inactiva hoy en Scopus (válido pre-corte · ${p.source_discontinued_label || 'cerrada'})`
+          : 'Vigente en Scopus',
         Cuartil_SCImago: p.scimago_quartile || 'S/C',
         Citaciones_Scopus: Number(p.cited_by_count || 0),
         Acceso_Abierto: p.open_access ? 'SÍ' : 'NO',
@@ -1298,6 +1303,11 @@ export default function ScopusInstitutionalCatalogPage() {
                     />
                     <span className="truncate">{p.journal_name}</span>
                   </span>
+                ) : null}
+                {p.source_discontinued ? (
+                  <Badge tone="warning" size="sm">
+                    Fuente hoy inactiva · Válido pre-corte
+                  </Badge>
                 ) : null}
                 {p.open_access ? (
                   <Badge tone="warning" size="sm">
@@ -1627,6 +1637,7 @@ export default function ScopusInstitutionalCatalogPage() {
       pub.issn ?? '',
       pub.e_issn ?? '',
       pub.faculty_name ?? '',
+      pub.source_discontinued ? 'fuente hoy inactiva valido pre-corte' : '',
     ]
       .join(' ')
       .toLowerCase();
@@ -2578,6 +2589,15 @@ export default function ScopusInstitutionalCatalogPage() {
                 </Badge>
               )}
             </div>
+
+            {selectedPub.source_discontinued || detailFull?.source_discontinued ? (
+              <div className="rounded-lg border border-warning/35 bg-warning-soft/30 p-2.5 text-xs text-fg leading-relaxed break-words">
+                <span className="font-semibold">
+                  Registro válido pre-corte en Scopus.
+                </span>{' '}
+                {`Nota: la cobertura de esta revista en Scopus se encuentra actualmente cerrada (${selectedPub.source_discontinued_label || detailFull?.source_discontinued_label || 'inactiva'}), por lo que no se recomienda para futuros envíos.`}
+              </div>
+            ) : null}
 
             {/* Métricas clave de la publicación */}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">

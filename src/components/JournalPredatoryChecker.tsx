@@ -170,15 +170,24 @@ export default function JournalPredatoryChecker({
       }
       if (data.quartile) setQuartile(data.quartile as QuartileType);
 
-      // Autocompletar Q6 (Activa en Listas Blancas: Scopus / DOAJ) y Q11 (Inflación de Volumen SCImago)
+      // Autocompletar Q6 (Cobertura Activa en Scopus / Listas Blancas) y Q11 (Inflación de Volumen SCImago)
+      const hasCoverageQuestion = PREDATORY_QUESTIONS.some((item) => item.id === 'Q6');
+      const isScopusDiscontinuedOrAbsent =
+        Boolean(data.scopusDiscontinuedWarning) ||
+        (Boolean(data.inScopus) && data.scopusActive === false) ||
+        data.inScopus === false;
+
       setAnswers((prev) => ({
         ...prev,
-        Q6:
-          data.scopusActive || data.inDoaj
-            ? 'SI'
-            : data.inScopus && !data.scopusActive
-              ? 'NO'
-              : prev.Q6,
+        ...(hasCoverageQuestion
+          ? {
+              Q6: isScopusDiscontinuedOrAbsent
+                ? 'NO'
+                : data.inScopus && data.scopusActive
+                  ? 'SI'
+                  : prev.Q6,
+            }
+          : {}),
         ...(data.totalDocsYear != null
           ? { Q11: data.volumeInflationAlert ? 'SI' : 'NO' }
           : {}),
@@ -397,169 +406,189 @@ export default function JournalPredatoryChecker({
         ) : null}
 
         {liveJournalInfo ? (
-          <Alert
-            tone={
-              liveJournalInfo.scopusDiscontinuedWarning
-                ? 'danger'
-                : liveJournalInfo.scopusActive
-                  ? 'success'
-                  : 'warning'
-            }
-            className="mt-3"
-          >
-            <div className="space-y-2.5 min-w-0">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                  <AlertTitle className="font-display text-sm sm:text-base font-semibold text-fg mb-0">
-                    {liveJournalInfo.title}
+          <div className="mt-3 space-y-3 min-w-0">
+            {liveJournalInfo.scopusDiscontinuedWarning ? (
+              <Alert
+                tone="danger"
+                icon={<ShieldAlert className="size-5 text-danger" aria-hidden="true" />}
+              >
+                <div className="space-y-1.5 min-w-0">
+                  <AlertTitle className="font-display text-sm sm:text-base font-bold text-fg">
+                    Alerta Crítica: Revista Descontinuada o Sin Cobertura Activa en Scopus
                   </AlertTitle>
-                  <Badge
-                    tone={
-                      liveJournalInfo.scopusActive
-                        ? 'success'
-                        : liveJournalInfo.inScopus
-                          ? 'danger'
-                          : 'neutral'
-                    }
-                    size="sm"
-                  >
-                    {liveJournalInfo.scopusActive
-                      ? `SCOPUS ACTIVA · ${
-                          liveJournalInfo.scimagoQuartile
-                            ? `SCImago ${liveJournalInfo.scimagoQuartile}`
-                            : `CiteScore ${liveJournalInfo.quartile || 'S/C'}`
-                        }`
-                      : liveJournalInfo.inScopus
-                        ? 'DESCONTINUADA EN SCOPUS'
-                        : 'NO INDEXADA EN SCOPUS'}
-                  </Badge>
-                  {liveJournalInfo.openAccessDiamond ? (
-                    <Badge tone="primary" size="sm">
-                      Diamante ($0 APC)
-                    </Badge>
-                  ) : null}
-                  {liveJournalInfo.inDoaj ? (
-                    <Badge tone="info" size="sm">
-                      DOAJ Activa
-                    </Badge>
-                  ) : null}
+                  <AlertDescription className="text-xs sm:text-sm leading-relaxed space-y-1.5 text-fg">
+                    <p className="font-semibold text-danger break-words">
+                      {liveJournalInfo.scopusDiscontinuedWarning}
+                    </p>
+                    <p>
+                      De acuerdo con el Lineamiento Institucional de Publicación de la
+                      Universidad Simón Bolívar, esta revista{' '}
+                      <strong>no es elegible para pago institucional de APC</strong> ni
+                      apoyos de traducción. Se recomienda descartar su postulación y
+                      seleccionar otra fuente indexada vigente en Scopus o Web of Science.
+                    </p>
+                  </AlertDescription>
                 </div>
+              </Alert>
+            ) : null}
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {liveJournalInfo.scimagoUrl ? (
-                    <Button
-                      asChild
-                      variant="outline"
-                      size="sm"
-                      rightIcon={<ExternalLink aria-hidden="true" />}
-                      className="bg-surface"
-                    >
-                      <a
-                        href={liveJournalInfo.scimagoUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        Ficha SCImago
-                      </a>
-                    </Button>
-                  ) : null}
-                  {liveJournalInfo.scopusUrl ? (
-                    <Button
-                      asChild
-                      variant="outline"
-                      size="sm"
-                      rightIcon={<ExternalLink aria-hidden="true" />}
-                      className="bg-surface"
-                    >
-                      <a
-                        href={liveJournalInfo.scopusUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        Ficha Scopus
-                      </a>
-                    </Button>
-                  ) : null}
-                </div>
-              </div>
-
-              {liveJournalInfo.scopusDiscontinuedWarning ? (
-                <div className="text-xs font-semibold text-danger">
-                  {liveJournalInfo.scopusDiscontinuedWarning}
-                </div>
-              ) : null}
-
-              <AlertDescription>
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg tabular-nums">
-                  {liveJournalInfo.publisher ? (
-                    <span>
-                      <strong>Editorial:</strong> {liveJournalInfo.publisher}
-                    </span>
-                  ) : null}
-                  {liveJournalInfo.scimagoQuartile ? (
-                    <span>
-                      <strong>Cuartil SCImago ({liveJournalInfo.scimagoYear}):</strong>{' '}
-                      {liveJournalInfo.scimagoQuartile}
-                    </span>
-                  ) : null}
-                  {liveJournalInfo.coverageYears ? (
-                    <span>
-                      <strong>Cobertura Scopus:</strong> {liveJournalInfo.coverageYears}
-                    </span>
-                  ) : null}
-                  {liveJournalInfo.citeScoreCurrent != null ? (
-                    <span>
-                      <strong>CiteScore ({liveJournalInfo.citeScoreCurrentYear}):</strong>{' '}
-                      {liveJournalInfo.citeScoreCurrent}
-                    </span>
-                  ) : null}
-                  {liveJournalInfo.citeScoreTracker != null ? (
-                    <span>
-                      <strong>Tracker ({liveJournalInfo.citeScoreTrackerYear}):</strong>{' '}
-                      {liveJournalInfo.citeScoreTracker}
-                    </span>
-                  ) : null}
-                  {liveJournalInfo.sjr != null ? (
-                    <span>
-                      <strong>SJR:</strong> {liveJournalInfo.sjr}
-                    </span>
-                  ) : null}
-                  {liveJournalInfo.snip != null ? (
-                    <span>
-                      <strong>SNIP:</strong> {liveJournalInfo.snip}
-                    </span>
-                  ) : null}
-                  {liveJournalInfo.totalDocsYear != null ? (
-                    <span>
-                      <strong>Docs SCImago ({liveJournalInfo.scimagoYear} / 3 años):</strong>{' '}
-                      {liveJournalInfo.totalDocsYear} / {liveJournalInfo.totalDocs3Years}
-                    </span>
-                  ) : null}
-                  {liveJournalInfo.hIndex != null ? (
-                    <span>
-                      <strong>H-Index:</strong> {liveJournalInfo.hIndex}
-                    </span>
-                  ) : null}
-                </div>
-              </AlertDescription>
-
-              {Array.isArray(liveJournalInfo.scimagoCategories) &&
-              liveJournalInfo.scimagoCategories.length > 0 ? (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {liveJournalInfo.scimagoCategories.map((c) => (
+            <Alert
+              tone={
+                liveJournalInfo.scopusDiscontinuedWarning
+                  ? 'danger'
+                  : liveJournalInfo.scopusActive
+                    ? 'success'
+                    : 'warning'
+              }
+            >
+              <div className="space-y-2.5 min-w-0">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                    <AlertTitle className="font-display text-sm sm:text-base font-semibold text-fg mb-0 break-words">
+                      {liveJournalInfo.title}
+                    </AlertTitle>
                     <Badge
-                      key={`${c.name}-${c.quartile}`}
-                      tone="neutral"
+                      tone={
+                        liveJournalInfo.scopusActive
+                          ? 'success'
+                          : liveJournalInfo.inScopus
+                            ? 'danger'
+                            : 'neutral'
+                      }
                       size="sm"
-                      className="bg-surface"
                     >
-                      {c.name}: <strong className="ml-1 font-mono">{c.quartile}</strong>
+                      {liveJournalInfo.scopusActive
+                        ? `SCOPUS ACTIVA · ${
+                            liveJournalInfo.scimagoQuartile
+                              ? `SCImago ${liveJournalInfo.scimagoQuartile}`
+                              : `CiteScore ${liveJournalInfo.quartile || 'S/C'}`
+                          }`
+                        : liveJournalInfo.inScopus
+                          ? 'DESCONTINUADA EN SCOPUS'
+                          : 'NO INDEXADA EN SCOPUS'}
                     </Badge>
-                  ))}
+                    {liveJournalInfo.openAccessDiamond ? (
+                      <Badge tone="primary" size="sm">
+                        Diamante ($0 APC)
+                      </Badge>
+                    ) : null}
+                    {liveJournalInfo.inDoaj ? (
+                      <Badge tone="info" size="sm">
+                        DOAJ Activa
+                      </Badge>
+                    ) : null}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {liveJournalInfo.scimagoUrl ? (
+                      <Button
+                        asChild
+                        variant="outline"
+                        size="sm"
+                        rightIcon={<ExternalLink aria-hidden="true" />}
+                        className="bg-surface"
+                      >
+                        <a
+                          href={liveJournalInfo.scimagoUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Ficha SCImago
+                        </a>
+                      </Button>
+                    ) : null}
+                    {liveJournalInfo.scopusUrl ? (
+                      <Button
+                        asChild
+                        variant="outline"
+                        size="sm"
+                        rightIcon={<ExternalLink aria-hidden="true" />}
+                        className="bg-surface"
+                      >
+                        <a
+                          href={liveJournalInfo.scopusUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Ficha Scopus
+                        </a>
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
-              ) : null}
-            </div>
-          </Alert>
+
+                <AlertDescription>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg tabular-nums">
+                    {liveJournalInfo.publisher ? (
+                      <span>
+                        <strong>Editorial:</strong> {liveJournalInfo.publisher}
+                      </span>
+                    ) : null}
+                    {liveJournalInfo.scimagoQuartile ? (
+                      <span>
+                        <strong>Cuartil SCImago ({liveJournalInfo.scimagoYear}):</strong>{' '}
+                        {liveJournalInfo.scimagoQuartile}
+                      </span>
+                    ) : null}
+                    {liveJournalInfo.coverageYears ? (
+                      <span>
+                        <strong>Cobertura Scopus:</strong> {liveJournalInfo.coverageYears}
+                      </span>
+                    ) : null}
+                    {liveJournalInfo.citeScoreCurrent != null ? (
+                      <span>
+                        <strong>CiteScore ({liveJournalInfo.citeScoreCurrentYear}):</strong>{' '}
+                        {liveJournalInfo.citeScoreCurrent}
+                      </span>
+                    ) : null}
+                    {liveJournalInfo.citeScoreTracker != null ? (
+                      <span>
+                        <strong>Tracker ({liveJournalInfo.citeScoreTrackerYear}):</strong>{' '}
+                        {liveJournalInfo.citeScoreTracker}
+                      </span>
+                    ) : null}
+                    {liveJournalInfo.sjr != null ? (
+                      <span>
+                        <strong>SJR:</strong> {liveJournalInfo.sjr}
+                      </span>
+                    ) : null}
+                    {liveJournalInfo.snip != null ? (
+                      <span>
+                        <strong>SNIP:</strong> {liveJournalInfo.snip}
+                      </span>
+                    ) : null}
+                    {liveJournalInfo.totalDocsYear != null ? (
+                      <span>
+                        <strong>Docs SCImago ({liveJournalInfo.scimagoYear} / 3 años):</strong>{' '}
+                        {liveJournalInfo.totalDocsYear} / {liveJournalInfo.totalDocs3Years}
+                      </span>
+                    ) : null}
+                    {liveJournalInfo.hIndex != null ? (
+                      <span>
+                        <strong>H-Index:</strong> {liveJournalInfo.hIndex}
+                      </span>
+                    ) : null}
+                  </div>
+                </AlertDescription>
+
+                {Array.isArray(liveJournalInfo.scimagoCategories) &&
+                liveJournalInfo.scimagoCategories.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {liveJournalInfo.scimagoCategories.map((c) => (
+                      <Badge
+                        key={`${c.name}-${c.quartile}`}
+                        tone="neutral"
+                        size="sm"
+                        className="bg-surface"
+                      >
+                        {c.name}: <strong className="ml-1 font-mono">{c.quartile}</strong>
+                      </Badge>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            </Alert>
+          </div>
         ) : null}
 
         <Separator className="my-4" />

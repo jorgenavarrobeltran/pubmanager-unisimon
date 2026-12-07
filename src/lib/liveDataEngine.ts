@@ -4,6 +4,7 @@ import { getOrComputeServerCache, invalidateServerCache } from './fastModuleCach
 import { normalizeUnisimonFaculty } from './unisimonFaculties';
 import {
   lookupJournalInScimago,
+  normalizeIssnCompact,
   parseScimagoCsvContent,
   saveScimagoCloudPayload,
   getScimagoMemoryIndex,
@@ -323,6 +324,87 @@ function formatIssn(raw: string | null | undefined): string | null {
   return raw.trim() || null;
 }
 
+interface ScopusDiscontinuedShieldRow {
+  source_id?: string | null;
+  official_title: string;
+  publisher?: string | null;
+  issns?: string[] | null;
+  status: string;
+  discontinued_date_label?: string | null;
+  status_reason?: string | null;
+  hijack_alert?: string | null;
+}
+
+interface ScopusDiscontinuedShieldIndex {
+  byIssn: Map<string, ScopusDiscontinuedShieldRow>;
+  byTitle: Map<string, ScopusDiscontinuedShieldRow>;
+}
+
+function normalizeShieldTitleKey(raw: string | null | undefined): string {
+  return (raw || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractCompactIssns(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  const text = String(raw);
+  const matches = text.match(/\d{4}-?\d{3}[\dXx]/g) || [];
+  const out = new Set<string>();
+  for (const m of matches) {
+    const c = normalizeIssnCompact(m);
+    if (c.length === 8) out.add(c);
+  }
+  const direct = normalizeIssnCompact(text);
+  if (direct.length === 8) out.add(direct);
+  return Array.from(out);
+}
+
+async function getScopusDiscontinuedShieldIndex(): Promise<ScopusDiscontinuedShieldIndex> {
+  return getOrComputeServerCache(
+    'scopus-discontinued-shield',
+    'all',
+    async () => {
+      const byIssn = new Map<string, ScopusDiscontinuedShieldRow>();
+      const byTitle = new Map<string, ScopusDiscontinuedShieldRow>();
+      try {
+        const admin = getArticlesServiceClient();
+        const { data, error } = await admin
+          .from('scopus_source_coverage_audit')
+          .select(
+            'source_id, official_title, publisher, issns, status, discontinued_date_label, status_reason, hijack_alert'
+          )
+          .in('status', ['DESCONTINUADA_SCOPUS', 'NO_INDEXADA_SCOPUS']);
+
+        if (!error && Array.isArray(data)) {
+          for (const row of data as ScopusDiscontinuedShieldRow[]) {
+            const titleKey = normalizeShieldTitleKey(row.official_title);
+            if (titleKey) {
+              byTitle.set(titleKey, row);
+            }
+            if (Array.isArray(row.issns)) {
+              for (const item of row.issns) {
+                const compact = normalizeIssnCompact(item);
+                if (compact.length === 8) {
+                  byIssn.set(compact, row);
+                }
+              }
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('[liveDataEngine] scopus_source_coverage_audit lookup warning:', err);
+      }
+      return { byIssn, byTitle };
+    },
+    { freshMs: 10 * 60_000, maxStaleMs: 30 * 60_000 }
+  );
+}
+
 function percentileToQuartile(pct: number | null): 'Q1' | 'Q2' | 'Q3' | 'Q4' | 'S/C' {
   if (pct == null || isNaN(pct)) return 'S/C';
   if (pct >= 75) return 'Q1';
@@ -367,8 +449,8 @@ export async function lookupJournalMetadataLive(queryStr: string): Promise<LiveJ
   let issnOnline = formatIssn(entry?.['prism:eIssn']) || formattedIssn;
   const primaryIssn = issnOnline || issnPrint || formattedIssn;
 
-  // 2. Query OpenAlex Sources & DOAJ in parallel for H-Index & DOAJ verification
-  const [oaRes, doajRes] = await Promise.all([
+  // 2. Query OpenAlex Sources, DOAJ & Scopus Discontinued Shield in parallel
+  const [oaRes, doajRes, shieldIndex] = await Promise.all([
     primaryIssn
       ? fetch(`https://api.openalex.org/sources/issn:${primaryIssn}`, {
         headers: { 'User-Agent': 'PubManagerUnisimon/2.0 (mailto:dptopublicaciones@unisimon.edu.co)' },
@@ -388,9 +470,10 @@ export async function lookupJournalMetadataLive(queryStr: string): Promise<LiveJ
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null)
       : Promise.resolve(null),
+    getScopusDiscontinuedShieldIndex(),
   ]);
 
-  sourcesChecked.push('OpenAlex', 'DOAJ', 'SCImago SJR Master CSV');
+  sourcesChecked.push('OpenAlex', 'DOAJ', 'SCImago SJR Master CSV', 'Escudo Cobertura Scopus');
 
   if (!issnPrint && Array.isArray(oaRes?.issn)) {
     issnPrint = formatIssn(oaRes.issn[0]);
@@ -433,7 +516,57 @@ export async function lookupJournalMetadataLive(queryStr: string): Promise<LiveJ
     }
   }
 
-  if (!entry && !oaRes && !(doajRes?.total > 0) && !scimagoHit) {
+  // 3. Cross-check against scopus_source_coverage_audit (discontinued / excluded shield)
+  let auditMatch: ScopusDiscontinuedShieldRow | null = null;
+  const allCandidateIssnStrings = [
+    issnOnline,
+    issnPrint,
+    formattedIssn,
+    formatIssn(entry?.['prism:eIssn']),
+    formatIssn(entry?.['prism:issn']),
+    ...candidateAltIssns.map((item) => String(item)),
+  ];
+  for (const rawCand of allCandidateIssnStrings) {
+    const compacts = extractCompactIssns(rawCand);
+    for (const c of compacts) {
+      const hit = shieldIndex.byIssn.get(c);
+      if (hit) {
+        auditMatch = hit;
+        break;
+      }
+    }
+    if (auditMatch) break;
+  }
+
+  if (!auditMatch) {
+    const candidateTitles = [
+      cleanQuery,
+      typeof entry?.['dc:title'] === 'string' ? entry['dc:title'] : null,
+      scimagoHit?.record.t ?? null,
+      typeof oaRes?.display_name === 'string' ? oaRes.display_name : null,
+    ];
+    for (const rawTitle of candidateTitles) {
+      const tKey = normalizeShieldTitleKey(rawTitle);
+      if (tKey) {
+        const hit = shieldIndex.byTitle.get(tKey);
+        if (hit) {
+          auditMatch = hit;
+          break;
+        }
+      }
+    }
+  }
+
+  if (auditMatch && Array.isArray(auditMatch.issns)) {
+    if (!issnOnline && auditMatch.issns[0]) {
+      issnOnline = formatIssn(auditMatch.issns[0]);
+    }
+    if (!issnPrint && auditMatch.issns[1]) {
+      issnPrint = formatIssn(auditMatch.issns[1]);
+    }
+  }
+
+  if (!entry && !oaRes && !(doajRes?.total > 0) && !scimagoHit && !auditMatch) {
     return {
       found: false,
       title: cleanQuery,
@@ -475,17 +608,60 @@ export async function lookupJournalMetadataLive(queryStr: string): Promise<LiveJ
   const scRec = scimagoHit?.record || null;
   const currentYear = new Date().getFullYear();
   const covStart = entry?.coverageStartYear || null;
-  const covEnd = entry?.coverageEndYear ? parseInt(String(entry.coverageEndYear), 10) : null;
-  const inScopus = Boolean(entry || scRec);
+  const covStartYear = covStart != null ? parseInt(String(covStart), 10) : null;
+  const covEndRaw = entry?.coverageEndYear ? parseInt(String(entry.coverageEndYear), 10) : null;
+  const covEnd = covEndRaw != null && !Number.isNaN(covEndRaw) ? covEndRaw : null;
+
+  const isAuditDiscontinued = auditMatch?.status === 'DESCONTINUADA_SCOPUS';
+  const isAuditNotIndexed = auditMatch?.status === 'NO_INDEXADA_SCOPUS';
+
+  const inScopus = isAuditNotIndexed
+    ? false
+    : isAuditDiscontinued
+      ? true
+      : Boolean(entry || scRec);
+
   const csInfo = entry?.citeScoreYearInfoList || {};
   const hasTracker = Boolean(csInfo.citeScoreTracker);
-  const scopusActive = entry
-    ? Boolean(hasTracker || covEnd == null || covEnd >= currentYear - 1)
-    : Boolean(scRec && (!scRec.cov || scRec.cov.includes(String(currentYear)) || scRec.cov.includes(String(currentYear - 1))));
-  const scopusDiscontinuedWarning =
-    inScopus && !scopusActive
-      ? `¡ALERTA! Cobertura en Scopus finalizó (${covEnd || scRec?.cov || 'histórica'}). Verifique si la revista fue descontinuada.`
-      : null;
+  const isRecentlyAdmittedInScopus =
+    covStartYear != null &&
+    !Number.isNaN(covStartYear) &&
+    covStartYear >= currentYear - 1 &&
+    (covEnd == null || covEnd >= currentYear);
+
+  const scopusActive =
+    isAuditDiscontinued || isAuditNotIndexed
+      ? false
+      : entry
+        ? Boolean(hasTracker || isRecentlyAdmittedInScopus)
+        : Boolean(
+            scRec &&
+              (!scRec.cov ||
+                scRec.cov.includes(String(currentYear)) ||
+                scRec.cov.includes(String(currentYear - 1)))
+          );
+
+  let scopusDiscontinuedWarning: string | null = null;
+  if (auditMatch) {
+    const reasonDetail =
+      auditMatch.discontinued_date_label &&
+      auditMatch.status_reason &&
+      !auditMatch.discontinued_date_label
+        .toLowerCase()
+        .includes(auditMatch.status_reason.toLowerCase())
+        ? `${auditMatch.discontinued_date_label} — ${auditMatch.status_reason}`
+        : auditMatch.discontinued_date_label ||
+          auditMatch.status_reason ||
+          'cobertura cancelada';
+    const baseMsg = `Revista excluida / sin cobertura activa en Scopus (${reasonDetail}). No elegible para apoyo institucional de Pago APC ni Traducción.`;
+    scopusDiscontinuedWarning = auditMatch.hijack_alert
+      ? `${baseMsg} ${auditMatch.hijack_alert}`
+      : baseMsg;
+  } else if (inScopus && !scopusActive) {
+    scopusDiscontinuedWarning = `Revista excluida / sin cobertura activa en Scopus (${
+      covEnd ? `cobertura hasta ${covEnd}` : scRec?.cov || 'sin CiteScore Tracker vigente'
+    }). No elegible para apoyo institucional de Pago APC ni Traducción.`;
+  }
 
   const sjrObj = entry?.SJRList?.SJR?.[0];
   const snipObj = entry?.SNIPList?.SNIP?.[0];
@@ -556,25 +732,45 @@ export async function lookupJournalMetadataLive(queryStr: string): Promise<LiveJ
   const inDoaj = Boolean((doajRes?.total && doajRes.total > 0) || oaRes?.is_in_doaj);
   const openAccess = Boolean(String(entry?.openaccess) === '1' || scRec?.oa || inDoaj || oaRes?.is_oa);
   const hIndex = oaRes?.summary_stats?.h_index ?? scRec?.h ?? null;
-  const scopusSourceId = entry?.['source-id'] || scRec?.sid || null;
+  const scopusSourceId = entry?.['source-id'] || auditMatch?.source_id || scRec?.sid || null;
   const scopusUrl = scopusSourceId ? `https://www.scopus.com/sourceid/${scopusSourceId}` : null;
   const scimagoUrl = scRec?.sid ? `https://www.scimagojr.com/journalsearch.php?q=${scRec.sid}&tip=sid&clean=0` : null;
 
+  const resolvedTitle =
+    !entry && auditMatch
+      ? auditMatch.official_title
+      : entry?.['dc:title'] ||
+        auditMatch?.official_title ||
+        scRec?.t ||
+        oaRes?.display_name ||
+        doajRes?.results?.[0]?.bibjson?.title ||
+        cleanQuery;
+
+  const resolvedPublisher =
+    !entry && auditMatch
+      ? auditMatch.publisher || ''
+      : entry?.['dc:publisher'] ||
+        auditMatch?.publisher ||
+        scRec?.p ||
+        oaRes?.host_organization_name ||
+        doajRes?.results?.[0]?.bibjson?.publisher?.name ||
+        'Editorial no registrada';
+
   return {
     found: true,
-    title: entry?.['dc:title'] || scRec?.t || oaRes?.display_name || doajRes?.results?.[0]?.bibjson?.title || cleanQuery,
-    publisher:
-      entry?.['dc:publisher'] ||
-      scRec?.p ||
-      oaRes?.host_organization_name ||
-      doajRes?.results?.[0]?.bibjson?.publisher?.name ||
-      'Editorial no registrada',
+    title: resolvedTitle,
+    publisher: resolvedPublisher,
     issnPrint,
     issnOnline,
     inScopus,
     scopusActive,
     scopusDiscontinuedWarning,
-    coverageYears: covStart ? `${covStart} – ${covEnd || 'Presente'}` : (scRec?.cov || null),
+    coverageYears: covStart
+      ? `${covStart} – ${
+          covEnd ||
+          (scopusActive ? 'Presente' : auditMatch?.discontinued_date_label || 'Cobertura cerrada')
+        }`
+      : auditMatch?.discontinued_date_label || scRec?.cov || null,
     quartile: officialQuartile,
     scimagoQuartile,
     citeScoreQuartile,

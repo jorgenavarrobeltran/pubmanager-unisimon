@@ -9,6 +9,7 @@ import {
   Receipt,
   Megaphone,
   Handshake,
+  ShieldAlert,
   ShieldCheck,
   Award,
   CheckCircle2,
@@ -421,6 +422,9 @@ export default function SolicitarServiciosPage() {
   // Estado de radicación y feedback
   const [submitting, setSubmitting] = useState(false);
   const [lookingUpJournal, setLookingUpJournal] = useState(false);
+  const [journalDiscontinuedWarning, setJournalDiscontinuedWarning] = useState<string | null>(
+    null,
+  );
   const [lookingUpDoi, setLookingUpDoi] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [lastRadicadoCode, setLastRadicadoCode] = useState<string | null>(null);
@@ -445,6 +449,7 @@ export default function SolicitarServiciosPage() {
 
   const applyPrevManuscriptFields = useCallback(
     (item: PreviousManuscriptItem, targetService: ServiceKey) => {
+      setJournalDiscontinuedWarning(null);
       setSelectedPrevKey(item.key);
       setSelectedArticleId(item.operationalArticleId || '');
       setTitle(item.title || '');
@@ -583,6 +588,7 @@ export default function SolicitarServiciosPage() {
       setSuccessMsg(null);
       setLastRadicadoCode(null);
       setErrorMsg(null);
+      setJournalDiscontinuedWarning(null);
 
       if (
         (next === 'traduccion' || next === 'apc' || next === 'publicacion') &&
@@ -618,6 +624,7 @@ export default function SolicitarServiciosPage() {
   const handleArticleModeChange = useCallback(
     (nextMode: 'existing' | 'new') => {
       setArticleMode(nextMode);
+      setJournalDiscontinuedWarning(null);
       if (nextMode === 'existing') {
         const candidate =
           previousManuscripts.find((m) => m.key === selectedPrevKey) ??
@@ -654,6 +661,7 @@ export default function SolicitarServiciosPage() {
       setSuccessMsg(null);
       setLastRadicadoCode(null);
       setErrorMsg(null);
+      setJournalDiscontinuedWarning(null);
       setArticleMode('existing');
 
       const matchingPrev = previousManuscripts.find((m) => m.operationalArticleId === art.id);
@@ -774,16 +782,32 @@ export default function SolicitarServiciosPage() {
         issnOnline?: string;
         issnPrint?: string;
         quartile?: string;
+        inScopus?: boolean;
+        scopusActive?: boolean;
+        scopusDiscontinuedWarning?: string | null;
       };
       if (res.ok && j?.found) {
         if (j.title) setJournalName(j.title);
         if (j.publisher) setPublisher(j.publisher);
         if (j.issnOnline || j.issnPrint) setIssn(j.issnOnline || j.issnPrint || '');
-        if (j.quartile && ['Q1', 'Q2', 'Q3', 'Q4'].includes(j.quartile)) {
+        if (j.quartile && ['Q1', 'Q2', 'Q3', 'Q4', 'S/C'].includes(j.quartile)) {
           setQuartile(j.quartile as QuartileType);
         }
-        toast.success('Metadatos de revista sincronizados desde SCImago / Scopus.');
+        if (
+          j.scopusDiscontinuedWarning ||
+          (j.inScopus === true && j.scopusActive === false)
+        ) {
+          setJournalDiscontinuedWarning(
+            j.scopusDiscontinuedWarning ||
+              'Esta revista figura descontinuada o sin cobertura activa en Elsevier Scopus.',
+          );
+          toast.error('Alerta: Esta revista figura descontinuada en Scopus.');
+        } else {
+          setJournalDiscontinuedWarning(null);
+          toast.success('Metadatos de revista sincronizados desde SCImago / Scopus.');
+        }
       } else {
+        setJournalDiscontinuedWarning(null);
         toast.info('No se encontraron coincidencias automáticas para ese ISSN o título.');
       }
     } finally {
@@ -811,6 +835,9 @@ export default function SolicitarServiciosPage() {
       };
       if (res.ok && meta?.found) {
         if (meta.title) setTitle(meta.title);
+        if (meta.journalName || meta.issn) {
+          setJournalDiscontinuedWarning(null);
+        }
         if (meta.journalName) setJournalName(meta.journalName);
         if (meta.publisher) setPublisher(meta.publisher);
         if (meta.issn) setIssn(meta.issn);
@@ -860,6 +887,12 @@ export default function SolicitarServiciosPage() {
     }
     if (!title.trim()) {
       setErrorMsg('Ingresa el título del artículo o manuscrito.');
+      return;
+    }
+    if (activeService === 'apc' && journalDiscontinuedWarning) {
+      setErrorMsg(
+        `No es posible radicar solicitud de Pago APC: ${journalDiscontinuedWarning} Conforme al Lineamiento Institucional, evalúa una revista con cobertura vigente en /verificar-revista.`,
+      );
       return;
     }
     setErrorMsg(null);
@@ -949,6 +982,7 @@ export default function SolicitarServiciosPage() {
         );
         setNotes('');
         setUploadedFiles({});
+        setJournalDiscontinuedWarning(null);
         void loadWorkspace({
           preferredArticleId: data.article.id || selectedPrevItem.operationalArticleId,
           fallbackIdentity: { docId: docente.docId, email: docente.email },
@@ -1059,6 +1093,7 @@ export default function SolicitarServiciosPage() {
         }
         setNotes('');
         setUploadedFiles({});
+        setJournalDiscontinuedWarning(null);
         void loadWorkspace({
           preferredArticleId: data.article.id,
           fallbackIdentity: { docId: docente.docId, email: docente.email },
@@ -2075,7 +2110,12 @@ export default function SolicitarServiciosPage() {
                       id="article-journal"
                       required={activeService === 'apc' || activeService === 'publicacion'}
                       value={journalName}
-                      onChange={(e) => setJournalName(e.target.value)}
+                      onChange={(e) => {
+                        setJournalName(e.target.value);
+                        if (journalDiscontinuedWarning) {
+                          setJournalDiscontinuedWarning(null);
+                        }
+                      }}
                       placeholder="Nombre de la revista"
                     />
                   </div>
@@ -2086,7 +2126,12 @@ export default function SolicitarServiciosPage() {
                       <Input
                         id="article-issn"
                         value={issn}
-                        onChange={(e) => setIssn(e.target.value)}
+                        onChange={(e) => {
+                          setIssn(e.target.value);
+                          if (journalDiscontinuedWarning) {
+                            setJournalDiscontinuedWarning(null);
+                          }
+                        }}
                         placeholder="Ej: 2405-8440"
                         className="font-mono min-w-0 flex-1"
                       />
@@ -2115,6 +2160,43 @@ export default function SolicitarServiciosPage() {
                     />
                   </div>
                 </div>
+
+                {journalDiscontinuedWarning ? (
+                  <Alert
+                    tone="danger"
+                    icon={<ShieldAlert className="size-5 text-danger" aria-hidden="true" />}
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0">
+                      <div className="space-y-1 min-w-0">
+                        <AlertTitle className="font-display text-xs sm:text-sm font-bold text-fg">
+                          Alerta Preventiva: Revista Descontinuada en Scopus
+                        </AlertTitle>
+                        <AlertDescription className="text-xs leading-relaxed space-y-1 text-fg">
+                          <p className="font-semibold text-danger break-words">
+                            {journalDiscontinuedWarning}
+                          </p>
+                          <p>
+                            Conforme al Lineamiento Institucional de Publicación,{' '}
+                            <strong>
+                              no se autorizan apoyos de Pago APC sobre revistas descontinuadas en
+                              Scopus
+                            </strong>
+                            . Evalúa una revista con cobertura activa antes de postular.
+                          </p>
+                        </AlertDescription>
+                      </div>
+                      <Button
+                        asChild
+                        variant="outline"
+                        size="sm"
+                        rightIcon={<ArrowUpRight aria-hidden="true" />}
+                        className="shrink-0 bg-surface self-start sm:self-center"
+                      >
+                        <Link href="/verificar-revista">Verificar revista</Link>
+                      </Button>
+                    </div>
+                  </Alert>
+                ) : null}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end pt-1">
                   <div className="space-y-1.5 min-w-0">
@@ -2504,7 +2586,10 @@ export default function SolicitarServiciosPage() {
                   type="submit"
                   variant="primary"
                   loading={submitting}
-                  disabled={Boolean(uploadingKey)}
+                  disabled={
+                    Boolean(uploadingKey) ||
+                    (activeService === 'apc' && Boolean(journalDiscontinuedWarning))
+                  }
                   rightIcon={<ArrowRight aria-hidden="true" />}
                   className="w-full sm:w-auto"
                 >
