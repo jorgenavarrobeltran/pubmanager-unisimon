@@ -75,7 +75,6 @@ export async function updateSession(request: NextRequest) {
 
   // If logged in and on login page, redirect to their personalized panel, articulos, or dashboard
   const rolesWithoutGlobalDashboard = new Set([
-    'director',
     'investigador',
     'decano_facultad',
     'gestor_firmas',
@@ -92,6 +91,13 @@ export async function updateSession(request: NextRequest) {
           : metaAppRole && rolesWithoutGlobalDashboard.has(metaAppRole)
             ? '/mi-panel'
             : '/';
+    return NextResponse.redirect(url);
+  }
+
+  // Block individual journal profile (/journals/[id]) for director role (only general overview /journals allowed)
+  if (user && metaAppRole === 'director' && /^\/journals\/[^/]+/.test(pathname)) {
+    const url = request.nextUrl.clone();
+    url.pathname = '/journals';
     return NextResponse.redirect(url);
   }
 

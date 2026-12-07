@@ -215,6 +215,7 @@ function JournalsPageContent() {
   const { profile } = useAuth();
   const isAdmin = profile?.role === 'admin';
   const isEditorJefe = profile?.role === 'editor_jefe';
+  const canOpenJournalProfile = profile?.role !== 'director';
   const board = useJournalsBoard();
 
   const [view, setView] = useState<JournalTab>(() =>
@@ -254,7 +255,6 @@ function JournalsPageContent() {
   const canSyncJournals =
     profile?.role === 'admin' ||
     profile?.role === 'admin_ojs' ||
-    profile?.role === 'director' ||
     profile?.role === 'editor_revista' ||
     profile?.role === 'editor_jefe';
 
@@ -1162,10 +1162,43 @@ function JournalsPageContent() {
                   .filter(Boolean)
                   .join(' · ');
 
+                const targetJournalPath = canOpenJournalProfile
+                  ? `/journals/${j.id}`
+                  : '/journals';
                 const journalDetailUrl =
                   typeof window !== 'undefined'
-                    ? `${window.location.origin}/journals/${j.id}`
-                    : `/journals/${j.id}`;
+                    ? `${window.location.origin}${targetJournalPath}`
+                    : targetJournalPath;
+
+                const cardHeaderInner = (
+                  <>
+                    <div
+                      aria-hidden="true"
+                      className={cn(
+                        'size-11 rounded-xl border flex items-center justify-center shrink-0',
+                        j.type === 'cientifica'
+                          ? 'bg-primary-soft border-primary/25 text-primary'
+                          : 'bg-warning-soft border-warning/30 text-warning',
+                      )}
+                    >
+                      <BookOpen className="size-5" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <CardTitle
+                        className={cn(
+                          'font-display text-base font-semibold text-fg transition-colors duration-fast',
+                          canOpenJournalProfile && 'group-hover:text-primary',
+                        )}
+                      >
+                        {j.name}
+                      </CardTitle>
+                      <p className="font-mono text-[11px] text-fg-muted mt-0.5 truncate">
+                        {j.issn_online ? `eISSN: ${j.issn_online}` : 'Sin eISSN'}
+                        {j.issn_print ? ` · Print: ${j.issn_print}` : ''}
+                      </p>
+                    </div>
+                  </>
+                );
 
                 return (
                   <Card
@@ -1174,31 +1207,18 @@ function JournalsPageContent() {
                   >
                     <div>
                       <CardHeader className="px-4 pt-4 pb-3 flex flex-row items-start justify-between gap-3">
-                        <Link
-                          href={`/journals/${j.id}`}
-                          className="flex items-start gap-3 min-w-0 flex-1 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
-                        >
-                          <div
-                            aria-hidden="true"
-                            className={cn(
-                              'size-11 rounded-xl border flex items-center justify-center shrink-0',
-                              j.type === 'cientifica'
-                                ? 'bg-primary-soft border-primary/25 text-primary'
-                                : 'bg-warning-soft border-warning/30 text-warning',
-                            )}
+                        {canOpenJournalProfile ? (
+                          <Link
+                            href={`/journals/${j.id}`}
+                            className="flex items-start gap-3 min-w-0 flex-1 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
                           >
-                            <BookOpen className="size-5" aria-hidden="true" />
+                            {cardHeaderInner}
+                          </Link>
+                        ) : (
+                          <div className="flex items-start gap-3 min-w-0 flex-1">
+                            {cardHeaderInner}
                           </div>
-                          <div className="min-w-0 flex-1">
-                            <CardTitle className="font-display text-base font-semibold text-fg group-hover:text-primary transition-colors duration-fast">
-                              {j.name}
-                            </CardTitle>
-                            <p className="font-mono text-[11px] text-fg-muted mt-0.5 truncate">
-                              {j.issn_online ? `eISSN: ${j.issn_online}` : 'Sin eISSN'}
-                              {j.issn_print ? ` · Print: ${j.issn_print}` : ''}
-                            </p>
-                          </div>
-                        </Link>
+                        )}
 
                         {isAdmin ? (
                           <Button
@@ -1291,14 +1311,20 @@ function JournalsPageContent() {
                     </div>
 
                     <CardFooter className="px-4 py-3 border-t border-border flex flex-wrap items-center justify-between gap-2">
-                      <Button
-                        asChild
-                        variant="secondary"
-                        size="sm"
-                        rightIcon={<ArrowRight aria-hidden="true" />}
-                      >
-                        <Link href={`/journals/${j.id}`}>Abrir revista</Link>
-                      </Button>
+                      {canOpenJournalProfile ? (
+                        <Button
+                          asChild
+                          variant="secondary"
+                          size="sm"
+                          rightIcon={<ArrowRight aria-hidden="true" />}
+                        >
+                          <Link href={`/journals/${j.id}`}>Abrir revista</Link>
+                        </Button>
+                      ) : (
+                        <Badge tone="neutral" size="sm">
+                          Vista general
+                        </Badge>
+                      )}
 
                       <div className="flex flex-wrap items-center gap-1.5">
                         <Button
@@ -1505,8 +1531,10 @@ function JournalsPageContent() {
                 text={`${detailJournal.name} · ${detailJournal.scopus_quartile ? `Scopus ${detailJournal.scopus_quartile}` : 'Portal OJS Unisimón'} · ${detailJournal.publindex_category ? `Publindex ${detailJournal.publindex_category}` : ''}`}
                 url={
                   typeof window !== 'undefined'
-                    ? `${window.location.origin}/journals/${detailJournal.id}`
-                    : `/journals/${detailJournal.id}`
+                    ? `${window.location.origin}${canOpenJournalProfile ? `/journals/${detailJournal.id}` : '/journals'}`
+                    : canOpenJournalProfile
+                      ? `/journals/${detailJournal.id}`
+                      : '/journals'
                 }
                 label="Compartir ficha"
               />
@@ -1525,16 +1553,18 @@ function JournalsPageContent() {
                   Editar
                 </Button>
               ) : null}
-              <Button
-                asChild
-                variant="secondary"
-                size="sm"
-                rightIcon={<ArrowRight aria-hidden="true" />}
-              >
-                <Link href={`/journals/${detailJournal.id}`}>
-                  Ir al tablero completo
-                </Link>
-              </Button>
+              {canOpenJournalProfile ? (
+                <Button
+                  asChild
+                  variant="secondary"
+                  size="sm"
+                  rightIcon={<ArrowRight aria-hidden="true" />}
+                >
+                  <Link href={`/journals/${detailJournal.id}`}>
+                    Ir al tablero completo
+                  </Link>
+                </Button>
+              ) : null}
             </SheetFooter>
           </div>
         ) : null}

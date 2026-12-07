@@ -256,7 +256,7 @@ export async function GET(req: NextRequest) {
           category: 'Revista Científica',
           title: j.name,
           subtitle: `ISSN: ${j.issn_online || '—'} · Índice h: ${j.h_index || 0}`,
-          href: `/journals/${j.id}`,
+          href: callerRole === 'director' ? '/journals' : `/journals/${j.id}`,
           badge: 'Revista',
           module: 'journals',
         });

@@ -196,6 +196,9 @@ function ProtectedLayout({ children }: { children: ReactNode }) {
     Boolean(profile.journal_id) &&
     journalSubId !== profile.journal_id;
 
+  const isDirectorJournalProfileBlocked =
+    profile?.role === 'director' && Boolean(journalSubId);
+
   const isJournalEvaluatorBlocked = false;
 
   const isNatalyDirector =
@@ -212,7 +215,11 @@ function ProtectedLayout({ children }: { children: ReactNode }) {
           ? hasAccess(requiredModule)
           : true;
 
-  const isDenied = !effectiveAccess || isOtherJournalBlocked || isJournalEvaluatorBlocked;
+  const isDenied =
+    !effectiveAccess ||
+    isOtherJournalBlocked ||
+    isDirectorJournalProfileBlocked ||
+    isJournalEvaluatorBlocked;
 
   return (
     <div className={cn('app-layout', sidebarCollapsed && 'sidebar-is-collapsed')}>
@@ -247,23 +254,27 @@ function ProtectedLayout({ children }: { children: ReactNode }) {
                 <Button asChild variant="primary" fullWidth>
                   <Link
                     href={
-                      hasAccess('mi-panel')
-                        ? '/mi-panel'
-                        : hasAccess('scopus') && !hasAccess('articulos')
-                          ? '/scopus'
-                          : hasAccess('articulos')
-                            ? '/articulos'
-                            : '/verificar-revista'
+                      isDirectorJournalProfileBlocked
+                        ? '/journals'
+                        : hasAccess('mi-panel')
+                          ? '/mi-panel'
+                          : hasAccess('scopus') && !hasAccess('articulos')
+                            ? '/scopus'
+                            : hasAccess('articulos')
+                              ? '/articulos'
+                              : '/verificar-revista'
                     }
                     className="no-underline"
                   >
-                    {hasAccess('mi-panel')
-                      ? 'Ir a Mi Panel 360°'
-                      : hasAccess('scopus') && !hasAccess('articulos')
-                        ? 'Ir a Producción Scopus'
-                        : hasAccess('articulos')
-                          ? 'Ir a Expedientes Artículos'
-                          : 'Ir a Evaluador de Revistas'}
+                    {isDirectorJournalProfileBlocked
+                      ? 'Volver a vista general de Revistas'
+                      : hasAccess('mi-panel')
+                        ? 'Ir a Mi Panel 360°'
+                        : hasAccess('scopus') && !hasAccess('articulos')
+                          ? 'Ir a Producción Scopus'
+                          : hasAccess('articulos')
+                            ? 'Ir a Expedientes Artículos'
+                            : 'Ir a Evaluador de Revistas'}
                   </Link>
                 </Button>
               </CardContent>

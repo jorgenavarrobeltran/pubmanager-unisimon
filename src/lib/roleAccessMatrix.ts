@@ -31,9 +31,9 @@ export const ACCESS_MATRIX: Record<Role, Record<string, 'full' | 'read' | false>
     aprobaciones: 'full', certificates: 'read', 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'read', jornadas: 'read',
     reports: 'read', settings: 'read', team: 'read', mentorias: 'read', apc: 'read', traducciones: 'read', docentes: 'read', 'auditoria-retorno': 'read',
   },
-  // Dra. Nataly Galán (Directora de Investigación) — Doble rol: Directivo + Profesora Investigadora
+  // Dra. Nataly Galán (Directora de Investigación) e Ing. Ivon Romero (Metri-K) — Vista Ejecutiva + Docente Investigadora (Revistas solo en vista general /journals)
   director: {
-    'mi-panel': 'full', solicitar: 'full', dashboard: false, scopus: 'read', articulos: 'full', similitud: false, planner: false, journals: false, books: false, finances: false,
+    'mi-panel': 'full', solicitar: 'full', dashboard: 'read', scopus: 'read', articulos: 'full', similitud: 'read', planner: 'read', journals: 'read', books: 'read', finances: false,
     aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: false, 'editors-school': false, jornadas: false,
     reports: false, settings: false, team: false, mentorias: false, apc: 'read', traducciones: 'read', docentes: 'read', 'auditoria-retorno': 'read',
   },

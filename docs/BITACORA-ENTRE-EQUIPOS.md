@@ -198,6 +198,14 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
   2. **Juan Manuel Arenas Perdomo** (`juan.arenas1@unisimon.edu.co`, usuario `juan.arenas1`, CC `1003895357` — cuenta nueva verificada con clave inicial institucional `Unisimon2026*`).
   3. **Jorge Luis Altamar Jiménez** (`jorge.altamar@unisimon.edu.co`, usuario `jorge.altamar` — cuenta nueva verificada con clave inicial institucional `Unisimon2026*`).
 
+#### E. Ampliación de Módulos de Consulta para Dirección de Investigación (`Dra. Nataly Galán`) y Liderazgo Metri-K (`Ing. Ivon Romero` · rol `director`)
+- **5 módulos adicionales habilitados en modo consulta (`read`) en `ACCESS_MATRIX.director` (`src/lib/roleAccessMatrix.ts`, `src/lib/supabase/middleware.ts`, `src/app/api/public/unified-login/route.ts`):**
+  1. **`Dashboard Ejecutivo` (`/`):** Habilitado como pantalla principal de aterrizaje post-login (adaptada dinámicamente por permisos de rol).
+  2. **`Planificador Editorial` (`/planner`):** Tablero Kanban y lista en modo `'Solo lectura'`.
+  3. **`Libros` (`/books`):** Catálogo del Sello Editorial en modo consulta.
+  4. **`Revistas Científicas` (`/journals` — vista general exclusiva):** Habilitado el tablero general `/journals` (tarjetas, líneas de tiempo de indexación/métricas, predictor de cuartil y endogamia/pares) **bloqueando en 4 capas el ingreso al perfil individual `/journals/[id]`** (`middleware.ts`, `AppShell.tsx`, `src/app/journals/page.tsx`, `src/app/page.tsx` y resultados `Ctrl+K` en `src/app/api/command-center/route.ts`).
+  5. **`Similitud Compilatio` (`/similitud`):** Consulta de revisiones de integridad científica en modo lectura.
+
 ### 2. Archivos Creados y Modificados en esta Sesión
 - **Creados:**
   - `src/lib/metrikInteropEngine.ts`
@@ -225,6 +233,8 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
   - `src/components/NotificationBellBar.tsx`
   - `src/components/GlobalCommandPalette.tsx`
   - `src/components/ResearcherPortalWorkspace.tsx`
+  - `src/app/page.tsx`
+  - `src/app/journals/page.tsx`
   - `src/app/mi-panel/page.tsx`
   - `src/app/perfil/page.tsx`
   - `src/app/solicitar/page.tsx`

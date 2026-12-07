@@ -194,7 +194,7 @@ export async function POST(req: NextRequest) {
           const redirectTo =
             matchedTeam.appRole === 'admin'
               ? '/team'
-              : matchedTeam.appRole === 'vicerrector'
+              : matchedTeam.appRole === 'vicerrector' || matchedTeam.appRole === 'director'
                 ? '/'
                 : matchedTeam.appRole === 'coord_proyectos'
                   ? '/articulos'
@@ -269,7 +269,7 @@ export async function POST(req: NextRequest) {
             redirectTo:
               matchedTeam.appRole === 'admin'
                 ? '/team'
-                : matchedTeam.appRole === 'vicerrector'
+                : matchedTeam.appRole === 'vicerrector' || matchedTeam.appRole === 'director'
                   ? '/'
                   : matchedTeam.appRole === 'coord_proyectos'
                     ? '/articulos'

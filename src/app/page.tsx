@@ -227,6 +227,8 @@ function resolveRoleDisplayLabel(role?: Role | null): string {
   switch (role) {
     case 'admin':
       return 'Jefatura del Departamento de Publicaciones';
+    case 'vicerrector':
+      return 'Vicerrectoría de Investigación, Extensión e Innovación';
     case 'director':
       return 'Dirección Institucional de Investigación';
     case 'coord_proyectos':
@@ -309,9 +311,11 @@ export default function DashboardPage() {
   const canSeePlanner = hasAccess('planner');
   const canSeeAlerts =
     profile?.role === 'admin' ||
+    profile?.role === 'vicerrector' ||
     profile?.role === 'director' ||
     profile?.role === 'editor_libros' ||
     profile?.role === 'editor_revista';
+  const canOpenJournalProfile = profile?.role !== 'director';
 
   const cacheKey = `command-center:${profile?.id || 'anon'}`;
 
@@ -1074,7 +1078,7 @@ export default function DashboardPage() {
                 {filteredJournals.map((j) => (
                   <li key={j.id} className="min-w-0">
                     <Link
-                      href={`/journals/${j.id}`}
+                      href={canOpenJournalProfile ? `/journals/${j.id}` : '/journals'}
                       className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 rounded-xl border border-border bg-surface px-3.5 py-3 hover:bg-surface-muted/60 transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <div className="min-w-0 space-y-1">
