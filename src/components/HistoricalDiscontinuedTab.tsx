@@ -1207,24 +1207,51 @@ export default function HistoricalDiscontinuedTab({
               <Badge tone="info" size="sm" className="font-mono">
                 Pre-cutoff Archival Record
               </Badge>
+              <Badge tone="warning" size="sm" className="font-mono">
+                Censura por la Derecha
+              </Badge>
             </div>
             <p className="text-xs text-fg-muted leading-relaxed break-words max-w-4xl">
-              Estas publicaciones{' '}
+              Esta auditoría mide únicamente{' '}
               <strong className="text-fg">
-                permanecen legítimamente indexadas en Scopus
+                artículos indexados antes del corte
               </strong>{' '}
-              por haber sido publicadas dentro de la ventana de cobertura activa
-              de cada revista, antes de su fecha oficial de descontinuación por
-              el <em>Content Selection &amp; Advisory Board (CSAB)</em>. Se
-              diferencian estrictamente de los pagos posteriores al corte
-              auditados en la pestaña{' '}
-              <strong className="text-fg">APC No Indexados</strong> (que quedan
-              fuera de cobertura), y evidencian la reducción estructural lograda
-              por los filtros institucionales de gobernanza editorial desde 2021.
+              (<em>pre-cutoff</em>), que permanecen legítimamente en Scopus por
+              haberse publicado dentro de la ventana activa previa a la
+              descontinuación CSAB. Por{' '}
+              <strong className="text-fg">censura por la derecha</strong>, los
+              años antiguos acumulan mayor tiempo de exposición a cierres
+              posteriores, mientras que los artículos enviados{' '}
+              <strong className="text-fg">después</strong> del corte rebotan
+              fuera de Scopus (ver pestaña{' '}
+              <strong className="text-fg">APC No Indexados</strong>:{' '}
+              <span className="font-mono font-semibold text-fg">46</span> casos
+              · <span className="font-mono font-semibold text-fg">$123,7 M</span>
+              , incluidos{' '}
+              <span className="font-mono font-semibold text-fg">6</span> giros
+              de <span className="font-mono font-semibold text-fg">2026</span>).
+              Para evaluar el riesgo ex-ante sobre títulos vigentes, consulta el{' '}
+              <Link
+                href="/verificar-revista?tab=radar-activas"
+                className="font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+              >
+                Radar Predictivo de Revistas Activas
+              </Link>
+              .
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              leftIcon={<ShieldCheck aria-hidden="true" />}
+            >
+              <Link href="/verificar-revista?tab=radar-activas">
+                Radar Predictivo Activas
+              </Link>
+            </Button>
             <Link
               href="/ayuda?tab=metodologia"
               className="text-xs font-semibold text-info hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm px-1 py-0.5"
@@ -1249,9 +1276,35 @@ export default function HistoricalDiscontinuedTab({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 min-w-0">
         <div className="lg:col-span-7 min-w-0">
           <MetrikSectionCard
-            eyebrow="REFERENCIA ESTRATÉGICA INSTITUCIONAL · SERIE COMPLETA 2015–2026"
+            eyebrow="REFERENCIA ESTRATÉGICA INSTITUCIONAL · SERIE PRE-CORTE 2015–2026"
             title="Evolución Anual (% ar+re en Revistas Descontinuadas)"
-            description="Proporción anual de artículos y revisiones publicados pre-corte en fuentes posteriormente expulsadas por Scopus."
+            description={
+              <>
+                Mide únicamente{' '}
+                <strong className="text-fg">
+                  artículos indexados antes del corte
+                </strong>{' '}
+                (<em>pre-cutoff</em>), donde los años antiguos tienen mayor
+                tiempo acumulado de exposición a cierres posteriores (
+                <em>censura por la derecha</em>), mientras que los artículos
+                enviados <strong className="text-fg">después</strong> del corte
+                rebotan fuera de Scopus (ver pestaña{' '}
+                <strong className="text-fg">APC No Indexados</strong>:{' '}
+                <span className="font-mono tabular-nums text-fg">46</span> casos
+                · <span className="font-mono tabular-nums text-fg">$123,7 M</span>
+                , incluidos{' '}
+                <span className="font-mono tabular-nums text-fg">6</span> giros
+                de <span className="font-mono tabular-nums text-fg">2026</span>
+                ). Consulta el{' '}
+                <Link
+                  href="/verificar-revista?tab=radar-activas"
+                  className="font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+                >
+                  Radar Predictivo de Revistas Activas
+                </Link>
+                .
+              </>
+            }
           >
             <div className="w-full min-w-0">
               <ResponsiveContainer width="100%" height={260}>

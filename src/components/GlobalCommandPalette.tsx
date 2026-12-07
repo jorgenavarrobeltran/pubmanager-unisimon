@@ -63,10 +63,47 @@ interface QuickModuleLink {
   icon: LucideIcon;
 }
 
+interface UniversalCommandRoute {
+  id: string;
+  category: string;
+  title: string;
+  subtitle: string;
+  href: string;
+  badge: string;
+  keywords: string;
+}
+
+const UNIVERSAL_COMMAND_ROUTES: UniversalCommandRoute[] = [
+  {
+    id: 'nav_verificar_revista',
+    category: 'Módulo Habilitado',
+    title: 'Evaluador Anti-Depredadoras y Radar CSAB',
+    subtitle:
+      'Cobertura Scopus, cuartil CiteScore/SCImago, DOAJ, protocolo de 15 criterios y radar de revistas activas',
+    href: '/verificar-revista',
+    badge: 'Ir a Módulo',
+    keywords:
+      'revista depredadora scopus radar descontinuada citescore cuartil verificar csab doaj scimago idoneidad',
+  },
+];
+
+function normalizeSearchText(raw: string): string {
+  return raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
 const MODULE_QUICK_CATALOG: QuickModuleLink[] = [
   { mod: 'mi-panel', label: 'Mi Panel 360°', href: '/mi-panel', icon: UserCheck },
   { mod: 'aprobaciones', label: 'Aprobaciones y VoBo', href: '/aprobaciones', icon: ShieldCheck },
   { mod: 'articulos', label: 'Expedientes Artículos', href: '/articulos', icon: GitBranch },
+  {
+    label: 'Evaluador Anti-Depredadoras y Radar CSAB',
+    href: '/verificar-revista',
+    icon: ShieldCheck,
+  },
   { mod: 'apc', label: 'Pagos APC', href: '/apc', icon: Receipt },
   { mod: 'traducciones', label: 'Traducciones ENAGO', href: '/traducciones', icon: Languages },
   { mod: 'auditoria-retorno', label: 'Auditoría y Retorno', href: '/auditoria-retorno', icon: ShieldCheck },
@@ -161,6 +198,7 @@ export default function GlobalCommandPalette() {
     if (canModule('scopus')) enabledHints.push('publicación Scopus');
     if (canModule('certificates')) enabledHints.push('certificado');
     if (canModule('finances')) enabledHints.push('OC DataWave');
+    enabledHints.push('evaluador anti-depredadoras');
 
     return enabledHints.length > 0
       ? `Buscar por ${enabledHints.slice(0, 4).join(', ')}...`
@@ -244,14 +282,40 @@ export default function GlobalCommandPalette() {
 
   const isSearching = query.trim().length >= 2;
 
+  const mergedResults = useMemo<CommandCenterResult[]>(() => {
+    if (!isSearching) return [];
+    const tokens = normalizeSearchText(query).split(/\s+/).filter(Boolean);
+    if (tokens.length === 0) return results;
+
+    const localMatches: CommandCenterResult[] = [];
+    for (const cmd of UNIVERSAL_COMMAND_ROUTES) {
+      const haystack = normalizeSearchText(
+        `${cmd.title} ${cmd.subtitle} ${cmd.keywords}`,
+      );
+      if (tokens.every((tok) => haystack.includes(tok))) {
+        localMatches.push({
+          id: cmd.id,
+          category: cmd.category,
+          title: cmd.title,
+          subtitle: cmd.subtitle,
+          href: cmd.href,
+          badge: cmd.badge,
+        });
+      }
+    }
+
+    if (localMatches.length === 0) return results;
+    const seenHrefs = new Set(localMatches.map((m) => m.href));
+    return [...localMatches, ...results.filter((r) => !seenHrefs.has(r.href))];
+  }, [isSearching, query, results]);
+
   const groupedResults = useMemo(() => {
-    const source = isSearching ? results : [];
     const groupMap = new Map<
       string,
       Array<{ item: CommandCenterResult; flatIndex: number }>
     >();
     let idx = 0;
-    for (const item of source) {
+    for (const item of mergedResults) {
       const cat = item.category || 'Resultados';
       const bucket = groupMap.get(cat);
       if (bucket) {
@@ -262,7 +326,7 @@ export default function GlobalCommandPalette() {
       idx += 1;
     }
     return Array.from(groupMap.entries());
-  }, [isSearching, results]);
+  }, [mergedResults]);
 
   const flatResultOrder = useMemo(
     () => groupedResults.flatMap(([, entries]) => entries.map((e) => e.item)),

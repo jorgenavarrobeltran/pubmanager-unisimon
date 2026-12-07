@@ -1,6 +1,13 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -16,6 +23,10 @@ import {
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
+import {
+  OFFICIAL_UNISIMON_FACULTIES,
+  normalizeUnisimonFaculty,
+} from '@/lib/unisimonFaculties';
 import {
   PREDATORY_QUESTIONS,
   RESPONSIBILITY_CLAUSE_POINTS,
@@ -55,6 +66,32 @@ interface ScimagoCategoryItem {
   quartile: string;
 }
 
+export interface PredictiveRiskFactor {
+  key:
+    | 'coverage_tracker'
+    | 'volume_surge'
+    | 'peer_performance'
+    | 'scope_coherence'
+    | 'governance_concentration';
+  label: string;
+  methodologyRef: string;
+  status: 'ok' | 'warning' | 'danger' | 'neutral';
+  pointsAdded: number;
+  maxPoints: number;
+  metricValue: string;
+  explanation: string;
+}
+
+export interface JournalPredictiveRiskResult {
+  score: number; // 0..100
+  tier: 'VERDE_SEGURA' | 'NIVEL_X_OBSERVACION' | 'ROJO_CRITICO_O_DESCONTINUADA';
+  tierLabel: string;
+  summaryVerdict: string;
+  volumeSurgeRatio: number | null;
+  scopeMismatch: boolean;
+  factors: PredictiveRiskFactor[];
+}
+
 interface LiveJournalLookupResult {
   found?: boolean;
   title?: string;
@@ -81,8 +118,10 @@ interface LiveJournalLookupResult {
   totalDocsYear?: number | null;
   totalDocs3Years?: number | null;
   volumeInflationAlert?: boolean;
+  volumeSurgeRatio?: number | null;
   hIndex?: number | null;
   scimagoCategories?: ScimagoCategoryItem[];
+  predictiveRisk?: JournalPredictiveRiskResult | null;
 }
 
 export interface Props {
@@ -90,6 +129,9 @@ export interface Props {
   initialPublisher?: string;
   initialIssn?: string;
   initialQuartile?: QuartileType;
+  initialFaculty?: string;
+  autoRunOnMount?: boolean;
+  autoRunTrigger?: number;
   initialAnswers?: Record<string, 'SI' | 'NO'>;
   initialResponsibilityAccepted?: boolean;
   onSaveResult?: (payload: {
@@ -101,6 +143,59 @@ export interface Props {
     responsibilityAccepted: boolean;
   }) => Promise<void> | void;
   compact?: boolean;
+}
+
+function resolveInitialFaculty(raw?: string): string {
+  if (!raw || raw === 'all') return 'all';
+  const normalized = normalizeUnisimonFaculty(raw);
+  if ((OFFICIAL_UNISIMON_FACULTIES as readonly string[]).includes(normalized)) {
+    return normalized;
+  }
+  return 'all';
+}
+
+function resolveFactorTone(status: PredictiveRiskFactor['status']): MetrikBadgeTone {
+  if (status === 'ok') return 'success';
+  if (status === 'warning') return 'warning';
+  if (status === 'danger') return 'danger';
+  return 'neutral';
+}
+
+function resolvePredictiveTierMeta(
+  tier: JournalPredictiveRiskResult['tier'],
+  score: number,
+): {
+  badgeTone: MetrikBadgeTone;
+  progressTone: 'success' | 'warning' | 'danger';
+  borderClass: string;
+  badgeLabel: string;
+  icon: ReactNode;
+} {
+  if (tier === 'VERDE_SEGURA') {
+    return {
+      badgeTone: 'success',
+      progressTone: 'success',
+      borderClass: 'border-success/45 bg-surface',
+      badgeLabel: `Score ${score}/100 · Nivel Verde — Cobertura Sólida`,
+      icon: <ShieldCheck className="size-4 text-success shrink-0" aria-hidden="true" />,
+    };
+  }
+  if (tier === 'NIVEL_X_OBSERVACION') {
+    return {
+      badgeTone: 'warning',
+      progressTone: 'warning',
+      borderClass: 'border-warning/50 bg-surface',
+      badgeLabel: `Score ${score}/100 · Nivel X — En Observación Preventiva CSAB`,
+      icon: <AlertTriangle className="size-4 text-warning shrink-0" aria-hidden="true" />,
+    };
+  }
+  return {
+    badgeTone: 'danger',
+    progressTone: 'danger',
+    borderClass: 'border-danger/50 bg-surface',
+    badgeLabel: `Score ${score}/100 · Riesgo Crítico / Descontinuada`,
+    icon: <ShieldAlert className="size-4 text-danger shrink-0" aria-hidden="true" />,
+  };
 }
 
 function resolveTagTone(tag: string): MetrikBadgeTone {
@@ -116,6 +211,9 @@ export default function JournalPredatoryChecker({
   initialPublisher = '',
   initialIssn = '',
   initialQuartile = 'Q1',
+  initialFaculty,
+  autoRunOnMount = false,
+  autoRunTrigger,
   initialAnswers = {},
   initialResponsibilityAccepted = false,
   onSaveResult,
@@ -125,6 +223,9 @@ export default function JournalPredatoryChecker({
   const [publisher, setPublisher] = useState(initialPublisher);
   const [issn, setIssn] = useState(initialIssn);
   const [quartile, setQuartile] = useState<QuartileType>(initialQuartile);
+  const [targetFaculty, setTargetFaculty] = useState<string>(() =>
+    resolveInitialFaculty(initialFaculty),
+  );
   const [answers, setAnswers] = useState<Record<string, 'SI' | 'NO'>>(initialAnswers);
   const [responsibilityAccepted, setResponsibilityAccepted] = useState(
     initialResponsibilityAccepted,
@@ -132,29 +233,94 @@ export default function JournalPredatoryChecker({
   const [showProtocolGuide, setShowProtocolGuide] = useState(!compact);
   const [saving, setSaving] = useState(false);
 
+  const initialSeedQuery = (initialIssn || initialJournalName || '').trim();
   const [liveLookupQuery, setLiveLookupQuery] = useState(
     initialIssn || initialJournalName || '',
   );
-  const [liveLookupBusy, setLiveLookupBusy] = useState(false);
+  const [liveLookupBusy, setLiveLookupBusy] = useState<boolean>(() =>
+    Boolean(
+      (autoRunOnMount || (typeof autoRunTrigger === 'number' && autoRunTrigger > 0)) &&
+        initialSeedQuery,
+    ),
+  );
   const [liveJournalInfo, setLiveJournalInfo] =
     useState<LiveJournalLookupResult | null>(null);
   const [liveLookupError, setLiveLookupError] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
 
   const totalQuestions = PREDATORY_QUESTIONS.length;
   const answeredCount = Object.keys(answers).length;
   const completionPct =
     totalQuestions > 0 ? Math.round((answeredCount / totalQuestions) * 100) : 0;
 
-  const handleLiveScopusCheck = async () => {
-    const q = (liveLookupQuery || issn || journalName).trim();
+  const applyLookupResult = useCallback((data: LiveJournalLookupResult) => {
+    setLiveJournalInfo(data);
+    if (data.title) setJournalName(data.title);
+    if (data.publisher) setPublisher(data.publisher);
+    if (data.issnOnline || data.issnPrint) {
+      setIssn(data.issnOnline || data.issnPrint || '');
+    }
+    if (data.quartile) setQuartile(data.quartile as QuartileType);
+
+    // Autocompletar Q6 (Cobertura Activa en Scopus / Listas Blancas), Q11 (Inflación de Volumen SCImago)
+    // y criterio de pertinencia temática / alcance editorial si está definido en PREDATORY_QUESTIONS
+    const hasCoverageQuestion = PREDATORY_QUESTIONS.some((item) => item.id === 'Q6');
+    const isScopusDiscontinuedOrAbsent =
+      Boolean(data.scopusDiscontinuedWarning) ||
+      (Boolean(data.inScopus) && data.scopusActive === false) ||
+      data.inScopus === false;
+
+    const surgeRatio =
+      data.predictiveRisk?.volumeSurgeRatio ?? data.volumeSurgeRatio ?? null;
+    const hasVolumeData = data.totalDocsYear != null || surgeRatio != null;
+    const isVolumeInflated =
+      Boolean(data.volumeInflationAlert) || (surgeRatio != null && surgeRatio >= 2.3);
+
+    const scopeQuestion = PREDATORY_QUESTIONS.find(
+      (item) =>
+        item.idealAnswer === 'SI' &&
+        /pertinencia|alcance\s+tem[aá]tico|alcance\s+editorial|coherencia\s+tem[aá]tica|asjc/i.test(
+          item.question,
+        ),
+    );
+
+    setAnswers((prev) => {
+      const next: Record<string, 'SI' | 'NO'> = { ...prev };
+      if (hasCoverageQuestion) {
+        if (isScopusDiscontinuedOrAbsent) {
+          next.Q6 = 'NO';
+        } else if (data.inScopus && data.scopusActive) {
+          next.Q6 = 'SI';
+        }
+      }
+      if (hasVolumeData) {
+        next.Q11 = isVolumeInflated ? 'SI' : 'NO';
+      }
+      if (scopeQuestion && data.predictiveRisk?.scopeMismatch === true) {
+        next[scopeQuestion.id] = 'NO';
+      }
+      return next;
+    });
+  }, []);
+
+  const executeLiveScopusLookup = async (
+    queryOverride?: string,
+    facultyOverride?: string,
+  ) => {
+    const q = (queryOverride ?? (liveLookupQuery || issn || journalName)).trim();
     if (!q) return;
+    const activeFaculty = facultyOverride ?? targetFaculty;
+    const facultyParam = activeFaculty === 'all' ? '' : activeFaculty;
+    const reqId = ++requestSeqRef.current;
+
     setLiveLookupBusy(true);
     setLiveLookupError(null);
     try {
       const res = await fetch(
-        `/api/live-sync?action=lookup-journal&query=${encodeURIComponent(q)}`,
+        `/api/live-sync?action=lookup-journal&query=${encodeURIComponent(q)}&faculty=${encodeURIComponent(facultyParam)}`,
       );
       const data = (await res.json()) as LiveJournalLookupResult;
+      if (reqId !== requestSeqRef.current) return;
       if (!res.ok || !data.found) {
         setLiveJournalInfo(null);
         setLiveLookupError(
@@ -162,42 +328,94 @@ export default function JournalPredatoryChecker({
         );
         return;
       }
-      setLiveJournalInfo(data);
-      if (data.title) setJournalName(data.title);
-      if (data.publisher) setPublisher(data.publisher);
-      if (data.issnOnline || data.issnPrint) {
-        setIssn(data.issnOnline || data.issnPrint || '');
-      }
-      if (data.quartile) setQuartile(data.quartile as QuartileType);
-
-      // Autocompletar Q6 (Cobertura Activa en Scopus / Listas Blancas) y Q11 (Inflación de Volumen SCImago)
-      const hasCoverageQuestion = PREDATORY_QUESTIONS.some((item) => item.id === 'Q6');
-      const isScopusDiscontinuedOrAbsent =
-        Boolean(data.scopusDiscontinuedWarning) ||
-        (Boolean(data.inScopus) && data.scopusActive === false) ||
-        data.inScopus === false;
-
-      setAnswers((prev) => ({
-        ...prev,
-        ...(hasCoverageQuestion
-          ? {
-              Q6: isScopusDiscontinuedOrAbsent
-                ? 'NO'
-                : data.inScopus && data.scopusActive
-                  ? 'SI'
-                  : prev.Q6,
-            }
-          : {}),
-        ...(data.totalDocsYear != null
-          ? { Q11: data.volumeInflationAlert ? 'SI' : 'NO' }
-          : {}),
-      }));
+      applyLookupResult(data);
     } catch {
-      setLiveLookupError('Error de conexión al consultar Elsevier Scopus / DOAJ.');
+      if (reqId === requestSeqRef.current) {
+        setLiveLookupError('Error de conexión al consultar Elsevier Scopus / DOAJ.');
+      }
     } finally {
-      setLiveLookupBusy(false);
+      if (reqId === requestSeqRef.current) {
+        setLiveLookupBusy(false);
+      }
     }
   };
+
+  const handleLiveScopusCheck = () => {
+    void executeLiveScopusLookup();
+  };
+
+  const handleFacultyChange = (nextFaculty: string) => {
+    setTargetFaculty(nextFaculty);
+    if (liveJournalInfo) {
+      const q = (
+        liveLookupQuery ||
+        liveJournalInfo.issnOnline ||
+        liveJournalInfo.issnPrint ||
+        issn ||
+        liveJournalInfo.title ||
+        journalName
+      ).trim();
+      if (q) {
+        void executeLiveScopusLookup(q, nextFaculty);
+      }
+    }
+  };
+
+  useEffect(() => {
+    const seedQuery = (initialIssn || initialJournalName || '').trim();
+    const shouldAutoRun = Boolean(
+      (autoRunOnMount || (typeof autoRunTrigger === 'number' && autoRunTrigger > 0)) &&
+        seedQuery,
+    );
+    if (!shouldAutoRun) return;
+
+    let cancelled = false;
+    const resolvedFaculty = resolveInitialFaculty(initialFaculty);
+    const facultyParam = resolvedFaculty === 'all' ? '' : resolvedFaculty;
+    const reqId = ++requestSeqRef.current;
+
+    const runInitialLookup = async () => {
+      try {
+        const res = await fetch(
+          `/api/live-sync?action=lookup-journal&query=${encodeURIComponent(seedQuery)}&faculty=${encodeURIComponent(facultyParam)}`,
+        );
+        const data = (await res.json()) as LiveJournalLookupResult;
+        if (cancelled || reqId !== requestSeqRef.current) return;
+        setLiveLookupQuery(seedQuery);
+        setTargetFaculty(resolvedFaculty);
+        if (!res.ok || !data.found) {
+          setLiveJournalInfo(null);
+          setLiveLookupError(
+            'No se encontraron registros en Scopus, DOAJ ni OpenAlex para ese ISSN o título. Revise la ortografía o verifique posible revista no indexada.',
+          );
+          return;
+        }
+        setLiveLookupError(null);
+        applyLookupResult(data);
+      } catch {
+        if (!cancelled && reqId === requestSeqRef.current) {
+          setLiveLookupError('Error de conexión al consultar Elsevier Scopus / DOAJ.');
+        }
+      } finally {
+        if (!cancelled && reqId === requestSeqRef.current) {
+          setLiveLookupBusy(false);
+        }
+      }
+    };
+
+    void runInitialLookup();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    applyLookupResult,
+    autoRunOnMount,
+    autoRunTrigger,
+    initialFaculty,
+    initialIssn,
+    initialJournalName,
+  ]);
 
   const evaluation = useMemo(
     () => evaluateJournalSuitability(answers, publisher, quartile),
@@ -319,10 +537,14 @@ export default function JournalPredatoryChecker({
       ...evaluation.criticalFailures.map((f) => `- [CRÍTICO] ${f}`),
       ...evaluation.warnings.map((w) => `- [ALERTA] ${w}`),
     ];
+    const predictiveSummaryLine = liveJournalInfo?.predictiveRisk
+      ? `Riesgo Predictivo CSAB: ${liveJournalInfo.predictiveRisk.score}/100 (${liveJournalInfo.predictiveRisk.tierLabel})`
+      : null;
     return [
       'Dictamen Institucional de Idoneidad de Revista — Unisimón',
       `Revista: ${journalName || 'Por especificar'}${issn ? ` (ISSN ${issn})` : ''}`,
-      `Editorial: ${publisher || 'Por especificar'} · Cuartil: ${quartile}`,
+      `Editorial: ${publisher || 'Por especificar'} · Cuartil: ${quartile}${targetFaculty !== 'all' ? ` · Facultad: ${targetFaculty}` : ''}`,
+      ...(predictiveSummaryLine ? [predictiveSummaryLine] : []),
       `Resultado: ${statusLine}`,
       `Criterios favorables: ${evaluation.favorableCount}/${totalQuestions} · Cláusula aceptada: ${responsibilityAccepted ? 'Sí' : 'Pendiente'}`,
       ...(alertsSummary.length > 0 ? ['Observaciones:', ...alertsSummary] : []),
@@ -335,12 +557,25 @@ export default function JournalPredatoryChecker({
     evaluation.warnings,
     issn,
     journalName,
+    liveJournalInfo,
     publisher,
     quartile,
     responsibilityAccepted,
+    targetFaculty,
     totalQuestions,
     verdictMeta.title,
   ]);
+
+  const effectiveVolumeSurgeRatio =
+    liveJournalInfo?.predictiveRisk?.volumeSurgeRatio ??
+    liveJournalInfo?.volumeSurgeRatio ??
+    null;
+  const hasVolumeSurgeAlert =
+    effectiveVolumeSurgeRatio != null && effectiveVolumeSurgeRatio >= 2.3;
+  const predictiveRisk = liveJournalInfo?.predictiveRisk ?? null;
+  const predictiveTierMeta = predictiveRisk
+    ? resolvePredictiveTierMeta(predictiveRisk.tier, predictiveRisk.score)
+    : null;
 
   const handleSave = async () => {
     if (!onSaveResult) return;
@@ -365,9 +600,9 @@ export default function JournalPredatoryChecker({
       <MetrikSectionCard
         eyebrow="CONSULTA AUTOMÁTICA EN TIEMPO REAL"
         title="Autoverificación en Elsevier Scopus, SCImago y DOAJ"
-        description="Ingrese el ISSN (ej. 0959-6526) o el nombre exacto de la revista para verificar cobertura activa, CiteScore, SJR, cuartil oficial y registro DOAJ."
+        description="Ingrese el ISSN (ej. 0959-6526) o el nombre exacto de la revista y seleccione opcionalmente la facultad del manuscrito para verificar cobertura activa, cuartil oficial, riesgo predictivo CSAB y coherencia temática ASJC."
       >
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 min-w-0">
+        <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5 min-w-0">
           <div className="flex-1 min-w-0">
             <Label htmlFor="predatory-live-lookup" className="sr-only">
               ISSN o título exacto de la revista
@@ -384,6 +619,29 @@ export default function JournalPredatoryChecker({
               }}
               placeholder="ISSN (ej. 2045-2322) o título exacto de la revista..."
             />
+          </div>
+          <div className="w-full lg:w-80 xl:w-96 min-w-0 shrink-0">
+            <Label htmlFor="predatory-target-faculty-select" className="sr-only">
+              Facultad del manuscrito
+            </Label>
+            <Select value={targetFaculty} onValueChange={handleFacultyChange}>
+              <SelectTrigger
+                id="predatory-target-faculty-select"
+                className="w-full min-w-0"
+              >
+                <SelectValue placeholder="Facultad del manuscrito (opcional · valida coherencia ASJC)" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">
+                  Facultad del manuscrito (opcional · valida coherencia ASJC)
+                </SelectItem>
+                {OFFICIAL_UNISIMON_FACULTIES.map((fac) => (
+                  <SelectItem key={fac} value={fac}>
+                    {fac}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <Button
             type="button"
@@ -588,6 +846,152 @@ export default function JournalPredatoryChecker({
                 ) : null}
               </div>
             </Alert>
+
+            {hasVolumeSurgeAlert && effectiveVolumeSurgeRatio != null ? (
+              <Alert
+                tone="warning"
+                icon={<AlertTriangle className="size-5 text-warning" aria-hidden="true" />}
+              >
+                <div className="space-y-1 min-w-0">
+                  <AlertTitle className="font-display text-xs sm:text-sm font-bold text-fg tabular-nums">
+                    Alerta Preventiva de Inflación de Volumen Editorial (
+                    {effectiveVolumeSurgeRatio.toFixed(2)}x)
+                  </AlertTitle>
+                  <AlertDescription className="text-xs leading-relaxed text-fg break-words tabular-nums">
+                    La producción anual reciente multiplica por{' '}
+                    <strong className="font-mono">
+                      {effectiveVolumeSurgeRatio.toFixed(2)}x
+                    </strong>{' '}
+                    su promedio histórico de referencia (umbral de vigilancia CSAB ≥ 2.30x).
+                    Verifique que la convocatoria no corresponda a números especiales masivos
+                    sin arbitraje riguroso.
+                  </AlertDescription>
+                </div>
+              </Alert>
+            ) : null}
+
+            {predictiveRisk && predictiveTierMeta ? (
+              <div
+                className={cn(
+                  'rounded-xl border p-4 space-y-3.5 min-w-0',
+                  predictiveTierMeta.borderClass,
+                )}
+              >
+                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5 min-w-0">
+                  <div className="space-y-1 min-w-0">
+                    <div className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+                      AUDITORÍA PREDICTIVA SCOPUS RADAR · 5 FACTORES CIENTÍFICOS
+                    </div>
+                    <div className="flex items-center gap-2 min-w-0">
+                      {predictiveTierMeta.icon}
+                      <h3 className="font-display text-sm sm:text-base font-semibold text-fg break-words">
+                        Índice Predictivo de Riesgo de Descontinuación CSAB (0–100)
+                      </h3>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <Badge
+                      tone={predictiveTierMeta.badgeTone}
+                      size="md"
+                      dot
+                      className="tabular-nums font-semibold whitespace-normal h-auto py-1"
+                    >
+                      {predictiveTierMeta.badgeLabel}
+                    </Badge>
+                    {targetFaculty !== 'all' ? (
+                      <Badge tone="neutral" size="sm" className="max-w-full break-words">
+                        {targetFaculty}
+                      </Badge>
+                    ) : null}
+                  </div>
+                </div>
+
+                <div className="space-y-2 min-w-0">
+                  <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-wider text-fg-subtle tabular-nums">
+                    <span>0 · Estabilidad editorial</span>
+                    <span>
+                      Puntaje calculado: {predictiveRisk.score} / 100
+                    </span>
+                    <span>100 · Riesgo crítico CSAB</span>
+                  </div>
+                  <Progress
+                    value={Math.min(100, Math.max(0, predictiveRisk.score))}
+                    tone={predictiveTierMeta.progressTone}
+                  />
+                  <p className="text-xs sm:text-sm text-fg leading-relaxed break-words">
+                    {predictiveRisk.summaryVerdict}
+                  </p>
+                </div>
+
+                {predictiveRisk.scopeMismatch ? (
+                  <Alert
+                    tone="danger"
+                    icon={<ShieldAlert className="size-5 text-danger" aria-hidden="true" />}
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <AlertTitle className="font-display text-xs sm:text-sm font-bold text-fg">
+                        Incongruencia Temática Detectada (Scope Drift)
+                      </AlertTitle>
+                      <AlertDescription className="text-xs leading-relaxed text-fg break-words">
+                        La facultad seleccionada (
+                        <strong>
+                          {targetFaculty !== 'all'
+                            ? targetFaculty
+                            : 'Unidad académica evaluada'}
+                        </strong>
+                        ) no guarda relación con las áreas temáticas ASJC declaradas por la
+                        revista en Scopus. La publicación de manuscritos fuera del alcance
+                        disciplinar (<em>Scope Drift</em>) constituye uno de los principales
+                        detonantes de reevaluación y expulsión recientes por parte del CSAB.
+                      </AlertDescription>
+                    </div>
+                  </Alert>
+                ) : null}
+
+                {Array.isArray(predictiveRisk.factors) &&
+                predictiveRisk.factors.length > 0 ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-2.5 min-w-0">
+                    {predictiveRisk.factors.map((factor) => (
+                      <div
+                        key={factor.key}
+                        className={cn(
+                          'rounded-lg border p-3 space-y-2 min-w-0 flex flex-col justify-between',
+                          factor.status === 'danger'
+                            ? 'border-danger/40 bg-danger-soft/25'
+                            : factor.status === 'warning'
+                              ? 'border-warning/45 bg-warning-soft/30'
+                              : 'border-border bg-bg/50',
+                        )}
+                      >
+                        <div className="space-y-1.5 min-w-0">
+                          <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle break-words">
+                            {factor.methodologyRef}
+                          </div>
+                          <div className="text-xs font-bold text-fg leading-snug break-words">
+                            {factor.label}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            <Badge
+                              size="sm"
+                              tone={resolveFactorTone(factor.status)}
+                              className="tabular-nums whitespace-normal text-left h-auto py-0.5 break-words"
+                            >
+                              {factor.pointsAdded > 0
+                                ? `${factor.metricValue} · +${factor.pointsAdded} pts`
+                                : factor.metricValue}
+                            </Badge>
+                          </div>
+                        </div>
+                        <p className="text-xs text-fg-muted leading-relaxed break-words">
+                          {factor.explanation}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         ) : null}
 

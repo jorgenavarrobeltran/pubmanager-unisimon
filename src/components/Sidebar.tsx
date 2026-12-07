@@ -180,7 +180,7 @@ const DOCENTE_NAV_ITEMS: NavEntry[] = [
   { key: 'doc-apc', label: 'Solicitar Pago APC', icon: 'Receipt', href: '/solicitar?servicio=apc' },
   { key: 'doc-publicacion', label: 'Notificar Publicación', icon: 'Megaphone', href: '/solicitar?servicio=publicacion' },
   { key: 'doc-mentoria', label: 'Agendar Mentoría', icon: 'Handshake', href: '/solicitar?servicio=mentoria' },
-  { key: 'doc-revista', label: 'Evaluador de Revistas', icon: 'ShieldCheck', href: '/verificar-revista' },
+  { key: 'doc-revista', label: 'Evaluador Anti-Depredadoras', icon: 'ShieldCheck', href: '/verificar-revista' },
   { key: 'doc-libro', label: 'Postular Libro / Cap.', icon: 'Library', href: '/solicitar?servicio=libro' },
   { key: 'doc-certificado', label: 'Solicitar Certificado', icon: 'Award', href: '/solicitar-certificado' },
 
@@ -201,12 +201,12 @@ const NAV_ITEMS: NavEntry[] = [
 
   { section: 'Servicios como Docente' },
   { key: 'solicitar-jefe', label: 'Ventanilla Docente', icon: 'Sparkles', href: '/solicitar', module: 'solicitar', dualDocenteOnly: true },
-  { key: 'evaluador-revista-dual', label: 'Evaluador de Revistas', icon: 'ShieldCheck', href: '/verificar-revista', module: 'solicitar', dualDocenteOnly: true },
   { key: 'certificado-dual', label: 'Solicitar Certificado', icon: 'Award', href: '/solicitar-certificado', module: 'solicitar-certificado', dualDocenteOnly: true },
 
   { section: 'Artículos y Apoyos' },
   { key: 'aprobaciones-nataly', label: 'Aprobar APC y Traducciones', icon: 'ShieldCheck', href: '/aprobaciones', badge: 'VoBo', natalyOnly: true },
   { key: 'articulos', label: 'Expedientes Artículos', icon: 'GitBranch', href: '/articulos', module: 'articulos' },
+  { key: 'verificar-revista', label: 'Evaluador Anti-Depredadoras', icon: 'ShieldCheck', href: '/verificar-revista', alwaysVisible: true },
   { key: 'similitud', label: 'Similitud Compilatio', icon: 'FileSearch', href: '/similitud', module: 'similitud' },
   { key: 'traducciones', label: 'Traducciones', icon: 'Languages', href: '/traducciones', module: 'traducciones' },
   { key: 'apc', label: 'Pagos APC', icon: 'Receipt', href: '/apc', module: 'apc' },

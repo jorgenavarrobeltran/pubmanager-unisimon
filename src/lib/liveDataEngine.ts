@@ -13,6 +13,10 @@ import {
 } from './scimagoEngine';
 import { syncAllOjsJournalsViaRestApi } from './ojsAndScientiEngines';
 import { syncGoogleScholarJournalsLive } from './googleScholarEngine';
+import {
+  computeJournalDiscontinuationRisk,
+  type JournalPredictiveRiskResult,
+} from './journalDiscontinuationPredictor';
 
 const UNISIMON_AFIDS = ['60106970', '60112687'];
 const BENCHMARK_TTL_MS = 12 * 60 * 60 * 1000; // 12 horas de vigencia automática en PostgreSQL
@@ -289,6 +293,7 @@ export interface LiveJournalLookupResult {
   inScopus: boolean;
   scopusActive: boolean;
   scopusDiscontinuedWarning: string | null;
+  hijackAlert: string | null;
   coverageYears: string | null;
   quartile: 'Q1' | 'Q2' | 'Q3' | 'Q4' | 'S/C';
   scimagoQuartile: 'Q1' | 'Q2' | 'Q3' | 'Q4' | 'S/C' | null;
@@ -315,6 +320,7 @@ export interface LiveJournalLookupResult {
   scopusUrl: string | null;
   scimagoUrl: string | null;
   sourcesChecked: string[];
+  predictiveRisk: JournalPredictiveRiskResult | null;
 }
 
 function formatIssn(raw: string | null | undefined): string | null {
@@ -413,7 +419,10 @@ function percentileToQuartile(pct: number | null): 'Q1' | 'Q2' | 'Q3' | 'Q4' | '
   return 'Q4';
 }
 
-export async function lookupJournalMetadataLive(queryStr: string): Promise<LiveJournalLookupResult> {
+export async function lookupJournalMetadataLive(
+  queryStr: string,
+  opts?: { faculty?: string }
+): Promise<LiveJournalLookupResult> {
   const cleanQuery = (queryStr || '').trim();
   const isIssnLike = /^\d{4}-?\d{3}[\dXx]$/.test(cleanQuery);
   const formattedIssn = isIssnLike ? formatIssn(cleanQuery)! : null;
@@ -576,6 +585,7 @@ export async function lookupJournalMetadataLive(queryStr: string): Promise<LiveJ
       inScopus: false,
       scopusActive: false,
       scopusDiscontinuedWarning: null,
+      hijackAlert: null,
       coverageYears: null,
       quartile: 'S/C',
       scimagoQuartile: null,
@@ -602,6 +612,7 @@ export async function lookupJournalMetadataLive(queryStr: string): Promise<LiveJ
       scopusUrl: null,
       scimagoUrl: null,
       sourcesChecked,
+      predictiveRisk: null,
     };
   }
 
@@ -756,6 +767,40 @@ export async function lookupJournalMetadataLive(queryStr: string): Promise<LiveJ
         doajRes?.results?.[0]?.bibjson?.publisher?.name ||
         'Editorial no registrada';
 
+  const scimagoCategories = scRec?.cats || [];
+  const openAccessDiamond = Boolean(scRec?.oad);
+  const totalDocsYear = scRec?.d1 ?? null;
+  const totalDocs3Years = scRec?.d3 ?? null;
+  const hijackAlert = auditMatch?.hijack_alert ?? null;
+
+  const combinedSubjectAreaNames = Array.from(
+    new Set(
+      [...subjectAreas.map((s) => s.name), ...scimagoCategories.map((c) => c.name)]
+        .map((n) => String(n || '').trim())
+        .filter((n) => n.length > 0)
+    )
+  );
+
+  const predictiveRisk = computeJournalDiscontinuationRisk({
+    inScopus,
+    scopusActive,
+    discontinuedReason: scopusDiscontinuedWarning,
+    hijackAlert,
+    quartile: officialQuartile,
+    bestPercentile,
+    citeScoreCurrent,
+    citeScoreTracker,
+    trackerCheckedLive: Boolean(entry),
+    totalDocsYear,
+    totalDocs3Years,
+    publisher: resolvedPublisher,
+    inDoaj,
+    openAccess,
+    openAccessDiamond,
+    subjectAreaNames: combinedSubjectAreaNames,
+    targetFaculty: opts?.faculty || null,
+  });
+
   return {
     found: true,
     title: resolvedTitle,
@@ -765,6 +810,7 @@ export async function lookupJournalMetadataLive(queryStr: string): Promise<LiveJ
     inScopus,
     scopusActive,
     scopusDiscontinuedWarning,
+    hijackAlert,
     coverageYears: covStart
       ? `${covStart} – ${
           covEnd ||
@@ -775,10 +821,10 @@ export async function lookupJournalMetadataLive(queryStr: string): Promise<LiveJ
     scimagoQuartile,
     citeScoreQuartile,
     scimagoYear: scimagoHit?.year ?? null,
-    scimagoCategories: scRec?.cats || [],
-    openAccessDiamond: Boolean(scRec?.oad),
-    totalDocsYear: scRec?.d1 ?? null,
-    totalDocs3Years: scRec?.d3 ?? null,
+    scimagoCategories,
+    openAccessDiamond,
+    totalDocsYear,
+    totalDocs3Years,
     volumeInflationAlert,
     bestPercentile,
     citeScoreCurrent,
@@ -796,6 +842,7 @@ export async function lookupJournalMetadataLive(queryStr: string): Promise<LiveJ
     scopusUrl,
     scimagoUrl,
     sourcesChecked,
+    predictiveRisk,
   };
 }
 

@@ -43,10 +43,11 @@ export async function GET(req: NextRequest) {
 
     if (action === 'lookup-journal') {
       const query = searchParams.get('query') || '';
+      const faculty = searchParams.get('faculty') || '';
       if (!query.trim()) {
         return NextResponse.json({ error: 'Debe indicar el ISSN o el nombre de la revista.' }, { status: 400 });
       }
-      const result = await lookupJournalMetadataLive(query);
+      const result = await lookupJournalMetadataLive(query, { faculty });
       return NextResponse.json(result);
     }
 

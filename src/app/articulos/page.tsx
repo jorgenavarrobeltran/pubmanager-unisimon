@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import {
   FileSearch,
@@ -124,7 +125,6 @@ const ALLOWED_TABS = [
   'expedientes',
   'aprobaciones',
   'metrik',
-  'verificador',
 ] as const;
 type MainTab = (typeof ALLOWED_TABS)[number];
 
@@ -2654,6 +2654,7 @@ function QuickCreateSheetContent({
 /* ─── Página Principal de Artículos y Ventanilla Editorial ───────────────── */
 
 export default function ArticulosTraceabilityPage() {
+  const router = useRouter();
   const { profile, hasAccess } = useAuth();
   const role = profile?.role || 'asistente';
   const myEmail = (profile?.email || '').toLowerCase().trim();
@@ -2664,6 +2665,19 @@ export default function ArticulosTraceabilityPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [exportingExcel, setExportingExcel] = useState(false);
+
+  const [shouldRedirectVerificador] = useState<boolean>(
+    () => readInitialUrlParam<string>('tab', '') === 'verificador',
+  );
+
+  // Redirección limpia de enlaces heredados (?tab=verificador -> /verificar-revista)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (shouldRedirectVerificador || params.get('tab') === 'verificador') {
+      router.replace('/verificar-revista');
+    }
+  }, [router, shouldRedirectVerificador]);
 
   // Parámetros iniciales desde URL sin useEffect en cascada
   const [selectedYears, setSelectedYears] = useState<string[]>(() =>
@@ -2745,9 +2759,8 @@ export default function ArticulosTraceabilityPage() {
     const candidate =
       userTab ?? (role === 'gestor_firmas' ? 'aprobaciones' : 'historico');
     if (candidate === 'metrik' && !canSeeConsolidadoMetrik) return 'historico';
-    if (candidate === 'verificador' && !canSeeJournalEvaluator) return 'historico';
     return candidate;
-  }, [userTab, role, canSeeConsolidadoMetrik, canSeeJournalEvaluator]);
+  }, [userTab, role, canSeeConsolidadoMetrik]);
 
   const onlyMyAssigned =
     onlyMyAssignedOverride !== null
@@ -2764,7 +2777,13 @@ export default function ArticulosTraceabilityPage() {
 
   // Sincronización con URL (?tab=...&year=...&fac=...&stage=...)
   useEffect(() => {
-    if (role === 'investigador') return;
+    if (role === 'investigador' || shouldRedirectVerificador) return;
+    if (
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('tab') === 'verificador'
+    ) {
+      return;
+    }
     syncParamsToUrl(
       {
         tab: resolvedTab,
@@ -2779,7 +2798,14 @@ export default function ArticulosTraceabilityPage() {
         stage: 'all',
       },
     );
-  }, [role, resolvedTab, selectedYears, facultyFilter, stageFilter]);
+  }, [
+    role,
+    shouldRedirectVerificador,
+    resolvedTab,
+    selectedYears,
+    facultyFilter,
+    stageFilter,
+  ]);
 
   const loadArticles = useCallback(async () => {
     setLoading(true);
@@ -3764,6 +3790,16 @@ export default function ArticulosTraceabilityPage() {
           badgeTone="primary"
           title="Mis Artículos Científicos y Solicitudes Editoriales"
           description="Sesión autenticada de investigador(a). Gestione revisión de similitud, traducción ENAGO, pago APC, evaluación de revistas y reporte de publicaciones sin duplicar información."
+          actions={
+            <Button
+              asChild
+              variant="secondary"
+              size="sm"
+              leftIcon={<ShieldCheck aria-hidden="true" />}
+            >
+              <Link href="/verificar-revista">Evaluador Anti-Depredadoras</Link>
+            </Button>
+          }
         />
         <ResearcherPortalWorkspace
           embeddedDocId={profile?.doc_id || ''}
@@ -3802,6 +3838,14 @@ export default function ArticulosTraceabilityPage() {
         }
         actions={
           <>
+            <Button
+              asChild
+              variant="secondary"
+              size="sm"
+              leftIcon={<ShieldCheck aria-hidden="true" />}
+            >
+              <Link href="/verificar-revista">Evaluador Anti-Depredadoras</Link>
+            </Button>
             {hasAccess('solicitar') ? (
               <Button
                 asChild
@@ -3864,7 +3908,7 @@ export default function ArticulosTraceabilityPage() {
         <MetrikErrorState message={loadError} onRetry={() => void loadArticles()} />
       ) : null}
 
-      {/* Navegación Principal de 5 Pestañas con swipe móvil */}
+      {/* Navegación Principal de 4 Pestañas con swipe móvil */}
       <Tabs
         value={resolvedTab}
         onValueChange={(next) => setUserTab(next as MainTab)}
@@ -3903,13 +3947,6 @@ export default function ArticulosTraceabilityPage() {
             <TabsTrigger value="metrik" className="gap-2">
               <Award className="size-4" aria-hidden="true" />
               <span>Consolidado Metri-K 40 Cols</span>
-            </TabsTrigger>
-          ) : null}
-
-          {canSeeJournalEvaluator ? (
-            <TabsTrigger value="verificador" className="gap-2">
-              <ShieldCheck className="size-4" aria-hidden="true" />
-              <span>Evaluador Anti-Depredadoras</span>
             </TabsTrigger>
           ) : null}
         </MetrikScrollableTabsList>
@@ -4485,40 +4522,6 @@ export default function ArticulosTraceabilityPage() {
                 />
               </div>
             </MetrikSectionCard>
-          </TabsContent>
-        ) : null}
-
-        {/* ==================== PESTAÑA 5: EVALUADOR ANTI-DEPREDADORAS ==================== */}
-        {canSeeJournalEvaluator ? (
-          <TabsContent value="verificador" className="mt-0 space-y-4 sm:space-y-5">
-            <MetrikSectionCard
-              eyebrow="LINEAMIENTO DE PUBLICACIÓN 2026"
-              title="Distribución Oficial de Atención por Facultad y Sede"
-              description="Profesionales del Departamento de Publicaciones asignados al acompañamiento editorial de cada facultad."
-            >
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {OFFICIAL_FACULTY_ASSIGNMENTS.map((fa) => (
-                  <Card
-                    key={fa.key}
-                    className="rounded-lg border border-border bg-surface-muted/40"
-                  >
-                    <CardContent className="p-3.5 space-y-1">
-                      <div className="text-xs font-semibold text-primary">
-                        {fa.canonicalFaculty}
-                      </div>
-                      <div className="text-sm font-semibold text-fg">
-                        {fa.professionalName}
-                      </div>
-                      <div className="font-mono text-[11px] text-fg-muted break-all">
-                        {fa.professionalEmail}
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
-            </MetrikSectionCard>
-
-            <JournalPredatoryChecker />
           </TabsContent>
         ) : null}
       </Tabs>
