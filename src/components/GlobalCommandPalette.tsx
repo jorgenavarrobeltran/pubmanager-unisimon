@@ -71,6 +71,7 @@ interface UniversalCommandRoute {
   href: string;
   badge: string;
   keywords: string;
+  adminOnly?: boolean;
 }
 
 const UNIVERSAL_COMMAND_ROUTES: UniversalCommandRoute[] = [
@@ -84,6 +85,18 @@ const UNIVERSAL_COMMAND_ROUTES: UniversalCommandRoute[] = [
     badge: 'Ir a Módulo',
     keywords:
       'revista depredadora scopus radar descontinuada citescore cuartil verificar csab doaj scimago idoneidad',
+  },
+  {
+    id: 'nav_metrik_api',
+    category: 'Módulo Habilitado',
+    title: 'Interoperabilidad API SIGED ↔ Metri-K',
+    subtitle:
+      'Gobernanza de llaves API M2M SHA-256, OpenAPI 3.1, endpoints editoriales e ingesta de maestros Metri-K',
+    href: '/settings/metrik-api',
+    badge: 'Configuración API',
+    keywords:
+      'api metrik interoperabilidad openapi llaves token webhook ingest calidad datos maestros configuracion',
+    adminOnly: true,
   },
 ];
 
@@ -287,8 +300,13 @@ export default function GlobalCommandPalette() {
     const tokens = normalizeSearchText(query).split(/\s+/).filter(Boolean);
     if (tokens.length === 0) return results;
 
+    const isAdminUser =
+      profile?.role === 'admin' ||
+      (profile?.email || '').toLowerCase().trim() === 'jorge.navarro@unisimon.edu.co';
+
     const localMatches: CommandCenterResult[] = [];
     for (const cmd of UNIVERSAL_COMMAND_ROUTES) {
+      if (cmd.adminOnly && !isAdminUser) continue;
       const haystack = normalizeSearchText(
         `${cmd.title} ${cmd.subtitle} ${cmd.keywords}`,
       );
@@ -307,7 +325,7 @@ export default function GlobalCommandPalette() {
     if (localMatches.length === 0) return results;
     const seenHrefs = new Set(localMatches.map((m) => m.href));
     return [...localMatches, ...results.filter((r) => !seenHrefs.has(r.href))];
-  }, [isSearching, query, results]);
+  }, [isSearching, query, results, profile?.role, profile?.email]);
 
   const groupedResults = useMemo(() => {
     const groupMap = new Map<

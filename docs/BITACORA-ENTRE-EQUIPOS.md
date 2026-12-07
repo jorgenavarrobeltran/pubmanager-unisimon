@@ -158,10 +158,49 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
      - **`2` libros homónimos depurados en `researchers.books_snapshot`** (*Juan Diego Hernández Albarracín* vs. *Juan Diego Hernández Lalinde* en `c3702c57...`, y *José María Rincón Ramón* vs. *María Rincón* en `5e482933...`).
      - **Auditoría completa `Crossref / DataCite / OpenAlex` sobre la totalidad de perfiles en `public.researcher_verified_works`:** eliminadas **`56` obras falsas positivas** adicionales (ej. los 4 consorcios médicos extranjeros `INICC`/`ARIA` en *Alexander Ruz Gómez*, 26 registros sin filiación Unisimón Colombia en *Valmore Bermúdez*, 9 en *Leonardo Pacheco*, 5 en *Anderson Díaz*, 4 en *Roosvel Soto*, 3 en *Elkin Navarro*, 2 en *Luis Eduardo Ortiz*, 1 en *Ivon Romero*, 1 en *Nataly Galán*, 1 en *Melissa Teherán*), clasificados `6` casos de metadato parcial en `PENDING_CONFIRMATION` y completadas las `253` obras institucionales verificadas del *Dr. Valmore Bermúdez* (`h_index_unisimon = 30`, `i10_index_unisimon = 72`).
 
-### 2. Archivos Modificados en esta Sesión
-- `src/lib/unisimonProductionVerifier.ts`
-- `docs/BITACORA-ENTRE-EQUIPOS.md`
+#### B. Arquitectura, Migración e Implementación de la API Bidireccional `SIGED ↔ Metri-K` (`/api/v1/metrik/*` + `/settings/metrik-api`)
+- **Principio institucional:** `SIGED` es propiedad 100 % del **Departamento de Publicaciones — Universidad Simón Bolívar**; **Metri-K** es un departamento aliado independiente. Se construyó un canal M2M bidireccional autenticado por `SHA-256` (`Authorization: Bearer siged_mk_...` o `X-SIGED-API-Key`), con alcances granulares (`scopes`), límite deslizante de peticiones por minuto, trazabilidad completa y especificación pública **OpenAPI 3.1.0**.
+- **1. Migración en Supabase (`siged_metrik_interoperability_v1`):**
+  - Nuevas columnas en `public.researchers`: `contract_status`, `hire_date`, `termination_date`, `cvlac_id`, `metrik_person_id`, `metrik_synced_at`.
+  - Nuevas tablas con RLS habilitado: `public.funded_research_projects` (maestro de proyectos financiados SI2 con rubro editorial), `public.external_api_keys` (hash `SHA-256` sin texto plano, `key_prefix`, `scopes`, `rate_limit_per_minute`, `total_calls`, `last_used_at`, `revoked_at`), `public.external_api_audit_logs` y `public.metrik_inbound_sync_batches`.
+- **2. API REST Saliente (`SIGED → Metri-K`) + OpenAPI 3.1.0 (`tsc --noEmit` = `0`, `eslint` = `0`):**
+  - `GET /api/v1/metrik/openapi.json` (público): contrato OpenAPI 3.1.0 listo para importar en Postman, Swagger, Python, R, Power BI o pipelines ETL de Metri-K.
+  - `GET /api/v1/metrik`: manifiesto del conector, estado de salud y catálogo de endpoints salientes/entrantes.
+  - `GET /api/v1/metrik/books`: catálogo certificado de **Libros y Capítulos** del Sello Editorial *Ediciones Universidad Simón Bolívar* (ISBN digital/impreso, DOI, URI Repositorio Bonga, tipología Minciencias, facultad y coautores normalizados con cédula y ORCID).
+  - `GET /api/v1/metrik/journals`: las **5 Revistas Científicas Institucionales** (*Psicogente*, *Educación y Humanismo*, *Desarrollo Gerencial*, *Investigación e Innovación en Ingenierías* y *Justicia*) con métricas vigentes e históricas (`SJR`, `CiteScore`, cuartil, índice `h` e indexaciones).
+  - `GET /api/v1/metrik/editorial-supports`: ejecución financiera y trazabilidad nominal de **Pagos APC**, **Traducciones ENAGO (`UNISIL-*`)**, **Revisiones de Similitud Compilatio** y **Casos de Recuperación `AF-ID` Scopus**.
+  - `GET /api/v1/metrik/certificates`: **Certificados y Avales Bibliográficos** firmados digitalmente con enlace público QR (`/verificar/[code]`), diferenciando Sello Propio vs. Editorial Externa.
+  - `GET /api/v1/metrik/researchers-quality`: **Diagnóstico de Calidad Maestra Docente (*Data Quality Diff*)** con los `AU-ID` Scopus ya depurados contra homónimos (`0` colisiones), métricas `h`/`i10` Unisimón y vector explícito de brechas (`quality_gaps`: `missing_contract_window`, `missing_cvlac_id`, `missing_orcid`, `missing_group_code`, etc.) para enriquecimiento directo desde Metri-K.
+- **3. Receptor Entrante y Propuesta de 5 Maestros Solicitados (`Metri-K → SIGED`):**
+  - Endpoint operativo `POST /api/v1/metrik/ingest` con modo seguro `dry_run: true/false` y registro de lotes en `metrik_inbound_sync_batches` para recibir los **5 datasets maestros** que elevan la calidad de datos de `SIGED`:
+    1. **`researcher_contracts` (`P0`):** Vinculación contractual de Talento Humano / Nómina con fechas exactas `hire_date` y `termination_date`, sede y programa académico (elimina falsos positivos temporales de producción publicada antes del ingreso o después del retiro de Unisimón).
+    2. **`author_identifiers` (`P0`):** Diccionario canónico validado `Cédula ↔ Correo @unisimon ↔ ORCID ↔ Código CvLAC Scienti ↔ Scopus AU-ID`.
+    3. **`research_groups` (`P1`):** Maestro oficial **GrupLAC / Minciencias** (`COL...`, categoría `A1/A/B/C`, facultad, líderes e integrantes activos) para cuadrar al 100 % las cifras por grupo entre `SIGED` y `Metri-K`.
+    4. **`funded_projects` (`P1`):** Proyectos internos/externos **SI2** con código oficial, investigador principal y rubro aprobado para Libros, APC o Traducción (trazabilidad financiera *Proyecto SI2 → Inversión Editorial → Producto Scopus/Bonga*).
+    5. **`scival_scopus_reconciliation` (`P2`):** Cortes oficiales de **SciVal / Ranking SNA / Acreditación CNA** (`EID` validados por ventana oficial, `FWCI` y percentiles Top 10 %) para alinear los tableros de ambos departamentos sin discrepancias de fecha de corte.
+- **4. Consola de Gobernanza en Configuración (`/settings/metrik-api`):**
+  - Nueva tarjeta administrativa en `/settings` y atajo en `Ctrl+K` (`GlobalCommandPalette.tsx`), restringida a `admin`, construida 100 % sobre `@juanarenas31/metrik-ui` (`0` hex hardcodeados, `0` estilos inline) para emitir/revocar llaves `siged_mk_...` (mostradas una sola vez), probar los 5 endpoints salientes en vivo, ejecutar simulaciones `dry_run` de ingesta y auditar logs M2M.
+
+### 2. Archivos Creados y Modificados en esta Sesión
+- **Creados:**
+  - `src/lib/metrikInteropEngine.ts`
+  - `src/app/api/v1/metrik/route.ts`
+  - `src/app/api/v1/metrik/openapi.json/route.ts`
+  - `src/app/api/v1/metrik/books/route.ts`
+  - `src/app/api/v1/metrik/journals/route.ts`
+  - `src/app/api/v1/metrik/editorial-supports/route.ts`
+  - `src/app/api/v1/metrik/certificates/route.ts`
+  - `src/app/api/v1/metrik/researchers-quality/route.ts`
+  - `src/app/api/v1/metrik/ingest/route.ts`
+  - `src/app/api/settings/metrik-keys/route.ts`
+  - `src/app/settings/metrik-api/page.tsx`
+- **Modificados:**
+  - `src/lib/unisimonProductionVerifier.ts`
+  - `src/lib/supabase/middleware.ts`
+  - `src/app/settings/page.tsx`
+  - `src/components/GlobalCommandPalette.tsx`
+  - `docs/BITACORA-ENTRE-EQUIPOS.md`
 
 ### 3. Pendientes Abiertos para Siguiente Paso
-1. **Integración API bidireccional `SIGED ↔ Metri-K`** (exposición de endpoints certificados `/api/v1/external/metrik/*` para Libros, 5 Revistas OJS, Apoyos APC/ENAGO y Avales + definición del contrato de maestros entrantes desde Metri-K: vinculación contractual docente con fechas alta/baja, diccionario canónico `Cédula ↔ ORCID ↔ Scopus AU-ID ↔ CvLAC`, grupos GrupLAC y proyectos financiados SI2).
+1. **Mesa técnica con Ingeniería de Metri-K:** Emitir la primera llave `siged_mk_...` desde `/settings/metrik-api`, compartir `https://pubmanager-unisimon.vercel.app/api/v1/metrik/openapi.json` y acordar el envío periódico (webhook nocturno o ETL hacia `POST /api/v1/metrik/ingest`) de los maestros `P0` (`researcher_contracts` y `author_identifiers`) y `P1` (`research_groups` y `funded_projects`).
 2. **Conector de Corresponsabilidad Docente** (`Mi Panel 360°` / `/solicitar` / `/aprobaciones`) y **selector de manuscritos previos en modales internos** (`/traducciones` y `/apc`).

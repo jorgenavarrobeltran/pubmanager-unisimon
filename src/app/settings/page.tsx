@@ -14,6 +14,7 @@ import {
   Play,
   Sparkles,
   ArrowRight,
+  Webhook,
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
@@ -82,6 +83,16 @@ interface SettingsModuleCard {
 }
 
 const MODULE_CARDS: SettingsModuleCard[] = [
+  {
+    id: 'metrik-api',
+    icon: Webhook,
+    tag: 'API v1 + OpenAPI 3.1',
+    badgeTone: 'primary',
+    title: 'Interoperabilidad API SIGED ↔ Metri-K',
+    desc: 'Gobierno de llaves M2M (SHA-256), 6 endpoints REST certificados para Metri-K, webhook de ingesta de maestros (contratos, ORCID/CvLAC, grupos y proyectos SI2) y auditoría.',
+    href: '/settings/metrik-api',
+    adminOnly: true,
+  },
   {
     id: 'sync',
     icon: RefreshCw,

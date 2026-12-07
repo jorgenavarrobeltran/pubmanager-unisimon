@@ -15,7 +15,7 @@ export async function updateSession(request: NextRequest) {
           return request.cookies.getAll();
         },
         setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value, options }) => request.cookies.set(name, value));
+          cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
           supabaseResponse = NextResponse.next({
             request,
           });
@@ -48,6 +48,9 @@ export async function updateSession(request: NextRequest) {
     pathname.startsWith('/boletin-print') ||
     pathname.startsWith('/api/public/unified-login') ||
     pathname.startsWith('/api/public/verify-certificate') ||
+    pathname === '/api/v1/metrik/openapi.json' ||
+    (pathname.startsWith('/api/v1/metrik') &&
+      (Boolean(request.headers.get('authorization')) || Boolean(request.headers.get('x-siged-api-key')))) ||
     (pathname.startsWith('/api/cron/') && Boolean(request.headers.get('authorization'))) ||
     (pathname.startsWith('/api/live-sync') && Boolean(request.headers.get('x-internal-sync')));
 
