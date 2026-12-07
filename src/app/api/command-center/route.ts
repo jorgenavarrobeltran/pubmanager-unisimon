@@ -45,7 +45,8 @@ export async function GET(req: NextRequest) {
     const admin = caller.admin;
     const callerRole = caller.role;
     const callerEmail = caller.email;
-    const isSupervisor = callerRole === 'admin' || callerRole === 'director';
+    const isSupervisor =
+      callerRole === 'admin' || callerRole === 'vicerrector' || callerRole === 'director';
     const isStaff = callerRole !== 'investigador' && callerRole !== 'decano_facultad';
 
     const canSeeBooks = roleHasModuleAccess(callerRole, 'books', callerEmail);
@@ -267,7 +268,10 @@ export async function GET(req: NextRequest) {
           category: 'Docente Investigador',
           title: r.name,
           subtitle: `CC: ${r.doc_id || '—'} · ${r.faculty || ''}`,
-          href: callerRole === 'admin' ? `/mi-panel?viewType=docente&id=${encodeURIComponent(r.doc_id || r.id)}` : `/docentes`,
+          href:
+            callerRole === 'admin' || callerRole === 'vicerrector'
+              ? `/mi-panel?viewType=docente&id=${encodeURIComponent(r.doc_id || r.id)}`
+              : `/docentes`,
           badge: 'Docente 360°',
           module: 'docentes',
         });

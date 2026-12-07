@@ -258,7 +258,7 @@ function ProtectedLayout({ children }: { children: ReactNode }) {
       </main>
       <MobileBottomDock onOpenMenu={() => setMobileMenuOpen(true)} />
       <GlobalCommandPalette />
-      {profile?.role === 'admin' ? <AIChatWidget /> : null}
+      {profile?.role === 'admin' || profile?.role === 'vicerrector' ? <AIChatWidget /> : null}
     </div>
   );
 }

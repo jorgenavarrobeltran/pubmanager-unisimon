@@ -114,7 +114,7 @@ export default function DataSyncHubPage() {
   }, []);
 
   useEffect(() => {
-    if (profile && profile.role !== 'admin') return;
+    if (profile && profile.role !== 'admin' && profile.role !== 'vicerrector') return;
     const timer = window.setTimeout(() => {
       void loadStatus();
     }, 0);
@@ -244,7 +244,7 @@ export default function DataSyncHubPage() {
     );
   }
 
-  if (profile && profile.role !== 'admin') {
+  if (profile && profile.role !== 'admin' && profile.role !== 'vicerrector') {
     return (
       <MetrikPageShell>
         <Card className="rounded-xl">

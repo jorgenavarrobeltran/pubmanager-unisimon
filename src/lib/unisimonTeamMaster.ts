@@ -494,7 +494,7 @@ export const PUBLICACIONES_TEAM_MASTER: CanonicalTeamMember[] = [
     email: 'luis.ortizo@unisimon.edu.co',
     username: 'luis.ortizo',
     cedula: '72002980',
-    appRole: 'director',
+    appRole: 'vicerrector',
     positionTitle: 'Vicerrector de Investigación, Extensión e Innovación',
     groupKind: 'directivo_institucional',
     benchmarkCohort: 'ninguno',

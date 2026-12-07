@@ -1189,6 +1189,7 @@ export async function POST(req: NextRequest) {
 
   const allowedByRole: Record<string, string[]> = {
     admin: ['articulos', 'apc', 'translations', 'jornadas', 'books', 'journals', 'mentoring', 'finances', 'certificates', 'team', 'editors_school', 'executive', 'custom'],
+    vicerrector: ['articulos', 'apc', 'translations', 'jornadas', 'books', 'journals', 'mentoring', 'finances', 'certificates', 'team', 'editors_school', 'executive', 'custom'],
     director: ['articulos', 'apc', 'translations', 'jornadas', 'mentoring', 'team', 'executive'],
     coord_proyectos: ['articulos', 'apc', 'translations'],
     gestor_firmas: ['certificates'],
@@ -1203,7 +1204,9 @@ export async function POST(req: NextRequest) {
   const effectiveRole: string =
     userEmail === 'jorge.navarro@unisimon.edu.co'
       ? 'admin'
-      : (user.user_metadata?.app_role as string | undefined) || callerProfile.role;
+      : userEmail === 'luis.ortizo@unisimon.edu.co'
+        ? 'vicerrector'
+        : (user.user_metadata?.app_role as string | undefined) || callerProfile.role;
   const allowedForCaller = allowedByRole[effectiveRole] || [];
 
   // Support both legacy single type and new multi-type
@@ -1249,7 +1252,7 @@ export async function POST(req: NextRequest) {
   const isCustom = types.includes('custom');
   const isExecutive = types.includes('executive');
   const modulesToFetch = isExecutive
-    ? (effectiveRole === 'admin'
+    ? (effectiveRole === 'admin' || effectiveRole === 'vicerrector'
         ? ['articulos', 'books', 'journals', 'apc', 'translations', 'jornadas', 'editors_school', 'mentoring', 'finances', 'certificates', 'team']
         : ['articulos', 'apc', 'translations', 'jornadas', 'mentoring', 'books', 'journals', 'certificates', 'team'])
     : types.filter(t => t !== 'custom' && t !== 'executive');

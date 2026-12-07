@@ -559,12 +559,25 @@ export async function POST(req: NextRequest) {
     .select('role, active')
     .eq('id', user.id)
     .single();
-  if (!callerProfile || callerProfile.active === false || callerProfile.role !== 'admin') {
-    return Response.json({ error: 'Acceso exclusivo para el Administrador' }, { status: 403 });
+  const callerEmail = (user.email || '').toLowerCase().trim();
+  const isVicerrector =
+    callerEmail === 'luis.ortizo@unisimon.edu.co' ||
+    user.user_metadata?.app_role === 'vicerrector';
+  const isAdminCaller =
+    callerProfile?.role === 'admin' || callerEmail === 'jorge.navarro@unisimon.edu.co';
+
+  if (!callerProfile || callerProfile.active === false || (!isAdminCaller && !isVicerrector)) {
+    return Response.json({ error: 'Acceso exclusivo para Jefatura y Vicerrectoría' }, { status: 403 });
   }
 
-  // ── Handle action confirmation ──
+  // ── Handle action confirmation (write mutations strictly restricted to Admin) ──
   if (confirmAction) {
+    if (!isAdminCaller) {
+      return Response.json(
+        { error: 'Las modificaciones directas en base de datos están reservadas a Jefatura.' },
+        { status: 403 }
+      );
+    }
     const result = await executeWriteAction(supabase, confirmAction.action, confirmAction.args);
     return Response.json({ response: null, actionResult: result });
   }

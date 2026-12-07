@@ -22,6 +22,10 @@ import {
   normalizeTeamMemberName,
   resolveCanonicalTeamMember,
 } from '@/lib/unisimonTeamMaster';
+import {
+  canViewProfessorFinancialInvestment,
+  sanitizeScientificArticleFinancials,
+} from '@/lib/roleAccessMatrix';
 import { getOrComputeServerCache, invalidateServerCache } from '@/lib/fastModuleCache';
 import { listAllAuthUsers } from '@/lib/serverCallerAuth';
 
@@ -806,14 +810,18 @@ export async function GET(req: NextRequest) {
       user.user_metadata?.app_role ||
       callerProfile?.role ||
       'investigador';
-    const isTeamAdmin = callerAppRole === 'admin';
-    const isSupervisor = callerAppRole === 'admin';
+    const isTeamAdmin = callerAppRole === 'admin' || callerAppRole === 'vicerrector';
+    const isSupervisor = callerAppRole === 'admin' || callerAppRole === 'vicerrector';
+    const canSeeDocenteMoney = canViewProfessorFinancialInvestment(callerAppRole, user.email);
 
     // Security Guard: non-supervisors (including director) ONLY receive their own docente/faculty/team scope in /mi-panel
     const requestedDocenteQuery =
       isSupervisor && targetType === 'docente' && targetId
         ? targetId
-        : callerAppRole === 'investigador' || callerAppRole === 'editor_jefe' || callerAppRole === 'director'
+        : callerAppRole === 'investigador' ||
+            callerAppRole === 'editor_jefe' ||
+            callerAppRole === 'director' ||
+            callerAppRole === 'vicerrector'
           ? callerTeamCanonical?.cedula || user.user_metadata?.doc_id || user.email
           : null;
 
@@ -855,27 +863,80 @@ export async function GET(req: NextRequest) {
             normStr(a.authorName) === normStr(foundDocente.name)
         );
 
+        const rawMetrics = getDocenteMetrics(foundDocente);
+        const safeMetrics = canSeeDocenteMoney
+          ? rawMetrics
+          : {
+              ...rawMetrics,
+              totalInvestmentCOP: 0,
+              apcTotalCOP: 0,
+              translationsTotalUSD: 0,
+              translationsTotalCOP: 0,
+              booksTotalCOP: 0,
+            };
+        const rawApcItems = foundDocente.apc?.items || foundDocente.apcItems || [];
+        const rawTransItems = foundDocente.translations?.items || foundDocente.translationItems || [];
+        const rawBookItems = (foundDocente.books?.items || foundDocente.bookItems || []).map((b: any) => ({
+          ...b,
+          role: Array.isArray(b.roles) ? b.roles.join(', ') : (b.role || 'Autor'),
+          repositoryUrl: b.bongaUrl || b.repositoryUrl || null,
+        }));
+
         resolvedDocenteDetail = {
           ...foundDocente,
+          ...(canSeeDocenteMoney
+            ? {}
+            : {
+                totals: foundDocente.totals
+                  ? { ...foundDocente.totals, totalInvestmentCOP: 0 }
+                  : undefined,
+                apc: foundDocente.apc
+                  ? { ...foundDocente.apc, totalCOP: 0, items: undefined }
+                  : undefined,
+                translations: foundDocente.translations
+                  ? { ...foundDocente.translations, totalUSD: 0, totalCOP: 0, items: undefined }
+                  : undefined,
+                books: foundDocente.books
+                  ? { ...foundDocente.books, proRataCostCOP: 0, items: undefined }
+                  : undefined,
+              }),
           mincienciasCategory: foundDocente.categoryMinciencias || foundDocente.mincienciasCategory || '',
-          metrics: getDocenteMetrics(foundDocente),
-          apcItems: foundDocente.apc?.items || foundDocente.apcItems || [],
-          translationItems: foundDocente.translations?.items || foundDocente.translationItems || [],
-          bookItems: (foundDocente.books?.items || foundDocente.bookItems || []).map((b: any) => ({
-            ...b,
-            role: Array.isArray(b.roles) ? b.roles.join(', ') : (b.role || 'Autor'),
-            repositoryUrl: b.bongaUrl || b.repositoryUrl || null,
-          })),
+          metrics: safeMetrics,
+          apcItems: canSeeDocenteMoney
+            ? rawApcItems
+            : rawApcItems.map((item: any) => ({
+                ...item,
+                cop: null,
+                valor_pagado_pesos: undefined,
+                usd: undefined,
+              })),
+          translationItems: canSeeDocenteMoney
+            ? rawTransItems
+            : rawTransItems.map((item: any) => ({
+                ...item,
+                usd: null,
+                cop: null,
+                fee_usd: undefined,
+              })),
+          bookItems: canSeeDocenteMoney
+            ? rawBookItems
+            : rawBookItems.map((b: any) => ({
+                ...b,
+                proRataCostCOP: null,
+                totalBookCostCOP: null,
+              })),
           facultyBenchmark: {
             facultyName: foundDocente.faculty,
-            avgInvestmentPerDocenteCOP: avgPerDocenteInFac,
+            avgInvestmentPerDocenteCOP: canSeeDocenteMoney ? avgPerDocenteInFac : null,
             assignedProfessionalName: dFac?.assignedProfessionalName || 'Departamento de Publicaciones',
             assignedProfessionalEmail: dFac?.assignedProfessionalEmail || 'dptopublicaciones@unisimon.edu.co',
           },
           certificatesList: myCerts,
           mentoringList: myMentoringSessions,
           jornadasList: myJornadas,
-          tracedArticlesList: myTracedArticles,
+          tracedArticlesList: canSeeDocenteMoney
+            ? myTracedArticles
+            : myTracedArticles.map((a: any) => sanitizeScientificArticleFinancials(a)),
         };
       }
     }

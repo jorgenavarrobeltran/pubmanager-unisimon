@@ -19,6 +19,11 @@ import {
 } from '@/lib/articlesTypesAndConstants';
 import { cleanDigits, normKey } from '@/lib/docentesRelationalEngine';
 import { loadResearcherPreviousManuscripts } from '@/lib/researcherPreviousManuscripts';
+import { resolveServerCaller } from '@/lib/serverCallerAuth';
+import {
+  canViewProfessorFinancialInvestment,
+  sanitizeScientificArticleFinancials,
+} from '@/lib/roleAccessMatrix';
 
 interface PortalResearcherDbRow {
   id: string;
@@ -156,6 +161,11 @@ async function linkTranslationOrderBestEffort(
 }
 
 export async function GET(request: NextRequest) {
+  const caller = await resolveServerCaller().catch(() => null);
+  const canSeeMoney = caller
+    ? canViewProfessorFinancialInvestment(caller.role, caller.email)
+    : false;
+
   const url = request.nextUrl;
   const docId = cleanStr(url.searchParams.get('doc_id')).replace(/\D/g, '');
   const email = cleanStr(url.searchParams.get('email')).toLowerCase();
@@ -167,7 +177,13 @@ export async function GET(request: NextRequest) {
   // Case 1: Quick tracking lookup by article code ART-2026-XXXX
   if (code) {
     const found = store.articles.filter((a) => a.articleCode.toUpperCase() === code);
-    return Response.json({ researcher: null, articles: found, previousManuscripts: [] });
+    return Response.json({
+      researcher: null,
+      articles: canSeeMoney
+        ? found
+        : found.map((a) => sanitizeScientificArticleFinancials(a)),
+      previousManuscripts: [],
+    });
   }
 
   if (!docId && !email) {
@@ -295,13 +311,27 @@ export async function GET(request: NextRequest) {
 
   return Response.json({
     researcher: researcherProfile,
-    articles: myArticles,
-    previousManuscripts,
+    articles: canSeeMoney
+      ? myArticles
+      : myArticles.map((a) => sanitizeScientificArticleFinancials(a)),
+    previousManuscripts: canSeeMoney
+      ? previousManuscripts
+      : previousManuscripts.map((pm) => ({
+          ...pm,
+          serviceSummary: {
+            ...pm.serviceSummary,
+            translationFeeUsd: null,
+          },
+        })),
     groups: allGroups || [],
   });
 }
 
 export async function POST(request: NextRequest) {
+  const caller = await resolveServerCaller().catch(() => null);
+  const canSeeMoney = caller
+    ? canViewProfessorFinancialInvestment(caller.role, caller.email)
+    : false;
   const contentType = request.headers.get('content-type') || '';
 
   // Case A: Multipart file upload from Researcher Portal
@@ -650,16 +680,25 @@ export async function POST(request: NextRequest) {
       const prevUnisil = cleanStr(linkedPrevious.unisilCode);
       const hasPrevTranslation = Boolean(prevUnisil) || Boolean(prevTransId);
       if (hasPrevTranslation && initialService !== 'TRADUCCION') {
+        let resolvedFeeUsd =
+          linkedPrevious.translationFeeUsd != null && !Number.isNaN(Number(linkedPrevious.translationFeeUsd))
+            ? Number(linkedPrevious.translationFeeUsd)
+            : undefined;
+        if (resolvedFeeUsd === undefined && (prevTransId || prevUnisil)) {
+          const { data: trRow } = prevTransId
+            ? await admin.from('translation_orders').select('fee_usd').eq('id', prevTransId).maybeSingle()
+            : await admin.from('translation_orders').select('fee_usd').eq('assignment_number', prevUnisil).maybeSingle();
+          if (trRow?.fee_usd != null && !Number.isNaN(Number(trRow.fee_usd))) {
+            resolvedFeeUsd = Number(trRow.fee_usd);
+          }
+        }
         newArticle.translationService = {
           active: true,
           status: 'FINALIZADA',
           requestedAt: now,
           serviceType: 'Traducción + Edición',
           unisilCode: prevUnisil || undefined,
-          quotedAmountUSD:
-            linkedPrevious.translationFeeUsd != null && !Number.isNaN(Number(linkedPrevious.translationFeeUsd))
-              ? Number(linkedPrevious.translationFeeUsd)
-              : undefined,
+          quotedAmountUSD: resolvedFeeUsd,
           wordCount:
             linkedPrevious.translationWordCount != null && !Number.isNaN(Number(linkedPrevious.translationWordCount))
               ? Number(linkedPrevious.translationWordCount)
@@ -785,7 +824,10 @@ export async function POST(request: NextRequest) {
       ]);
     }
 
-    return Response.json({ ok: true, article: savedArticle });
+    return Response.json({
+      ok: true,
+      article: canSeeMoney ? savedArticle : sanitizeScientificArticleFinancials(savedArticle),
+    });
   }
 
   // B3: Activate or update a service on an EXISTING article (Zero Redundant Data!)
@@ -1020,7 +1062,12 @@ export async function POST(request: NextRequest) {
       ]);
     }
 
-    return Response.json({ ok: true, article: store.articles[idx] });
+    return Response.json({
+      ok: true,
+      article: canSeeMoney
+        ? store.articles[idx]
+        : sanitizeScientificArticleFinancials(store.articles[idx]),
+    });
   }
 
   return Response.json({ error: 'Acción no válida.' }, { status: 400 });

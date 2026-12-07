@@ -9,6 +9,7 @@ import { getOrComputeServerCache, invalidateServerCache } from '@/lib/fastModule
 
 const ALLOWED_ROLES = new Set([
   'admin',
+  'vicerrector',
   'director',
   'coord_proyectos',
   'editor_libros',

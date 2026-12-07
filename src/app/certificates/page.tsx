@@ -2168,7 +2168,10 @@ export default function CertificatesPage() {
           queue={viewerQueue.list}
           initialIndex={viewerQueue.index}
           canSign={
-            isSignatureManager || profile?.role === 'admin' || profile?.role === 'director'
+            isSignatureManager ||
+            profile?.role === 'admin' ||
+            profile?.role === 'vicerrector' ||
+            profile?.role === 'director'
           }
           onClose={() => setViewerQueue(null)}
           onPublished={async () => {

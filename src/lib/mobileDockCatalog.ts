@@ -324,6 +324,8 @@ export function getDefaultMobileDockKeys(
   switch (role) {
     case 'admin':
       return ['books', 'journals', 'planner', 'team'];
+    case 'vicerrector':
+      return ['dashboard', 'aprobaciones', 'auditoria-retorno', 'reports'];
     case 'coord_proyectos':
       return ['articulos', 'apc', 'traducciones', 'auditoria-retorno'];
     case 'director':

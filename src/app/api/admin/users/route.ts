@@ -35,13 +35,17 @@ function getServiceAdminClient() {
   );
 }
 
-async function verifyAdminCaller() {
+async function verifyAdminCaller(allowExecutiveRead = false) {
   const caller = await resolveServerCaller();
   if (!caller) {
     return { error: Response.json({ error: 'No autenticado' }, { status: 401 }), supabase: null };
   }
 
-  if (!caller.active || caller.role !== 'admin') {
+  const allowed = allowExecutiveRead
+    ? caller.role === 'admin' || caller.role === 'vicerrector'
+    : caller.role === 'admin';
+
+  if (!caller.active || !allowed) {
     return { error: Response.json({ error: 'Solo los administradores pueden gestionar usuarios' }, { status: 403 }), supabase: null };
   }
   const supabase = await createServerSupabaseClient();
@@ -49,7 +53,7 @@ async function verifyAdminCaller() {
 }
 
 export async function GET() {
-  const { error } = await verifyAdminCaller();
+  const { error } = await verifyAdminCaller(true);
   if (error) return error;
 
   const adminClient = getServiceAdminClient();

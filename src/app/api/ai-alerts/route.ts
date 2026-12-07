@@ -16,6 +16,7 @@ interface Alert {
 
 const ALERTS_ALLOWED_ROLES = new Set([
   'admin',
+  'vicerrector',
   'director',
   'coord_proyectos',
   'editor_libros',
@@ -391,7 +392,10 @@ export async function GET(req: NextRequest) {
 
     // Filter alerts by role access so non-finance roles don't see finance-only alerts
     const filteredAlerts =
-      caller.role === 'admin' || caller.role === 'director' || caller.role === 'coord_proyectos'
+      caller.role === 'admin' ||
+      caller.role === 'vicerrector' ||
+      caller.role === 'director' ||
+      caller.role === 'coord_proyectos'
         ? alerts
         : alerts.filter((a) => a.category !== 'finanzas');
 

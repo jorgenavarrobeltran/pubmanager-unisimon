@@ -134,6 +134,7 @@ export async function GET() {
       effectiveRole === 'investigador' ||
       effectiveRole === 'editor_jefe' ||
       effectiveRole === 'director' ||
+      effectiveRole === 'vicerrector' ||
       (effectiveRole === 'apoyo_metrik' && Boolean(researcherRow));
     const isStaffProfile = effectiveRole !== 'investigador';
 
@@ -152,7 +153,7 @@ export async function GET() {
           ? 'administrativo_aliado'
           : teamMatch?.groupKind === 'editor_jefe_revista'
             ? 'docente_editor_revista'
-            : effectiveRole === 'director' || effectiveRole === 'decano_facultad'
+            : effectiveRole === 'vicerrector' || effectiveRole === 'director' || effectiveRole === 'decano_facultad'
               ? 'directivo_academico'
               : isProfessorProfile
                 ? 'docente_investigador'
@@ -164,7 +165,7 @@ export async function GET() {
         ? 'Departamento de Publicaciones'
         : effectiveRole === 'apoyo_biblioteca'
           ? 'Sistema de Bibliotecas'
-          : effectiveRole === 'apoyo_metrik' || effectiveRole === 'director'
+          : effectiveRole === 'apoyo_metrik' || effectiveRole === 'director' || effectiveRole === 'vicerrector'
             ? 'Vicerrectoría de Investigación, Extensión e Innovación'
             : facMatch?.facultyName || teamMatch?.assignedFaculty || researcherRow?.faculty || '');
 

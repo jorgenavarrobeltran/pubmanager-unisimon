@@ -9,21 +9,23 @@ import {
   type MetrikApiScope,
 } from '@/lib/metrikInteropEngine';
 
-async function requireAdminSession() {
+async function requireAdminSession(allowExecutiveRead = false) {
   const supabase = await createServerSupabaseClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return null;
   const role = user.user_metadata?.app_role;
+  const mail = user.email?.toLowerCase();
   const isAdmin =
     role === 'admin' ||
-    user.email?.toLowerCase() === 'jorge.navarro@unisimon.edu.co';
+    mail === 'jorge.navarro@unisimon.edu.co' ||
+    (allowExecutiveRead && (role === 'vicerrector' || mail === 'luis.ortizo@unisimon.edu.co'));
   return isAdmin ? user : null;
 }
 
 export async function GET() {
-  const user = await requireAdminSession();
+  const user = await requireAdminSession(true);
   if (!user) {
     return NextResponse.json({ error: 'Acceso restringido a Jefatura / Administración.' }, { status: 403 });
   }

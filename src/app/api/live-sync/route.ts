@@ -146,6 +146,7 @@ export async function POST(req: NextRequest) {
       }
       const allowedSyncRoles = new Set([
         'admin',
+        'vicerrector',
         'admin_ojs',
         'director',
         'coord_proyectos',

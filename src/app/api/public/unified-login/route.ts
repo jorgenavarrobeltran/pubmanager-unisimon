@@ -178,12 +178,27 @@ export async function POST(req: NextRequest) {
           password: pwd,
         });
         if (signOk?.user) {
+          if (
+            adminClient &&
+            signOk.user.user_metadata?.app_role !== matchedTeam.appRole
+          ) {
+            await adminClient.auth.admin
+              .updateUserById(signOk.user.id, {
+                user_metadata: {
+                  ...(signOk.user.user_metadata || {}),
+                  app_role: matchedTeam.appRole,
+                },
+              })
+              .catch(() => null);
+          }
           const redirectTo =
             matchedTeam.appRole === 'admin'
               ? '/team'
-              : matchedTeam.appRole === 'coord_proyectos'
-                ? '/articulos'
-                : '/mi-panel';
+              : matchedTeam.appRole === 'vicerrector'
+                ? '/'
+                : matchedTeam.appRole === 'coord_proyectos'
+                  ? '/articulos'
+                  : '/mi-panel';
           return NextResponse.json({
             ok: true,
             resolvedEmail: matchedTeam.email,
@@ -252,9 +267,11 @@ export async function POST(req: NextRequest) {
             redirectTo:
               matchedTeam.appRole === 'admin'
                 ? '/team'
-                : matchedTeam.appRole === 'coord_proyectos'
-                  ? '/articulos'
-                  : '/mi-panel',
+                : matchedTeam.appRole === 'vicerrector'
+                  ? '/'
+                  : matchedTeam.appRole === 'coord_proyectos'
+                    ? '/articulos'
+                    : '/mi-panel',
             accountKind: 'equipo',
             displayName: matchedTeam.canonicalName,
           });

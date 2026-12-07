@@ -26,6 +26,8 @@ import {
   X,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
+import { canViewProfessorFinancialInvestment } from '@/lib/roleAccessMatrix';
 import {
   CANONICAL_FACULTIES,
   normalizeCanonicalFaculty,
@@ -171,6 +173,8 @@ export default function ResearcherPortalWorkspace({
   embeddedDocId = '',
   embeddedName = '',
 }: Props) {
+  const { profile } = useAuth();
+  const canSeeMoney = canViewProfessorFinancialInvestment(profile?.role, profile?.email);
   const isEmbedded = Boolean(embeddedEmail || embeddedDocId);
 
   const [authTab, setAuthTab] = useState<AuthTab>('fast');
@@ -863,20 +867,24 @@ export default function ResearcherPortalWorkspace({
             prev === 'REPORTADOS' ? 'ALL' : 'REPORTADOS',
           ),
       },
-      {
-        id: 'inversion_acumulada',
-        label: 'Inversión Institucional',
-        value: investmentMain,
-        hint: investmentHint,
-        icon: <DollarSign aria-hidden="true" />,
-        active: statusFilter === 'CON_INVERSION',
-        onClick: () =>
-          setStatusFilter((prev) =>
-            prev === 'CON_INVERSION' ? 'ALL' : 'CON_INVERSION',
-          ),
-      },
+      ...(canSeeMoney
+        ? [
+            {
+              id: 'inversion_acumulada',
+              label: 'Inversión Institucional',
+              value: investmentMain,
+              hint: investmentHint,
+              icon: <DollarSign aria-hidden="true" />,
+              active: statusFilter === 'CON_INVERSION',
+              onClick: () =>
+                setStatusFilter((prev) =>
+                  prev === 'CON_INVERSION' ? 'ALL' : 'CON_INVERSION',
+                ),
+            },
+          ]
+        : []),
     ];
-  }, [stats, statusFilter]);
+  }, [stats, statusFilter, canSeeMoney]);
 
   const filteredArticles = useMemo(() => {
     if (statusFilter === 'ALL') return articles;
@@ -1568,15 +1576,17 @@ export default function ResearcherPortalWorkspace({
                           </div>
                         </div>
 
-                        {/* Tarjeta de Inversión Institucional Acumulada */}
-                        <div className="rounded-lg border border-border bg-surface-muted/50 px-3.5 py-2.5 sm:text-right shrink-0">
-                          <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
-                            Inversión Institucional Acumulada
+                        {/* Tarjeta de Inversión Institucional Acumulada (oculta a profesores por directriz de Vicerrectoría) */}
+                        {canSeeMoney ? (
+                          <div className="rounded-lg border border-border bg-surface-muted/50 px-3.5 py-2.5 sm:text-right shrink-0">
+                            <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                              Inversión Institucional Acumulada
+                            </div>
+                            <div className="font-display text-sm font-bold text-primary tabular-nums mt-0.5">
+                              {investmentDisplay}
+                            </div>
                           </div>
-                          <div className="font-display text-sm font-bold text-primary tabular-nums mt-0.5">
-                            {investmentDisplay}
-                          </div>
-                        </div>
+                        ) : null}
                       </div>
 
                       {/* Línea de Tiempo Interactiva de Etapas sobre el mismo Expediente */}

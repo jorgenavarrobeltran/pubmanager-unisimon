@@ -22,8 +22,10 @@ async function resolveTargetDocente(reqUser: any, rawQueryId: string, admin: any
   const appRole = reqUser.user_metadata?.app_role;
   const isSupervisor =
     appRole === 'admin' ||
+    appRole === 'vicerrector' ||
     appRole === 'director' ||
-    reqUser.email === 'jorge.navarro@unisimon.edu.co';
+    reqUser.email === 'jorge.navarro@unisimon.edu.co' ||
+    reqUser.email === 'luis.ortizo@unisimon.edu.co';
 
   const effectiveTarget =
     isSupervisor && rawQueryId

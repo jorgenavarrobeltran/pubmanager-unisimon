@@ -69,7 +69,7 @@ interface TrmResponse {
   };
 }
 
-const APPROVAL_ROLES = new Set(['admin', 'gestor_firmas', 'editor_libros']);
+const APPROVAL_ROLES = new Set(['admin', 'vicerrector', 'gestor_firmas', 'editor_libros']);
 
 const SEVERITY_CARD_STYLES: Record<
   NotificationSeverity,
@@ -128,7 +128,7 @@ export default function NotificationBellBar({
     (profile?.role && APPROVAL_ROLES.has(profile.role)) || isNatalyDirector,
   );
   const canSeeTrm = Boolean(
-    profile?.role && ['admin', 'director', 'coord_proyectos'].includes(profile.role),
+    profile?.role && ['admin', 'vicerrector', 'director', 'coord_proyectos'].includes(profile.role),
   );
   const canEvaluateSla = Boolean(
     profile?.role && !['investigador', 'decano_facultad'].includes(profile.role),
@@ -459,9 +459,13 @@ export default function NotificationBellBar({
 
       {canSeeTrm && trmToday !== null ? (
         <Link
-          href={profile.role === 'admin' ? '/finances?tab=conciliacion' : '/apc'}
+          href={
+            profile.role === 'admin' || profile.role === 'vicerrector'
+              ? '/finances?tab=conciliacion'
+              : '/apc'
+          }
           title={
-            profile.role === 'admin'
+            profile.role === 'admin' || profile.role === 'vicerrector'
               ? 'TRM Oficial Superfinanciera · Clic para Conciliación Contable DataWave'
               : 'TRM Oficial Superfinanciera · Clic para Simulador Cambiario APC'
           }

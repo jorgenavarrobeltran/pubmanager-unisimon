@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { resolveAssignedProfessional } from '@/lib/articlesTypesAndConstants';
 import { normalizeUnisimonFaculty } from '@/lib/unisimonFaculties';
+import { resolveCanonicalTeamMember, resolveFacultyAccount } from '@/lib/unisimonTeamMaster';
+import {
+  canViewProfessorFinancialInvestment,
+  sanitizeScientificArticleFinancials,
+} from '@/lib/roleAccessMatrix';
 import { loadArticlesStore } from '@/lib/articlesCloudStore';
 import {
   buildRelationalLookupMaps,
@@ -71,8 +76,22 @@ export async function GET(req: NextRequest) {
 
     const admin = getRelationalAdminClient();
     const url = new URL(req.url);
-    const appRole = user.user_metadata?.app_role;
-    const isSupervisor = appRole === 'admin' || appRole === 'director' || user.email === 'jorge.navarro@unisimon.edu.co';
+    const teamCanonical = user.email ? resolveCanonicalTeamMember(user.email) : null;
+    const facCanonical = user.email ? resolveFacultyAccount(user.email) : null;
+    const appRole =
+      user.email?.toLowerCase() === 'jorge.navarro@unisimon.edu.co'
+        ? 'admin'
+        : teamCanonical?.appRole ||
+          (facCanonical ? 'decano_facultad' : null) ||
+          user.user_metadata?.app_role ||
+          'investigador';
+    const isSupervisor =
+      appRole === 'admin' ||
+      appRole === 'vicerrector' ||
+      appRole === 'director' ||
+      user.email === 'jorge.navarro@unisimon.edu.co' ||
+      user.email === 'luis.ortizo@unisimon.edu.co';
+    const canSeeMoney = canViewProfessorFinancialInvestment(appRole, user.email);
 
     const requestedDocId = isSupervisor && url.searchParams.get('docId')
       ? String(url.searchParams.get('docId')).trim()
@@ -196,8 +215,18 @@ export async function GET(req: NextRequest) {
         assignedProfessionalName: assigned.professionalName,
         assignedProfessionalEmail: assigned.professionalEmail,
       },
-      articles: myArticles,
-      previousManuscripts,
+      articles: canSeeMoney
+        ? myArticles
+        : myArticles.map((a) => sanitizeScientificArticleFinancials(a)),
+      previousManuscripts: canSeeMoney
+        ? previousManuscripts
+        : previousManuscripts.map((pm) => ({
+            ...pm,
+            serviceSummary: {
+              ...pm.serviceSummary,
+              translationFeeUsd: null,
+            },
+          })),
       mentoring: myMentoring,
       certificates: myCertificates,
       bookSubmissions: myBookSubmissions,

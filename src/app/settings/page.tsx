@@ -154,6 +154,7 @@ function formatCronSummaryText(r: CronRunRow): string {
 export default function SettingsPage() {
   const { profile, loading: authLoading } = useAuth();
   const isAdmin = profile?.role === 'admin';
+  const canViewSettings = isAdmin || profile?.role === 'vicerrector';
 
   const [cronRuns, setCronRuns] = useState<CronRunRow[]>([]);
   const [loadingCron, setLoadingCron] = useState(false);
@@ -164,7 +165,7 @@ export default function SettingsPage() {
   } | null>(null);
 
   const loadCronHistory = useCallback(async () => {
-    if (!isAdmin) return;
+    if (!canViewSettings) return;
     setLoadingCron(true);
     try {
       const res = await fetch('/api/cron/editorial-sync?history=1', { cache: 'no-store' });
@@ -177,15 +178,15 @@ export default function SettingsPage() {
     } finally {
       setLoadingCron(false);
     }
-  }, [isAdmin]);
+  }, [canViewSettings]);
 
   useEffect(() => {
-    if (!isAdmin) return;
+    if (!canViewSettings) return;
     const timer = window.setTimeout(() => {
       void loadCronHistory();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [isAdmin, loadCronHistory]);
+  }, [canViewSettings, loadCronHistory]);
 
   const handleTriggerCronNow = async (mode: 'nightly' | 'weekly_digest') => {
     setRunningCronMode(mode);
@@ -343,8 +344,8 @@ export default function SettingsPage() {
   }, []);
 
   const visibleCards = useMemo(
-    () => MODULE_CARDS.filter((c) => !c.adminOnly || isAdmin),
-    [isAdmin],
+    () => MODULE_CARDS.filter((c) => !c.adminOnly || canViewSettings),
+    [canViewSettings],
   );
 
   if (authLoading) {
@@ -355,7 +356,7 @@ export default function SettingsPage() {
     );
   }
 
-  if (profile && profile.role !== 'admin') {
+  if (profile && !canViewSettings) {
     return (
       <MetrikPageShell>
         <Card className="rounded-xl">

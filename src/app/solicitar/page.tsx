@@ -28,6 +28,7 @@ import {
   FileText,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { canViewProfessorFinancialInvestment } from '@/lib/roleAccessMatrix';
 import type {
   PreviousManuscriptItem,
   QuartileType,
@@ -345,7 +346,8 @@ function pickBestPrevManuscript(
 }
 
 export default function SolicitarServiciosPage() {
-  const { hasAccess } = useAuth();
+  const { profile, hasAccess } = useAuth();
+  const canSeeMoney = canViewProfessorFinancialInvestment(profile?.role, profile?.email);
 
   // Inicialización limpia desde URL sin setState síncrono en useEffect
   const [activeService, setActiveService] = useState<ServiceKey>(() =>
@@ -3077,7 +3079,7 @@ export default function SolicitarServiciosPage() {
                 <Badge tone={resolveStatusTone(detailArticle.apcService.status)} size="sm">
                   {formatCleanStatus(detailArticle.apcService.status)}
                 </Badge>
-                {detailArticle.apcService.invoiceAmountOriginal ? (
+                {canSeeMoney && detailArticle.apcService.invoiceAmountOriginal ? (
                   <div className="text-fg-muted font-mono tabular-nums">
                     {detailArticle.apcService.currency}{' '}
                     {detailArticle.apcService.invoiceAmountOriginal}

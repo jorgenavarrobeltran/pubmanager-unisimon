@@ -23,6 +23,10 @@ import {
   resolveAssignedProfessional,
   type ScientificArticle,
 } from '@/lib/articlesTypesAndConstants';
+import {
+  canViewProfessorFinancialInvestment,
+  sanitizeScientificArticleFinancials,
+} from '@/lib/roleAccessMatrix';
 
 function cleanStr(v: unknown): string {
   return String(v ?? '').trim();
@@ -30,6 +34,7 @@ function cleanStr(v: unknown): string {
 
 const ARTICLES_STAFF_ROLES = new Set([
   'admin',
+  'vicerrector',
   'director',
   'gestor_firmas',
   'coord_proyectos',
@@ -71,7 +76,7 @@ export async function GET(request: NextRequest) {
 
   const syncTarget = request.nextUrl.searchParams.get('sync');
   if (syncTarget === 'apc') {
-    if (!['admin', 'director', 'coord_proyectos', 'gestor_firmas', 'apoyo_aliado'].includes(caller.role)) {
+    if (!['admin', 'vicerrector', 'director', 'coord_proyectos', 'gestor_firmas', 'apoyo_aliado'].includes(caller.role)) {
       return Response.json({ error: 'Sin permisos para sincronizar pagos APC.' }, { status: 403 });
     }
     const items = await loadSyncedApcPayments();
@@ -236,13 +241,35 @@ export async function GET(request: NextRequest) {
         ? dossiers360All.filter((d) => normalizeCanonicalFaculty(d.faculty) === caller.canonicalFaculty)
         : dossiers360All;
 
+  const canSeeMoney = canViewProfessorFinancialInvestment(caller.role, caller.email);
+
   return Response.json({
     updatedAt: store.updatedAt,
     caller,
     researchersCount: researchersCount || 334,
     groups: groups || [],
-    articles: visibleArticles,
-    dossiers360: visibleDossiers360,
+    articles: canSeeMoney
+      ? visibleArticles
+      : visibleArticles.map((a) => sanitizeScientificArticleFinancials(a)),
+    dossiers360: canSeeMoney
+      ? visibleDossiers360
+      : visibleDossiers360.map((d) => ({
+          ...d,
+          translationCostUSD: 0,
+          apcCostCOP: 0,
+          steps: {
+            ...d.steps,
+            translation: {
+              ...d.steps.translation,
+              feeUSD: 0,
+            },
+            apc: {
+              ...d.steps.apc,
+              paidCOP: 0,
+              originalAmount: null,
+            },
+          },
+        })),
   });
 }
 
@@ -430,6 +457,7 @@ export async function POST(request: NextRequest) {
     caller.role === 'admin' || callerEmailLower === 'nataly.galan@unisimon.edu.co';
   const canVicerrectoriaAuthorize =
     caller.role === 'admin' ||
+    caller.role === 'vicerrector' ||
     caller.role === 'gestor_firmas' ||
     callerEmailLower === 'luis.ortizo@unisimon.edu.co';
 

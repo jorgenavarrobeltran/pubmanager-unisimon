@@ -236,6 +236,7 @@ const NAV_ITEMS: NavEntry[] = [
 
 const ROLE_LABELS: Record<string, string> = {
   admin: 'Administrador',
+  vicerrector: 'Vicerrectoría de Inv.',
   director: 'Vista Ejecutiva',
   decano_facultad: 'Decanatura / Facultad',
   coord_proyectos: 'Coord. de Proyectos',
@@ -253,7 +254,7 @@ const ROLE_LABELS: Record<string, string> = {
   investigador: 'Docente Investigador',
 };
 
-const APPROVAL_ROLES = new Set(['admin', 'gestor_firmas', 'editor_libros']);
+const APPROVAL_ROLES = new Set(['admin', 'vicerrector', 'gestor_firmas', 'editor_libros']);
 
 export interface SidebarProps {
   mobileOpen?: boolean;
@@ -361,7 +362,9 @@ export default function Sidebar({
             if (isSectionHeader(item)) return true;
             if (loading || !profile) return item.key === 'mi-panel';
             const isDualDocente =
-              profile.role === 'editor_jefe' || profile.role === 'director';
+              profile.role === 'editor_jefe' ||
+              profile.role === 'director' ||
+              profile.role === 'vicerrector';
             if (item.natalyOnly) {
               return isNatalyDirector;
             }

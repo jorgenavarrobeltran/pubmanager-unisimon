@@ -1332,6 +1332,7 @@ export default function AyudaPage() {
   const [newFaqA, setNewFaqA] = useState('');
 
   const isAdmin = profile?.role === 'admin';
+  const canSeeExecutiveGuides = isAdmin || profile?.role === 'vicerrector';
   const isExternalOrFaculty =
     profile?.role === 'investigador' || profile?.role === 'decano_facultad';
 
@@ -1389,7 +1390,7 @@ export default function AyudaPage() {
   // Strict RBAC filtering for modules accessible to the current user role
   const roleScopedModules = useMemo(() => {
     return MODULE_GUIDES.filter((m) => {
-      if (m.adminOnly && !isAdmin) return false;
+      if (m.adminOnly && !canSeeExecutiveGuides) return false;
       if (m.moduleKey === 'always_all') return true;
       if (profile?.role === 'investigador') {
         return ['mi-panel', 'perfil', 'ventanilla-docente', 'certificates'].includes(m.key);
@@ -1399,7 +1400,7 @@ export default function AyudaPage() {
       }
       return hasAccess(m.moduleKey);
     });
-  }, [profile?.role, isAdmin, hasAccess]);
+  }, [profile?.role, canSeeExecutiveGuides, hasAccess]);
 
   const moduleCategoryItems = useMemo<MetrikChipFilterItem<string>[]>(() => {
     const counts = new Map<string, number>();

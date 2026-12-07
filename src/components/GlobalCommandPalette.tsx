@@ -40,6 +40,7 @@ import {
   cn,
   type MetrikBadgeTone,
 } from '@/components/ui/metrik-patterns';
+import { isExecutiveSupervisorRole } from '@/lib/roleAccessMatrix';
 import { useAuth } from '@/contexts/AuthContext';
 
 interface CommandCenterResult {
@@ -300,9 +301,7 @@ export default function GlobalCommandPalette() {
     const tokens = normalizeSearchText(query).split(/\s+/).filter(Boolean);
     if (tokens.length === 0) return results;
 
-    const isAdminUser =
-      profile?.role === 'admin' ||
-      (profile?.email || '').toLowerCase().trim() === 'jorge.navarro@unisimon.edu.co';
+    const isAdminUser = isExecutiveSupervisorRole(profile?.role, profile?.email);
 
     const localMatches: CommandCenterResult[] = [];
     for (const cmd of UNIVERSAL_COMMAND_ROUTES) {

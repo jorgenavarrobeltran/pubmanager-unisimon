@@ -1,5 +1,6 @@
 export type Role =
   | 'admin'
+  | 'vicerrector'
   | 'director'
   | 'decano_facultad'
   | 'coord_proyectos'
@@ -18,13 +19,19 @@ export type Role =
 
 // Matriz única de permisos por rol (compartida entre cliente y servidor)
 export const ACCESS_MATRIX: Record<Role, Record<string, 'full' | 'read' | false>> = {
-  // Jorge Armando Navarro Beltrán — Jefe del Departamento de Publicaciones (ÚNICO con Finanzas, Equipo y Configuración)
+  // Jorge Armando Navarro Beltrán — Jefe del Departamento de Publicaciones
   admin: {
     'mi-panel': 'full', solicitar: 'full', dashboard: 'full', scopus: 'full', articulos: 'full', similitud: 'full', planner: 'full', journals: 'full', books: 'full', finances: 'full',
     aprobaciones: 'full', certificates: 'full', 'solicitar-certificado': 'full', policies: 'full', 'editors-school': 'full', jornadas: 'full',
     reports: 'full', settings: 'full', team: 'full', mentorias: 'full', apc: 'full', traducciones: 'full', docentes: 'full', 'auditoria-retorno': 'full',
   },
-  // Dr. Luis Ortiz (Vicerrector) y Dra. Nataly Galán (Directora de Investigación) — Doble rol: Directivo + Profesor Investigador
+  // Dr. Luis Eduardo Ortiz Ospino (Vicerrector de Investigación, Extensión e Innovación) — Acceso a los 24 módulos (consulta ejecutiva + acción activa en Firmas/VoBo, Certificados y Panel Docente)
+  vicerrector: {
+    'mi-panel': 'full', solicitar: 'full', dashboard: 'read', scopus: 'read', articulos: 'full', similitud: 'read', planner: 'read', journals: 'read', books: 'read', finances: 'read',
+    aprobaciones: 'full', certificates: 'read', 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'read', jornadas: 'read',
+    reports: 'read', settings: 'read', team: 'read', mentorias: 'read', apc: 'read', traducciones: 'read', docentes: 'read', 'auditoria-retorno': 'read',
+  },
+  // Dra. Nataly Galán (Directora de Investigación) — Doble rol: Directivo + Profesora Investigadora
   director: {
     'mi-panel': 'full', solicitar: 'full', dashboard: false, scopus: 'read', articulos: 'full', similitud: false, planner: false, journals: false, books: false, finances: false,
     aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: false, 'editors-school': false, jornadas: false,
@@ -112,6 +119,7 @@ export const ACCESS_MATRIX: Record<Role, Record<string, 'full' | 'read' | false>
 
 export const ALLOWED_REPORTS_BY_ROLE: Record<Role, string[]> = {
   admin: ['articulos', 'apc', 'translations', 'jornadas', 'books', 'journals', 'mentoring', 'finances', 'certificates', 'team', 'editors_school', 'executive', 'custom'],
+  vicerrector: ['articulos', 'apc', 'translations', 'jornadas', 'books', 'journals', 'mentoring', 'finances', 'certificates', 'team', 'editors_school', 'executive', 'custom'],
   director: [],
   decano_facultad: ['articulos', 'apc', 'translations', 'jornadas', 'mentoring'],
   coord_proyectos: ['articulos', 'apc', 'translations'],
@@ -131,9 +139,98 @@ export const ALLOWED_REPORTS_BY_ROLE: Record<Role, string[]> = {
 
 export function roleHasModuleAccess(role: string | null | undefined, moduleKey: string, email?: string | null): boolean {
   const cleanMail = (email || '').toLowerCase().trim();
+  if (cleanMail === 'jorge.navarro@unisimon.edu.co' || cleanMail === 'luis.ortizo@unisimon.edu.co') {
+    return true;
+  }
   if (moduleKey === 'aprobaciones' && cleanMail === 'nataly.galan@unisimon.edu.co') {
     return true;
   }
   if (!role || !(role in ACCESS_MATRIX)) return false;
   return Boolean(ACCESS_MATRIX[role as Role]?.[moduleKey]);
+}
+
+/**
+ * Supervisión ejecutiva transversal de los 24 módulos (Jefatura de Publicaciones + Vicerrectoría de Investigación).
+ * Nota: Las mutaciones críticas de administración técnica siguen exigiendo `role === 'admin'`.
+ */
+export function isExecutiveSupervisorRole(role?: string | null, email?: string | null): boolean {
+  const cleanMail = (email || '').toLowerCase().trim();
+  if (cleanMail === 'jorge.navarro@unisimon.edu.co' || cleanMail === 'luis.ortizo@unisimon.edu.co') {
+    return true;
+  }
+  return role === 'admin' || role === 'vicerrector';
+}
+
+/**
+ * Regla institucional solicitada por Vicerrectoría:
+ * Los profesores (`investigador`, `editor_jefe`, `mentor` y consultas públicas) NO pueden visualizar
+ * lo invertido en dinero ($ COP / $ USD) en ellos.
+ * Solo Jefatura, Vicerrectoría, Dirección de Investigación, Coordinación de Proyectos APC/ENAGO y Decanaturas ven cifras monetarias de inversión docente.
+ */
+const FINANCIAL_INVESTMENT_VIEWER_ROLES = new Set<string>([
+  'admin',
+  'vicerrector',
+  'director',
+  'coord_proyectos',
+  'decano_facultad',
+]);
+
+export function canViewProfessorFinancialInvestment(role?: string | null, email?: string | null): boolean {
+  const cleanMail = (email || '').toLowerCase().trim();
+  if (
+    cleanMail === 'jorge.navarro@unisimon.edu.co' ||
+    cleanMail === 'luis.ortizo@unisimon.edu.co' ||
+    cleanMail === 'nataly.galan@unisimon.edu.co' ||
+    cleanMail === 'fernando.penaranda@unisimon.edu.co'
+  ) {
+    return true;
+  }
+  if (!role) return false;
+  return FINANCIAL_INVESTMENT_VIEWER_ROLES.has(role);
+}
+
+/**
+ * Remueve menciones monetarias ($ USD / $ COP) de textos de bitácora antes de enviarlos a un profesor.
+ */
+export function scrubMonetaryMentions(text?: string | null): string {
+  if (!text) return '';
+  return String(text)
+    .replace(/\(\s*\$\s*[\d.,]+\s*(?:USD|COP|EUR|GBP)?\s*\)/gi, '')
+    .replace(/\$\s*[\d.,]+\s*(?:USD|COP|EUR|GBP)\b/gi, 'monto reservado')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+/**
+ * Sanitiza un expediente `ScientificArticle` para que ningún monto invertido ($ USD / $ COP)
+ * viaje en JSON hacia el navegador de un profesor o consulta pública.
+ */
+export function sanitizeScientificArticleFinancials<T extends object>(art: T): T {
+  const rec = art as Record<string, unknown>;
+  const clone: Record<string, unknown> = {
+    ...rec,
+    translationCostUSD: 0,
+    apcCostCOP: 0,
+  };
+  if (rec.translationService && typeof rec.translationService === 'object') {
+    clone.translationService = {
+      ...(rec.translationService as Record<string, unknown>),
+      quotedAmountUSD: undefined,
+    };
+  }
+  if (rec.apcService && typeof rec.apcService === 'object') {
+    clone.apcService = {
+      ...(rec.apcService as Record<string, unknown>),
+      paidAmountCOP: undefined,
+      invoiceAmountOriginal: undefined,
+    };
+  }
+  if (Array.isArray(rec.auditTrail)) {
+    clone.auditTrail = (rec.auditTrail as Array<Record<string, unknown>>).map((entry) => ({
+      ...entry,
+      action: typeof entry?.action === 'string' ? scrubMonetaryMentions(entry.action) : entry?.action,
+      note: typeof entry?.note === 'string' ? scrubMonetaryMentions(entry.note) : entry?.note,
+    }));
+  }
+  return clone as T;
 }

@@ -179,7 +179,16 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
     4. **`funded_projects` (`P1`):** Proyectos internos/externos **SI2** con código oficial, investigador principal y rubro aprobado para Libros, APC o Traducción (trazabilidad financiera *Proyecto SI2 → Inversión Editorial → Producto Scopus/Bonga*).
     5. **`scival_scopus_reconciliation` (`P2`):** Cortes oficiales de **SciVal / Ranking SNA / Acreditación CNA** (`EID` validados por ventana oficial, `FWCI` y percentiles Top 10 %) para alinear los tableros de ambos departamentos sin discrepancias de fecha de corte.
 - **4. Consola de Gobernanza en Configuración (`/settings/metrik-api`):**
-  - Nueva tarjeta administrativa en `/settings` y atajo en `Ctrl+K` (`GlobalCommandPalette.tsx`), restringida a `admin`, construida 100 % sobre `@juanarenas31/metrik-ui` (`0` hex hardcodeados, `0` estilos inline) para emitir/revocar llaves `siged_mk_...` (mostradas una sola vez), probar los 5 endpoints salientes en vivo, ejecutar simulaciones `dry_run` de ingesta y auditar logs M2M.
+  - Nueva tarjeta administrativa en `/settings` y atajo en `Ctrl+K` (`GlobalCommandPalette.tsx`), restringida a `admin` (y consulta ejecutiva de `vicerrector`), construida 100 % sobre `@juanarenas31/metrik-ui` (`0` hex hardcodeados, `0` estilos inline) para emitir/revocar llaves `siged_mk_...` (mostradas una sola vez), probar los 5 endpoints salientes en vivo, ejecutar simulaciones `dry_run` de ingesta y auditar logs M2M.
+
+#### C. Directrices de Vicerrectoría de Investigación (Reunión con Dr. Luis Eduardo Ortiz Ospino)
+1. **Acceso Ejecutivo a los 24 Módulos para el Vicerrector (`luis.ortizo@unisimon.edu.co`, CC `72002980`):**
+   - Creación del rol dedicado **`vicerrector`** en `Role` y `ServerRole` (`src/lib/roleAccessMatrix.ts`, `src/lib/serverCallerAuth.ts`, `src/lib/unisimonTeamMaster.ts` y metadatos `auth.users` en Supabase), separado de `director` para no alterar el alcance actual de Dirección de Investigación (`nataly.galan@unisimon.edu.co`).
+   - Habilitación de los **24 módulos** de `SIGED`: **acción activa (`full`)** en `Firmas y VoBo Rápido` (`/aprobaciones`, tanto `APC_AUTH_VICERRECTORIA` como `CERT_EN_FIRMA`), firma digital de `Certificados`, `Expedientes Artículos`, `Mi Panel 360°` (con selector ejecutivo completo `Equipo Pub. · 6 Facultades · 764 Docentes`) y `Ventanilla Docente` (`/solicitar`); y **consulta ejecutiva (`read`)** en `Dashboard`, `Finanzas`, `Equipo y Rendimiento`, `Informes` (los 13 tipos de reportes + Dossiers CNA/17 ODS + Inteligencia Ejecutiva), `Configuración` (`/settings`, `/settings/users`, `/settings/sync`, `/settings/metrik-api`), `Libros`, `Revistas`, `Similitud`, `Traducciones`, `Pagos APC`, `Auditoría y Retorno`, `Producción Scopus`, `Mentorías`, `Jornadas`, `Escuela de Editores`, `Políticas`, `Docentes 360°` y `Asistente IA` (modo consulta).
+2. **Privacidad Financiera frente a Profesores (Ocultación Hermética UI + API JSON):**
+   - Implementación centralizada de `canViewProfessorFinancialInvestment` y `sanitizeScientificArticleFinancials` en `src/lib/roleAccessMatrix.ts`: únicamente **Jefatura (`admin`), Vicerrectoría (`vicerrector`), Dirección de Investigación (`director`), Coordinación APC/ENAGO (`coord_proyectos`) y Decanaturas (`decano_facultad`)** visualizan montos en dinero (`$ COP` / `$ USD`) invertidos en docentes.
+   - **Sanitización en Backend (cero fuga en Red / DevTools):** `GET /api/team-360`, `GET /api/docente-services`, `GET` y `POST /api/public/researcher-portal` (con resolución server-side de `fee_usd` desde `translation_orders` al enlazar antecedentes `UNISIL-*` para no perder contabilidad interna) y `GET /api/articles` eliminan `totalInvestmentCOP`, `apcTotalCOP`, `translationsTotalUSD`, `booksTotalCOP`, `avgInvestmentPerDocenteCOP`, `cop`, `usd`, `proRataCostCOP`, `quotedAmountUSD`, `paidAmountCOP`, `translationFeeUsd` y menciones monetarias en `auditTrail` cuando el consultante es profesor (`investigador`, `editor_jefe`, `mentor`) o consulta pública.
+   - **Ocultación en Interfaz (`src/app/mi-panel/page.tsx`, `src/app/solicitar/page.tsx`, `src/components/ResearcherPortalWorkspace.tsx`):** Para perfiles docentes se ocultan el KPI `Inversión Recibida` (y media de facultad en COP), la tarjeta `Composición Financiera`, la columna `Valor Pagado (COP)` en tabla APC, la columna `Valor (USD)` en tabla ENAGO, los totales monetarios en subtítulos y la caja `Inversión Institucional Acumulada`, conservando intactos los conteos académicos, estados editoriales, códigos `UNISIL-*`, cuartiles y citas Scopus.
 
 ### 2. Archivos Creados y Modificados en esta Sesión
 - **Creados:**
@@ -196,9 +205,52 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
   - `src/app/settings/metrik-api/page.tsx`
 - **Modificados:**
   - `src/lib/unisimonProductionVerifier.ts`
+  - `src/lib/roleAccessMatrix.ts`
+  - `src/lib/unisimonTeamMaster.ts`
+  - `src/lib/serverCallerAuth.ts`
+  - `src/lib/mobileDockCatalog.ts`
   - `src/lib/supabase/middleware.ts`
-  - `src/app/settings/page.tsx`
+  - `src/contexts/AuthContext.tsx`
+  - `src/components/AppShell.tsx`
+  - `src/components/Sidebar.tsx`
+  - `src/components/MobileBottomDock.tsx`
+  - `src/components/NotificationBellBar.tsx`
   - `src/components/GlobalCommandPalette.tsx`
+  - `src/components/ResearcherPortalWorkspace.tsx`
+  - `src/app/mi-panel/page.tsx`
+  - `src/app/solicitar/page.tsx`
+  - `src/app/certificates/page.tsx`
+  - `src/app/ayuda/page.tsx`
+  - `src/app/settings/page.tsx`
+  - `src/app/settings/users/page.tsx`
+  - `src/app/settings/sync/page.tsx`
+  - `src/app/api/public/unified-login/route.ts`
+  - `src/app/api/public/researcher-portal/route.ts`
+  - `src/app/api/docente-services/route.ts`
+  - `src/app/api/team-360/route.ts`
+  - `src/app/api/articles/route.ts`
+  - `src/app/api/approvals-inbox/route.ts`
+  - `src/app/api/auditoria-retorno/route.ts`
+  - `src/app/api/executive-intelligence/route.ts`
+  - `src/app/api/cna-sdg/route.ts`
+  - `src/app/api/ai-report/route.ts`
+  - `src/app/api/ai-chat/route.ts`
+  - `src/app/api/ai-alerts/route.ts`
+  - `src/app/api/books-inventory/route.ts`
+  - `src/app/api/cloud-store/route.ts`
+  - `src/app/api/command-center/route.ts`
+  - `src/app/api/docentes/route.ts`
+  - `src/app/api/finance-reconciliation/route.ts`
+  - `src/app/api/live-sync/route.ts`
+  - `src/app/api/minciencias-audit/route.ts`
+  - `src/app/api/peer-bank/route.ts`
+  - `src/app/api/pipeline-afid/route.ts`
+  - `src/app/api/profile/route.ts`
+  - `src/app/api/scopus-author/route.ts`
+  - `src/app/api/scopus-catalog/route.ts`
+  - `src/app/api/certificates/sign/route.ts`
+  - `src/app/api/cron/editorial-sync/route.ts`
+  - `src/app/api/admin/users/route.ts`
   - `docs/BITACORA-ENTRE-EQUIPOS.md`
 
 ### 3. Pendientes Abiertos para Siguiente Paso

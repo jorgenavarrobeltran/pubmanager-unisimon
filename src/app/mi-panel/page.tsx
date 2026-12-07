@@ -6,6 +6,10 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import {
+  canViewProfessorFinancialInvestment,
+  isExecutiveSupervisorRole,
+} from '@/lib/roleAccessMatrix';
+import {
   invalidateInstantClientCache,
   readInstantClientCache,
   writeInstantClientCache,
@@ -462,7 +466,12 @@ function MiPanelInner() {
   const searchParams = useSearchParams();
 
   const isAdmin = profile?.role === 'admin';
-  const isSupervisor = profile?.role === 'admin';
+  const isSupervisor = isExecutiveSupervisorRole(profile?.role, profile?.email);
+  const canViewTeamMode = isSupervisor;
+  const canSeeDocenteMoney = canViewProfessorFinancialInvestment(
+    profile?.role,
+    profile?.email,
+  );
   const isEditorJefe = profile?.role === 'editor_jefe';
 
   const qpMode = searchParams.get('mode') || searchParams.get('viewType') || '';
@@ -528,7 +537,9 @@ function MiPanelInner() {
 
   // Resolución automática de vista por rol (derivada sin setState en useEffect)
   const defaultMode: PanelMode =
-    profile?.role === 'investigador' || profile?.role === 'director'
+    profile?.role === 'investigador' ||
+    profile?.role === 'director' ||
+    profile?.role === 'vicerrector'
       ? 'docente'
       : profile?.role === 'decano_facultad'
         ? 'faculty'
@@ -536,7 +547,7 @@ function MiPanelInner() {
 
   const mode: PanelMode = useMemo(() => {
     if (isSupervisor && modeOverride) {
-      if (modeOverride === 'team' && !isAdmin) return 'faculty';
+      if (modeOverride === 'team' && !canViewTeamMode) return 'faculty';
       return modeOverride;
     }
     if (
@@ -546,7 +557,7 @@ function MiPanelInner() {
       return modeOverride;
     }
     return defaultMode;
-  }, [isSupervisor, isAdmin, isEditorJefe, modeOverride, defaultMode]);
+  }, [isSupervisor, canViewTeamMode, isEditorJefe, modeOverride, defaultMode]);
 
   const defaultTargetId = useMemo(() => {
     if (!profile) return '';
@@ -1201,18 +1212,22 @@ function MiPanelInner() {
           );
         },
       },
-      {
-        id: 'valor_cop',
-        header: 'Valor Pagado (COP)',
-        accessorFn: (row) => Number(row.cop) || 0,
-        cell: ({ row }) => (
-          <div className="sm:text-right font-mono text-xs font-semibold text-primary tabular-nums sm:whitespace-nowrap">
-            {fmtCOP(Number(row.original.cop) || 0)}
-          </div>
-        ),
-      },
+      ...(canSeeDocenteMoney
+        ? [
+            {
+              id: 'valor_cop',
+              header: 'Valor Pagado (COP)',
+              accessorFn: (row: DocenteApcItem) => Number(row.cop) || 0,
+              cell: ({ row }: { row: { original: DocenteApcItem } }) => (
+                <div className="sm:text-right font-mono text-xs font-semibold text-primary tabular-nums sm:whitespace-nowrap">
+                  {fmtCOP(Number(row.original.cop) || 0)}
+                </div>
+              ),
+            } satisfies ColumnDef<DocenteApcItem>,
+          ]
+        : []),
     ],
-    [],
+    [canSeeDocenteMoney],
   );
 
   const translationColumns = useMemo<ColumnDef<DocenteTranslationItem>[]>(
@@ -1255,18 +1270,22 @@ function MiPanelInner() {
           </span>
         ),
       },
-      {
-        id: 'valor_usd',
-        header: 'Valor (USD)',
-        accessorFn: (row) => Number(row.usd) || 0,
-        cell: ({ row }) => (
-          <div className="sm:text-right font-mono text-xs font-semibold text-fg tabular-nums sm:whitespace-nowrap">
-            {fmtUSD(Number(row.original.usd) || 0)}
-          </div>
-        ),
-      },
+      ...(canSeeDocenteMoney
+        ? [
+            {
+              id: 'valor_usd',
+              header: 'Valor (USD)',
+              accessorFn: (row: DocenteTranslationItem) => Number(row.usd) || 0,
+              cell: ({ row }: { row: { original: DocenteTranslationItem } }) => (
+                <div className="sm:text-right font-mono text-xs font-semibold text-fg tabular-nums sm:whitespace-nowrap">
+                  {fmtUSD(Number(row.original.usd) || 0)}
+                </div>
+              ),
+            } satisfies ColumnDef<DocenteTranslationItem>,
+          ]
+        : []),
     ],
-    [],
+    [canSeeDocenteMoney],
   );
 
   /* ─── Columnas MetrikDataTable: Vista Team (2 tablas) ─── */
@@ -1691,7 +1710,9 @@ function MiPanelInner() {
         title="Mi Panel 360° — Producción, Servicios y Rendimiento"
         description={
           mode === 'docente'
-            ? 'Historial científico oficial en Scopus, apoyos financieros recibidos en la Universidad Simón Bolívar y acceso directo a solicitudes.'
+            ? canSeeDocenteMoney
+              ? 'Historial científico oficial en Scopus, apoyos financieros recibidos en la Universidad Simón Bolívar y acceso directo a solicitudes.'
+              : 'Historial científico oficial en Scopus, libros, certificados firmados y apoyos editoriales recibidos en la Universidad Simón Bolívar.'
             : mode === 'faculty'
               ? 'Consolidado ejecutivo exclusivo de tu Facultad o Departamento académico.'
               : 'Panel operativo personal de gestión editorial, revistas OJS y comparación frente a la media del equipo.'
@@ -1867,7 +1888,7 @@ function MiPanelInner() {
                   }
                 }}
                 items={[
-                  ...(isAdmin
+                  ...(canViewTeamMode
                     ? [
                         {
                           value: 'team' as PanelMode,
@@ -2413,22 +2434,28 @@ function MiPanelInner() {
                       prev === 'scopus' ? 'all' : 'scopus',
                     ),
                 },
-                {
-                  id: 'doc_inversion',
-                  label: `Inversión Recibida${
-                    selectedYear !== 'all' ? ` (${selectedYear})` : ''
-                  }`,
-                  value: fmtCOP(filteredDocenteView.totalCOP),
-                  hint: `Media facultad: ${fmtCOP(
-                    docDetail.facultyBenchmark?.avgInvestmentPerDocenteCOP || 0,
-                  )}`,
-                  icon: <Receipt />,
-                },
+                ...(canSeeDocenteMoney
+                  ? [
+                      {
+                        id: 'doc_inversion',
+                        label: `Inversión Recibida${
+                          selectedYear !== 'all' ? ` (${selectedYear})` : ''
+                        }`,
+                        value: fmtCOP(filteredDocenteView.totalCOP),
+                        hint: `Media facultad: ${fmtCOP(
+                          docDetail.facultyBenchmark?.avgInvestmentPerDocenteCOP || 0,
+                        )}`,
+                        icon: <Receipt />,
+                      },
+                    ]
+                  : []),
                 {
                   id: 'doc_apc',
                   label: 'Pagos APC Financiados',
                   value: filteredDocenteView.apcItems.length,
-                  hint: fmtCOP(filteredDocenteView.apcCOP),
+                  hint: canSeeDocenteMoney
+                    ? fmtCOP(filteredDocenteView.apcCOP)
+                    : 'Artículos apoyados por Unisimón',
                   icon: <CheckCircle2 />,
                   active: docSectionFilter === 'apc',
                   onClick: () =>
@@ -2440,7 +2467,9 @@ function MiPanelInner() {
                   id: 'doc_traducciones',
                   label: 'Traducciones ENAGO',
                   value: filteredDocenteView.translationItems.length,
-                  hint: fmtUSD(filteredDocenteView.transUSD),
+                  hint: canSeeDocenteMoney
+                    ? fmtUSD(filteredDocenteView.transUSD)
+                    : 'Órdenes de traducción y edición',
                   icon: <Languages />,
                   active: docSectionFilter === 'traducciones',
                   onClick: () =>
@@ -2478,10 +2507,18 @@ function MiPanelInner() {
             />
 
             {/* Barra Proporcional de Inversión + Cross-Filter de Artículos Scopus */}
-            {filteredDocenteView.totalCOP > 0 ||
+            {(canSeeDocenteMoney && filteredDocenteView.totalCOP > 0) ||
             filteredDocenteView.scopusPubs.length > 0 ? (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 min-w-0">
-                {filteredDocenteView.totalCOP > 0 ? (
+              <div
+                className={cn(
+                  'grid grid-cols-1 gap-4 min-w-0',
+                  canSeeDocenteMoney &&
+                    filteredDocenteView.totalCOP > 0 &&
+                    filteredDocenteView.scopusPubs.length > 0 &&
+                    'lg:grid-cols-2',
+                )}
+              >
+                {canSeeDocenteMoney && filteredDocenteView.totalCOP > 0 ? (
                   <MetrikSectionCard
                     eyebrow="COMPOSICIÓN FINANCIERA"
                     title="Distribución de Apoyos Institucionales Recibidos"
@@ -2851,11 +2888,15 @@ function MiPanelInner() {
             (filteredDocenteView.apcItems.length > 0 ||
               docSectionFilter === 'apc') ? (
               <MetrikSectionCard
-                eyebrow="APOYO FINANCIERO APC"
+                eyebrow={canSeeDocenteMoney ? 'APOYO FINANCIERO APC' : 'APOYO INSTITUCIONAL APC'}
                 title={`Artículos Financiados con Fondo APC (${filteredDocenteView.apcItems.length})`}
-                description={`Total invertido en APC en el periodo seleccionado: ${fmtCOP(
-                  filteredDocenteView.apcCOP,
-                )}.`}
+                description={
+                  canSeeDocenteMoney
+                    ? `Total invertido en APC en el periodo seleccionado: ${fmtCOP(
+                        filteredDocenteView.apcCOP,
+                      )}.`
+                    : 'Artículos científicos respaldados por el Fondo Institucional de Publicaciones.'
+                }
               >
                 <MetrikDataTable
                   columns={apcColumns}
@@ -2889,9 +2930,13 @@ function MiPanelInner() {
               <MetrikSectionCard
                 eyebrow="CONVENIO EDITORIAL ENAGO"
                 title={`Servicios de Traducción y Edición ENAGO (${filteredDocenteView.translationItems.length})`}
-                description={`Consumo acumulado en el corte seleccionado: ${fmtUSD(
-                  filteredDocenteView.transUSD,
-                )} (${fmtCOP(filteredDocenteView.transCOP)}).`}
+                description={
+                  canSeeDocenteMoney
+                    ? `Consumo acumulado en el corte seleccionado: ${fmtUSD(
+                        filteredDocenteView.transUSD,
+                      )} (${fmtCOP(filteredDocenteView.transCOP)}).`
+                    : 'Manuscritos científicos gestionados mediante el convenio institucional de traducción y edición.'
+                }
               >
                 <MetrikDataTable
                   columns={translationColumns}

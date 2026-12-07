@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 
-const ALLOWED_SIGN_ROLES = new Set(['admin', 'gestor_firmas', 'director']);
+const ALLOWED_SIGN_ROLES = new Set(['admin', 'vicerrector', 'gestor_firmas', 'director']);
 const PRIVATE_SIG_BUCKET = 'private_signatures';
 const SIG_PATH = 'vicerrector/firma_luis_ortiz.png';
 

@@ -60,7 +60,7 @@ const DOCK_ICON_MAP: Record<MobileDockIconName, LucideIcon> = {
   HelpCircle,
 };
 
-const APPROVAL_ROLES = new Set(['admin', 'gestor_firmas', 'editor_libros']);
+const APPROVAL_ROLES = new Set(['admin', 'vicerrector', 'gestor_firmas', 'editor_libros']);
 
 function ActiveQuerySync({ onSync }: { onSync: (query: string) => void }) {
   const searchParams = useSearchParams();

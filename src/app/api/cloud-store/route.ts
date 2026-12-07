@@ -14,11 +14,11 @@ import {
 } from '@/lib/liveDataEngine';
 
 const READ_ROLES_BY_MODULE: Record<string, Set<ServerRole>> = {
-  apc: new Set(['admin', 'director', 'coord_proyectos']),
-  traducciones: new Set(['admin', 'director', 'coord_proyectos']),
-  'editors-school': new Set(['admin', 'director', 'editor_libros', 'editor_revista', 'editor_jefe', 'asistente', 'apoyo_aliado']),
-  compilatio: new Set(['admin', 'director', 'coord_proyectos', 'editor_libros', 'editor_revista', 'admin_ojs', 'coord_libros', 'asistente', 'apoyo_aliado']),
-  'finances-datawave': new Set(['admin', 'director']),
+  apc: new Set(['admin', 'vicerrector', 'director', 'coord_proyectos']),
+  traducciones: new Set(['admin', 'vicerrector', 'director', 'coord_proyectos']),
+  'editors-school': new Set(['admin', 'vicerrector', 'director', 'editor_libros', 'editor_revista', 'editor_jefe', 'asistente', 'apoyo_aliado']),
+  compilatio: new Set(['admin', 'vicerrector', 'director', 'coord_proyectos', 'editor_libros', 'editor_revista', 'admin_ojs', 'coord_libros', 'asistente', 'apoyo_aliado']),
+  'finances-datawave': new Set(['admin', 'vicerrector', 'director']),
 };
 
 const WRITE_ROLES_BY_MODULE: Record<string, Set<ServerRole>> = {

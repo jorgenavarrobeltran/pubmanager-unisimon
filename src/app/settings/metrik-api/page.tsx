@@ -183,9 +183,13 @@ const OUTBOUND_ENDPOINTS: OutboundCatalogItem[] = [
 
 export default function MetrikApiGovernancePage() {
   const { profile, loading: authLoading } = useAuth();
-  const isAdmin =
+  const canManageKeys =
     profile?.role === 'admin' ||
     profile?.email?.toLowerCase() === 'jorge.navarro@unisimon.edu.co';
+  const isAdmin =
+    canManageKeys ||
+    profile?.role === 'vicerrector' ||
+    profile?.email?.toLowerCase() === 'luis.ortizo@unisimon.edu.co';
 
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('outbound');
@@ -461,7 +465,7 @@ export default function MetrikApiGovernancePage() {
         id: 'actions',
         header: 'Acción',
         cell: ({ row }) =>
-          row.original.active && !row.original.revoked_at ? (
+          canManageKeys && row.original.active && !row.original.revoked_at ? (
             <Button
               type="button"
               variant="ghost"
@@ -474,7 +478,7 @@ export default function MetrikApiGovernancePage() {
           ) : null,
       },
     ],
-    [handleRevokeKey]
+    [canManageKeys, handleRevokeKey]
   );
 
   const auditColumns = useMemo<ColumnDef<ApiAuditLogRow>[]>(
@@ -592,15 +596,17 @@ export default function MetrikApiGovernancePage() {
                 OpenAPI 3.1 JSON
               </a>
             </Button>
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              leftIcon={<Plus className="size-4" aria-hidden="true" />}
-              onClick={() => setCreateOpen(true)}
-            >
-              Emitir llave API
-            </Button>
+            {canManageKeys ? (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                leftIcon={<Plus className="size-4" aria-hidden="true" />}
+                onClick={() => setCreateOpen(true)}
+              >
+                Emitir llave API
+              </Button>
+            ) : null}
           </>
         }
       />

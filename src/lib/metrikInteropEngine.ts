@@ -176,8 +176,10 @@ export async function authenticateMetrikApiRequest(
     const isAdmin =
       Boolean(user) &&
       (appRole === 'admin' ||
+        appRole === 'vicerrector' ||
         appRole === 'director' ||
-        user?.email?.toLowerCase() === 'jorge.navarro@unisimon.edu.co');
+        user?.email?.toLowerCase() === 'jorge.navarro@unisimon.edu.co' ||
+        user?.email?.toLowerCase() === 'luis.ortizo@unisimon.edu.co');
 
     if (isAdmin) {
       return {

@@ -4,6 +4,7 @@ import { fetchAllPgRows, normKey } from '@/lib/docentesRelationalEngine';
 
 const READ_ROLES = new Set([
   'admin',
+  'vicerrector',
   'director',
   'editor_libros',
   'editor_revista',

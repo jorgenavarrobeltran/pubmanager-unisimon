@@ -294,7 +294,7 @@ export default function UsersPage() {
   }, []);
 
   useEffect(() => {
-    if (profile && profile.role !== 'admin') return;
+    if (profile && profile.role !== 'admin' && profile.role !== 'vicerrector') return;
     const timer = window.setTimeout(() => {
       void loadData();
     }, 0);
@@ -854,7 +854,7 @@ export default function UsersPage() {
     );
   }
 
-  if (profile && profile.role !== 'admin') {
+  if (profile && profile.role !== 'admin' && profile.role !== 'vicerrector') {
     return (
       <MetrikPageShell>
         <Card className="rounded-xl">

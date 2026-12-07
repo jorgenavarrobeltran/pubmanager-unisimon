@@ -4,6 +4,7 @@ import { resolveServerCaller } from '@/lib/serverCallerAuth';
 
 const COMPACT_ALLOWED_ROLES = new Set([
   'admin',
+  'vicerrector',
   'director',
   'coord_proyectos',
   'editor_libros',
@@ -13,7 +14,7 @@ const COMPACT_ALLOWED_ROLES = new Set([
   'apoyo_aliado',
 ]);
 
-const FULL_360_ALLOWED_ROLES = new Set(['admin', 'director']);
+const FULL_360_ALLOWED_ROLES = new Set(['admin', 'vicerrector', 'director']);
 
 export async function GET(req: NextRequest) {
   try {

@@ -178,7 +178,7 @@ export async function GET(req: NextRequest) {
     // Modo Bitácora para panel de Configuración (/settings)
     if (url.searchParams.get('history') === '1') {
       const caller = await resolveServerCaller();
-      if (!caller || caller.role !== 'admin') {
+      if (!caller || (caller.role !== 'admin' && caller.role !== 'vicerrector')) {
         return NextResponse.json({ error: 'Solo administración puede consultar la bitácora Cron.' }, { status: 403 });
       }
       const { data: runs } = await caller.admin

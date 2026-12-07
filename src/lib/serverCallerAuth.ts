@@ -4,6 +4,7 @@ import { resolveCanonicalTeamMember, resolveFacultyAccount } from '@/lib/unisimo
 
 export type ServerRole =
   | 'admin'
+  | 'vicerrector'
   | 'director'
   | 'decano_facultad'
   | 'coord_proyectos'
@@ -22,6 +23,7 @@ export type ServerRole =
 
 const VALID_ROLES = new Set<string>([
   'admin',
+  'vicerrector',
   'director',
   'decano_facultad',
   'coord_proyectos',
@@ -63,7 +65,7 @@ export function toDbSafeProfileRole(appRole: string): string {
   if (allowedDbRoles.has(appRole)) return appRole;
   if (appRole === 'coord_proyectos') return 'coord_libros';
   if (appRole === 'editor_jefe') return 'editor_revista';
-  if (appRole === 'decano_facultad') return 'director';
+  if (appRole === 'decano_facultad' || appRole === 'vicerrector') return 'director';
   // gestor_firmas, apoyo_aliado, investigador -> 'asistente' in DB (actual appRole lives in user_metadata.app_role)
   return 'asistente';
 }
@@ -85,9 +87,19 @@ export async function listAllAuthUsers(admin: SupabaseClient): Promise<User[]> {
   return all;
 }
 
+export interface ServerUserProfileRow {
+  id?: string;
+  email?: string | null;
+  full_name?: string | null;
+  role?: string | null;
+  journal_id?: string | null;
+  active?: boolean | null;
+  [key: string]: unknown;
+}
+
 export interface ResolvedServerCaller {
   user: User;
-  profile: Record<string, any> | null;
+  profile: ServerUserProfileRow | null;
   role: ServerRole;
   email: string;
   docId: string | null;

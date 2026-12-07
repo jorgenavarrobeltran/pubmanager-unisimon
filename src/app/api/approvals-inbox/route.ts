@@ -8,6 +8,7 @@ import { invalidateServerCache } from '@/lib/fastModuleCache';
 
 const ALLOWED_INBOX_ROLES = new Set([
   'admin',
+  'vicerrector',
   'director',
   'gestor_firmas',
   'editor_libros',
@@ -30,10 +31,19 @@ function canActOnKind(role: string, email: string, kind: ApprovalItemKind): bool
     return role === 'coord_proyectos';
   }
   if (kind === 'APC_AUTH_VICERRECTORIA') {
-    return role === 'gestor_firmas' || cleanMail === 'luis.ortizo@unisimon.edu.co';
+    return (
+      role === 'vicerrector' ||
+      role === 'gestor_firmas' ||
+      cleanMail === 'luis.ortizo@unisimon.edu.co'
+    );
   }
   if (kind === 'CERT_EN_FIRMA') {
-    return role === 'gestor_firmas' || role === 'editor_libros';
+    return (
+      role === 'vicerrector' ||
+      role === 'gestor_firmas' ||
+      role === 'editor_libros' ||
+      cleanMail === 'luis.ortizo@unisimon.edu.co'
+    );
   }
   return false;
 }

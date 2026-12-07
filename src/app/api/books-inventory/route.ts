@@ -20,6 +20,7 @@ import { resolveServerCaller } from '@/lib/serverCallerAuth';
 
 const READ_ROLES = new Set([
   'admin',
+  'vicerrector',
   'director',
   'editor_libros',
   'editor_revista',

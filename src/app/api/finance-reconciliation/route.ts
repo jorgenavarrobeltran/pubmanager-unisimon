@@ -61,7 +61,7 @@ export async function GET(req: NextRequest) {
     if (!caller) {
       return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
     }
-    if (!['admin', 'director', 'coord_proyectos'].includes(caller.role)) {
+    if (!['admin', 'vicerrector', 'director', 'coord_proyectos'].includes(caller.role)) {
       return NextResponse.json({ error: 'Sin acceso al motor financiero.' }, { status: 403 });
     }
 

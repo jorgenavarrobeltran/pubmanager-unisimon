@@ -27,7 +27,7 @@ import {
   type TranslationOrderPayload,
 } from '@/lib/translationBilingualMatcher';
 
-const READ_ROLES = new Set(['admin', 'coord_proyectos', 'director']);
+const READ_ROLES = new Set(['admin', 'vicerrector', 'coord_proyectos', 'director']);
 const EDIT_ROLES = new Set(['admin', 'coord_proyectos']);
 
 const AUDIT_CACHE_NAMESPACES = [

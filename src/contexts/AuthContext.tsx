@@ -6,6 +6,7 @@ import { resolveCanonicalTeamMember, resolveFacultyAccount } from '@/lib/unisimo
 import {
   ACCESS_MATRIX,
   ALLOWED_REPORTS_BY_ROLE,
+  roleHasModuleAccess,
   type Role,
 } from '@/lib/roleAccessMatrix';
 import type { AuthChangeEvent, Session, User } from '@supabase/supabase-js';
@@ -185,8 +186,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const hasAccess = useCallback((module: string): boolean => {
     if (!profile || profile.active === false) return false;
-    const access = ACCESS_MATRIX[profile.role]?.[module];
-    return access === 'full' || access === 'read';
+    return roleHasModuleAccess(profile.role, module, profile.email);
   }, [profile]);
 
   const isReadOnly = useCallback((module: string): boolean => {
