@@ -137,6 +137,10 @@ export interface GlobalSummary {
   missingAfidCitations: number;
   recoveredVerifiedAfidCount: number;
   recoveredVerifiedAfidCOP: number;
+  generalNonApcAfidCount?: number;
+  generalNonApcAfidCitations?: number;
+  totalInstitutionalMissingAfidCount?: number;
+  totalInstitutionalMissingAfidCitations?: number;
   apcWatchlistTotalCount: number;
   apcWatchlistTotalCOP: number;
   apcWatchlistActiveCount: number;

@@ -379,7 +379,7 @@ export async function GET(req: NextRequest) {
           fetchAllPgRows<any>(admin, 'books', 'id, status, repository_url, isbn_print, format, final_cost'),
           fetchAllPgRows<any>(admin, 'book_office_inventory', 'quantity_available, quantity_reserve, quantity_damaged').catch(() => []),
           fetchAllPgRows<any>(admin, 'book_submissions', 'id, status').catch(() => []),
-          fetchAllPgRows<any>(admin, 'scopus_afid_recoveries', 'id, recovery_status, paid_cop, citations').catch(() => []),
+          fetchAllPgRows<any>(admin, 'scopus_afid_recoveries', 'id, recovery_status, paid_cop, citations, origin_scope').catch(() => []),
           admin.from('journals').select('*').order('type', { ascending: true }).then((r) => r.data || []),
           admin.from('journal_indexations').select('*').eq('status', 'vigente').then((r) => r.data || []),
           admin.from('journal_metrics').select('*').eq('year', 2026).then((r) => r.data || []),
@@ -413,7 +413,10 @@ export async function GET(req: NextRequest) {
         });
 
         const activeAfid = afidCases.filter(
-          (c: any) => c.recovery_status !== 'RECUPERADO_VERIFICADO' && c.recovery_status !== 'DESCARTADO_EXTERNO'
+          (c: any) =>
+            c.origin_scope !== 'PRODUCCION_SIN_APC' &&
+            c.recovery_status !== 'RECUPERADO_VERIFICADO' &&
+            c.recovery_status !== 'DESCARTADO_EXTERNO'
         );
 
         const po2026 = (dwStore.purchaseOrders || []).filter((p: any) => Number(p.year) === currentYear);

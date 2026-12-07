@@ -273,5 +273,36 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
   - `docs/BITACORA-ENTRE-EQUIPOS.md`
 
 ### 3. Pendientes Abiertos para Siguiente Paso
-1. **Mesa técnica con Ingeniería de Metri-K:** Emitir la primera llave `siged_mk_...` desde `/settings/metrik-api`, compartir `https://pubmanager-unisimon.vercel.app/api/v1/metrik/openapi.json` y acordar el envío periódico (webhook nocturno o ETL hacia `POST /api/v1/metrik/ingest`) de los maestros `P0` (`researcher_contracts` y `author_identifiers`) y `P1` (`research_groups` y `funded_projects`).
+1. **Radicación del Lote Masivo Institucional ante Elsevier (`https://www.elsevier.support/scopus/contact`):** Descargar `Elsevier_Scopus_Batch_Affiliation_Correction_Unisimon_Colombia.xlsx` y copiar la carta oficial en inglés desde `/auditoria-retorno?tab=afid` → **«Paquete Masivo Institucional Elsevier (51)»** para radicar los **51 artículos verificados (288 citas)** en un solo ticket administrativo (`Librarian / Administrator` → `Affiliation Correction`) y solicitar la regla permanente de desambiguación Colombia vs. Venezuela (`60106970` / `60112687` vs. `60026438`).
 2. **Conector de Corresponsabilidad Docente** (`Mi Panel 360°` / `/solicitar` / `/aprobaciones`) y **selector de manuscritos previos en modales internos** (`/traducciones` y `/apc`).
+
+---
+
+## Actualización Intra-Sesión: 2026-12-07 (Tarde) — Equipo: PC Oficina (Windows)
+
+### 1. Resumen Ejecutivo de lo Implementado
+
+#### E. Expansión del Alcance de `director` (5 Módulos Generales, Bloqueo de Fichas Individuales de Revistas)
+- Habilitados en modo lectura (`'read'`) para `director` (Dra. Nataly Galán e Ing. Ivon Romero): `Dashboard Ejecutivo` (`/`), `Planificador` (`/planner`), `Libros` (`/books`), `Similitud` (`/similitud`) y vista general de `Revistas` (`/journals`), manteniendo bloqueo en 4 capas sobre las fichas individuales `/journals/[id]` (`src/lib/supabase/middleware.ts`, `src/components/AppShell.tsx`, `src/app/journals/page.tsx` y `src/app/journals/[id]/page.tsx`).
+
+#### F. Detección Global Forense de Fuga `AF-ID` Scopus (`2018–2026`) + Paquete Masivo Institucional para Elsevier (`51` publicaciones · `288` citas)
+- **Barrido forense en 3 radares (`2018–2026`):**
+  - Se escanearon `4.876` obras en OpenAlex (perfiles Colombia y homónimo Venezuela) + `392` `AU-ID` verificados + búsquedas geográficas directas en Elsevier Scopus API (`NOT AF-ID(60106970) AND NOT AF-ID(60112687)`), aplicando verificación estricta por cadena individual de autor (`Simón Bolívar / Unisimón` + marcador geográfico colombiano o correo `@unisimon.edu.co` en la misma filiación, excluyendo biografías externas de egresados).
+  - **Hallazgo consolidado:** Además de los **`17` artículos financiados con APC** (**\$162,9 M COP** · `76` citas; `14` en USB Caracas `60026438` + `3` temporales), se identificaron y cargaron **`34` publicaciones institucionales adicionales sin APC** (**`212` citas Scopus**; `12` desviadas a `AF-ID 60026438` USB Caracas + `22` en variantes sin enlazar), conformando un universo institucional recuperable de **`51` publicaciones en Scopus y `288` citas** (`26` en `60026438` USB Caracas + `25` en variantes temporales).
+- **Migración SQL en Supabase (`scopus_afid_recoveries_general_scope_v1`):**
+  - Nuevas columnas en `public.scopus_afid_recoveries`: `origin_scope` (`'APC_FINANCIADO' | 'PRODUCCION_SIN_APC'`), `issue_category`, `detected_afid`, `scopus_author_id` y `literal_affiliation_evidence`.
+- **Separación contable estricta (invariante financiero intacto):**
+  - En `/api/auditoria-retorno`, `/api/command-center`, `/api/pipeline-afid`, `src/lib/executiveIntelligenceEngine.ts` y `effectivePortfolio` de `src/app/auditoria-retorno/page.tsx`, todos los indicadores financieros del portafolio de **\$3.616,7 M COP** (`missingAfidCount = 17`, `missingAfidCOP = $162,9 M`, alertas de bolsa APC y matriz por facultad) filtran estrictamente `origin_scope !== 'PRODUCCION_SIN_APC'`.
+- **Nuevas capacidades en `/auditoria-retorno?tab=afid` (`src/app/auditoria-retorno/page.tsx`):**
+  1. **Selector de alcance en vivo:** `Universo Institucional (51 · 288 citas)` · `Con Pago APC (17 · $162,9 M · 76 citas)` · `Producción General sin APC (34 · 212 citas)` sincronizado con la barra multi-año `VIGENCIA`.
+  2. **Evidencia literal impresa en tabla, ficha forense y plantillas:** muestra el texto exacto impreso en el PDF/XML publicado y etiqueta `Sin APC · General` en lugar de `$ 0`.
+  3. **Generador en 1 clic «Paquete Masivo Institucional Elsevier (.xlsx + Carta EN)»:** descarga `Elsevier_Scopus_Batch_Affiliation_Correction_Unisimon_Colombia.xlsx` con 2 hojas en inglés (`1_Batch_Affiliation_List` con los 51 `EID`/`DOI`/`AU-ID`/filiación impresa y `2_Disambiguation_Rule_Request` con los marcadores geográficos y dominios `@unisimon.edu.co`) más carta corporativa oficial en inglés firmada por Jefatura de Publicaciones (`Librarian / Administrator` → `Affiliation Correction`) solicitando tanto la reasignación masiva como la regla permanente de desambiguación en el parser de Scopus.
+
+### 2. Archivos Modificados en esta Actualización
+- `src/app/api/auditoria-retorno/route.ts`
+- `src/app/auditoria-retorno/page.tsx`
+- `src/components/TranslationsBilingualAuditTab.tsx`
+- `src/app/api/command-center/route.ts`
+- `src/app/api/pipeline-afid/route.ts`
+- `src/lib/executiveIntelligenceEngine.ts`
+- `docs/BITACORA-ENTRE-EQUIPOS.md`

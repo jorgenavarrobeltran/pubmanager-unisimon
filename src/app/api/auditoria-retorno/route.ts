@@ -31,8 +31,10 @@ const READ_ROLES = new Set(['admin', 'vicerrector', 'coord_proyectos', 'director
 const EDIT_ROLES = new Set(['admin', 'coord_proyectos']);
 
 const AUDIT_CACHE_NAMESPACES = [
+  'auditoria-retorno-v3',
   'auditoria-retorno-v2',
   'auditoria-retorno-v1',
+  'pipeline-afid-v4',
   'pipeline-afid-v3',
   'pipeline-afid-v2',
   'pipeline-afid',
@@ -109,6 +111,11 @@ interface RecoveryRow {
   updated_by?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
+  origin_scope?: 'APC_FINANCIADO' | 'PRODUCCION_SIN_APC' | string | null;
+  issue_category?: string | null;
+  detected_afid?: string | null;
+  scopus_author_id?: string | null;
+  literal_affiliation_evidence?: string | null;
 }
 
 interface JournalAuditMeta {
@@ -510,8 +517,8 @@ export async function GET(req: NextRequest) {
     const forceRefresh = new URL(req.url).searchParams.get('refresh') === '1';
 
     const cachedData = await getOrComputeServerCache(
-      'auditoria-retorno-v2',
-      'ALL-v2',
+      'auditoria-retorno-v3',
+      'ALL-v3',
       async () => {
         const [
           dossiersAll,
@@ -729,33 +736,64 @@ export async function GET(req: NextRequest) {
           }
         }
 
-        // 1. Casos de Recuperación AF-ID (idéntico al contrato de pipeline-afid)
+        // 1. Casos de Recuperación AF-ID (APC Financiado + Producción General sin APC)
         const afidRecoveries = recoveriesAll
           .map((r) => {
             const st = r.assigned_staff_id ? staffMap.get(r.assigned_staff_id) : null;
             const linkedApc = r.apc_payment_id ? apcById.get(r.apc_payment_id) : null;
             const afidAudit = linkedApc?.payload?.scopus_afid_audit || null;
+            const originScope =
+              r.origin_scope === 'PRODUCCION_SIN_APC'
+                ? 'PRODUCCION_SIN_APC'
+                : 'APC_FINANCIADO';
             const cleanDoi = String(r.scopus_doi || '')
               .replace(/^https?:\/\/doi\.org\//i, '')
               .trim()
               .toLowerCase();
             const profAff = String(afidAudit?.authorCurrentProfileAffiliation || '');
-            const profileHealth =
-              profAff.includes('60106970') || profAff.includes('60112687')
+            const profileHealth = !profAff
+              ? 'UNISIMON_OK'
+              : profAff.includes('60106970') || profAff.includes('60112687')
                 ? 'UNISIMON_OK'
                 : profAff.includes('60026438')
                   ? 'USB_CARACAS'
                   : 'OTRA_EXTERNA';
             const issueCategory =
-              afidAudit?.issueType === 'HOMONIMIA_USB_VENEZUELA'
+              r.issue_category === 'HOMONIMIA_USB_VENEZUELA' ||
+              afidAudit?.issueType === 'HOMONIMIA_USB_VENEZUELA' ||
+              r.detected_afid === '60026438'
                 ? 'HOMONIMIA_USB_VENEZUELA'
                 : 'AFID_TEMPORAL';
+            const literalEvidence =
+              r.literal_affiliation_evidence ||
+              afidAudit?.articleRawAffiliationText ||
+              null;
+            const resolvedAuId =
+              afidAudit?.scopusAuthorId ||
+              linkedApc?.payload?.scopus_author_id ||
+              r.scopus_author_id ||
+              null;
+            const effectiveAfidAudit = afidAudit || {
+              issueType: issueCategory,
+              articleIndexedAffiliation:
+                issueCategory === 'HOMONIMIA_USB_VENEZUELA'
+                  ? 'Universidad Simón Bolívar, Caracas (Venezuela) [AF-ID 60026438]'
+                  : 'Variante institucional en Colombia sin enlace a AF-ID oficial',
+              articleRawAffiliationText: literalEvidence,
+              authorCurrentProfileAffiliation: null,
+              scopusAuthorId: resolvedAuId,
+            };
             const canonFac = r.faculty_name
               ? normalizeUnisimonFaculty(r.faculty_name, '', { fallback: r.faculty_name })
               : 'Sin facultad asignada';
 
             return {
               ...r,
+              origin_scope: originScope,
+              literal_affiliation_evidence: literalEvidence,
+              detected_afid:
+                r.detected_afid ||
+                (issueCategory === 'HOMONIMIA_USB_VENEZUELA' ? '60026438' : null),
               faculty_name: canonFac,
               paid_cop: Number(r.paid_cop || 0),
               citations: Number(r.citations || 0),
@@ -763,17 +801,19 @@ export async function GET(req: NextRequest) {
                 st?.short_name || st?.canonical_name || 'Coordinación APC',
               assigned_staff_email:
                 st?.email || 'fernando.penaranda@unisimon.edu.co',
-              scopus_author_id:
-                afidAudit?.scopusAuthorId ||
-                linkedApc?.payload?.scopus_author_id ||
-                null,
-              scopus_afid_audit: afidAudit,
+              scopus_author_id: resolvedAuId,
+              scopus_afid_audit: effectiveAfidAudit,
               isMdpi: cleanDoi.startsWith('10.3390/'),
               profileHealth,
               issueCategory,
             };
           })
-          .sort((a, b) => b.year - a.year || b.paid_cop - a.paid_cop);
+          .sort(
+            (a, b) =>
+              b.year - a.year ||
+              b.paid_cop - a.paid_cop ||
+              b.citations - a.citations
+          );
 
         // 2. Portafolio APC ejecutado, Watchlist y Resumen de Revistas
         const validApc = apcAll.filter(
@@ -1522,8 +1562,20 @@ export async function GET(req: NextRequest) {
         let missingAfidCitations = 0;
         let recoveredVerifiedAfidCount = 0;
         let recoveredVerifiedAfidCOP = 0;
+        let generalNonApcAfidCount = 0;
+        let generalNonApcAfidCitations = 0;
 
         for (const r of afidRecoveries) {
+          if (r.origin_scope === 'PRODUCCION_SIN_APC') {
+            if (
+              r.recovery_status !== 'RECUPERADO_VERIFICADO' &&
+              r.recovery_status !== 'DESCARTADO_EXTERNO'
+            ) {
+              generalNonApcAfidCount += 1;
+              generalNonApcAfidCitations += r.citations;
+            }
+            continue;
+          }
           if (r.recovery_status === 'RECUPERADO_VERIFICADO') {
             recoveredVerifiedAfidCount += 1;
             recoveredVerifiedAfidCOP += r.paid_cop;
@@ -2078,6 +2130,12 @@ export async function GET(req: NextRequest) {
             missingAfidCitations,
             recoveredVerifiedAfidCount,
             recoveredVerifiedAfidCOP,
+            generalNonApcAfidCount,
+            generalNonApcAfidCitations,
+            totalInstitutionalMissingAfidCount:
+              missingAfidCount + generalNonApcAfidCount,
+            totalInstitutionalMissingAfidCitations:
+              missingAfidCitations + generalNonApcAfidCitations,
             apcWatchlistTotalCount,
             apcWatchlistTotalCOP,
             apcWatchlistActiveCount,

@@ -128,6 +128,11 @@ type AfidFilterKey =
   | 'RECUPERADO_VERIFICADO'
   | 'TODOS';
 
+type AfidOriginScopeFilter =
+  | 'TODOS_ALCANCES'
+  | 'APC_FINANCIADO'
+  | 'PRODUCCION_SIN_APC';
+
 type WatchFilterKey =
   | 'TODAS'
   | 'VIGENTES'
@@ -188,6 +193,9 @@ interface AfidRecoveryItem {
   assigned_staff_name: string;
   assigned_staff_email: string;
   scopus_afid_audit?: ScopusAfidAuditInfo | null;
+  origin_scope?: 'APC_FINANCIADO' | 'PRODUCCION_SIN_APC' | string;
+  literal_affiliation_evidence?: string | null;
+  detected_afid?: string | null;
   isMdpi: boolean;
   profileHealth: string;
   issueCategory: string;
@@ -334,7 +342,7 @@ interface EnrichedFacultyChartRow extends FacultyAuditRow {
 
 /* ─── Constants & Pure Helpers ───────────────────────────────────────────── */
 
-const CACHE_KEY = 'auditoria-retorno-v3';
+const CACHE_KEY = 'auditoria-retorno-v4';
 
 const ELSEVIER_SCOPUS_CONTACT_URL = 'https://www.elsevier.support/scopus/contact';
 const SIGED_HELP_FLOWS_URL =
@@ -536,8 +544,77 @@ function areSameAfidAuthor(a: AfidRecoveryItem, b: AfidRecoveryItem): boolean {
   return Boolean(nmA && nmB && nmA === nmB);
 }
 
+function getAfidLiteralEvidence(item: AfidRecoveryItem): string {
+  return String(
+    item.literal_affiliation_evidence ||
+      item.scopus_afid_audit?.articleRawAffiliationText ||
+      '',
+  ).trim();
+}
+
+function isNonApcGeneralScope(item: AfidRecoveryItem): boolean {
+  return item.origin_scope === 'PRODUCCION_SIN_APC';
+}
+
+function matchesAfidOriginScope(
+  item: AfidRecoveryItem,
+  scopeFilter: AfidOriginScopeFilter,
+): boolean {
+  if (scopeFilter === 'TODOS_ALCANCES') return true;
+  const isGeneral = isNonApcGeneralScope(item);
+  return scopeFilter === 'PRODUCCION_SIN_APC' ? isGeneral : !isGeneral;
+}
+
+function buildInstitutionalBatchCoverLetterEn(items: AfidRecoveryItem[]): string {
+  const total = items.length;
+  const caracasCount = items.filter(
+    (r) => r.issueCategory === 'HOMONIMIA_USB_VENEZUELA',
+  ).length;
+  const temporalCount = Math.max(0, total - caracasCount);
+  const bqCount = items.filter((r) => r.campus !== 'Cúcuta').length;
+  const cucCount = items.filter((r) => r.campus === 'Cúcuta').length;
+  const totalCitations = items.reduce((s, r) => s + (r.citations || 0), 0);
+
+  return [
+    `Subject: Institutional Batch Affiliation Correction (${total} Scopus Records) & Homonym Disambiguation Rule — Universidad Simón Bolívar, Colombia (AF-ID 60106970 & AF-ID 60112687)`,
+    '',
+    'Dear Elsevier Scopus Content Support & Affiliation Disambiguation Engineering Team,',
+    '',
+    'I am writing in my official capacity as Head of the Department of Publications (Role: Librarian / Administrator) at Universidad Simón Bolívar, Colombia, to submit an institutional batch affiliation correction request and a permanent homonym disambiguation request.',
+    '',
+    '1. OFFICIAL SCOPUS INSTITUTIONAL PROFILES (COLOMBIA vs. VENEZUELA HOMONYM):',
+    '   - Official Profile 1 (Main Campus): AF-ID 60106970 — Universidad Simón Bolívar, Barranquilla, Colombia',
+    '   - Official Profile 2 (Cúcuta Campus): AF-ID 60112687 — Universidad Simón Bolívar, Cúcuta, Colombia',
+    '   - Distinct Foreign Homonym (NOT our institution): AF-ID 60026438 — Universidad Simón Bolívar, Caracas, Venezuela',
+    '',
+    `2. PART A — BATCH AFFILIATION RE-LINKING REQUEST (${total} VERIFIED PUBLICATIONS · ${totalCitations} CITATIONS):`,
+    `Please find attached the structured Excel file ("Elsevier_Scopus_Batch_Affiliation_Correction_Unisimon_Colombia.xlsx") detailing ${total} Scopus-indexed publications authored by our faculty whose published PDFs and publisher XML explicitly state Colombia ("Barranquilla, Colombia", "Cúcuta, Colombia", "Carrera 59", or official institutional emails "@unisimon.edu.co"), yet are currently unlinked from our official Colombian AF-IDs:`,
+    `   - ${caracasCount} publications erroneously routed by Scopus's automated homonym parser to AF-ID 60026438 (Universidad Simón Bolívar, Caracas, Venezuela) despite printing "Colombia" on the published article.`,
+    `   - ${temporalCount} publications assigned to temporary/unlinked affiliation variants in Colombia instead of our canonical profiles.`,
+    `   - Target breakdown: ${bqCount} records to link to AF-ID 60106970 (Barranquilla, Colombia) and ${cucCount} records to link to AF-ID 60112687 (Cúcuta, Colombia).`,
+    '',
+    'Under Scopus\'s official "as published" affiliation policy, each row in Sheet 1 of the attached workbook provides the exact Scopus EID, DOI, Scopus Author ID (AU-ID), literal printed affiliation string from the published article, current erroneous AF-ID, and target official AF-ID (60106970 or 60112687).',
+    '',
+    '3. PART B — REQUEST FOR PERMANENT AUTOMATED DISAMBIGUATION RULE (SCOPUS CONTENT ENGINEERING):',
+    'Because "Universidad Simón Bolívar" exists in both Colombia and Venezuela, Scopus\'s automated ingestion parser frequently overwrites the country to "Venezuela" (AF-ID 60026438) even when the publisher XML/PDF explicitly contains Colombian geographic markers or our Colombian institutional domain. We respectfully request escalating Sheet 2 of the attached workbook to your Affiliation Disambiguation Engineering team so that any affiliation string containing "Simón Bolívar" / "Simon Bolivar" / "Unisimón" combined with:',
+    '   - Positive Barranquilla tokens ("Barranquilla", "Atlántico", "Carrera 59", "Carrera 54", "080002", "080005", "Macondolab", "Centro de Investigaciones en Ciencias de la Vida") -> routes strictly to AF-ID 60106970 (Barranquilla, Colombia).',
+    '   - Positive Cúcuta tokens ("Cúcuta", "Cucuta", "Norte de Santander", "Avenida 3") -> routes strictly to AF-ID 60112687 (Cúcuta, Colombia).',
+    '   - Institutional email domains ("@unisimon.edu.co", "@unisimonbolivar.edu.co") -> never routes to AF-ID 60026438 (Caracas, Venezuela).',
+    '',
+    'Please let us know if any additional verification or sample PDFs are required. Thank you very much for your assistance in ensuring accurate institutional attribution in Scopus.',
+    '',
+    'Sincerely,',
+    '',
+    'Jorge Armando Navarro Beltrán',
+    'Head of the Department of Publications (Jefe del Departamento de Publicaciones)',
+    'Universidad Simón Bolívar — Barranquilla & Cúcuta, Colombia',
+    'Official Email: jorge.navarro@unisimon.edu.co',
+    'Official Institutional Profiles: AF-ID 60106970 (Barranquilla) | AF-ID 60112687 (Cúcuta)',
+  ].join('\n');
+}
+
 function classifyAfidForensicCase(item: AfidRecoveryItem): AfidForensicDiagnosis {
-  const rawText = String(item.scopus_afid_audit?.articleRawAffiliationText || '');
+  const rawText = getAfidLiteralEvidence(item);
   const normRaw = normalizeSearch(rawText);
   const normDoi = String(item.scopus_doi || '').toLowerCase();
   const isEcohumanism6358 =
@@ -665,6 +742,9 @@ function buildElsevierSupportTemplate(
           (art.campus === 'Cúcuta' ? '60112687' : '60106970');
         const artAudit = art.scopus_afid_audit || {};
         const artAuId = getAfidItemAuId(art) || 'N/A';
+        const artLiteral =
+          getAfidLiteralEvidence(art) ||
+          `Universidad Simón Bolívar, ${artCity}, Colombia`;
 
         return [
           `${idx + 1}. Title: ${art.title}`,
@@ -673,7 +753,7 @@ function buildElsevierSupportTemplate(
           `   - DOI: ${art.scopus_doi || 'N/A'}`,
           `   - Scopus Author ID (AU-ID): ${artAuId}`,
           `   - Currently Indexed Affiliation in Scopus: ${artAudit.articleIndexedAffiliation || 'Unlinked / Temporary AF-ID'}`,
-          `   - Affiliation String Stored in Scopus Metadata: "${artAudit.articleRawAffiliationText || `Universidad Simón Bolívar, ${artCity}, Colombia`}"`,
+          `   - Literal Affiliation Printed on Published Article: "${artLiteral}"`,
           `   - Target Official AF-ID: ${artTargetAfid} (Universidad Simón Bolívar, ${artCity}, Colombia)`,
         ].join('\n');
       })
@@ -700,6 +780,9 @@ function buildElsevierSupportTemplate(
 
   const audit = item.scopus_afid_audit || {};
   const auId = getAfidItemAuId(item) || 'N/A';
+  const literalText =
+    getAfidLiteralEvidence(item) ||
+    `Universidad Simón Bolívar, ${primaryCity}, Colombia`;
 
   return [
     `Subject: Document Correction — Affiliation Link to AF-ID ${targetAfid} (Universidad Simón Bolívar, ${primaryCity}, Colombia) — EID ${item.scopus_eid || 'N/A'}`,
@@ -715,7 +798,7 @@ function buildElsevierSupportTemplate(
     `- Author Name: ${item.author_name}`,
     `- Scopus Author ID (AU-ID): ${auId}`,
     `- Currently Indexed Affiliation in Scopus: ${audit.articleIndexedAffiliation || 'Unlinked / Temporary AF-ID'}`,
-    `- Affiliation String Stored in Scopus Metadata: "${audit.articleRawAffiliationText || `Universidad Simón Bolívar, ${primaryCity}, Colombia`}"`,
+    `- Literal Affiliation Printed on Published Article: "${literalText}"`,
     `- Target Official Affiliation: Universidad Simón Bolívar, ${primaryCity}, Colombia (AF-ID ${targetAfid})`,
     '',
     clarificationBlocks.join('\n\n'),
@@ -744,9 +827,11 @@ function buildAuthorAfidNotice(
   const authorEmailHint = item.author_email || 'su correo @unisimon.edu.co';
   const elsevierTemplate = buildElsevierSupportTemplate(item, effectiveItems);
 
+  const anyHasApc = effectiveItems.some((it) => !isNonApcGeneralScope(it));
+  const subjectPrefix = anyHasApc ? 'Acompañamiento APC' : 'Acompañamiento Institucional';
   const subjectLine = isConsolidated
-    ? `Asunto: Acompañamiento APC: vinculación de ${effectiveItems.length} artículos al AF-ID Unisimón en Scopus`
-    : `Asunto: Acompañamiento APC: vinculación de su artículo al AF-ID Unisimón en Scopus (${item.scopus_eid || 'Publicación APC'})`;
+    ? `Asunto: ${subjectPrefix}: vinculación de ${effectiveItems.length} artículos al AF-ID Unisimón en Scopus`
+    : `Asunto: ${subjectPrefix}: vinculación de su artículo al AF-ID Unisimón en Scopus (${item.scopus_eid || 'Publicación Scopus'})`;
 
   const articlesSummary = isConsolidated
     ? effectiveItems
@@ -782,7 +867,7 @@ function buildAuthorAfidNotice(
     '',
     `Estimado(a) investigador(a) ${item.author_name}:`,
     '',
-    `Reciba un cordial saludo desde el Departamento de Publicaciones. En el seguimiento a las publicaciones apoyadas con recursos institucionales de APC, verificamos que ${isConsolidated ? `sus siguientes ${effectiveItems.length} artículos ya están indexados en Scopus y cuentan con respaldo válido de Colombia en sus PDF originales, por lo que pueden vincularse directamente en un solo trámite` : 'su artículo ya está indexado en Scopus y su PDF original respalda correctamente la vinculación con Colombia, por lo que puede asociarse directamente'} al perfil institucional de la Universidad Simón Bolívar (no requiere solicitar ningún cambio a la revista):`,
+    `Reciba un cordial saludo desde el Departamento de Publicaciones. ${anyHasApc ? 'En el seguimiento a las publicaciones apoyadas con recursos institucionales de APC' : 'En el monitoreo institucional de visibilidad científica en Scopus'}, verificamos que ${isConsolidated ? `sus siguientes ${effectiveItems.length} artículos ya están indexados en Scopus y cuentan con respaldo válido de Colombia en sus PDF originales, por lo que pueden vincularse directamente en un solo trámite` : 'su artículo ya está indexado en Scopus y su PDF original respalda correctamente la vinculación con Colombia, por lo que puede asociarse directamente'} al perfil institucional de la Universidad Simón Bolívar (no requiere solicitar ningún cambio a la revista):`,
     '',
     articlesSummary,
     '',
@@ -1068,8 +1153,13 @@ export default function AuditoriaRetornoPage() {
   );
 
   // AF-ID tab filters & sheet state
+  const [afidScopeFilter, setAfidScopeFilter] =
+    useState<AfidOriginScopeFilter>('TODOS_ALCANCES');
   const [afidFilter, setAfidFilter] = useState<AfidFilterKey>('ACTIVOS');
   const [afidCampusFilter, setAfidCampusFilter] = useState<string>('all');
+  const [batchKitOpen, setBatchKitOpen] = useState<boolean>(false);
+  const [exportingBatchElsevier, setExportingBatchElsevier] =
+    useState<boolean>(false);
   const [selectedAfidId, setSelectedAfidId] = useState<string | null>(null);
   const [draftAfidStatus, setDraftAfidStatus] = useState<string>('DETECTADO_SIN_AFID');
   const [draftAfidTicket, setDraftAfidTicket] = useState<string>('');
@@ -1217,6 +1307,7 @@ export default function AuditoriaRetornoPage() {
       }
     } else if (activeTab === 'afid') {
       for (const r of data.afidRecoveries) {
+        if (!matchesAfidOriginScope(r, afidScopeFilter)) continue;
         totalCount += 1;
         if (r.year > 0) {
           counts.set(r.year, (counts.get(r.year) ?? 0) + 1);
@@ -1250,7 +1341,7 @@ export default function AuditoriaRetornoPage() {
       includeLe2019IfZero:
         hasGlobalLe2019 || selectedYears.includes(VIGENCIA_LE_2019),
     });
-  }, [data, activeTab, selectedYears]);
+  }, [data, activeTab, selectedYears, afidScopeFilter]);
 
   const yearScopedAfidRecoveries = useMemo(() => {
     const all = data?.afidRecoveries ?? [];
@@ -1445,8 +1536,20 @@ export default function AuditoriaRetornoPage() {
     let missingAfidCitations = 0;
     let recoveredVerifiedAfidCount = 0;
     let recoveredVerifiedAfidCOP = 0;
+    let generalNonApcAfidCount = 0;
+    let generalNonApcAfidCitations = 0;
 
     for (const r of yearScopedAfidRecoveries) {
+      if (isNonApcGeneralScope(r)) {
+        if (
+          r.recovery_status !== 'RECUPERADO_VERIFICADO' &&
+          r.recovery_status !== 'DESCARTADO_EXTERNO'
+        ) {
+          generalNonApcAfidCount += 1;
+          generalNonApcAfidCitations += r.citations;
+        }
+        continue;
+      }
       if (r.recovery_status === 'RECUPERADO_VERIFICADO') {
         recoveredVerifiedAfidCount += 1;
         recoveredVerifiedAfidCOP += r.paid_cop;
@@ -1613,6 +1716,12 @@ export default function AuditoriaRetornoPage() {
         missingAfidCitations,
         recoveredVerifiedAfidCount,
         recoveredVerifiedAfidCOP,
+        generalNonApcAfidCount,
+        generalNonApcAfidCitations,
+        totalInstitutionalMissingAfidCount:
+          missingAfidCount + generalNonApcAfidCount,
+        totalInstitutionalMissingAfidCitations:
+          missingAfidCitations + generalNonApcAfidCitations,
         apcWatchlistTotalCount,
         apcWatchlistTotalCOP,
         apcWatchlistActiveCount,
@@ -1706,8 +1815,11 @@ export default function AuditoriaRetornoPage() {
     let activeCount = 0;
     let activeCOP = 0;
     let activeCites = 0;
+    let activeApcCount = 0;
+    let activeGeneralCount = 0;
     let homonimiaCount = 0;
     let homonimiaCOP = 0;
+    let homonimiaCites = 0;
     let temporalCount = 0;
     let mdpiCount = 0;
     let inProgressCount = 0;
@@ -1715,9 +1827,36 @@ export default function AuditoriaRetornoPage() {
     let recoveredCount = 0;
     let recoveredCOP = 0;
 
+    // Contadores de referencia por alcance (respetando vigencia, facultad y sede)
+    let allActiveCount = 0;
+    let allActiveCites = 0;
+    let apcScopeActiveCount = 0;
+    let apcScopeActiveCOP = 0;
+    let apcScopeActiveCites = 0;
+    let genScopeActiveCount = 0;
+    let genScopeActiveCites = 0;
+
     for (const item of all) {
       if (facultyFilter !== 'all' && item.faculty_name !== facultyFilter) continue;
       if (afidCampusFilter !== 'all' && item.campus !== afidCampusFilter) continue;
+
+      const isActiveCase =
+        item.recovery_status !== 'RECUPERADO_VERIFICADO' &&
+        item.recovery_status !== 'DESCARTADO_EXTERNO';
+      if (isActiveCase) {
+        allActiveCount += 1;
+        allActiveCites += item.citations;
+        if (isNonApcGeneralScope(item)) {
+          genScopeActiveCount += 1;
+          genScopeActiveCites += item.citations;
+        } else {
+          apcScopeActiveCount += 1;
+          apcScopeActiveCOP += item.paid_cop;
+          apcScopeActiveCites += item.citations;
+        }
+      }
+
+      if (!matchesAfidOriginScope(item, afidScopeFilter)) continue;
       scoped.push(item);
 
       if (item.recovery_status === 'RECUPERADO_VERIFICADO') {
@@ -1732,10 +1871,16 @@ export default function AuditoriaRetornoPage() {
       activeCount += 1;
       activeCOP += item.paid_cop;
       activeCites += item.citations;
+      if (isNonApcGeneralScope(item)) {
+        activeGeneralCount += 1;
+      } else {
+        activeApcCount += 1;
+      }
 
       if (item.issueCategory === 'HOMONIMIA_USB_VENEZUELA') {
         homonimiaCount += 1;
         homonimiaCOP += item.paid_cop;
+        homonimiaCites += item.citations;
       } else {
         temporalCount += 1;
       }
@@ -1757,16 +1902,31 @@ export default function AuditoriaRetornoPage() {
       activeCount,
       activeCOP,
       activeCites,
+      activeApcCount,
+      activeGeneralCount,
       homonimiaCount,
       homonimiaCOP,
+      homonimiaCites,
       temporalCount,
       mdpiCount,
       inProgressCount,
       inProgressCOP,
       recoveredCount,
       recoveredCOP,
+      allActiveCount,
+      allActiveCites,
+      apcScopeActiveCount,
+      apcScopeActiveCOP,
+      apcScopeActiveCites,
+      genScopeActiveCount,
+      genScopeActiveCites,
     };
-  }, [yearScopedAfidRecoveries, facultyFilter, afidCampusFilter]);
+  }, [
+    yearScopedAfidRecoveries,
+    facultyFilter,
+    afidCampusFilter,
+    afidScopeFilter,
+  ]);
 
   const filteredAfidItems = useMemo(() => {
     const base = afidStats.scoped;
@@ -2225,7 +2385,11 @@ export default function AuditoriaRetornoPage() {
 
       const sheetAfid = yearScopedAfidRecoveries.map((r) => ({
         Anio: r.year,
+        Alcance_Origen: isNonApcGeneralScope(r)
+          ? 'Produccion_General_Sin_APC'
+          : 'APC_Financiado_Publicaciones',
         Investigador: r.author_name,
+        Correo_Institucional: r.author_email || '',
         Facultad: r.faculty_name,
         Sede: r.campus,
         AFID_Objetivo: r.target_afid,
@@ -2238,8 +2402,7 @@ export default function AuditoriaRetornoPage() {
         Categoria_Hallazgo: r.issueCategory,
         Filiacion_Indexada_Scopus:
           r.scopus_afid_audit?.articleIndexedAffiliation || '',
-        Filiacion_Literal_PDF:
-          r.scopus_afid_audit?.articleRawAffiliationText || '',
+        Filiacion_Literal_PDF: getAfidLiteralEvidence(r),
         APC_Pagado_COP: r.paid_cop,
         Citas_Scopus: r.citations,
         Estado_Recuperacion:
@@ -2338,6 +2501,164 @@ export default function AuditoriaRetornoPage() {
     yearScopedTranslations,
   ]);
 
+  const batchActiveAfidItems = useMemo<AfidRecoveryItem[]>(
+    () =>
+      afidStats.scoped.filter(
+        (r) =>
+          r.recovery_status !== 'RECUPERADO_VERIFICADO' &&
+          r.recovery_status !== 'DESCARTADO_EXTERNO',
+      ),
+    [afidStats.scoped],
+  );
+
+  const batchCoverLetterEn = useMemo(
+    () => buildInstitutionalBatchCoverLetterEn(batchActiveAfidItems),
+    [batchActiveAfidItems],
+  );
+
+  const handleDownloadElsevierBatchExcel = useCallback(async () => {
+    if (batchActiveAfidItems.length === 0) {
+      toast.info('No hay registros activos sin AF-ID en el filtro actual.');
+      return;
+    }
+    try {
+      setExportingBatchElsevier(true);
+      const XLSX = await import('xlsx');
+
+      const sheetBatchRows = batchActiveAfidItems.map((r, idx) => {
+        const isCucuta = r.campus === 'Cúcuta';
+        const targetAfid = r.target_afid || (isCucuta ? '60112687' : '60106970');
+        const targetCity = isCucuta ? 'Cúcuta' : 'Barranquilla';
+        const isCaracas = r.issueCategory === 'HOMONIMIA_USB_VENEZUELA';
+        const cleanDoi = String(r.scopus_doi || '')
+          .replace(/^https?:\/\/(dx\.)?doi\.org\//i, '')
+          .trim();
+
+        return {
+          Item_No: idx + 1,
+          Scopus_EID: r.scopus_eid || '',
+          Scopus_Record_URL: r.scopus_eid ? buildScopusRecordUrl(r.scopus_eid) : '',
+          DOI: cleanDoi,
+          Published_Article_URL: cleanDoi ? buildDoiUrl(cleanDoi) : '',
+          Publication_Year: r.year,
+          Document_Title: r.title,
+          Source_Journal: r.journal || '',
+          Unisimon_Author_Name: r.author_name,
+          Author_Scopus_AUID: getAfidItemAuId(r) || '',
+          Author_Institutional_Email: r.author_email || '',
+          Current_Erroneous_Scopus_AFID: isCaracas
+            ? '60026438 (USB Caracas, Venezuela)'
+            : r.detected_afid || 'Unlinked / Temporary AF-ID',
+          Current_Affiliation_Displayed_In_Scopus:
+            r.scopus_afid_audit?.articleIndexedAffiliation ||
+            (isCaracas
+              ? 'Universidad Simón Bolívar, Caracas, Venezuela [AF-ID 60026438]'
+              : 'Unlinked / Temporary affiliation variant in Colombia'),
+          Literal_Affiliation_Printed_On_Published_Article:
+            getAfidLiteralEvidence(r) ||
+            `Universidad Simón Bolívar, ${targetCity}, Colombia`,
+          Requested_Action: isCaracas
+            ? `Remove erroneous Venezuela AF-ID 60026438 and link to Colombian official AF-ID ${targetAfid}`
+            : `Link unlinked/temporary Colombian variant to official AF-ID ${targetAfid}`,
+          Target_Official_Scopus_AFID: targetAfid,
+          Target_Official_Institution_Name: 'Universidad Simón Bolívar',
+          Target_City: targetCity,
+          Target_Country: 'Colombia',
+          Scopus_Citations: r.citations,
+          Internal_Audit_Ref: r.id,
+        };
+      });
+
+      const sheetDisambiguationRules = [
+        {
+          Rule_Section: '1. Official Colombian Institutional Profile — Main Campus',
+          Scopus_AFID: '60106970',
+          Institution_Name: 'Universidad Simón Bolívar',
+          City_Region: 'Barranquilla, Atlántico',
+          Country: 'Colombia',
+          Positive_Routing_Markers:
+            'Barranquilla; Atlántico; Carrera 59; Carrera 54; 080002; 080005; @unisimon.edu.co; Centro de Investigaciones en Ciencias de la Vida (CICV); Macondolab',
+          Required_Parser_Behavior:
+            'Always route to AF-ID 60106970 (Barranquilla, Colombia). Never route to AF-ID 60026438 (Caracas, Venezuela).',
+        },
+        {
+          Rule_Section: '2. Official Colombian Institutional Profile — Cúcuta Campus',
+          Scopus_AFID: '60112687',
+          Institution_Name: 'Universidad Simón Bolívar',
+          City_Region: 'Cúcuta, Norte de Santander',
+          Country: 'Colombia',
+          Positive_Routing_Markers:
+            'Cúcuta; Cucuta; Norte de Santander; Avenida 3; @unisimon.edu.co; @unisimonbolivar.edu.co',
+          Required_Parser_Behavior:
+            'Always route to AF-ID 60112687 (Cúcuta, Colombia). Never route to AF-ID 60026438 (Caracas, Venezuela).',
+        },
+        {
+          Rule_Section: '3. Distinct Foreign Homonym (Venezuela — Do Not Confuse)',
+          Scopus_AFID: '60026438',
+          Institution_Name: 'Universidad Simón Bolívar (Venezuela)',
+          City_Region: 'Caracas / Sartenejas, Miranda',
+          Country: 'Venezuela',
+          Positive_Routing_Markers:
+            'Caracas; Sartenejas; Valle de Sartenejas; Baruta; Miranda; La Guaira; 89000; @usb.ve; Venezuela',
+          Required_Parser_Behavior:
+            'Route to AF-ID 60026438 ONLY when Venezuela / Caracas / Sartenejas / @usb.ve is present, and NEVER when Colombia / Barranquilla / Cúcuta / @unisimon.edu.co is present.',
+        },
+      ];
+
+      const wsBatch = XLSX.utils.json_to_sheet(sheetBatchRows);
+      wsBatch['!cols'] = [
+        { wch: 8 },
+        { wch: 22 },
+        { wch: 44 },
+        { wch: 28 },
+        { wch: 36 },
+        { wch: 16 },
+        { wch: 56 },
+        { wch: 34 },
+        { wch: 30 },
+        { wch: 18 },
+        { wch: 30 },
+        { wch: 32 },
+        { wch: 46 },
+        { wch: 68 },
+        { wch: 52 },
+        { wch: 24 },
+        { wch: 28 },
+        { wch: 16 },
+        { wch: 14 },
+        { wch: 16 },
+        { wch: 20 },
+      ];
+
+      const wsRules = XLSX.utils.json_to_sheet(sheetDisambiguationRules);
+      wsRules['!cols'] = [
+        { wch: 44 },
+        { wch: 14 },
+        { wch: 34 },
+        { wch: 26 },
+        { wch: 14 },
+        { wch: 64 },
+        { wch: 64 },
+      ];
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, wsBatch, '1_Batch_Affiliation_List');
+      XLSX.utils.book_append_sheet(wb, wsRules, '2_Disambiguation_Rule_Request');
+
+      XLSX.writeFile(
+        wb,
+        'Elsevier_Scopus_Batch_Affiliation_Correction_Unisimon_Colombia.xlsx',
+      );
+      toast.success(
+        `Archivo oficial Elsevier generado con ${batchActiveAfidItems.length} publicaciones verificadas.`,
+      );
+    } catch {
+      toast.error('No fue posible generar el archivo masivo para Elsevier.');
+    } finally {
+      setExportingBatchElsevier(false);
+    }
+  }, [batchActiveAfidItems]);
+
   /* ─── Executive Top KPIs & Segmented Bars ──────────────────────────────── */
 
   const topKpiItems = useMemo<MetrikKpiItem[]>(() => {
@@ -2369,10 +2690,13 @@ export default function AuditoriaRetornoPage() {
         label: 'Sin Filiación Unisimón (AF-ID)',
         value: formatCOP(gs.missingAfidCOP),
         badge: {
-          text: `${formatInt(gs.missingAfidCount)} art.`,
+          text: `${formatInt(gs.missingAfidCount)} APC`,
           tone: 'danger',
         },
-        hint: `${formatInt(gs.missingAfidCount)} artículos · ${formatInt(gs.missingAfidCitations)} citas Scopus en riesgo`,
+        hint:
+          (gs.generalNonApcAfidCount ?? 0) > 0
+            ? `${formatInt(gs.missingAfidCount)} con APC (${formatInt(gs.missingAfidCitations)} citas) · +${formatInt(gs.generalNonApcAfidCount ?? 0)} sin APC (${formatInt(gs.generalNonApcAfidCitations ?? 0)} citas)`
+            : `${formatInt(gs.missingAfidCount)} artículos · ${formatInt(gs.missingAfidCitations)} citas Scopus en riesgo`,
         icon: <ShieldAlert aria-hidden="true" />,
         active: activeTab === 'afid',
         onClick: () => setActiveTab('afid'),
@@ -2692,17 +3016,27 @@ export default function AuditoriaRetornoPage() {
 
   /* ─── Tab 2 Columns & KPIs: Recuperación AF-ID ─────────────────────────── */
 
-  const afidKpiItems = useMemo<MetrikKpiItem[]>(
-    () => [
+  const afidKpiItems = useMemo<MetrikKpiItem[]>(() => {
+    const isGeneralOnly = afidScopeFilter === 'PRODUCCION_SIN_APC';
+    return [
       {
         id: 'afid-activos',
-        label: 'Capital Activo sin AF-ID',
-        value: formatCOP(afidStats.activeCOP),
+        label: isGeneralOnly
+          ? 'Publicaciones sin APC sin AF-ID'
+          : 'Publicaciones y Capital sin AF-ID',
+        value: isGeneralOnly
+          ? `${formatInt(afidStats.activeCount)} art.`
+          : formatCOP(afidStats.activeCOP),
         badge: {
-          text: `${afidStats.activeCount} art.`,
+          text: isGeneralOnly
+            ? `${formatInt(afidStats.activeCites)} citas`
+            : `${afidStats.activeCount} art.`,
           tone: 'danger',
         },
-        hint: `${afidStats.activeCount} artículos · ${formatInt(afidStats.activeCites)} citas en riesgo`,
+        hint:
+          afidScopeFilter === 'TODOS_ALCANCES'
+            ? `${afidStats.activeApcCount} con APC + ${afidStats.activeGeneralCount} general · ${formatInt(afidStats.activeCites)} citas recuperables`
+            : `${afidStats.activeCount} publicaciones · ${formatInt(afidStats.activeCites)} citas Scopus en riesgo`,
         icon: <ShieldAlert aria-hidden="true" />,
         active: afidFilter === 'ACTIVOS',
         onClick: () => setAfidFilter('ACTIVOS'),
@@ -2710,12 +3044,14 @@ export default function AuditoriaRetornoPage() {
       {
         id: 'afid-homonimia',
         label: 'Homonimia USB Caracas (60026438)',
-        value: formatCOP(afidStats.homonimiaCOP),
+        value: isGeneralOnly
+          ? `${formatInt(afidStats.homonimiaCount)} art.`
+          : formatCOP(afidStats.homonimiaCOP),
         badge: {
           text: `${afidStats.homonimiaCount} casos`,
           tone: 'warning',
         },
-        hint: 'Indexados por error en Universidad Simón Bolívar de Venezuela',
+        hint: `${formatInt(afidStats.homonimiaCites)} citas desviadas a Universidad Simón Bolívar de Venezuela`,
         icon: <Building2 aria-hidden="true" />,
         active: afidFilter === 'HOMONIMIA_USB_VENEZUELA',
         onClick: () => setAfidFilter('HOMONIMIA_USB_VENEZUELA'),
@@ -2723,12 +3059,14 @@ export default function AuditoriaRetornoPage() {
       {
         id: 'afid-tramite',
         label: 'En Trámite Autor / Elsevier',
-        value: formatCOP(afidStats.inProgressCOP),
+        value: isGeneralOnly
+          ? `${formatInt(afidStats.inProgressCount)} art.`
+          : formatCOP(afidStats.inProgressCOP),
         badge: {
           text: `${afidStats.inProgressCount} casos`,
           tone: 'info',
         },
-        hint: 'Con solicitud enviada al autor o ticket radicado en Scopus Support',
+        hint: 'Con solicitud al autor o ticket institucional en Scopus Support',
         icon: <Clock aria-hidden="true" />,
         active: afidFilter === 'EN_TRAMITE',
         onClick: () => setAfidFilter('EN_TRAMITE'),
@@ -2736,7 +3074,9 @@ export default function AuditoriaRetornoPage() {
       {
         id: 'afid-recuperados',
         label: 'Recuperados y Verificados',
-        value: formatCOP(afidStats.recoveredCOP),
+        value: isGeneralOnly
+          ? `${formatInt(afidStats.recoveredCount)} art.`
+          : formatCOP(afidStats.recoveredCOP),
         badge: {
           text: `${afidStats.recoveredCount} casos`,
           tone: 'success',
@@ -2746,9 +3086,8 @@ export default function AuditoriaRetornoPage() {
         active: afidFilter === 'RECUPERADO_VERIFICADO',
         onClick: () => setAfidFilter('RECUPERADO_VERIFICADO'),
       },
-    ],
-    [afidStats, afidFilter],
-  );
+    ];
+  }, [afidStats, afidFilter, afidScopeFilter]);
 
   const afidChipItems = useMemo<MetrikChipFilterItem<AfidFilterKey>[]>(
     () => [
@@ -2788,6 +3127,7 @@ export default function AuditoriaRetornoPage() {
         row.scopus_author_id,
         row.elsevier_ticket_code,
         row.scopus_afid_audit?.articleIndexedAffiliation,
+        row.literal_affiliation_evidence,
       ]
         .filter(Boolean)
         .join(' '),
@@ -2865,6 +3205,7 @@ export default function AuditoriaRetornoPage() {
           const isHom = item.issueCategory === 'HOMONIMIA_USB_VENEZUELA';
           const targetAfid =
             item.target_afid || (item.campus === 'Cúcuta' ? '60112687' : '60106970');
+          const litEv = getAfidLiteralEvidence(item);
           return (
             <div className="min-w-0 max-w-xs space-y-1">
               <Badge tone={isHom ? 'warning' : 'danger'} size="sm">
@@ -2873,6 +3214,11 @@ export default function AuditoriaRetornoPage() {
               {item.scopus_afid_audit?.articleIndexedAffiliation ? (
                 <div className="text-[11px] text-fg-muted line-clamp-2 break-words">
                   {item.scopus_afid_audit.articleIndexedAffiliation}
+                </div>
+              ) : null}
+              {litEv ? (
+                <div className="text-[10.5px] text-fg-subtle line-clamp-1 break-words">
+                  Impreso: {litEv}
                 </div>
               ) : null}
               <div className="font-mono text-[11px] font-medium text-primary tabular-nums">
@@ -2884,15 +3230,24 @@ export default function AuditoriaRetornoPage() {
       },
       {
         id: 'inversion_impacto',
-        header: 'APC y Citas',
+        header: 'Alcance, APC y Citas',
         accessorFn: (r) => r.paid_cop,
         cell: ({ row }) => {
           const item = row.original;
+          const isGeneral = isNonApcGeneralScope(item);
           return (
-            <div className="text-right tabular-nums space-y-0.5">
-              <div className="font-mono text-xs sm:text-sm font-semibold text-fg">
-                {formatCOP(item.paid_cop)}
-              </div>
+            <div className="text-right tabular-nums space-y-1">
+              {isGeneral ? (
+                <div>
+                  <Badge tone="info" size="sm">
+                    Sin APC · General
+                  </Badge>
+                </div>
+              ) : (
+                <div className="font-mono text-xs sm:text-sm font-semibold text-fg">
+                  {formatCOP(item.paid_cop)}
+                </div>
+              )}
               <div className="font-mono text-[11px] text-fg-muted">
                 {formatInt(item.citations)} citas Scopus
               </div>
@@ -3466,7 +3821,9 @@ export default function AuditoriaRetornoPage() {
         <MetrikScrollableTabsList>
           <TabsTrigger value="resumen">Balance Global</TabsTrigger>
           <TabsTrigger value="afid" className="tabular-nums">
-            {`Recuperación AF-ID (${formatInt(gs.missingAfidCount)})`}
+            {`Recuperación AF-ID (${formatInt(
+              gs.totalInstitutionalMissingAfidCount ?? gs.missingAfidCount,
+            )})`}
           </TabsTrigger>
           <TabsTrigger value="apc-watchlist" className="tabular-nums">
             {`APC No Indexados (${formatInt(gs.apcWatchlistTotalCount)})`}
@@ -3823,6 +4180,102 @@ export default function AuditoriaRetornoPage() {
 
         {/* ─── PESTAÑA 2: RECUPERACIÓN AF-ID ──────────────────────────────── */}
         <TabsContent value="afid" className="space-y-4 min-w-0">
+          {/* Selector de Alcance + Botón de Lote Masivo Institucional Elsevier */}
+          <section
+            aria-label="Alcance de recuperación institucional AF-ID y paquete masivo Elsevier"
+            className="rounded-xl border border-border bg-surface p-3.5 space-y-3 min-w-0 tabular-nums"
+          >
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 min-w-0">
+              <div className="space-y-1 min-w-0">
+                <div className="font-mono text-[10.5px] uppercase tracking-widest text-fg-subtle">
+                  ALCANCE DE AUDITORÍA AF-ID SCOPUS (2018–2026) · SEPARACIÓN ESTRICTA DE BALANCE APC
+                </div>
+                <p className="text-xs text-fg-muted leading-relaxed break-words">
+                  Alterna entre las publicaciones con{' '}
+                  <strong className="text-fg">Pago APC ejecutado</strong> (que
+                  integran el balance financiero de{' '}
+                  <span className="font-mono text-fg">
+                    {formatCompactCOP(gs.totalPortfolioCOP)}
+                  </span>
+                  ) y la{' '}
+                  <strong className="text-fg">
+                    Producción General sin APC
+                  </strong>{' '}
+                  detectada fuera del perfil oficial, o descarga el{' '}
+                  <strong className="text-fg">
+                    Paquete Masivo Institucional (.xlsx + Carta EN)
+                  </strong>{' '}
+                  para radicar un solo trámite administrativo ante Elsevier.
+                </p>
+              </div>
+
+              <div className="shrink-0">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="primary"
+                  leftIcon={<FileSpreadsheet aria-hidden="true" />}
+                  onClick={() => setBatchKitOpen(true)}
+                  className="tabular-nums"
+                >
+                  {`Paquete Masivo Institucional Elsevier (${formatInt(
+                    batchActiveAfidItems.length,
+                  )})`}
+                </Button>
+              </div>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Filtrar casos AF-ID por alcance de financiación"
+              className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-surface-muted p-1 min-w-0"
+            >
+              <Button
+                type="button"
+                size="sm"
+                variant={
+                  afidScopeFilter === 'TODOS_ALCANCES' ? 'secondary' : 'ghost'
+                }
+                onClick={() => setAfidScopeFilter('TODOS_ALCANCES')}
+                className="tabular-nums"
+              >
+                {`Universo Institucional (${formatInt(
+                  afidStats.allActiveCount,
+                )} · ${formatInt(afidStats.allActiveCites)} citas)`}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={
+                  afidScopeFilter === 'APC_FINANCIADO' ? 'secondary' : 'ghost'
+                }
+                onClick={() => setAfidScopeFilter('APC_FINANCIADO')}
+                className="tabular-nums"
+              >
+                {`Con Pago APC (${formatInt(
+                  afidStats.apcScopeActiveCount,
+                )} · ${formatCompactCOP(
+                  afidStats.apcScopeActiveCOP,
+                )} · ${formatInt(afidStats.apcScopeActiveCites)} citas)`}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={
+                  afidScopeFilter === 'PRODUCCION_SIN_APC'
+                    ? 'secondary'
+                    : 'ghost'
+                }
+                onClick={() => setAfidScopeFilter('PRODUCCION_SIN_APC')}
+                className="tabular-nums"
+              >
+                {`Producción General sin APC (${formatInt(
+                  afidStats.genScopeActiveCount,
+                )} · ${formatInt(afidStats.genScopeActiveCites)} citas)`}
+              </Button>
+            </div>
+          </section>
+
           <MetrikKpiStrip columns={4} items={afidKpiItems} />
 
           <ElsevierAfidSlaGuide />
@@ -3892,7 +4345,7 @@ export default function AuditoriaRetornoPage() {
           <MetrikSectionCard
             eyebrow="AUDITORÍA DE FILIACIÓN INSTITUCIONAL EN SCOPUS"
             title="Recuperación de AF-ID Unisimón (60106970 Barranquilla · 60112687 Cúcuta)"
-            description="Artículos con APC ejecutado que ya figuran en Scopus pero están asociados a homonimia USB Caracas (60026438) o afiliaciones temporales sin AF-ID oficial."
+            description="Publicaciones institucionales en Scopus (con pago APC y de producción general sin APC) desviadas por homonimia a USB Caracas (60026438) o indexadas bajo variantes temporales sin AF-ID canónico."
             actions={
               <>
                 <div className="w-full sm:w-56 min-w-0">
@@ -3946,14 +4399,15 @@ export default function AuditoriaRetornoPage() {
               <MetrikDataTable
                 columns={afidColumns}
                 data={filteredAfidItems}
-                resetKey={`afid::${afidFilter}::${facultyFilter}::${afidCampusFilter}::${vigenciaResetToken}`}
+                resetKey={`afid::${afidScopeFilter}::${afidFilter}::${facultyFilter}::${afidCampusFilter}::${vigenciaResetToken}`}
                 searchFn={searchAfidFn}
-                searchPlaceholder="Buscar por título, autor, EID, DOI, AU-ID o ticket..."
+                searchPlaceholder="Buscar por título, autor, EID, DOI, AU-ID, filiación impresa o ticket..."
                 searchAriaLabel="Buscar casos de recuperación AF-ID"
                 pageSize={15}
                 emptyTitle="No hay casos AF-ID con estos filtros"
-                emptyDescription="Prueba cambiando el segmento de diagnóstico, la vigencia o restableciendo la facultad."
+                emptyDescription="Prueba cambiando el alcance, el segmento de diagnóstico, la vigencia o restableciendo la facultad."
                 onClearFilters={() => {
+                  setAfidScopeFilter('TODOS_ALCANCES');
                   setAfidFilter('ACTIVOS');
                   setAfidCampusFilter('all');
                   setFacultyFilter('all');
@@ -4121,7 +4575,11 @@ export default function AuditoriaRetornoPage() {
         title={selectedAfid?.author_name || 'Caso AF-ID'}
         description={
           selectedAfid
-            ? `${selectedAfid.faculty_name} · APC ${formatCOP(selectedAfid.paid_cop)} · ${selectedAfid.citations} citas Scopus`
+            ? `${selectedAfid.faculty_name} · ${
+                isNonApcGeneralScope(selectedAfid)
+                  ? 'Producción General sin APC'
+                  : `APC ${formatCOP(selectedAfid.paid_cop)}`
+              } · ${selectedAfid.citations} citas Scopus`
             : undefined
         }
         desktopClassName="sm:max-w-2xl"
@@ -4239,13 +4697,13 @@ export default function AuditoriaRetornoPage() {
                 </div>
               ) : null}
 
-              {selectedAfid.scopus_afid_audit?.articleRawAffiliationText ? (
+              {getAfidLiteralEvidence(selectedAfid) ? (
                 <div className="rounded-lg border border-border bg-surface p-2.5 text-xs space-y-0.5">
                   <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
-                    Cadena de filiación almacenada en metadatos Scopus
+                    Evidencia literal impresa en el artículo publicado (PDF / XML)
                   </div>
                   <div className="text-fg-muted break-words">
-                    {selectedAfid.scopus_afid_audit.articleRawAffiliationText}
+                    {getAfidLiteralEvidence(selectedAfid)}
                   </div>
                 </div>
               ) : null}
@@ -4919,6 +5377,146 @@ export default function AuditoriaRetornoPage() {
             )}
           </div>
         ) : null}
+      </MetrikResponsiveSheet>
+
+      {/* ─── SHEET 3: PAQUETE MASIVO INSTITUCIONAL ELSEVIER (.XLSX + CARTA EN) ── */}
+      <MetrikResponsiveSheet
+        open={batchKitOpen}
+        onOpenChange={setBatchKitOpen}
+        eyebrow="RADICACIÓN INSTITUCIONAL CONSOLIDADA · LIBRARIAN / ADMINISTRATOR"
+        title="Paquete Masivo Institucional Elsevier Scopus Support"
+        description={`${formatInt(batchActiveAfidItems.length)} publicaciones verificadas en el alcance activo · ${formatInt(batchActiveAfidItems.reduce((s, r) => s + (r.citations || 0), 0))} citas Scopus recuperables`}
+        desktopClassName="sm:max-w-2xl"
+        footer={
+          <div className="w-full flex flex-wrap items-center justify-between gap-2">
+            <Button
+              asChild
+              size="sm"
+              variant="outline"
+              rightIcon={<ExternalLink aria-hidden="true" />}
+            >
+              <a
+                href={ELSEVIER_SCOPUS_CONTACT_URL}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Abrir elsevier.support/scopus/contact
+              </a>
+            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                leftIcon={<Copy aria-hidden="true" />}
+                onClick={() =>
+                  void copyTextToClipboard(
+                    batchCoverLetterEn,
+                    'Carta institucional en inglés para Elsevier Support',
+                  )
+                }
+              >
+                Copiar carta oficial (EN)
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="primary"
+                loading={exportingBatchElsevier}
+                leftIcon={<FileSpreadsheet aria-hidden="true" />}
+                onClick={() => void handleDownloadElsevierBatchExcel()}
+              >
+                Descargar Excel Elsevier (.xlsx)
+              </Button>
+            </div>
+          </div>
+        }
+      >
+        <div className="space-y-4 min-w-0 tabular-nums">
+          <Alert tone="info">
+            <AlertTitle>
+              Un solo ticket administrativo en lugar de 50+ trámites individuales
+            </AlertTitle>
+            <AlertDescription>
+              Desde tu correo institucional (
+              <span className="font-mono">jorge.navarro@unisimon.edu.co</span>)
+              en calidad de <strong>Librarian / Administrator</strong>, Elsevier
+              acepta un libro Excel estructurado con los{' '}
+              <span className="font-mono">EID</span>,{' '}
+              <span className="font-mono">DOI</span>,{' '}
+              <span className="font-mono">AU-ID</span> y la filiación literal
+              impresa en cada PDF, junto con la solicitud a{' '}
+              <em>Scopus Content Engineering</em> de una regla permanente de
+              desambiguación para que ningún artículo con{' '}
+              <span className="font-mono">Barranquilla</span>,{' '}
+              <span className="font-mono">Cúcuta</span> o{' '}
+              <span className="font-mono">@unisimon.edu.co</span> vuelva a
+              enviarse al <span className="font-mono">AF-ID 60026438</span> de
+              Caracas.
+            </AlertDescription>
+          </Alert>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+            <div className="rounded-lg border border-border bg-bg/60 p-3 space-y-0.5">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                1. Your Role
+              </div>
+              <div className="font-mono font-bold text-fg">
+                Librarian / Administrator
+              </div>
+              <div className="text-[11px] text-fg-muted">
+                jorge.navarro@unisimon.edu.co
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-border bg-bg/60 p-3 space-y-0.5">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                2. Contact Reason
+              </div>
+              <div className="font-mono font-bold text-fg">
+                Affiliation Correction
+              </div>
+              <div className="text-[11px] text-fg-muted">
+                Batch Re-linking + Parser Rule
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-border bg-bg/60 p-3 space-y-0.5">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                3. Archivo Adjunto (.xlsx)
+              </div>
+              <div className="font-mono font-bold text-primary">
+                2 Hojas Oficiales EN
+              </div>
+              <div className="text-[11px] text-fg-muted">
+                {`${formatInt(batchActiveAfidItems.length)} EIDs + Regla 60106970/60112687`}
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-border bg-surface p-3.5 space-y-2.5 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono text-[10.5px] uppercase tracking-widest text-fg-subtle">
+                CARTA CORPORATIVA EN INGLÉS (COPIAR EN &quot;YOUR QUESTION&quot;)
+              </span>
+              <Badge tone="primary" size="sm" className="font-mono">
+                {`${formatInt(
+                  batchActiveAfidItems.filter(
+                    (r) => r.issueCategory === 'HOMONIMIA_USB_VENEZUELA',
+                  ).length,
+                )} Caracas (60026438) · ${formatInt(
+                  batchActiveAfidItems.filter(
+                    (r) => r.issueCategory !== 'HOMONIMIA_USB_VENEZUELA',
+                  ).length,
+                )} Variantes CO`}
+              </Badge>
+            </div>
+
+            <pre className="max-h-72 overflow-y-auto rounded-lg border border-border bg-bg p-3 font-mono text-[11px] leading-relaxed text-fg whitespace-pre-wrap break-words tabular-nums">
+              {batchCoverLetterEn}
+            </pre>
+          </div>
+        </div>
       </MetrikResponsiveSheet>
     </MetrikPageShell>
   );

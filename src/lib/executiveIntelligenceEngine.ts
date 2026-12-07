@@ -568,7 +568,14 @@ export async function buildExecutiveIntelligencePayload(admin: any, options?: {
   const dossiersList = dossiersCountRes?.data || [];
   const inScopusDossiers = dossiersList.filter((d: any) => d.in_scopus);
   const q1q2Dossiers = inScopusDossiers.filter((d: any) => d.target_quartile === 'Q1' || d.target_quartile === 'Q2');
-  const activeAfid = (afidCases || []).filter((c: any) => c.recovery_status !== 'corregido_scopus' && c.recovery_status !== 'descartado');
+  const activeAfid = (afidCases || []).filter(
+    (c: any) =>
+      c.origin_scope !== 'PRODUCCION_SIN_APC' &&
+      c.recovery_status !== 'corregido_scopus' &&
+      c.recovery_status !== 'descartado' &&
+      c.recovery_status !== 'RECUPERADO_VERIFICADO' &&
+      c.recovery_status !== 'DESCARTADO_EXTERNO'
+  );
 
   const vicerrectoriaReport = {
     institution: 'Universidad Simón Bolívar',

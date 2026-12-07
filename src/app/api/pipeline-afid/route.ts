@@ -52,7 +52,7 @@ export async function GET(req: NextRequest) {
     const forceRefresh = new URL(req.url).searchParams.get('refresh') === '1';
 
     const cachedData = await getOrComputeServerCache(
-      'pipeline-afid-v3',
+      'pipeline-afid-v4',
       facultyScope || 'ALL',
       async () => {
         const [dossiersAll, recoveriesAll, apcAll, staffRows] = await Promise.all([
@@ -110,9 +110,12 @@ export async function GET(req: NextRequest) {
       ? dossiersAll.filter((d) => d.faculty_name === facultyScope)
       : dossiersAll;
 
+    const apcScopedRecoveries = recoveriesAll.filter(
+      (r) => r.origin_scope !== 'PRODUCCION_SIN_APC'
+    );
     const recoveries = (facultyScope
-      ? recoveriesAll.filter((r) => r.faculty_name === facultyScope)
-      : recoveriesAll
+      ? apcScopedRecoveries.filter((r) => r.faculty_name === facultyScope)
+      : apcScopedRecoveries
     )
       .map((r) => {
         const st = r.assigned_staff_id ? staffMap.get(r.assigned_staff_id) : null;
