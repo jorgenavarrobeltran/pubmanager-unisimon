@@ -131,7 +131,7 @@ export default function NotificationBellBar({
     profile?.role && ['admin', 'vicerrector', 'director', 'coord_proyectos'].includes(profile.role),
   );
   const canEvaluateSla = Boolean(
-    profile?.role && !['investigador', 'decano_facultad'].includes(profile.role),
+    profile?.role && !['investigador', 'decano_facultad', 'apoyo_metrik'].includes(profile.role),
   );
 
   const loadNotifications = useCallback(async () => {

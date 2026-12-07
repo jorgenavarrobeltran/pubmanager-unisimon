@@ -315,7 +315,7 @@ export async function POST(req: NextRequest) {
     if (!caller) {
       return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
     }
-    if (!['admin', 'vicerrector', 'director', 'editor_libros', 'coord_proyectos', 'apoyo_metrik', 'apoyo_aliado'].includes(caller.role)) {
+    if (!['admin', 'vicerrector', 'director', 'editor_libros', 'coord_proyectos', 'apoyo_aliado'].includes(caller.role)) {
       return NextResponse.json({ error: 'Sin permisos para registrar validaciones de auditoría Minciencias.' }, { status: 403 });
     }
 

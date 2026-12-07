@@ -17,6 +17,7 @@ const ALLOWED_ROLES = new Set([
   'coord_libros',
   'editor_jefe',
   'asistente',
+  'apoyo_metrik',
   'apoyo_aliado',
   'decano_facultad',
 ]);

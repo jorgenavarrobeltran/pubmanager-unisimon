@@ -190,6 +190,14 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
    - **Sanitización en Backend (cero fuga en Red / DevTools):** `GET /api/team-360`, `GET /api/docente-services`, `GET` y `POST /api/public/researcher-portal` (con resolución server-side de `fee_usd` desde `translation_orders` al enlazar antecedentes `UNISIL-*` para no perder contabilidad interna) y `GET /api/articles` eliminan `totalInvestmentCOP`, `apcTotalCOP`, `translationsTotalUSD`, `booksTotalCOP`, `avgInvestmentPerDocenteCOP`, `cop`, `usd`, `proRataCostCOP`, `quotedAmountUSD`, `paidAmountCOP`, `translationFeeUsd` y menciones monetarias en `auditTrail` cuando el consultante es profesor (`investigador`, `editor_jefe`, `mentor`) o consulta pública.
    - **Ocultación en Interfaz (`src/app/mi-panel/page.tsx`, `src/app/solicitar/page.tsx`, `src/components/ResearcherPortalWorkspace.tsx`):** Para perfiles docentes se ocultan el KPI `Inversión Recibida` (y media de facultad en COP), la tarjeta `Composición Financiera`, la columna `Valor Pagado (COP)` en tabla APC, la columna `Valor (USD)` en tabla ENAGO, los totales monetarios en subtítulos y la caja `Inversión Institucional Acumulada`, conservando intactos los conteos académicos, estados editoriales, códigos `UNISIL-*`, cuartiles y citas Scopus.
 
+#### D. Aprovisionamiento de Acceso Focalizado para el Equipo de la Ing. Ivon Romero (`Metri-K`)
+- **Alcance exacto solicitado por la Ing. Ivon Catherine Romero Pérez (`ivon.romero@unisimon.edu.co`):**
+  - Acotación del rol `apoyo_metrik` en `src/lib/roleAccessMatrix.ts` exclusivamente a **vista (`read`) de `Producción Scopus` (`/scopus`)** y **`Evaluador Anti-Depredadoras y Radar CSAB` (`/verificar-revista`)** (+ `Mi Perfil y Foto` `/perfil` y `Ayuda y Metodología` `/ayuda`), con todos los demás 23 módulos en `false`, redirección directa post-login a `/scopus` (`middleware.ts`, `unified-login/route.ts`, `AppShell.tsx`) y barra móvil preconfigurada (`['scopus', 'verificar-revista', 'perfil', 'ayuda']`).
+- **3 cuentas aprovisionadas y verificadas en `PUBLICACIONES_TEAM_MASTER` (`groupKind: 'apoyo_aliado'`, `benchmarkCohort: 'ninguno'`), `auth.users` y `public.user_profiles`:**
+  1. **Luis Diego Varela Ariza** (`luis.varelaa@unisimon.edu.co`, usuario `luis.varelaa`, CC `1234888783` — conserva su contraseña personal previamente configurada).
+  2. **Juan Manuel Arenas Perdomo** (`juan.arenas1@unisimon.edu.co`, usuario `juan.arenas1`, CC `1003895357` — cuenta nueva verificada con clave inicial institucional `Unisimon2026*`).
+  3. **Jorge Luis Altamar Jiménez** (`jorge.altamar@unisimon.edu.co`, usuario `jorge.altamar` — cuenta nueva verificada con clave inicial institucional `Unisimon2026*`).
+
 ### 2. Archivos Creados y Modificados en esta Sesión
 - **Creados:**
   - `src/lib/metrikInteropEngine.ts`
@@ -218,6 +226,7 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
   - `src/components/GlobalCommandPalette.tsx`
   - `src/components/ResearcherPortalWorkspace.tsx`
   - `src/app/mi-panel/page.tsx`
+  - `src/app/perfil/page.tsx`
   - `src/app/solicitar/page.tsx`
   - `src/app/certificates/page.tsx`
   - `src/app/ayuda/page.tsx`

@@ -245,8 +245,25 @@ function ProtectedLayout({ children }: { children: ReactNode }) {
                   Tu perfil actual no incluye acceso a este módulo interno. Puedes regresar a tu panel personalizado.
                 </p>
                 <Button asChild variant="primary" fullWidth>
-                  <Link href="/mi-panel" className="no-underline">
-                    Ir a Mi Panel 360°
+                  <Link
+                    href={
+                      hasAccess('mi-panel')
+                        ? '/mi-panel'
+                        : hasAccess('scopus') && !hasAccess('articulos')
+                          ? '/scopus'
+                          : hasAccess('articulos')
+                            ? '/articulos'
+                            : '/verificar-revista'
+                    }
+                    className="no-underline"
+                  >
+                    {hasAccess('mi-panel')
+                      ? 'Ir a Mi Panel 360°'
+                      : hasAccess('scopus') && !hasAccess('articulos')
+                        ? 'Ir a Producción Scopus'
+                        : hasAccess('articulos')
+                          ? 'Ir a Expedientes Artículos'
+                          : 'Ir a Evaluador de Revistas'}
                   </Link>
                 </Button>
               </CardContent>

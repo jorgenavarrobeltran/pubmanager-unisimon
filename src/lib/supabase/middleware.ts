@@ -87,9 +87,11 @@ export async function updateSession(request: NextRequest) {
     url.pathname =
       metaAppRole === 'coord_proyectos'
         ? '/articulos'
-        : metaAppRole && rolesWithoutGlobalDashboard.has(metaAppRole)
-          ? '/mi-panel'
-          : '/';
+        : metaAppRole === 'apoyo_metrik'
+          ? '/scopus'
+          : metaAppRole && rolesWithoutGlobalDashboard.has(metaAppRole)
+            ? '/mi-panel'
+            : '/';
     return NextResponse.redirect(url);
   }
 
@@ -97,6 +99,13 @@ export async function updateSession(request: NextRequest) {
   if (user && metaAppRole === 'coord_proyectos' && (pathname === '/' || pathname.startsWith('/mi-panel'))) {
     const url = request.nextUrl.clone();
     url.pathname = '/articulos';
+    return NextResponse.redirect(url);
+  }
+
+  // Redirect apoyo_metrik (vista focalizada a Producción Scopus y Evaluador Anti-Depredadoras) desde `/` o `/mi-panel` hacia `/scopus`
+  if (user && metaAppRole === 'apoyo_metrik' && (pathname === '/' || pathname.startsWith('/mi-panel'))) {
+    const url = request.nextUrl.clone();
+    url.pathname = '/scopus';
     return NextResponse.redirect(url);
   }
 

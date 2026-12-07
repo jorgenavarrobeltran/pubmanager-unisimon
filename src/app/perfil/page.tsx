@@ -88,7 +88,8 @@ const TRANSVERSAL_FACULTY_SENTINEL = '__TRANSVERSAL__';
 
 const ROLE_LABELS: Record<string, string> = {
   admin: 'Administrador — Jefatura de Publicaciones',
-  director: 'Vista Ejecutiva — Vicerrectoría / Dirección',
+  vicerrector: 'Vicerrector de Investigación, Extensión e Innovación',
+  director: 'Vista Ejecutiva — Dirección de Investigación',
   decano_facultad: 'Decanatura / Dirección de Facultad',
   coord_proyectos: 'Coordinación de Proyectos (APC y Traducciones)',
   gestor_firmas: 'Gestión de Firmas y Autorizaciones',
@@ -99,7 +100,7 @@ const ROLE_LABELS: Record<string, string> = {
   coord_libros: 'Coordinación de Libros',
   mentor: 'Mentor(a) Investigativo(a)',
   asistente: 'Líder de Similitud Compilatio y Divulgación',
-  apoyo_metrik: 'Gestor Metri-K — Analítica e Informes',
+  apoyo_metrik: 'Equipo Metri-K — Producción Scopus y Evaluador Anti-Depredadoras',
   apoyo_biblioteca: 'Equipo Biblioteca — Libros, Bonga y Revistas',
   apoyo_aliado: 'Equipo Institucional Aliado',
   investigador: 'Docente Investigador — Universidad Simón Bolívar',

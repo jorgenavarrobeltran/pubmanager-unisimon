@@ -75,8 +75,14 @@ const ROLE_OPTIONS: RoleOptionItem[] = [
     tone: 'danger',
   },
   {
+    value: 'vicerrector',
+    label: 'Vicerrectoría de Investigación',
+    desc: 'Supervisión ejecutiva de los 24 módulos + acción activa en Firmas/VoBo, Certificados y Panel Docente',
+    tone: 'accent',
+  },
+  {
     value: 'director',
-    label: 'Vista Ejecutiva (Vicerrectoría / Dirección)',
+    label: 'Vista Ejecutiva (Dirección de Investigación)',
     desc: 'Menú ejecutivo limpio + Bandeja de Firmas/VoBo (sin Finanzas ni evaluación interna del equipo)',
     tone: 'accent',
   },
@@ -130,8 +136,8 @@ const ROLE_OPTIONS: RoleOptionItem[] = [
   },
   {
     value: 'apoyo_metrik',
-    label: 'Gestor Metri-K (Vicerrectoría)',
-    desc: 'Consulta analítica transversal + Informes CNA/ODS y Auditor Preventivo Minciencias (sin Similitud)',
+    label: 'Equipo Metri-K',
+    desc: 'Vista exclusiva de Producción Scopus y Evaluador Anti-Depredadoras / Radar CSAB',
     tone: 'info',
   },
   {

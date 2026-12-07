@@ -198,7 +198,9 @@ export async function POST(req: NextRequest) {
                 ? '/'
                 : matchedTeam.appRole === 'coord_proyectos'
                   ? '/articulos'
-                  : '/mi-panel';
+                  : matchedTeam.appRole === 'apoyo_metrik'
+                    ? '/scopus'
+                    : '/mi-panel';
           return NextResponse.json({
             ok: true,
             resolvedEmail: matchedTeam.email,
@@ -271,7 +273,9 @@ export async function POST(req: NextRequest) {
                   ? '/'
                   : matchedTeam.appRole === 'coord_proyectos'
                     ? '/articulos'
-                    : '/mi-panel',
+                    : matchedTeam.appRole === 'apoyo_metrik'
+                      ? '/scopus'
+                      : '/mi-panel',
             accountKind: 'equipo',
             displayName: matchedTeam.canonicalName,
           });

@@ -85,10 +85,11 @@ export const ACCESS_MATRIX: Record<Role, Record<string, 'full' | 'read' | false>
     aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'full', jornadas: 'full',
     reports: false, settings: false, team: false, mentorias: 'full', apc: false, traducciones: false, docentes: false, 'auditoria-retorno': false,
   },
+  // Equipo Aliado Metri-K (Ing. Ivon Romero: Luis Diego Varela, Juan Manuel Arenas, Jorge Luis Altamar) — Vista exclusiva a Producción Scopus y Evaluador Anti-Depredadoras
   apoyo_metrik: {
-    'mi-panel': 'full', solicitar: 'read', dashboard: 'read', scopus: 'read', articulos: 'read', similitud: false, planner: 'full', journals: 'read', books: 'read', finances: false,
-    aprobaciones: false, certificates: false, 'solicitar-certificado': 'read', policies: 'read', 'editors-school': 'read', jornadas: 'read',
-    reports: 'read', settings: false, team: false, mentorias: 'read', apc: 'read', traducciones: 'read', docentes: false, 'auditoria-retorno': false,
+    'mi-panel': false, solicitar: false, dashboard: false, scopus: 'read', articulos: false, similitud: false, planner: false, journals: false, books: false, finances: false,
+    aprobaciones: false, certificates: false, 'solicitar-certificado': false, policies: false, 'editors-school': false, jornadas: false,
+    reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false, 'auditoria-retorno': false,
   },
   apoyo_biblioteca: {
     'mi-panel': 'full', solicitar: false, dashboard: 'read', scopus: 'read', articulos: false, similitud: false, planner: 'full', journals: 'read', books: 'read', finances: false,
@@ -129,7 +130,7 @@ export const ALLOWED_REPORTS_BY_ROLE: Record<Role, string[]> = {
   admin_ojs: ['journals'],
   editor_jefe: ['journals'],
   asistente: ['articulos', 'journals', 'books', 'jornadas', 'mentoring'],
-  apoyo_metrik: ['articulos', 'apc', 'translations', 'books', 'journals', 'mentoring'],
+  apoyo_metrik: [],
   apoyo_biblioteca: ['books', 'journals'],
   apoyo_aliado: ['books', 'journals'],
   coord_libros: ['books', 'jornadas', 'certificates'],

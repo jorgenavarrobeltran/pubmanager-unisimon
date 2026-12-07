@@ -155,7 +155,6 @@ export async function POST(req: NextRequest) {
         'coord_libros',
         'asistente',
         'editor_jefe',
-        'apoyo_metrik',
       ]);
       if (!allowedSyncRoles.has(caller.role)) {
         return NextResponse.json(
