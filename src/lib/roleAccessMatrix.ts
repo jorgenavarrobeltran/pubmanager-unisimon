@@ -31,9 +31,9 @@ export const ACCESS_MATRIX: Record<Role, Record<string, 'full' | 'read' | false>
     aprobaciones: 'full', certificates: 'read', 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'read', jornadas: 'read',
     reports: 'read', settings: 'read', team: 'read', mentorias: 'read', apc: 'read', traducciones: 'read', docentes: 'read', 'auditoria-retorno': 'read',
   },
-  // Dra. Nataly Galán (Directora de Investigación) e Ing. Ivon Romero (Metri-K) — Vista Ejecutiva + Docente Investigadora (Revistas solo en vista general /journals)
+  // Dra. Nataly Galán (Directora de Investigación) e Ing. Ivon Romero (Metri-K) — Vista Ejecutiva + Planificador Colaborativo + Docente Investigadora (Revistas solo en vista general /journals)
   director: {
-    'mi-panel': 'full', solicitar: 'full', dashboard: 'read', scopus: 'read', articulos: 'full', similitud: 'read', planner: 'read', journals: 'read', books: 'read', finances: false,
+    'mi-panel': 'full', solicitar: 'full', dashboard: 'read', scopus: 'read', articulos: 'full', similitud: 'read', planner: 'full', journals: 'read', books: 'read', finances: false,
     aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: false, 'editors-school': false, jornadas: false,
     reports: false, settings: false, team: false, mentorias: false, apc: 'read', traducciones: 'read', docentes: 'read', 'auditoria-retorno': 'read',
   },
@@ -85,9 +85,9 @@ export const ACCESS_MATRIX: Record<Role, Record<string, 'full' | 'read' | false>
     aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'full', jornadas: 'full',
     reports: false, settings: false, team: false, mentorias: 'full', apc: false, traducciones: false, docentes: false, 'auditoria-retorno': false,
   },
-  // Equipo Aliado Metri-K (Ing. Ivon Romero: Luis Diego Varela, Juan Manuel Arenas, Jorge Luis Altamar) — Vista exclusiva a Producción Scopus y Evaluador Anti-Depredadoras
+  // Equipo Aliado Metri-K (gestor1_metrik, gestor2_metrik, gestor3_metrik) — Producción Scopus, Evaluador Anti-Depredadoras y seguimiento de sus tareas asignadas en Planificador
   apoyo_metrik: {
-    'mi-panel': false, solicitar: false, dashboard: false, scopus: 'read', articulos: false, similitud: false, planner: false, journals: false, books: false, finances: false,
+    'mi-panel': false, solicitar: false, dashboard: false, scopus: 'read', articulos: false, similitud: false, planner: 'full', journals: false, books: false, finances: false,
     aprobaciones: false, certificates: false, 'solicitar-certificado': false, policies: false, 'editors-school': false, jornadas: false,
     reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false, 'auditoria-retorno': false,
   },

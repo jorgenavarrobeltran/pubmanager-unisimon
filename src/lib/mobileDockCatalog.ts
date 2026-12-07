@@ -355,7 +355,7 @@ export function getDefaultMobileDockKeys(
     case 'decano_facultad':
       return ['mi-panel', 'verificar-revista', 'perfil', 'ayuda'];
     case 'apoyo_metrik':
-      return ['scopus', 'verificar-revista', 'perfil', 'ayuda'];
+      return ['scopus', 'verificar-revista', 'planner', 'perfil'];
     case 'apoyo_biblioteca':
     case 'apoyo_aliado':
       return ['books', 'journals', 'scopus', 'planner'];

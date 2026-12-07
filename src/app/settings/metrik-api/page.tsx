@@ -130,6 +130,16 @@ interface OutboundCatalogItem {
 
 const OUTBOUND_ENDPOINTS: OutboundCatalogItem[] = [
   {
+    id: 'publications',
+    method: 'GET',
+    path: '/api/v1/metrik/publications',
+    sampleQuery: '?source=all&year=2026&limit=10',
+    scope: 'read:supports',
+    title: 'Base de Datos de Publicaciones Científicas (Scopus AF-ID + Artículos OJS)',
+    description:
+      'Consulta directa sobre las tablas de publicaciones institucionales en Scopus (EID, DOI, título, revista, cuartil SCImago, citas, AU-ID, sede, facultad, apoyo APC/ENAGO) y artículos OJS de las 5 revistas.',
+  },
+  {
     id: 'books',
     method: 'GET',
     path: '/api/v1/metrik/books',

@@ -637,7 +637,7 @@ export async function queryMetrikEditorialSupports(
 
   const filterAfid = afidRows.filter((r) => {
     if (params.year && Number(r.pub_year || r.year || 0) !== params.year) return false;
-    if (targetEid && String(r.eid || '') !== targetEid) return false;
+    if (targetEid && String(r.scopus_eid || r.eid || '') !== targetEid) return false;
     return true;
   });
 
@@ -1062,6 +1062,133 @@ export async function processMetrikInboundBatch(params: {
 }
 
 /* ============================================================================
+ * 6B. OUTBOUND: PUBLICACIONES CIENTÍFICAS EN BASE DE DATOS (SCOPUS + ARTÍCULOS OJS)
+ * ============================================================================ */
+export async function queryMetrikPublicationsCatalog(
+  admin: SupabaseClient,
+  params: {
+    source?: 'all' | 'scopus' | 'ojs';
+    year?: number | null;
+    faculty?: string | null;
+    quartile?: string | null;
+    eid?: string | null;
+    doi?: string | null;
+    limit?: number;
+    offset?: number;
+  }
+) {
+  const source = params.source || 'scopus';
+  const limit = Math.min(1000, Math.max(1, params.limit || 300));
+  const offset = Math.max(0, params.offset || 0);
+  const targetEid = params.eid?.trim() || null;
+  const targetDoi = params.doi
+    ?.trim()
+    .replace(/^https?:\/\/(dx\.)?doi\.org\//i, '')
+    .toLowerCase() || null;
+  const targetQuartile = params.quartile?.trim().toUpperCase() || null;
+  const targetFaculty = params.faculty?.trim().toLowerCase() || null;
+
+  const [scopusRows, ojsRows, journals] = await Promise.all([
+    source === 'all' || source === 'scopus'
+      ? fetchAllPgRows<Record<string, unknown>>(
+          admin,
+          'scopus_institutional_publications',
+          'eid, doi, title, journal_name, issn, e_issn, cover_date, pub_year, subtype, subtype_description, cited_by_count, open_access, creator, authors_summary, unisimon_author_ids, unisimon_author_names, campuses, faculty_name, scimago_quartile, has_apc_support, apc_paid_cop, has_enago_support, sdg_goals, updated_at',
+          { column: 'pub_year', ascending: false }
+        )
+      : Promise.resolve([]),
+    source === 'all' || source === 'ojs'
+      ? fetchAllPgRows<Record<string, unknown>>(
+          admin,
+          'journal_articles',
+          'id, journal_id, ojs_id, title, section, language, keywords, doi, ojs_url, status, submission_date, last_modified, source, article_type, created_at'
+        ).catch(() => [])
+      : Promise.resolve([]),
+    source === 'all' || source === 'ojs'
+      ? fetchAllPgRows<{ id: string; name: string }>(admin, 'journals', 'id, name').catch(() => [])
+      : Promise.resolve([]),
+  ]);
+
+  const journalNameById = new Map(journals.map((j) => [j.id, j.name]));
+
+  const filteredScopus = scopusRows.filter((r) => {
+    if (params.year && Number(r.pub_year || 0) !== params.year) return false;
+    if (targetEid && String(r.eid || '').trim() !== targetEid) return false;
+    if (targetDoi) {
+      const clean = String(r.doi || '')
+        .replace(/^https?:\/\/(dx\.)?doi\.org\//i, '')
+        .trim()
+        .toLowerCase();
+      if (clean !== targetDoi) return false;
+    }
+    if (targetQuartile && String(r.scimago_quartile || '').toUpperCase() !== targetQuartile) {
+      return false;
+    }
+    if (targetFaculty && !String(r.faculty_name || '').toLowerCase().includes(targetFaculty)) {
+      return false;
+    }
+    return true;
+  });
+
+  const filteredOjs = ojsRows
+    .filter((r) => {
+      if (params.year) {
+        const yr = Number(String(r.submission_date || r.last_modified || r.created_at || '').slice(0, 4));
+        if (yr !== params.year) return false;
+      }
+      if (targetDoi) {
+        const clean = String(r.doi || '')
+          .replace(/^https?:\/\/(dx\.)?doi\.org\//i, '')
+          .trim()
+          .toLowerCase();
+        if (clean !== targetDoi) return false;
+      }
+      return true;
+    })
+    .map((r) => ({
+      ...r,
+      journal_name: r.journal_id ? journalNameById.get(String(r.journal_id)) || null : null,
+    }));
+
+  return {
+    filters: {
+      source,
+      year: params.year || null,
+      faculty: params.faculty || null,
+      quartile: targetQuartile,
+      eid: targetEid,
+      doi: targetDoi,
+      limit,
+      offset,
+    },
+    summary: {
+      scopus_publications_total: filteredScopus.length,
+      scopus_citations_total: filteredScopus.reduce(
+        (s, x) => s + Number(x.cited_by_count || 0),
+        0
+      ),
+      ojs_articles_total: filteredOjs.length,
+    },
+    scopus_publications:
+      source === 'all' || source === 'scopus'
+        ? {
+            total: filteredScopus.length,
+            has_more: offset + limit < filteredScopus.length,
+            items: filteredScopus.slice(offset, offset + limit),
+          }
+        : undefined,
+    ojs_articles:
+      source === 'all' || source === 'ojs'
+        ? {
+            total: filteredOjs.length,
+            has_more: offset + limit < filteredOjs.length,
+            items: filteredOjs.slice(offset, offset + limit),
+          }
+        : undefined,
+  };
+}
+
+/* ============================================================================
  * 7. ESPECIFICACIÓN OPENAPI 3.1.0 OFICIAL (SIGED <-> METRI-K)
  * ============================================================================ */
 export function buildSigedMetrikOpenApiSpec(origin: string) {
@@ -1104,6 +1231,28 @@ export function buildSigedMetrikOpenApiSpec(origin: string) {
           operationId: 'getInteropIndex',
           summary: 'Índice de descubrimiento, estado del conector y contrato bilateral de datos',
           responses: { '200': { description: 'Estado activo y listado de endpoints disponibles.' } },
+        },
+      },
+      '/api/v1/metrik/publications': {
+        get: {
+          operationId: 'listScientificPublicationsDatabase',
+          summary: 'Base de datos completa de publicaciones científicas institucionales (Scopus AF-ID + Artículos OJS)',
+          parameters: [
+            {
+              name: 'source',
+              in: 'query',
+              schema: { type: 'string', enum: ['scopus', 'ojs', 'all'], default: 'scopus' },
+              description: 'Fuente de publicación en base de datos: scopus (2.412+ artículos), ojs (5 revistas Unisimón) o all.',
+            },
+            { name: 'year', in: 'query', schema: { type: 'integer' }, description: 'Año de publicación (ej. 2026)' },
+            { name: 'faculty', in: 'query', schema: { type: 'string' }, description: 'Facultad oficial Unisimón' },
+            { name: 'quartile', in: 'query', schema: { type: 'string' }, description: 'Cuartil SCImago (Q1, Q2, Q3, Q4)' },
+            { name: 'eid', in: 'query', schema: { type: 'string' }, description: 'Scopus EID exacto' },
+            { name: 'doi', in: 'query', schema: { type: 'string' }, description: 'DOI exacto' },
+            { name: 'limit', in: 'query', schema: { type: 'integer', default: 300, maximum: 1000 } },
+            { name: 'offset', in: 'query', schema: { type: 'integer', default: 0 } },
+          ],
+          responses: { '200': { description: 'Registros directos de la base de datos de publicaciones Scopus y OJS.' } },
         },
       },
       '/api/v1/metrik/books': {

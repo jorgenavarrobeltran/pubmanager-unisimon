@@ -306,3 +306,16 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
 - `src/app/api/pipeline-afid/route.ts`
 - `src/lib/executiveIntelligenceEngine.ts`
 - `docs/BITACORA-ENTRE-EQUIPOS.md`
+
+#### G. Migración de Cuentas Metri-K por Cargo (`gestor1/2/3_metrik`), Planificador Colaborativo y Endpoint `/api/v1/metrik/publications`
+- **Cuentas institucionales por cargo (`apoyo_metrik`) y revocación de correos personales:**
+  - Creadas en Supabase Auth + `public.user_profiles` (contraseña inicial `Unisimon2026*`):
+    - `gestor1_metrik@unisimon.edu.co` → **Gestor 1 Metri-K (Luis Varela)**
+    - `gestor2_metrik@unisimon.edu.co` → **Gestor 2 Metri-K (Jorge Altamar)**
+    - `gestor3_metrik@unisimon.edu.co` → **Gestor 3 Metri-K (Juan Arenas)**
+  - Eliminadas las cuentas personales `jorge.altamar@unisimon.edu.co` y `juan.arenas1@unisimon.edu.co` y revocados los privilegios `apoyo_metrik` de `luis.varelaa@unisimon.edu.co` (restaurado únicamente como docente `investigador`).
+- **Planificador colaborativo (`/planner` — `src/app/planner/page.tsx`, `src/lib/roleAccessMatrix.ts` + migración `tasks_allow_metrik_category_v1`):**
+  - Habilitado `planner: 'full'` para `director` (Ing. Ivon Romero puede crear, asignar y hacer seguimiento de tareas tanto a su equipo `gestor1/2/3_metrik` como al equipo del Departamento de Publicaciones) con nueva categoría `Metri-K`.
+  - Habilitado `planner: 'full'` para `apoyo_metrik` bajo aislamiento `isMine` (`assigned_to === profile.id || created_by === profile.id`), de modo que cada gestor Metri-K ve y actualiza únicamente las tareas asignadas a su cargo sin visualizar tareas internas de Publicaciones.
+- **Endpoint directo a base de datos de publicaciones (`GET /api/v1/metrik/publications`):**
+  - Expone directamente `public.scopus_institutional_publications` (`2.412+` registros) y `public.journal_articles` (OJS) en JSON paginado (`?source=scopus|ojs|all&year=...&faculty=...&quartile=...&limit=...&offset=...`) usando la misma llave `siged_mk_...` ya emitida.

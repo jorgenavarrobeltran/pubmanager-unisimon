@@ -27,6 +27,7 @@ export async function GET(req: NextRequest) {
     granted_scopes: auth.scopes,
     openapi_spec_url: `${origin}/api/v1/metrik/openapi.json`,
     outbound_endpoints_siged_to_metrik: {
+      publications: `${origin}/api/v1/metrik/publications`,
       books: `${origin}/api/v1/metrik/books`,
       journals: `${origin}/api/v1/metrik/journals`,
       editorial_supports: `${origin}/api/v1/metrik/editorial-supports`,

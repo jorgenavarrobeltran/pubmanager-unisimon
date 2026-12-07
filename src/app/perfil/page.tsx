@@ -100,7 +100,7 @@ const ROLE_LABELS: Record<string, string> = {
   coord_libros: 'Coordinación de Libros',
   mentor: 'Mentor(a) Investigativo(a)',
   asistente: 'Líder de Similitud Compilatio y Divulgación',
-  apoyo_metrik: 'Equipo Metri-K — Producción Scopus y Evaluador Anti-Depredadoras',
+  apoyo_metrik: 'Gestor Metri-K — Producción Scopus, Evaluador y Planificador',
   apoyo_biblioteca: 'Equipo Biblioteca — Libros, Bonga y Revistas',
   apoyo_aliado: 'Equipo Institucional Aliado',
   investigador: 'Docente Investigador — Universidad Simón Bolívar',

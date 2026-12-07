@@ -13,6 +13,7 @@ import {
   Clock,
   Eye,
   Flag,
+  Layers,
   LayoutGrid,
   Library,
   List,
@@ -79,7 +80,13 @@ type TaskStatusKey = 'pendiente' | 'en_progreso' | 'revision' | 'completada';
 type StatusFilterValue = 'all' | TaskStatusKey | 'activas' | 'vencidas';
 type PriorityKey = 'alta' | 'media' | 'baja';
 type PriorityFilterValue = 'all' | PriorityKey;
-type CategoryKey = 'revista' | 'libro' | 'certificado' | 'administrativo' | 'otro';
+type CategoryKey =
+  | 'revista'
+  | 'libro'
+  | 'certificado'
+  | 'administrativo'
+  | 'metrik'
+  | 'otro';
 type CategoryFilterValue = 'all' | CategoryKey;
 type ViewMode = 'kanban' | 'list';
 
@@ -105,8 +112,17 @@ const ALLOWED_CATEGORY_FILTERS: readonly CategoryFilterValue[] = [
   'libro',
   'certificado',
   'administrativo',
+  'metrik',
   'otro',
 ];
+
+const FULL_BOARD_PLANNER_ROLES = new Set<string>([
+  'admin',
+  'vicerrector',
+  'director',
+  'coord_proyectos',
+  'editor_libros',
+]);
 
 const UNASSIGNED_SELECT_VALUE = '__unassigned__';
 const NO_JOURNAL_SELECT_VALUE = '__none__';
@@ -184,6 +200,7 @@ const CATEGORY_OPTIONS: readonly CategoryOptionConfig[] = [
   { value: 'libro', label: 'Libro', icon: Library },
   { value: 'certificado', label: 'Certificado', icon: Award },
   { value: 'administrativo', label: 'Administrativo', icon: Building2 },
+  { value: 'metrik', label: 'Metri-K', icon: Layers },
   { value: 'otro', label: 'Otro', icon: Tag },
 ];
 
@@ -412,11 +429,21 @@ export default function PlannerPage() {
     [usersById],
   );
 
+  const assignableUsers = useMemo(() => {
+    const isFacultyGenericEmail = (mail: string) =>
+      /^(facultad\.|depto\.humanas@)/i.test(mail.trim());
+    return users
+      .filter((u) => !isFacultyGenericEmail(u.email || ''))
+      .sort((a, b) =>
+        (a.full_name || a.email).localeCompare(b.full_name || b.email, 'es-CO'),
+      );
+  }, [users]);
+
   /* ─── Visibilidad RBAC por rol + revista ───────────────────────────────── */
 
   const roleScopedTasks = useMemo(() => {
     return tasks.filter((t) => {
-      if (profile && profile.role !== 'admin' && profile.role !== 'editor_libros') {
+      if (profile && !FULL_BOARD_PLANNER_ROLES.has(profile.role)) {
         const isMine = t.assigned_to === profile.id || t.created_by === profile.id;
         const isMyJournal = Boolean(
           profile.journal_id && t.journal_id === profile.journal_id,
@@ -447,6 +474,7 @@ export default function PlannerPage() {
       libro: 0,
       certificado: 0,
       administrativo: 0,
+      metrik: 0,
       otro: 0,
     };
 
@@ -620,12 +648,15 @@ export default function PlannerPage() {
   );
 
   const openNew = () => {
+    const isMetrikCaller =
+      profile?.role === 'apoyo_metrik' ||
+      (profile?.email || '').toLowerCase().trim() === 'ivon.romero@unisimon.edu.co';
     setEditTask(null);
     setTitle('');
     setDescription('');
     setStatus('pendiente');
     setPriority('media');
-    setCategory('otro');
+    setCategory(isMetrikCaller ? 'metrik' : 'otro');
     setAssignedTo(UNASSIGNED_SELECT_VALUE);
     setJournalId(NO_JOURNAL_SELECT_VALUE);
     setDueDate('');
@@ -650,7 +681,8 @@ export default function PlannerPage() {
       task.category === 'revista' ||
         task.category === 'libro' ||
         task.category === 'certificado' ||
-        task.category === 'administrativo'
+        task.category === 'administrativo' ||
+        task.category === 'metrik'
         ? task.category
         : 'otro',
     );
@@ -1206,7 +1238,7 @@ export default function PlannerPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">Todos los integrantes</SelectItem>
-                    {users.map((u) => (
+                    {assignableUsers.map((u) => (
                       <SelectItem key={u.id} value={u.id}>
                         {u.full_name || u.email}
                       </SelectItem>
@@ -1417,15 +1449,18 @@ export default function PlannerPage() {
                     >
                       Editar
                     </Button>
-                    <Button
-                      type="button"
-                      variant="danger"
-                      size="sm"
-                      leftIcon={<Trash2 aria-hidden="true" />}
-                      onClick={() => setDeleteTarget(selectedTask)}
-                    >
-                      Eliminar
-                    </Button>
+                    {profile?.role !== 'apoyo_metrik' ||
+                    selectedTask.created_by === profile?.id ? (
+                      <Button
+                        type="button"
+                        variant="danger"
+                        size="sm"
+                        leftIcon={<Trash2 aria-hidden="true" />}
+                        onClick={() => setDeleteTarget(selectedTask)}
+                      >
+                        Eliminar
+                      </Button>
+                    ) : null}
                   </>
                 ) : null}
               </div>
@@ -1698,7 +1733,7 @@ export default function PlannerPage() {
                 </SelectTrigger>
                 <SelectContent className="z-toast">
                   <SelectItem value={UNASSIGNED_SELECT_VALUE}>Sin asignar</SelectItem>
-                  {users.map((u) => (
+                  {assignableUsers.map((u) => (
                     <SelectItem key={u.id} value={u.id}>
                       {u.full_name || u.email}
                     </SelectItem>
