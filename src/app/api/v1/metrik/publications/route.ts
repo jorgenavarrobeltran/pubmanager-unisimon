@@ -29,6 +29,7 @@ export async function GET(req: NextRequest) {
       year: yearRaw ? Number(yearRaw) || null : null,
       faculty: sp.get('faculty'),
       quartile: sp.get('quartile'),
+      sdg: sp.get('sdg'),
       eid: sp.get('eid'),
       doi: sp.get('doi'),
       limit: sp.get('limit') ? Number(sp.get('limit')) : 300,

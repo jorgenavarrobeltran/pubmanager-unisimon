@@ -31,23 +31,23 @@ export const OFFICIAL_17_SDGS: SdgDefinition[] = [
 ];
 
 const SDG_RULES: Array<{ sdg: number; re: RegExp }> = [
-  { sdg: 1, re: /\b(pobreza|poverty|vulnerabilidad econ[oó]mica|low-income|microfinanzas|microfinance|protecci[oó]n social|subsidios)\b/i },
-  { sdg: 2, re: /\b(seguridad alimentaria|food security|desnutrici[oó]n|malnutrition|nutrici[oó]n infantil|agricultura sostenible|agroindustria|hambre|hunger)\b/i },
-  { sdg: 3, re: /\b(salud|health|cl[ií]nic|clinical|enfermedad|disease|paciente|patient|mortalidad|mortality|epidemiolog|c[aá]ncer|cancer|diabetes|obesidad|obesity|salud mental|mental health|infecci[oó]n|infection|vacuna|vaccine|biom[eé]dic|medicina|enfermer[ií]a|nursing|fisioterapia|psicolog[ií]a cl[ií]nica|terapia|gen[eé]tic|hospital|cardiovascular|dengue|leishmania|covid|neuropsicolog)\b/i },
-  { sdg: 4, re: /\b(educaci[oó]n|education|pedagog|did[aá]ctica|estudiante|student|aprendizaje|learning|ense[ñn]anza|teaching|curr[ií]culo|curriculum|universidad|docente|formaci[oó]n|aula|alfabetizaci[oó]n|competencias acad[eé]micas|escuela)\b/i },
-  { sdg: 5, re: /\b(g[eé]nero|gender|mujeres|women|feminicidio|femicide|violencia contra la mujer|equidad de g[eé]nero|empoderamiento femenino|maternidad|brecha salarial)\b/i },
-  { sdg: 6, re: /\b(agua potable|clean water|aguas residuales|wastewater|saneamiento|sanitation|calidad del agua|water quality|recursos h[ií]dricos|acueducto)\b/i },
-  { sdg: 7, re: /\b(energ[ií]a renovable|renewable energy|energ[ií]a solar|fotovoltaic|photovoltaic|transici[oó]n energ[eé]tica|eficiencia energ[eé]tica|biocombustible|hidr[oó]geno)\b/i },
-  { sdg: 8, re: /\b(crecimiento econ[oó]mico|economic growth|trabajo decente|decent work|emprendimiento|entrepreneurship|empleo|employment|mercado laboral|pymes|smes|mipymes|productividad|competitividad|empresarial|gerencia|finanzas|contabilidad|turismo|comercio)\b/i },
-  { sdg: 9, re: /\b(innovaci[oó]n|innovation|industria 4\.0|industry 4\.0|infraestructura|manufactura|inteligencia artificial|artificial intelligence|machine learning|deep learning|algoritm|software|iot|log[ií]stica|supply chain|ingenier[ií]a|transformaci[oó]n digital|automatizaci[oó]n)\b/i },
-  { sdg: 10, re: /\b(desigualdad|inequalit|migraci[oó]n|migration|migrante|migrant|refugiado|refugee|inclusi[oó]n social|social inclusion|discriminaci[oó]n|estigma|stigma|discapacidad|disability|poblaci[oó]n vulnerable|intercultural)\b/i },
-  { sdg: 11, re: /\b(ciudad sostenible|sustainable cit|planificaci[oó]n urbana|urbanismo|espacio p[uú]blico|transporte urbano|vivienda|patrimonio cultural|territorio|desarrollo urbano|barranquilla|c[uú]cuta|caribe colombiano)\b/i },
-  { sdg: 12, re: /\b(econom[ií]a circular|circular economy|consumo responsable|gesti[oó]n de residuos|waste management|reciclaje|recycling|producci[oó]n limpia|sostenibilidad empresarial|cadena verde)\b/i },
-  { sdg: 13, re: /\b(cambio clim[aá]tico|climate change|calentamiento global|huella de carbono|carbon footprint|gases de efecto invernadero|descarbonizaci[oó]n|adaptaci[oó]n clim[aá]tica)\b/i },
-  { sdg: 14, re: /\b(marino|marine|oc[eé]ano|ocean|costero|coastal|pesca|micropl[aá]sticos|manglar|arrecife|mar caribe)\b/i },
-  { sdg: 15, re: /\b(biodiversidad|biodiversity|ecosistema|ecosystem|conservaci[oó]n ambiental|deforestaci[oó]n|flora|fauna|bosque|suelo|biotecnolog[ií]a ambiental)\b/i },
-  { sdg: 16, re: /\b(paz|peace|justicia|justice|derechos humanos|human rights|conflicto armado|posconflicto|gobernanza|governance|corrupci[oó]n|estado de derecho|rule of law|v[ií]ctimas|constitucional|penal|procesal|jur[ií]dic|derecho|democracia|[eé]tica|ciudadan[ií]a)\b/i },
-  { sdg: 17, re: /\b(alianzas|cooperaci[oó]n internacional|international cooperation|transferencia tecnol[oó]gica|ciencia abierta|open science|integraci[oó]n fronteriza|desarrollo sostenible|agenda 2030)\b/i },
+  { sdg: 1, re: /\b(pobreza|poverty|vulnerabilidad econ[oó]mica|low-income|microfinanzas|microfinance|protecci[oó]n social|subsidios|indigencia)\b/i },
+  { sdg: 2, re: /\b(seguridad alimentaria|food security|desnutrici[oó]n|malnutrition|nutrici[oó]n infantil|agricultura|agriculture|agricultural|agroindustria|agronom|cultivo|crop|hambre|hunger|ganader[ií]a|livestock)\b/i },
+  { sdg: 3, re: /\b(salud|health|cl[ií]nic|clinical|enfermedad|disease|paciente|patient|mortalidad|mortality|epidemiolog|c[aá]ncer|cancer|diabetes|obesidad|obesity|salud mental|mental health|infecci[oó]n|infection|vacuna|vaccine|biom[eé]dic|biomedical|medicina|medical|enfermer[ií]a|nursing|fisioterapia|psicolog[ií]a|psychology|psychological|bienestar|well-being|wellbeing|ansiedad|anxiety|depresi[oó]n|depression|estr[eé]s|suicid|terapia|therapy|gen[eé]tic|genetic|genomic|hospital|cardiovascular|dengue|leishmania|covid|sars-cov|neuropsicolog|neurolog|farmac|pharmac|inmunolog|immunolog|oncolog|pediatr|virus|bacteria|antimicrob|parasit|rehabilitaci[oó]n)\b/i },
+  { sdg: 4, re: /\b(educaci[oó]n|education|educational|pedagog|did[aá]ctica|estudiante|student|aprendizaje|learning|ense[ñn]anza|teaching|curr[ií]culo|curriculum|universidad|higher education|docente|teacher|formaci[oó]n|aula|classroom|alfabetizaci[oó]n|literacy|competencias acad[eé]micas|escuela|school|lectura|escritura)\b/i },
+  { sdg: 5, re: /\b(g[eé]nero|gender|mujeres|women|female|feminicidio|femicide|violencia contra la mujer|equidad de g[eé]nero|empoderamiento femenino|maternidad|brecha salarial|feminism)\b/i },
+  { sdg: 6, re: /\b(agua potable|clean water|drinking water|aguas residuales|wastewater|saneamiento|sanitation|calidad del agua|water quality|water treatment|recursos h[ií]dricos|acueducto|hidrol[oó]gic)\b/i },
+  { sdg: 7, re: /\b(energ[ií]a renovable|renewable energy|energ[ií]a solar|solar energy|fotovoltaic|photovoltaic|transici[oó]n energ[eé]tica|eficiencia energ[eé]tica|energy efficiency|biocombustible|biofuel|hidr[oó]geno|hydrogen|e[oó]lic|wind energy|smart grid)\b/i },
+  { sdg: 8, re: /\b(crecimiento econ[oó]mico|economic growth|trabajo decente|decent work|emprendimiento|entrepreneurship|empleo|employment|laboral|labor market|pymes|smes|mipymes|productividad|productivity|competitividad|competitiveness|empresarial|business|gerencia|management|organizacional|organizational|liderazgo|leadership|finanzas|financial|contabilidad|accounting|marketing|mercadeo|turismo|tourism|comercio|trade|banking)\b/i },
+  { sdg: 9, re: /\b(innovaci[oó]n|innovation|industria 4\.0|industry 4\.0|infraestructura|infrastructure|manufactura|manufacturing|inteligencia artificial|artificial intelligence|machine learning|deep learning|neural network|algoritm|algorithm|software|computing|computaci[oó]n|iot|log[ií]stica|logistics|supply chain|ingenier[ií]a|engineering|transformaci[oó]n digital|digital transformation|automatizaci[oó]n|automation|telecomunic|simulaci[oó]n|simulation|optimizaci[oó]n|optimization|rob[oó]tica|robotics|nanotecnolog|nanopart|pol[ií]mer|polymer|materiales|materials|cybersecurity|ciberseguridad|blockchain)\b/i },
+  { sdg: 10, re: /\b(desigualdad|inequalit|migraci[oó]n|migration|migrante|migrant|refugiado|refugee|inclusi[oó]n social|social inclusion|discriminaci[oó]n|discrimination|estigma|stigma|discapacidad|disability|poblaci[oó]n vulnerable|vulnerable population|intercultural|equidad social)\b/i },
+  { sdg: 11, re: /\b(ciudad sostenible|sustainable cit|planificaci[oó]n urbana|urban planning|urbanismo|urban|espacio p[uú]blico|transporte urbano|vivienda|housing|patrimonio cultural|cultural heritage|territorio|desarrollo urbano|barranquilla|c[uú]cuta|caribe colombiano)\b/i },
+  { sdg: 12, re: /\b(econom[ií]a circular|circular economy|consumo responsable|gesti[oó]n de residuos|waste management|reciclaje|recycling|producci[oó]n limpia|cleaner production|sostenibilidad empresarial|corporate sustainability|cadena verde|life cycle assessment)\b/i },
+  { sdg: 13, re: /\b(cambio clim[aá]tico|climate change|calentamiento global|global warming|huella de carbono|carbon footprint|gases de efecto invernadero|greenhouse gas|descarbonizaci[oó]n|decarbonization|adaptaci[oó]n clim[aá]tica|emissions)\b/i },
+  { sdg: 14, re: /\b(marino|marine|oc[eé]ano|ocean|costero|coastal|pesca|fisheries|micropl[aá]sticos|microplastics|manglar|mangrove|arrecife|coral reef|mar caribe|acuicultura|aquaculture)\b/i },
+  { sdg: 15, re: /\b(biodiversidad|biodiversity|ecosistema|ecosystem|conservaci[oó]n ambiental|conservation|deforestaci[oó]n|deforestation|flora|fauna|bosque|forest|suelo|soil|biotecnolog[ií]a ambiental|especies|species)\b/i },
+  { sdg: 16, re: /\b(paz|peace|justicia|justice|derechos humanos|human rights|conflicto armado|armed conflict|posconflicto|gobernanza|governance|corrupci[oó]n|corruption|estado de derecho|rule of law|v[ií]ctimas|victims|constitucional|constitutional|penal|criminal|procesal|jur[ií]dic|legal|law|court|judicial|derecho|democracia|democracy|[eé]tica|ethics|ciudadan[ií]a|citizenship|violencia|violence|pol[ií]tica p[uú]blica|public policy)\b/i },
+  { sdg: 17, re: /\b(alianzas|partnerships|cooperaci[oó]n internacional|international cooperation|transferencia tecnol[oó]gica|technology transfer|ciencia abierta|open science|integraci[oó]n fronteriza|desarrollo sostenible|sustainable development|agenda 2030)\b/i },
 ];
 
 export function classifyTextIntoSdgs(text: string, maxGoals = 3): number[] {
@@ -416,7 +416,10 @@ export async function buildCnaAndSdgIntelligence(options?: {
     const arts = enrichedArticles.filter((a) => a.sdgs.includes(def.sdg));
     const bks = validBooks.filter((b) => b.sdgs.includes(def.sdg));
     const scopusVerifiedArts = arts.filter(
-      (a) => a.sdgSource === 'SCOPUS_AURORA_DOI' || a.sdgSource === 'SCOPUS_ABSTRACT_ELS'
+      (a) =>
+        a.sdgSource === 'DIMENSIONS_AI_SDG' ||
+        a.sdgSource === 'SCOPUS_AURORA_DOI' ||
+        a.sdgSource === 'SCOPUS_ABSTRACT_ELS'
     );
     const q1q2Arts = arts.filter((a) => a.quartile === 'Q1' || a.quartile === 'Q2');
     const citations = arts.reduce((acc, a) => acc + a.citations, 0);
@@ -559,7 +562,9 @@ export async function buildCnaAndSdgIntelligence(options?: {
     .filter((p) => p.totalOutputs > 0 || p.researchersCount >= 3)
     .sort((a, b) => b.totalOutputs - a.totalOutputs || b.researchersCount - a.researchersCount);
 
-  const scopusAuroraVerifiedCount = enrichedArticles.filter((a) => a.sdgSource === 'SCOPUS_AURORA_DOI').length;
+  const scopusAuroraVerifiedCount = enrichedArticles.filter(
+    (a) => a.sdgSource === 'SCOPUS_AURORA_DOI' || a.sdgSource === 'DIMENSIONS_AI_SDG'
+  ).length;
   const scopusAbstractVerifiedCount = enrichedArticles.filter((a) => a.sdgSource === 'SCOPUS_ABSTRACT_ELS').length;
   const multiSdgArticlesCount = enrichedArticles.filter((a) => a.sdgs.length >= 2).length;
 

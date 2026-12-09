@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveServerCaller } from '@/lib/serverCallerAuth';
 import { buildCnaAndSdgIntelligence, syncApcScopusSdgsLive } from '@/lib/sdgAndCnaEngine';
+import { syncInstitutionalPublicationsSdgsLive } from '@/lib/publicationsSdgEnricher';
 import { getOrComputeServerCache, invalidateServerCache } from '@/lib/fastModuleCache';
 
 const ALLOWED_ROLES = new Set([
@@ -66,9 +67,16 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json().catch(() => ({}));
     const onlyMissing = body?.onlyMissing !== false;
-    const result = await syncApcScopusSdgsLive(onlyMissing);
+    const apcResult = await syncApcScopusSdgsLive(onlyMissing);
+    const catalogResult = await syncInstitutionalPublicationsSdgsLive();
     invalidateServerCache();
-    return NextResponse.json({ ok: true, result });
+    return NextResponse.json({
+      ok: true,
+      result: {
+        ...apcResult,
+        catalog: catalogResult,
+      },
+    });
   } catch (err: any) {
     console.error('[POST /api/cna-sdg] Error:', err);
     return NextResponse.json({ error: err?.message || 'Error sincronizando ODS' }, { status: 500 });

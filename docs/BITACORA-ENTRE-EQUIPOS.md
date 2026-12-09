@@ -355,3 +355,14 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
   - `src/components/TranslationsBilingualAuditTab.tsx`
   - `docs/BITACORA-ENTRE-EQUIPOS.md`
 
+#### Barrido Masivo de los 17 ODS (`Dimensions AI category_sdg` + `OpenAlex Aurora ML` + `Abstract NLP`) y Exposición en `GET /api/v1/metrik/publications`
+- **Migración SQL (`publications_sdg_enrichment_v1`):** añadidas columnas `sdg_details` (`jsonb`) y `sdg_updated_at` (`timestamptz`) en `public.scopus_institutional_publications`, y `sdg_goals` (`integer[]`), `sdg_source`, `sdg_details` y `sdg_updated_at` en `public.journal_articles`, con índices `GIN` sobre `sdg_goals`.
+- **Nuevo motor `src/lib/publicationsSdgEnricher.ts` (`syncInstitutionalPublicationsSdgsLive`, conectado a `POST /api/cna-sdg` y `POST /api/live-sync` `action: 'sync-publications-sdgs'`):**
+  - **Scopus (`2.412` artículos evaluados → `2.325` etiquetados con ODS, `96,4 %`):** `940` vía clasificador supervisado oficial `DIMENSIONS_AI_SDG` (`category_sdg`), `745` vía `SCOPUS_AURORA_DOI` (OpenAlex Aurora/Elsevier ML `score >= 0.30`) y `640` vía `SCOPUS_ABSTRACT_ELS` (resumen + palabras clave).
+  - **OJS (`1.500` artículos de las 5 revistas Unisimón → `1.500` etiquetados, `100 %`):** `73` vía `DIMENSIONS_AI_SDG`, `279` vía `SCOPUS_AURORA_DOI` y `1.148` vía `OJS_METADATA_NLP`.
+  - **Pagos APC (`public.apc_payments`):** `219` artículos actualizados con `DIMENSIONS_AI_SDG`.
+- **API de Interoperabilidad Metri-K (`src/lib/metrikInteropEngine.ts` + `src/app/api/v1/metrik/publications/route.ts`):**
+  - Cada registro Scopus y OJS devuelve ahora `sdg_goals`, `sdg_labels`, `sdg_source` y `sdg_details`.
+  - Nuevo parámetro de filtro `?sdg=` (ej. `?sdg=3` o `?sdg=3,4`) y matriz agregada `summary.sdg_breakdown` (17 ODS con conteos Scopus, citas Scopus y conteos OJS) + `summary.sdg_provenance`.
+
+

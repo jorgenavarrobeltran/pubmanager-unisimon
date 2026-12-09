@@ -4,6 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { getArticlesServiceClient } from '@/lib/articlesCloudStore';
 import { cleanDigits, fetchAllPgRows } from '@/lib/docentesRelationalEngine';
+import { OFFICIAL_17_SDGS } from '@/lib/sdgAndCnaEngine';
 import { normalizeUnisimonFaculty } from '@/lib/unisimonFaculties';
 
 export type MetrikApiScope =
@@ -1071,6 +1072,7 @@ export async function queryMetrikPublicationsCatalog(
     year?: number | null;
     faculty?: string | null;
     quartile?: string | null;
+    sdg?: string | null;
     eid?: string | null;
     doi?: string | null;
     limit?: number;
@@ -1087,13 +1089,34 @@ export async function queryMetrikPublicationsCatalog(
     .toLowerCase() || null;
   const targetQuartile = params.quartile?.trim().toUpperCase() || null;
   const targetFaculty = params.faculty?.trim().toLowerCase() || null;
+  const targetSdgs = params.sdg
+    ? Array.from(
+        new Set(
+          params.sdg
+            .split(/[,;\s|]+/)
+            .map((x) => Number(x.replace(/[^0-9]/g, '')))
+            .filter((n) => Number.isInteger(n) && n >= 1 && n <= 17)
+        )
+      )
+    : [];
+
+  const sdgTitleByNum = new Map<number, string>(
+    OFFICIAL_17_SDGS.map((s) => [s.sdg, `${s.code}: ${s.shortTitle}`])
+  );
+
+  const normalizeRowSdgs = (raw: unknown): number[] => {
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .map((n) => Number(n))
+      .filter((n) => Number.isInteger(n) && n >= 1 && n <= 17);
+  };
 
   const [scopusRows, ojsRows, journals] = await Promise.all([
     source === 'all' || source === 'scopus'
       ? fetchAllPgRows<Record<string, unknown>>(
           admin,
           'scopus_institutional_publications',
-          'eid, doi, title, journal_name, issn, e_issn, cover_date, pub_year, subtype, subtype_description, cited_by_count, open_access, creator, authors_summary, unisimon_author_ids, unisimon_author_names, campuses, faculty_name, scimago_quartile, has_apc_support, apc_paid_cop, has_enago_support, sdg_goals, updated_at',
+          'eid, doi, title, journal_name, issn, e_issn, cover_date, pub_year, subtype, subtype_description, cited_by_count, open_access, creator, authors_summary, unisimon_author_ids, unisimon_author_names, campuses, faculty_name, scimago_quartile, has_apc_support, apc_paid_cop, has_enago_support, sdg_goals, sdg_source, sdg_details, sdg_updated_at, updated_at',
           { column: 'pub_year', ascending: false }
         )
       : Promise.resolve([]),
@@ -1101,7 +1124,7 @@ export async function queryMetrikPublicationsCatalog(
       ? fetchAllPgRows<Record<string, unknown>>(
           admin,
           'journal_articles',
-          'id, journal_id, ojs_id, title, section, language, keywords, doi, ojs_url, status, submission_date, last_modified, source, article_type, created_at'
+          'id, journal_id, ojs_id, title, section, language, keywords, doi, ojs_url, status, submission_date, last_modified, source, article_type, sdg_goals, sdg_source, sdg_details, sdg_updated_at, created_at'
         ).catch(() => [])
       : Promise.resolve([]),
     source === 'all' || source === 'ojs'
@@ -1111,24 +1134,39 @@ export async function queryMetrikPublicationsCatalog(
 
   const journalNameById = new Map(journals.map((j) => [j.id, j.name]));
 
-  const filteredScopus = scopusRows.filter((r) => {
-    if (params.year && Number(r.pub_year || 0) !== params.year) return false;
-    if (targetEid && String(r.eid || '').trim() !== targetEid) return false;
-    if (targetDoi) {
-      const clean = String(r.doi || '')
-        .replace(/^https?:\/\/(dx\.)?doi\.org\//i, '')
-        .trim()
-        .toLowerCase();
-      if (clean !== targetDoi) return false;
-    }
-    if (targetQuartile && String(r.scimago_quartile || '').toUpperCase() !== targetQuartile) {
-      return false;
-    }
-    if (targetFaculty && !String(r.faculty_name || '').toLowerCase().includes(targetFaculty)) {
-      return false;
-    }
-    return true;
-  });
+  const filteredScopus = scopusRows
+    .filter((r) => {
+      if (params.year && Number(r.pub_year || 0) !== params.year) return false;
+      if (targetEid && String(r.eid || '').trim() !== targetEid) return false;
+      if (targetDoi) {
+        const clean = String(r.doi || '')
+          .replace(/^https?:\/\/(dx\.)?doi\.org\//i, '')
+          .trim()
+          .toLowerCase();
+        if (clean !== targetDoi) return false;
+      }
+      if (targetQuartile && String(r.scimago_quartile || '').toUpperCase() !== targetQuartile) {
+        return false;
+      }
+      if (targetFaculty && !String(r.faculty_name || '').toLowerCase().includes(targetFaculty)) {
+        return false;
+      }
+      if (targetSdgs.length > 0) {
+        const goals = normalizeRowSdgs(r.sdg_goals);
+        if (!targetSdgs.some((g) => goals.includes(g))) return false;
+      }
+      return true;
+    })
+    .map((r) => {
+      const goals = normalizeRowSdgs(r.sdg_goals);
+      return {
+        ...r,
+        sdg_goals: goals,
+        sdg_labels: goals.map((g) => sdgTitleByNum.get(g) || `ODS ${g}`),
+        sdg_source: r.sdg_source || null,
+        sdg_details: Array.isArray(r.sdg_details) ? r.sdg_details : [],
+      };
+    });
 
   const filteredOjs = ojsRows
     .filter((r) => {
@@ -1143,12 +1181,71 @@ export async function queryMetrikPublicationsCatalog(
           .toLowerCase();
         if (clean !== targetDoi) return false;
       }
+      if (targetSdgs.length > 0) {
+        const goals = normalizeRowSdgs(r.sdg_goals);
+        if (!targetSdgs.some((g) => goals.includes(g))) return false;
+      }
       return true;
     })
-    .map((r) => ({
-      ...r,
-      journal_name: r.journal_id ? journalNameById.get(String(r.journal_id)) || null : null,
-    }));
+    .map((r) => {
+      const goals = normalizeRowSdgs(r.sdg_goals);
+      return {
+        ...r,
+        journal_name: r.journal_id ? journalNameById.get(String(r.journal_id)) || null : null,
+        sdg_goals: goals,
+        sdg_labels: goals.map((g) => sdgTitleByNum.get(g) || `ODS ${g}`),
+        sdg_source: r.sdg_source || null,
+        sdg_details: Array.isArray(r.sdg_details) ? r.sdg_details : [],
+      };
+    });
+
+  const sdgScopusCounts = new Map<number, { count: number; citations: number }>();
+  const sdgOjsCounts = new Map<number, number>();
+  const sourceProvenance: Record<string, number> = {};
+  let scopusWithSdg = 0;
+  let ojsWithSdg = 0;
+
+  for (const r of filteredScopus) {
+    if (r.sdg_goals.length > 0) {
+      scopusWithSdg++;
+      const srcKey = String(r.sdg_source || 'UNSPECIFIED');
+      sourceProvenance[srcKey] = (sourceProvenance[srcKey] || 0) + 1;
+    }
+    const cit = Number((r as Record<string, unknown>).cited_by_count || 0);
+    for (const g of r.sdg_goals) {
+      const prev = sdgScopusCounts.get(g) || { count: 0, citations: 0 };
+      prev.count += 1;
+      prev.citations += cit;
+      sdgScopusCounts.set(g, prev);
+    }
+  }
+
+  for (const r of filteredOjs) {
+    if (r.sdg_goals.length > 0) {
+      ojsWithSdg++;
+      const srcKey = String(r.sdg_source || 'UNSPECIFIED');
+      sourceProvenance[srcKey] = (sourceProvenance[srcKey] || 0) + 1;
+    }
+    for (const g of r.sdg_goals) {
+      sdgOjsCounts.set(g, (sdgOjsCounts.get(g) || 0) + 1);
+    }
+  }
+
+  const sdgBreakdown = OFFICIAL_17_SDGS.map((def) => {
+    const sc = sdgScopusCounts.get(def.sdg) || { count: 0, citations: 0 };
+    const oj = sdgOjsCounts.get(def.sdg) || 0;
+    return {
+      sdg: def.sdg,
+      code: def.code,
+      title: def.shortTitle,
+      full_title: def.fullTitle,
+      color: def.color,
+      scopus_count: sc.count,
+      scopus_citations: sc.citations,
+      ojs_count: oj,
+      total_count: sc.count + oj,
+    };
+  });
 
   return {
     filters: {
@@ -1156,6 +1253,7 @@ export async function queryMetrikPublicationsCatalog(
       year: params.year || null,
       faculty: params.faculty || null,
       quartile: targetQuartile,
+      sdg: targetSdgs.length > 0 ? targetSdgs : null,
       eid: targetEid,
       doi: targetDoi,
       limit,
@@ -1163,11 +1261,15 @@ export async function queryMetrikPublicationsCatalog(
     },
     summary: {
       scopus_publications_total: filteredScopus.length,
+      scopus_publications_with_sdg: scopusWithSdg,
       scopus_citations_total: filteredScopus.reduce(
-        (s, x) => s + Number(x.cited_by_count || 0),
+        (s, x) => s + Number((x as Record<string, unknown>).cited_by_count || 0),
         0
       ),
       ojs_articles_total: filteredOjs.length,
+      ojs_articles_with_sdg: ojsWithSdg,
+      sdg_provenance: sourceProvenance,
+      sdg_breakdown: sdgBreakdown,
     },
     scopus_publications:
       source === 'all' || source === 'scopus'
@@ -1247,6 +1349,7 @@ export function buildSigedMetrikOpenApiSpec(origin: string) {
             { name: 'year', in: 'query', schema: { type: 'integer' }, description: 'Año de publicación (ej. 2026)' },
             { name: 'faculty', in: 'query', schema: { type: 'string' }, description: 'Facultad oficial Unisimón' },
             { name: 'quartile', in: 'query', schema: { type: 'string' }, description: 'Cuartil SCImago (Q1, Q2, Q3, Q4)' },
+            { name: 'sdg', in: 'query', schema: { type: 'string' }, description: 'Filtrar por ODS (1 a 17, soporta varios separados por coma, ej. ?sdg=3 o ?sdg=3,4)' },
             { name: 'eid', in: 'query', schema: { type: 'string' }, description: 'Scopus EID exacto' },
             { name: 'doi', in: 'query', schema: { type: 'string' }, description: 'DOI exacto' },
             { name: 'limit', in: 'query', schema: { type: 'integer', default: 300, maximum: 1000 } },

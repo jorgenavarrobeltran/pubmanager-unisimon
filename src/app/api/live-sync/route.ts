@@ -35,6 +35,7 @@ import {
   syncBooksWithDimensionsLive,
   syncJournalsWithDimensionsLive,
 } from '@/lib/dimensionsEngine';
+import { syncInstitutionalPublicationsSdgsLive } from '@/lib/publicationsSdgEnricher';
 
 export async function GET(req: NextRequest) {
   try {
@@ -234,6 +235,11 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: true, result: res, ...res });
       }
       const res = await syncAllDimensionsModulesLive();
+      return NextResponse.json({ ok: true, result: res, ...res });
+    }
+
+    if (action === 'sync-publications-sdgs' || action === 'sync_publications_sdgs') {
+      const res = await syncInstitutionalPublicationsSdgsLive();
       return NextResponse.json({ ok: true, result: res, ...res });
     }
 
