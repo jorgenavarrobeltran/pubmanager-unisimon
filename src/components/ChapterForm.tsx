@@ -30,6 +30,11 @@ export interface ChapterData {
   end_page: number | null;
   year: number | null;
   notes?: string | null;
+  dimensions_id?: string | null;
+  dimensions_citations?: number | null;
+  dimensions_altmetric?: number | null;
+  dimensions_fcr?: number | null;
+  dimensions_synced_at?: string | null;
 }
 
 export interface ChapterFormProps {

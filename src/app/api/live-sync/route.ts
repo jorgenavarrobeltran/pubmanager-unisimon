@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerSupabaseClient } from '@/lib/supabase/server';
 import {
   getLiveScopusBenchmark,
   lookupArticleMetadataLive,
@@ -29,6 +28,13 @@ import {
   reconcileAllMissingCollaboratorsFromCamlibro,
   reconcileBookCollaboratorsWithCamlibro,
 } from '@/lib/camlibroEngine';
+import {
+  isDimensionsConfigured,
+  syncAllDimensionsModulesLive,
+  syncAuditoriaWithDimensionsLive,
+  syncBooksWithDimensionsLive,
+  syncJournalsWithDimensionsLive,
+} from '@/lib/dimensionsEngine';
 
 export async function GET(req: NextRequest) {
   try {
@@ -123,10 +129,17 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(pending);
     }
 
+    if (action === 'dimensions-status') {
+      return NextResponse.json({
+        configured: isDimensionsConfigured(),
+      });
+    }
+
     return NextResponse.json({ error: `Acción no soportada: ${action}` }, { status: 400 });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('[GET /api/live-sync] Error:', err);
-    return NextResponse.json({ error: err?.message || 'Error interno en sincronización en vivo' }, { status: 500 });
+    const msg = err instanceof Error ? err.message : 'Error interno en sincronización en vivo';
+    return NextResponse.json({ error: msg }, { status: 500 });
   }
 }
 
@@ -206,6 +219,24 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(result);
     }
 
+    if (action === 'sync-dimensions' || action === 'sync_dimensions') {
+      const scope = String(body.scope || 'all').toLowerCase();
+      if (scope === 'journals') {
+        const res = await syncJournalsWithDimensionsLive();
+        return NextResponse.json({ ok: true, result: res, ...res });
+      }
+      if (scope === 'books') {
+        const res = await syncBooksWithDimensionsLive();
+        return NextResponse.json({ ok: true, result: res, ...res });
+      }
+      if (scope === 'auditoria') {
+        const res = await syncAuditoriaWithDimensionsLive();
+        return NextResponse.json({ ok: true, result: res, ...res });
+      }
+      const res = await syncAllDimensionsModulesLive();
+      return NextResponse.json({ ok: true, result: res, ...res });
+    }
+
     if (action === 'sync-ojs-rest') {
       const result = await syncAllOjsJournalsViaRestApi(Number(body.submissionsLimit) || 120, Number(body.viewsLimit) || 80);
       return NextResponse.json(result);
@@ -241,6 +272,9 @@ export async function POST(req: NextRequest) {
       const journals = await syncUnisimonJournalsLive(); // includes Google Scholar + Scopus Serial + Crossref + OJS REST
       const bonga = await syncBooksWithBongaLive(6);
       const scienti = await syncScientiGroupsLive();
+      const dimensions = isDimensionsConfigured()
+        ? await syncAllDimensionsModulesLive().catch(() => null)
+        : null;
       return NextResponse.json({
         syncedAt: new Date().toISOString(),
         scopusDocs: scopus.totalAllActiveYears,
@@ -249,13 +283,16 @@ export async function POST(req: NextRequest) {
         bongaNewBooks: bonga.newBooksInserted,
         bongaUpdatedBooks: bonga.updatedExistingCount,
         scientiGroups: scienti.totalScientiGroups,
+        dimensionsJournals: dimensions?.journals.journalsUpdated ?? 0,
+        dimensionsBooks: dimensions?.books.matchedBooksCount ?? 0,
       });
     }
 
     return NextResponse.json({ error: `Acción POST no soportada: ${action}` }, { status: 400 });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('[POST /api/live-sync] Error:', err);
-    return NextResponse.json({ error: err?.message || 'Error ejecutando sincronización en vivo' }, { status: 500 });
+    const msg = err instanceof Error ? err.message : 'Error ejecutando sincronización en vivo';
+    return NextResponse.json({ error: msg }, { status: 500 });
   } finally {
     const { invalidateServerCache } = await import('@/lib/fastModuleCache');
     invalidateServerCache();

@@ -21,6 +21,7 @@ import {
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
+  Target,
   Trash2,
   Upload,
   Users,
@@ -131,6 +132,12 @@ interface Book {
   faculty_name?: string;
   final_cost?: number | null;
   purchase_order_number?: string | null;
+  dimensions_id?: string | null;
+  dimensions_citations?: number | null;
+  dimensions_fcr?: number | null;
+  dimensions_altmetric?: number | null;
+  dimensions_chapters_citations?: number | null;
+  dimensions_synced_at?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
 }
@@ -153,7 +160,13 @@ type SortOption =
   | 'authors_desc'
   | 'chapters_desc';
 
-type KpiScopeFilter = 'all' | 'bonga' | 'isbn_print' | 'doi' | 'oc_datawave';
+type KpiScopeFilter =
+  | 'all'
+  | 'bonga'
+  | 'isbn_print'
+  | 'doi'
+  | 'dimensions'
+  | 'oc_datawave';
 
 interface SyncNotice {
   tone: 'success' | 'warning' | 'danger';
@@ -192,6 +205,7 @@ const KPI_SCOPE_LABELS: Record<Exclude<KpiScopeFilter, 'all'>, string> = {
   bonga: 'Acceso abierto Bonga',
   isbn_print: 'Con ISBN impreso',
   doi: 'Con DOI / Crossref',
+  dimensions: 'En Dimensions AI',
   oc_datawave: 'Con orden de compra DataWave',
 };
 
@@ -266,6 +280,7 @@ export default function BooksPage() {
 
   // Sync & CSV upload states
   const [syncingBonga, setSyncingBonga] = useState(false);
+  const [syncingDimensions, setSyncingDimensions] = useState(false);
   const [uploadingCamlibro, setUploadingCamlibro] = useState(false);
   const [syncNotice, setSyncNotice] = useState<SyncNotice | null>(null);
   const camlibroFileRef = useRef<HTMLInputElement | null>(null);
@@ -408,6 +423,14 @@ export default function BooksPage() {
       if (kpiScopeFilter === 'bonga') return Boolean(b.repository_url);
       if (kpiScopeFilter === 'isbn_print') return Boolean(b.isbn_print);
       if (kpiScopeFilter === 'doi') return Boolean(b.doi);
+      if (kpiScopeFilter === 'dimensions') {
+        return (
+          Boolean(b.dimensions_id) ||
+          Number(b.dimensions_citations || 0) +
+            Number(b.dimensions_chapters_citations || 0) >
+            0
+        );
+      }
       if (kpiScopeFilter === 'oc_datawave') return Number(b.final_cost || 0) > 0;
       return true;
     });
@@ -450,6 +473,8 @@ export default function BooksPage() {
     let printIsbnCount = 0;
     let digitalIsbnCount = 0;
     let doiCount = 0;
+    let dimensionsIndexedCount = 0;
+    let dimensionsTotalCitations = 0;
     let totalDataWaveCost = 0;
     let booksWithOcCount = 0;
 
@@ -460,6 +485,13 @@ export default function BooksPage() {
       if (b.isbn_print) printIsbnCount++;
       if (b.isbn_digital) digitalIsbnCount++;
       if (b.doi) doiCount++;
+      const dimBookCit = Number(b.dimensions_citations || 0);
+      const dimChapCit = Number(b.dimensions_chapters_citations || 0);
+      const dimTotalCit = Math.max(dimBookCit, dimChapCit);
+      if (b.dimensions_id || dimBookCit + dimChapCit > 0) {
+        dimensionsIndexedCount++;
+        dimensionsTotalCitations += dimTotalCit;
+      }
       const cost = Number(b.final_cost || 0);
       if (cost > 0) {
         totalDataWaveCost += cost;
@@ -480,6 +512,8 @@ export default function BooksPage() {
       printIsbnCount,
       digitalIsbnCount,
       doiCount,
+      dimensionsIndexedCount,
+      dimensionsTotalCitations,
       totalDataWaveCost,
       booksWithOcCount,
     };
@@ -545,6 +579,15 @@ export default function BooksPage() {
         icon: <FileCheck2 />,
         active: kpiScopeFilter === 'doi',
         onClick: () => toggleScope('doi'),
+      },
+      {
+        id: 'kpi-dimensions',
+        label: 'En Dimensions AI',
+        value: kpiAggregates.dimensionsIndexedCount.toLocaleString('es-CO'),
+        hint: `${kpiAggregates.dimensionsTotalCitations.toLocaleString('es-CO')} citas en libros y capítulos`,
+        icon: <Target />,
+        active: kpiScopeFilter === 'dimensions',
+        onClick: () => toggleScope('dimensions'),
       },
       {
         id: 'kpi-datawave',
@@ -834,6 +877,47 @@ export default function BooksPage() {
     }
   };
 
+  const handleSyncDimensionsBooks = async () => {
+    try {
+      setSyncingDimensions(true);
+      setSyncNotice(null);
+      const res = await fetch('/api/live-sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'sync-dimensions', scope: 'books' }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        const r = data?.result || {};
+        const msg = `Dimensions AI sincronizado (${Number(r.matchedBooksCount || 0).toLocaleString('es-CO')} libros y ${Number(r.matchedChaptersCount || 0).toLocaleString('es-CO')} capítulos cruzados en modo enriquecimiento; ${Number(r.totalBookAndChapterCitations || 0).toLocaleString('es-CO')} citaciones detectadas).`;
+        setSyncNotice({
+          tone: 'success',
+          title: 'Sincronización Dimensions AI completada',
+          message: msg,
+        });
+        toast.success('Libros y capítulos sincronizados con Dimensions AI.');
+        await loadBooks(true);
+      } else {
+        const errMsg = data.error || 'No se pudo sincronizar con Dimensions AI.';
+        setSyncNotice({
+          tone: 'warning',
+          title: 'Error al sincronizar con Dimensions AI',
+          message: errMsg,
+        });
+        toast.error(errMsg);
+      }
+    } catch {
+      setSyncNotice({
+        tone: 'danger',
+        title: 'Error de red',
+        message: 'No fue posible conectar con Dimensions AI.',
+      });
+      toast.error('Error de red conectando con Dimensions AI.');
+    } finally {
+      setSyncingDimensions(false);
+    }
+  };
+
   const handleUploadCamlibroCsv = async (file: File) => {
     try {
       setUploadingCamlibro(true);
@@ -1023,6 +1107,35 @@ export default function BooksPage() {
                   <ExternalLink className="size-3" aria-hidden="true" />
                 </a>
               ) : null}
+              {(() => {
+                const dimBookCit = Number(b.dimensions_citations || 0);
+                const dimChapCit = Number(b.dimensions_chapters_citations || 0);
+                const dimTotal = Math.max(dimBookCit, dimChapCit);
+                if (!b.dimensions_id && dimBookCit + dimChapCit <= 0) return null;
+                return (
+                  <div className="pt-0.5 flex flex-wrap gap-1">
+                    <Badge
+                      tone={dimTotal > 0 ? 'primary' : 'info'}
+                      size="sm"
+                      className="font-mono tabular-nums"
+                      title={`Indexado en Dimensions AI${b.dimensions_id ? ` (${b.dimensions_id})` : ''}${dimChapCit > 0 ? ` · Citas capítulos: ${dimChapCit}` : ''}`}
+                    >
+                      {dimTotal > 0
+                        ? `Dimensions · ${dimTotal} ${dimTotal === 1 ? 'cita' : 'citas'}`
+                        : 'Dimensions AI'}
+                    </Badge>
+                    {Number(b.dimensions_altmetric || 0) > 0 ? (
+                      <Badge
+                        tone="accent"
+                        size="sm"
+                        className="font-mono tabular-nums"
+                      >
+                        Altmetric {Number(b.dimensions_altmetric)}
+                      </Badge>
+                    ) : null}
+                  </div>
+                );
+              })()}
             </div>
           );
         },
@@ -1275,6 +1388,17 @@ export default function BooksPage() {
                   type="button"
                   variant="outline"
                   size="sm"
+                  loading={syncingDimensions}
+                  leftIcon={<Target aria-hidden="true" />}
+                  onClick={() => void handleSyncDimensionsBooks()}
+                  title="Sincroniza en vivo obras, capítulos, citaciones, FCR y Altmetric en Dimensions AI (sin crear libros nuevos)"
+                >
+                  Sync Dimensions
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
                   loading={uploadingCamlibro}
                   leftIcon={<Upload aria-hidden="true" />}
                   onClick={() => camlibroFileRef.current?.click()}
@@ -1313,8 +1437,8 @@ export default function BooksPage() {
         </Alert>
       ) : null}
 
-      {/* ─── Franja Ejecutiva de 5 KPIs Interactivos ─── */}
-      <MetrikKpiStrip items={executiveKpiItems} columns={5} />
+      {/* ─── Franja Ejecutiva de 6 KPIs Interactivos ─── */}
+      <MetrikKpiStrip items={executiveKpiItems} columns={6} />
 
       {/* ─── Navegación Principal de 6 Pestañas (Swipe en Móvil) ─── */}
       <Tabs
@@ -1773,6 +1897,72 @@ export default function BooksPage() {
                     {selectedBook.subtipo_minciencias}
                   </div>
                 ) : null}
+              </div>
+            ) : null}
+
+            {(selectedBook.dimensions_id ||
+              Number(selectedBook.dimensions_citations || 0) +
+                Number(selectedBook.dimensions_chapters_citations || 0) >
+                0) ? (
+              <div className="rounded-xl border border-border bg-surface-muted/40 p-3.5 space-y-2 text-xs tabular-nums">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                    Impacto Internacional · Dimensions AI
+                  </span>
+                  {selectedBook.dimensions_id ? (
+                    <a
+                      href={`https://app.dimensions.ai/details/sources/publication/${encodeURIComponent(selectedBook.dimensions_id)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-mono text-[10.5px] font-semibold text-info hover:underline"
+                    >
+                      <span>{selectedBook.dimensions_id}</span>
+                      <ExternalLink className="size-3" aria-hidden="true" />
+                    </a>
+                  ) : null}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div>
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                      Citas obra
+                    </div>
+                    <div className="font-display text-base font-bold text-primary mt-0.5">
+                      {Number(selectedBook.dimensions_citations || 0).toLocaleString(
+                        'es-CO',
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                      Citas capítulos
+                    </div>
+                    <div className="font-display text-base font-bold text-fg mt-0.5">
+                      {Number(
+                        selectedBook.dimensions_chapters_citations || 0,
+                      ).toLocaleString('es-CO')}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                      FCR
+                    </div>
+                    <div className="font-display text-base font-bold text-info mt-0.5">
+                      {selectedBook.dimensions_fcr != null
+                        ? `${Number(selectedBook.dimensions_fcr).toFixed(2)}x`
+                        : '—'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                      Altmetric
+                    </div>
+                    <div className="font-display text-base font-bold text-fg mt-0.5">
+                      {Number(selectedBook.dimensions_altmetric || 0).toLocaleString(
+                        'es-CO',
+                      )}
+                    </div>
+                  </div>
+                </div>
               </div>
             ) : null}
 

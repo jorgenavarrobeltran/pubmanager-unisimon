@@ -23,6 +23,7 @@ import {
   PenTool,
   Plus,
   Search,
+  Target,
   Trash2,
   Truck,
   UserPlus,
@@ -91,6 +92,12 @@ interface BookDetail extends BookFormRecord {
   estimated_cost: number | null;
   final_cost: number | null;
   purchase_order_number?: string | null;
+  dimensions_id?: string | null;
+  dimensions_citations?: number | null;
+  dimensions_fcr?: number | null;
+  dimensions_altmetric?: number | null;
+  dimensions_chapters_citations?: number | null;
+  dimensions_synced_at?: string | null;
 }
 
 type Chapter = ChapterData;
@@ -645,6 +652,42 @@ export default function BookDetailPage() {
         },
       },
       {
+        id: 'dimensions',
+        header: 'Dimensions AI',
+        accessorFn: (ch) => Number(ch.dimensions_citations || 0),
+        cell: ({ row }) => {
+          const ch = row.original;
+          const cit = Number(ch.dimensions_citations || 0);
+          const alt = Number(ch.dimensions_altmetric || 0);
+          if (!ch.dimensions_id && cit <= 0 && alt <= 0) {
+            return <span className="text-xs text-fg-subtle">—</span>;
+          }
+          return (
+            <div className="flex flex-wrap items-center gap-1 tabular-nums">
+              <Badge
+                tone={cit > 0 ? 'primary' : 'info'}
+                size="sm"
+                className="font-mono"
+              >
+                {cit > 0
+                  ? `${cit} ${cit === 1 ? 'cita' : 'citas'}`
+                  : 'Indexado'}
+              </Badge>
+              {ch.dimensions_fcr != null ? (
+                <Badge tone="neutral" size="sm" className="font-mono">
+                  FCR {Number(ch.dimensions_fcr).toFixed(2)}x
+                </Badge>
+              ) : null}
+              {alt > 0 ? (
+                <Badge tone="accent" size="sm" className="font-mono">
+                  Alt {alt}
+                </Badge>
+              ) : null}
+            </div>
+          );
+        },
+      },
+      {
         id: 'autores',
         header: 'Autores',
         accessorFn: (ch) => chapterAuthors[ch.id]?.length ?? 0,
@@ -832,17 +875,30 @@ export default function BookDetailPage() {
     },
     {
       id: 'doi',
-      label: 'DOI Crossref',
+      label: 'DOI Crossref / Dimensions',
       value: (
         <span className="font-mono text-sm sm:text-base break-all">
           {book.doi || 'Sin DOI'}
         </span>
       ),
-      hint: book.issn
-        ? `ISSN: ${book.issn}`
-        : book.year_published
-          ? `Publicación ${book.year_published}`
-          : 'Año pendiente',
+      hint:
+        book.dimensions_id ||
+        Number(book.dimensions_citations || 0) +
+          Number(book.dimensions_chapters_citations || 0) >
+          0
+          ? `Dimensions AI: ${Math.max(Number(book.dimensions_citations || 0), Number(book.dimensions_chapters_citations || 0))} citas${book.dimensions_fcr != null ? ` · FCR ${Number(book.dimensions_fcr).toFixed(2)}x` : ''}`
+          : book.issn
+            ? `ISSN: ${book.issn}`
+            : book.year_published
+              ? `Publicación ${book.year_published}`
+              : 'Año pendiente',
+      badge:
+        book.dimensions_id ||
+        Number(book.dimensions_citations || 0) +
+          Number(book.dimensions_chapters_citations || 0) >
+          0
+          ? { text: 'Dimensions', tone: 'primary' }
+          : undefined,
       icon: <Globe />,
     },
     {
@@ -933,6 +989,22 @@ export default function BookDetailPage() {
                   {typology.code} · {typology.label}
                 </Badge>
               ) : null}
+              {(book.dimensions_id ||
+                Number(book.dimensions_citations || 0) +
+                  Number(book.dimensions_chapters_citations || 0) >
+                  0) ? (
+                <Badge tone="primary" size="sm" className="font-mono tabular-nums">
+                  <Target className="size-3" aria-hidden="true" />
+                  <span>
+                    Dimensions AI ·{' '}
+                    {Math.max(
+                      Number(book.dimensions_citations || 0),
+                      Number(book.dimensions_chapters_citations || 0),
+                    )}{' '}
+                    citas
+                  </span>
+                </Badge>
+              ) : null}
             </div>
           </div>
         }
@@ -944,6 +1016,19 @@ export default function BookDetailPage() {
                 <span>Volver a Libros</span>
               </Link>
             </Button>
+
+            {book.dimensions_id ? (
+              <Button type="button" variant="outline" size="sm" asChild>
+                <a
+                  href={`https://app.dimensions.ai/details/sources/publication/${encodeURIComponent(book.dimensions_id)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <ExternalLink className="size-3.5" aria-hidden="true" />
+                  <span>Ver en Dimensions</span>
+                </a>
+              </Button>
+            ) : null}
 
             {book.repository_url ? (
               <Button type="button" variant="outline" size="sm" asChild>

@@ -8,6 +8,26 @@ export interface JournalResponse {
   message?: string;
 }
 
+interface IndexationRowLite {
+  journal_id: string;
+  indexer: string;
+  category: string;
+  year: number;
+}
+
+function getErrMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message) return error.message;
+  if (
+    error &&
+    typeof error === 'object' &&
+    'message' in error &&
+    typeof (error as { message?: unknown }).message === 'string'
+  ) {
+    return (error as { message: string }).message;
+  }
+  return fallback;
+}
+
 export const journalService = {
   getJournals: async (query?: string): Promise<JournalResponse> => {
     try {
@@ -16,7 +36,7 @@ export const journalService = {
       const [jRes, idxRes] = await Promise.all([
         supabase
           .from('journals')
-          .select('id, name, type, issn_print, issn_online, area, specialty, grand_area, ojs_url, google_scholar_url, editor_name, editor_email, faculty_id, description, h_index, status')
+          .select('id, name, type, issn_print, issn_online, area, specialty, grand_area, ojs_url, google_scholar_url, editor_name, editor_email, faculty_id, description, h_index, status, dimensions_source_id, dimensions_docs_count, dimensions_citations, dimensions_fcr_avg, dimensions_altmetric_sum, dimensions_altmetric_docs, dimensions_metrics, dimensions_synced_at')
           .order('name'),
         supabase
           .from('journal_indexations')
@@ -27,19 +47,19 @@ export const journalService = {
       if (jRes.error) throw jRes.error;
       if (idxRes.error) throw idxRes.error;
 
-      const idxList = idxRes.data || [];
-      const enriched: Journal[] = (jRes.data || []).map((j: any) => {
+      const idxList = (idxRes.data || []) as IndexationRowLite[];
+      const enriched: Journal[] = ((jRes.data || []) as Journal[]).map((j) => {
         const scopus = idxList
-          ?.filter((i: any) => i.journal_id === j.id && i.indexer === 'scopus')
-          .sort((a: any, b: any) => b.year - a.year);
+          .filter((i) => i.journal_id === j.id && i.indexer === 'scopus')
+          .sort((a, b) => b.year - a.year);
         const publindex = idxList
-          ?.filter((i: any) => i.journal_id === j.id && i.indexer === 'publindex')
-          .sort((a: any, b: any) => b.year - a.year);
+          .filter((i) => i.journal_id === j.id && i.indexer === 'publindex')
+          .sort((a, b) => b.year - a.year);
 
         return {
           ...j,
-          scopus_quartile: scopus?.[0]?.category || undefined,
-          publindex_category: publindex?.[0]?.category || undefined,
+          scopus_quartile: scopus[0]?.category || undefined,
+          publindex_category: publindex[0]?.category || undefined,
         };
       });
 
@@ -59,9 +79,9 @@ export const journalService = {
         data: items,
         message: 'Revistas obtenidas correctamente'
       };
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('Error al obtener revistas:', error);
-      return { success: false, message: error.message || 'Error al conectar con el servicio de revistas' };
+      return { success: false, message: getErrMessage(error, 'Error al conectar con el servicio de revistas') };
     }
   },
 
@@ -76,8 +96,8 @@ export const journalService = {
 
       if (error) throw error;
       return { success: true, journal: newJournal, message: 'Revista creada exitosamente' };
-    } catch (error: any) {
-      return { success: false, message: error.message || 'Error al crear revista' };
+    } catch (error: unknown) {
+      return { success: false, message: getErrMessage(error, 'Error al crear revista') };
     }
   },
 
@@ -93,8 +113,8 @@ export const journalService = {
 
       if (error) throw error;
       return { success: true, journal: updatedJournal, message: 'Revista actualizada exitosamente' };
-    } catch (error: any) {
-      return { success: false, message: error.message || 'Error al actualizar revista' };
+    } catch (error: unknown) {
+      return { success: false, message: getErrMessage(error, 'Error al actualizar revista') };
     }
   },
 
@@ -109,9 +129,9 @@ export const journalService = {
 
       if (error) throw error;
       return { success: true, journal: data, message: 'Detalle de revista obtenido' };
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error(`Error al obtener revista ${id}:`, error);
-      return { success: false, message: error.message || 'Error al obtener el detalle de la revista' };
+      return { success: false, message: getErrMessage(error, 'Error al obtener el detalle de la revista') };
     }
   },
 
@@ -131,8 +151,8 @@ export const journalService = {
 
       if (error) throw error;
       return { success: true, message: 'Revista eliminada exitosamente' };
-    } catch (error: any) {
-      return { success: false, message: error.message || 'Error al eliminar revista' };
+    } catch (error: unknown) {
+      return { success: false, message: getErrMessage(error, 'Error al eliminar revista') };
     }
   }
 };

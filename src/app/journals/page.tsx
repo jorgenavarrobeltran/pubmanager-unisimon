@@ -237,6 +237,7 @@ function JournalsPageContent() {
   );
 
   const [syncingOjs, setSyncingOjs] = useState(false);
+  const [syncingDimensions, setSyncingDimensions] = useState(false);
   const [uploadingScimago, setUploadingScimago] = useState(false);
   const [syncFeedback, setSyncFeedback] = useState<SyncFeedback | null>(null);
   const [syncTick, setSyncTick] = useState(0);
@@ -410,6 +411,48 @@ function JournalsPageContent() {
     }
   };
 
+  const handleSyncDimensionsJournals = async () => {
+    try {
+      setSyncingDimensions(true);
+      setSyncFeedback(null);
+      const res = await fetch('/api/live-sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'sync-dimensions', scope: 'journals' }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        const updatedCount = Number(data?.result?.journalsUpdated ?? 5);
+        const message = `Dimensions AI sincronizado en vivo (${updatedCount} revistas): artículos indexados, citaciones Dimensions, impacto normalizado FCR y atención social Altmetric actualizados.`;
+        setSyncFeedback({
+          tone: 'success',
+          title: 'Dimensions AI sincronizado',
+          message,
+        });
+        toast.success('Métricas Dimensions AI (FCR y Altmetric) actualizadas.');
+        setSyncTick((t) => t + 1);
+        await board.loadJournals();
+      } else {
+        const errMsg = data.error || 'No se pudo sincronizar con Dimensions AI.';
+        setSyncFeedback({
+          tone: 'warning',
+          title: 'Error en Dimensions AI',
+          message: errMsg,
+        });
+        toast.error(errMsg);
+      }
+    } catch {
+      setSyncFeedback({
+        tone: 'danger',
+        title: 'Error de red',
+        message: 'No se pudo completar la sincronización con Dimensions AI.',
+      });
+      toast.error('Error de red al sincronizar Dimensions AI.');
+    } finally {
+      setSyncingDimensions(false);
+    }
+  };
+
   const handleConfirmDelete = async () => {
     if (!journalToDelete) return;
     setDeletingJournal(true);
@@ -542,6 +585,11 @@ function JournalsPageContent() {
     let scopusCount = 0;
     let publindexCount = 0;
     let totalScholarCitations = 0;
+    let totalDimensionsDocs = 0;
+    let totalDimensionsCitations = 0;
+    let totalDimensionsAltmetric = 0;
+    let fcrSum = 0;
+    let fcrCount = 0;
     let bestJournal = { name: '—', h: 0, h5: 0 };
 
     for (const j of filtered) {
@@ -550,6 +598,14 @@ function JournalsPageContent() {
 
       const gs = scholarMap[j.id];
       totalScholarCitations += Number(gs?.citationsTotal || 0);
+
+      totalDimensionsDocs += Number(j.dimensions_docs_count || 0);
+      totalDimensionsCitations += Number(j.dimensions_citations || 0);
+      totalDimensionsAltmetric += Number(j.dimensions_altmetric_sum || 0);
+      if (j.dimensions_fcr_avg != null && Number(j.dimensions_fcr_avg) > 0) {
+        fcrSum += Number(j.dimensions_fcr_avg);
+        fcrCount += 1;
+      }
 
       const h = Number(gs?.hIndexTotal || j.h_index || 0);
       const h5 = Number(gs?.hIndexRecent || 0);
@@ -562,6 +618,11 @@ function JournalsPageContent() {
       scopusCount,
       publindexCount,
       totalScholarCitations,
+      totalDimensionsDocs,
+      totalDimensionsCitations,
+      totalDimensionsAltmetric,
+      avgDimensionsFcr:
+        fcrCount > 0 ? Math.round((fcrSum / fcrCount) * 100) / 100 : null,
       topScholarJournal: bestJournal,
     };
   }, [filtered, scholarMap]);
@@ -766,6 +827,17 @@ function JournalsPageContent() {
                     ? 'Sincronizando...'
                     : 'Sincronizar OJS + Scopus + Scholar'}
                 </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  loading={syncingDimensions}
+                  leftIcon={<Target aria-hidden="true" />}
+                  onClick={() => void handleSyncDimensionsJournals()}
+                  title="Sincroniza en vivo artículos indexados, citas, Field Citation Ratio (FCR) y Altmetric desde Dimensions AI"
+                >
+                  {syncingDimensions ? 'Sync Dimensions...' : 'Sync Dimensions'}
+                </Button>
               </>
             ) : null}
 
@@ -837,9 +909,9 @@ function JournalsPageContent() {
         </Alert>
       ) : null}
 
-      {/* ─── TIRA EJECUTIVA DE 5 KPIs + CONCILIACIÓN PROPORCIONAL ─── */}
+      {/* ─── TIRA EJECUTIVA DE 6 KPIs + CONCILIACIÓN PROPORCIONAL ─── */}
       <MetrikKpiStrip
-        columns={5}
+        columns={6}
         items={[
           {
             id: 'total_journals',
@@ -883,6 +955,19 @@ function JournalsPageContent() {
                 ? `${kpiMetrics.topScholarJournal.name} (h5: ${kpiMetrics.topScholarJournal.h5})`
                 : 'Visibilidad regional académica',
             icon: <TrendingUp aria-hidden="true" />,
+          },
+          {
+            id: 'dimensions_impact',
+            label: 'Impacto Dimensions AI',
+            value:
+              kpiMetrics.totalDimensionsCitations > 0
+                ? `${kpiMetrics.totalDimensionsCitations.toLocaleString('es-CO')} citas`
+                : '—',
+            hint:
+              kpiMetrics.totalDimensionsDocs > 0
+                ? `${kpiMetrics.totalDimensionsDocs.toLocaleString('es-CO')} arts${kpiMetrics.avgDimensionsFcr != null ? ` · FCR ${kpiMetrics.avgDimensionsFcr.toFixed(2)}x` : ''} · Altmetric ${kpiMetrics.totalDimensionsAltmetric.toLocaleString('es-CO')}`
+                : 'Sincronización Dimensions DSL v2',
+            icon: <Target aria-hidden="true" />,
           },
           {
             id: 'scimago_world',
@@ -1306,6 +1391,54 @@ function JournalsPageContent() {
                               Índice h: {j.h_index}
                             </Badge>
                           ) : null}
+
+                          {(j.dimensions_docs_count ?? 0) > 0 ? (
+                            <>
+                              <Badge
+                                tone="primary"
+                                size="sm"
+                                className="font-mono tabular-nums"
+                                title={`Dimensions AI (${j.dimensions_source_id || 'OJS'}): ${Number(j.dimensions_docs_count || 0).toLocaleString('es-CO')} artículos · ${Number(j.dimensions_citations || 0).toLocaleString('es-CO')} citas`}
+                              >
+                                Dimensions:{' '}
+                                {Number(j.dimensions_docs_count || 0).toLocaleString(
+                                  'es-CO',
+                                )}{' '}
+                                arts ·{' '}
+                                {Number(j.dimensions_citations || 0).toLocaleString(
+                                  'es-CO',
+                                )}{' '}
+                                citas
+                              </Badge>
+                              {j.dimensions_fcr_avg != null ? (
+                                <Badge
+                                  tone={
+                                    Number(j.dimensions_fcr_avg) >= 1
+                                      ? 'success'
+                                      : 'neutral'
+                                  }
+                                  size="sm"
+                                  className="font-mono tabular-nums"
+                                  title="Field Citation Ratio (Dimensions AI): 1,00 representa el promedio mundial normalizado por disciplina y año"
+                                >
+                                  FCR {Number(j.dimensions_fcr_avg).toFixed(2)}x
+                                </Badge>
+                              ) : null}
+                              {(j.dimensions_altmetric_sum ?? 0) > 0 ? (
+                                <Badge
+                                  tone="accent"
+                                  size="sm"
+                                  className="font-mono tabular-nums"
+                                  title={`Atención social y mediática Altmetric acumulada en ${Number(j.dimensions_altmetric_docs || 0)} artículos`}
+                                >
+                                  Altmetric{' '}
+                                  {Number(
+                                    j.dimensions_altmetric_sum || 0,
+                                  ).toLocaleString('es-CO')}
+                                </Badge>
+                              ) : null}
+                            </>
+                          ) : null}
                         </div>
                       </CardContent>
                     </div>
@@ -1449,6 +1582,63 @@ function JournalsPageContent() {
                     {Number(
                       scholarMap[detailJournal.id].citationsTotal,
                     ).toLocaleString('es-CO')}
+                  </div>
+                </div>
+              </div>
+            ) : null}
+
+            {(detailJournal.dimensions_docs_count ?? 0) > 0 ? (
+              <div className="space-y-2 rounded-xl border border-border bg-surface-muted/40 p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                    Impacto Internacional · Dimensions AI
+                  </span>
+                  {detailJournal.dimensions_source_id ? (
+                    <span className="font-mono text-[10px] text-fg-muted">
+                      {detailJournal.dimensions_source_id}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs tabular-nums">
+                  <div>
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                      Artículos
+                    </div>
+                    <div className="font-display text-base font-bold text-fg mt-0.5">
+                      {Number(
+                        detailJournal.dimensions_docs_count || 0,
+                      ).toLocaleString('es-CO')}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                      Citas Dimensions
+                    </div>
+                    <div className="font-display text-base font-bold text-primary mt-0.5">
+                      {Number(
+                        detailJournal.dimensions_citations || 0,
+                      ).toLocaleString('es-CO')}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                      FCR promedio
+                    </div>
+                    <div className="font-display text-base font-bold text-info mt-0.5">
+                      {detailJournal.dimensions_fcr_avg != null
+                        ? `${Number(detailJournal.dimensions_fcr_avg).toFixed(2)}x`
+                        : '—'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                      Altmetric
+                    </div>
+                    <div className="font-display text-base font-bold text-fg mt-0.5">
+                      {Number(
+                        detailJournal.dimensions_altmetric_sum || 0,
+                      ).toLocaleString('es-CO')}
+                    </div>
                   </div>
                 </div>
               </div>

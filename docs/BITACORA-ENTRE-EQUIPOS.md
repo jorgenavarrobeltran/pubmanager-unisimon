@@ -319,3 +319,39 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
   - Habilitado `planner: 'full'` para `apoyo_metrik` bajo aislamiento `isMine` (`assigned_to === profile.id || created_by === profile.id`), de modo que cada gestor Metri-K ve y actualiza únicamente las tareas asignadas a su cargo sin visualizar tareas internas de Publicaciones.
 - **Endpoint directo a base de datos de publicaciones (`GET /api/v1/metrik/publications`):**
   - Expone directamente `public.scopus_institutional_publications` (`2.412+` registros) y `public.journal_articles` (OJS) en JSON paginado (`?source=scopus|ojs|all&year=...&faculty=...&quartile=...&limit=...&offset=...`) usando la misma llave `siged_mk_...` ya emitida.
+
+---
+
+## Sesión: 2026-12-09 — Equipo: PC Oficina (Windows)
+
+### 1. Resumen Ejecutivo de lo Implementado
+
+#### Integración Oficial en Vivo con Digital Science Dimensions Analytics API (`DSL v2`) en `/journals`, `/books` y `/auditoria-retorno`
+- **Configuración segura de entorno:**
+  - Variable `DIMENSIONS_API_KEY` configurada como variable cifrada (`encrypted`) en Vercel (`production`, `preview`, `development`) y en `.env.local` local (jamás expuesta en código fuente ni en Git).
+- **Migraciones SQL en Supabase:**
+  1. `dimensions_ai_enrichment_v1`: columnas `dimensions_source_id`, `dimensions_docs_count`, `dimensions_citations`, `dimensions_fcr_avg`, `dimensions_altmetric_sum`, `dimensions_altmetric_docs`, `dimensions_metrics` (`JSONB`) y `dimensions_synced_at` en `public.journals`; columnas `dimensions_id`, `dimensions_citations`, `dimensions_fcr`, `dimensions_altmetric`, `dimensions_chapters_citations` y `dimensions_synced_at` en `public.books`; y columnas `dimensions_id`, `dimensions_citations`, `dimensions_altmetric`, `dimensions_fcr` y `dimensions_synced_at` en `public.book_chapters`.
+  2. `v_books_catalog_include_dimensions_v1`: proyección de las métricas Dimensions en `public.v_books_catalog` para `GET /api/books-catalog`.
+- **Motor `src/lib/dimensionsEngine.ts` + `src/app/api/live-sync/route.ts` (respeto absoluto a jerarquía de fuentes maestras):**
+  - Identificadores oficiales Unisimón Colombia en Dimensions: `grid.441873.d` (Barranquilla) y `grid.1081854.31` (Cúcuta), separados de homónimos externos.
+  - **Revistas Científicas (`/journals` y `/journals/[id]`):** sincronización en vivo de las 5 revistas OJS institucionales (`1.560` artículos indexados · `3.942` citas Dimensions · `FCR` de `0,71x` a `3,26x` · `Altmetric 526`), mostrando KPIs, badges `FCR` y `Altmetric`, top artículos citados con DOI y botón `Sync Dimensions` sin tocar `h_index` / `h5` de Google Scholar.
+  - **Libros y Capítulos (`/books` y `/books/[id]`):** enriquecimiento estricto sin crear libros nuevos (`84` libros y `110` capítulos vinculados, `104` citaciones), con KPI interactivo `En Dimensions AI`, badges en catálogo, impacto por capítulo y botón `Sync Dimensions`.
+  - **Auditoría y Retorno (`/auditoria-retorno` — `apc-watchlist` y `traducciones`):** cruce automático y bajo demanda (`Cruzar con Dimensions AI`) que detecta **`37` artículos del *Watchlist APC*** y **`5` manuscritos traducidos con *ENAGO*** ya publicados con DOI en Dimensions antes de ingresar a Scopus, con chips de filtro dedicados y copia del DOI al expediente en 1 clic.
+
+### 2. Archivos Creados y Modificados en esta Sesión
+- **Creado:**
+  - `src/lib/dimensionsEngine.ts`
+- **Modificados:**
+  - `src/app/api/live-sync/route.ts`
+  - `src/types/journal.ts`
+  - `src/services/journalService.ts`
+  - `src/app/journals/page.tsx`
+  - `src/app/journals/[id]/page.tsx`
+  - `src/app/books/page.tsx`
+  - `src/app/books/[id]/page.tsx`
+  - `src/components/ChapterForm.tsx`
+  - `src/app/api/auditoria-retorno/route.ts`
+  - `src/app/auditoria-retorno/page.tsx`
+  - `src/components/TranslationsBilingualAuditTab.tsx`
+  - `docs/BITACORA-ENTRE-EQUIPOS.md`
+

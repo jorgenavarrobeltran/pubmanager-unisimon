@@ -19,6 +19,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Target,
   Trash2,
   TrendingUp,
 } from 'lucide-react';
@@ -101,6 +102,37 @@ interface JournalDetail {
   status: string;
   description: string | null;
   faculty_id: string | null;
+  dimensions_source_id?: string | null;
+  dimensions_docs_count?: number | null;
+  dimensions_citations?: number | null;
+  dimensions_fcr_avg?: number | null;
+  dimensions_altmetric_sum?: number | null;
+  dimensions_altmetric_docs?: number | null;
+  dimensions_metrics?: {
+    sourceId?: string | null;
+    officialTitle?: string | null;
+    yearlySeries?: Array<{ year: number; docs: number; citations: number }>;
+    topCitedArticles?: Array<{
+      id: string;
+      doi: string | null;
+      title: string;
+      year: number | null;
+      citations: number;
+      fcr: number | null;
+      altmetric: number;
+    }>;
+    topAltmetricArticles?: Array<{
+      id: string;
+      doi: string | null;
+      title: string;
+      year: number | null;
+      citations: number;
+      fcr: number | null;
+      altmetric: number;
+    }>;
+    sdgBreakdown?: Array<{ id: string; name: string; count: number }>;
+  } | null;
+  dimensions_synced_at?: string | null;
 }
 
 interface Indexation {
@@ -236,6 +268,7 @@ export default function JournalDetailPage() {
   const [metrics, setMetrics] = useState<Metric[]>([]);
   const [scholarMetrics, setScholarMetrics] = useState<ScholarMetricsPayload | null>(null);
   const [syncingScholar, setSyncingScholar] = useState<boolean>(false);
+  const [syncingDimensions, setSyncingDimensions] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -370,6 +403,28 @@ export default function JournalDetailPage() {
       toast.error('Error de conexión al sincronizar Google Scholar.');
     } finally {
       setSyncingScholar(false);
+    }
+  };
+
+  const handleSyncDimensions = async () => {
+    try {
+      setSyncingDimensions(true);
+      const res = await fetch('/api/live-sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'sync-dimensions', scope: 'journals' }),
+      });
+
+      if (res.ok) {
+        toast.success('Métricas Dimensions AI (FCR, citas y Altmetric) sincronizadas.');
+        await loadData();
+      } else {
+        toast.error('No se pudo completar la sincronización con Dimensions AI.');
+      }
+    } catch {
+      toast.error('Error de conexión al sincronizar Dimensions AI.');
+    } finally {
+      setSyncingDimensions(false);
     }
   };
 
@@ -908,6 +963,26 @@ export default function JournalDetailPage() {
       icon: <TrendingUp />,
     },
     {
+      id: 'dimensions-impact',
+      label: 'DIMENSIONS AI (FCR / CITAS)',
+      value:
+        (journal.dimensions_citations ?? 0) > 0
+          ? `${Number(journal.dimensions_citations || 0).toLocaleString('es-CO')} citas`
+          : '—',
+      hint:
+        (journal.dimensions_docs_count ?? 0) > 0
+          ? `${Number(journal.dimensions_docs_count || 0).toLocaleString('es-CO')} arts${journal.dimensions_fcr_avg != null ? ` · FCR ${Number(journal.dimensions_fcr_avg).toFixed(2)}x` : ''} · Altmetric ${Number(journal.dimensions_altmetric_sum || 0).toLocaleString('es-CO')}`
+          : 'Impacto internacional Dimensions',
+      badge:
+        journal.dimensions_fcr_avg != null
+          ? {
+              text: `FCR ${Number(journal.dimensions_fcr_avg).toFixed(2)}x`,
+              tone: Number(journal.dimensions_fcr_avg) >= 1 ? 'success' : 'neutral',
+            }
+          : undefined,
+      icon: <Target />,
+    },
+    {
       id: 'ojs-status',
       label: 'PLATAFORMA OJS',
       value: (
@@ -1011,6 +1086,19 @@ export default function JournalDetailPage() {
             {canEdit ? (
               <Button
                 type="button"
+                variant="outline"
+                size="sm"
+                leftIcon={<Target aria-hidden="true" />}
+                loading={syncingDimensions}
+                onClick={() => void handleSyncDimensions()}
+              >
+                Sincronizar Dimensions
+              </Button>
+            ) : null}
+
+            {canEdit ? (
+              <Button
+                type="button"
                 variant="primary"
                 size="sm"
                 leftIcon={<Pencil aria-hidden="true" />}
@@ -1024,7 +1112,7 @@ export default function JournalDetailPage() {
       />
 
       {/* 2. Executive KPI Strip */}
-      <MetrikKpiStrip items={kpiItems} columns={4} />
+      <MetrikKpiStrip items={kpiItems} columns={5} />
 
       {/* 3. Main Scrollable Tabs: Overview vs OJS Articles */}
       <Tabs
@@ -1298,6 +1386,172 @@ export default function JournalDetailPage() {
                         </BarChart>
                       </ResponsiveContainer>
                     </div>
+                  </div>
+                ) : null}
+              </div>
+            </MetrikSectionCard>
+          ) : null}
+
+          {/* Dimensions AI Live Impact Card (FCR, Citations & Altmetric) */}
+          {(journal.dimensions_docs_count ?? 0) > 0 ? (
+            <MetrikSectionCard
+              eyebrow="IMPACTO INTERNACIONAL · DIMENSIONS AI"
+              title={`Impacto normalizado (FCR), citaciones y atención social Altmetric`}
+              description={
+                journal.dimensions_synced_at
+                  ? `Fuente: Digital Science Dimensions Analytics API${journal.dimensions_source_id ? ` (${journal.dimensions_source_id})` : ''} · Actualizado: ${new Date(journal.dimensions_synced_at).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' })}. El Field Citation Ratio (FCR = 1,00 promedio mundial) normaliza el impacto por disciplina y año.`
+                  : 'Indicadores vivos de impacto citacional normalizado por área (FCR) y atención social Altmetric.'
+              }
+              actions={
+                journal.dimensions_source_id ? (
+                  <Button
+                    asChild
+                    variant="outline"
+                    size="sm"
+                    rightIcon={<ExternalLink aria-hidden="true" />}
+                  >
+                    <a
+                      href={`https://app.dimensions.ai/discover/publication?and_facet_source_title=${encodeURIComponent(journal.dimensions_source_id)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Ver en Dimensions
+                    </a>
+                  </Button>
+                ) : undefined
+              }
+            >
+              <div className="space-y-5 min-w-0">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 tabular-nums">
+                  <div className="rounded-lg border border-border bg-bg/60 px-3.5 py-2.5 min-w-0">
+                    <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                      Artículos en Dimensions
+                    </div>
+                    <div className="font-display text-xl font-bold text-fg mt-0.5">
+                      {Number(journal.dimensions_docs_count || 0).toLocaleString('es-CO')}
+                    </div>
+                    <div className="text-xs text-fg-muted mt-0.5">
+                      Obras OJS con DOI indexadas
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-border bg-bg/60 px-3.5 py-2.5 min-w-0">
+                    <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                      Citaciones Dimensions
+                    </div>
+                    <div className="font-display text-xl font-bold text-primary mt-0.5">
+                      {Number(journal.dimensions_citations || 0).toLocaleString('es-CO')}
+                    </div>
+                    <div className="text-xs text-fg-muted mt-0.5">
+                      Red global de citación Crossref / Dimensions
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-border bg-bg/60 px-3.5 py-2.5 min-w-0">
+                    <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                      FCR promedio (área)
+                    </div>
+                    <div className="font-display text-xl font-bold text-info mt-0.5">
+                      {journal.dimensions_fcr_avg != null
+                        ? `${Number(journal.dimensions_fcr_avg).toFixed(2)}x`
+                        : '—'}
+                    </div>
+                    <div className="text-xs text-fg-muted mt-0.5">
+                      {journal.dimensions_fcr_avg != null &&
+                      Number(journal.dimensions_fcr_avg) >= 1
+                        ? 'Por encima de la media mundial (1,00x)'
+                        : 'Referencia mundial de disciplina = 1,00x'}
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-border bg-bg/60 px-3.5 py-2.5 min-w-0">
+                    <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                      Atención social Altmetric
+                    </div>
+                    <div className="font-display text-xl font-bold text-fg mt-0.5">
+                      {Number(journal.dimensions_altmetric_sum || 0).toLocaleString('es-CO')}
+                    </div>
+                    <div className="text-xs text-fg-muted mt-0.5">
+                      {Number(journal.dimensions_altmetric_docs || 0).toLocaleString('es-CO')}{' '}
+                      artículos con menciones externas
+                    </div>
+                  </div>
+                </div>
+
+                {(journal.dimensions_metrics?.topCitedArticles?.length ?? 0) > 0 ? (
+                  <div className="space-y-2 min-w-0">
+                    <div className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+                      Artículos de mayor impacto citacional en Dimensions AI
+                    </div>
+                    <Table stackable>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Artículo y DOI</TableHead>
+                          <TableHead className="text-right">Año</TableHead>
+                          <TableHead className="text-right">Citas</TableHead>
+                          <TableHead className="text-right">FCR</TableHead>
+                          <TableHead className="text-right">Altmetric</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {(journal.dimensions_metrics?.topCitedArticles || [])
+                          .slice(0, 5)
+                          .map((art) => (
+                            <TableRow key={art.id}>
+                              <TableCell
+                                label="Artículo y DOI"
+                                className="font-medium text-fg min-w-0"
+                              >
+                                <div className="space-y-0.5 min-w-0">
+                                  <div className="text-sm text-fg line-clamp-2">
+                                    {art.title}
+                                  </div>
+                                  {art.doi ? (
+                                    <a
+                                      href={`https://doi.org/${art.doi.replace(/^https?:\/\/(dx\.)?doi\.org\//i, '')}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 font-mono text-xs text-info hover:underline break-all"
+                                    >
+                                      <span>{art.doi}</span>
+                                      <ExternalLink
+                                        className="size-3 shrink-0"
+                                        aria-hidden="true"
+                                      />
+                                    </a>
+                                  ) : null}
+                                </div>
+                              </TableCell>
+                              <TableCell
+                                label="Año"
+                                className="sm:text-right font-mono tabular-nums text-fg-muted"
+                              >
+                                {art.year ?? '—'}
+                              </TableCell>
+                              <TableCell
+                                label="Citas"
+                                className="sm:text-right font-mono font-semibold tabular-nums text-primary"
+                              >
+                                {Number(art.citations || 0).toLocaleString('es-CO')}
+                              </TableCell>
+                              <TableCell
+                                label="FCR"
+                                className="sm:text-right font-mono tabular-nums text-fg"
+                              >
+                                {art.fcr != null ? `${Number(art.fcr).toFixed(2)}x` : '—'}
+                              </TableCell>
+                              <TableCell
+                                label="Altmetric"
+                                className="sm:text-right font-mono tabular-nums text-fg-muted"
+                              >
+                                {art.altmetric > 0
+                                  ? Number(art.altmetric).toLocaleString('es-CO')
+                                  : '—'}
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                      </TableBody>
+                    </Table>
                   </div>
                 ) : null}
               </div>

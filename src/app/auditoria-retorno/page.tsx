@@ -20,6 +20,7 @@ import {
   Save,
   ShieldAlert,
   ShieldCheck,
+  Target,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -50,6 +51,7 @@ import {
   toggleVigenciaYear,
 } from '@/lib/vigenciaMultiSelect';
 import type {
+  DimensionsAuditInfo,
   GlobalSummary,
   TranslationAuditItem,
 } from '@/components/TranslationsBilingualAuditTab';
@@ -135,6 +137,7 @@ type AfidOriginScopeFilter =
 
 type WatchFilterKey =
   | 'TODAS'
+  | 'EN_DIMENSIONS'
   | 'VIGENTES'
   | 'DESCONTINUADAS'
   | 'CON_SEGUIMIENTO';
@@ -271,6 +274,7 @@ interface ApcWatchlistItem {
   status: string;
   journalAudit?: ScopusJournalAuditInfo | null;
   tracking: ApcWatchlistTracking;
+  dimensionsAudit?: DimensionsAuditInfo | null;
 }
 
 interface ApcJournalSummaryItem {
@@ -342,7 +346,7 @@ interface EnrichedFacultyChartRow extends FacultyAuditRow {
 
 /* ─── Constants & Pure Helpers ───────────────────────────────────────────── */
 
-const CACHE_KEY = 'auditoria-retorno-v4';
+const CACHE_KEY = 'auditoria-retorno-v5';
 
 const ELSEVIER_SCOPUS_CONTACT_URL = 'https://www.elsevier.support/scopus/contact';
 const SIGED_HELP_FLOWS_URL =
@@ -1191,6 +1195,7 @@ export default function AuditoriaRetornoPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [exportingIntegral, setExportingIntegral] = useState(false);
+  const [syncingDimensionsAudit, setSyncingDimensionsAudit] = useState(false);
 
   const loadAuditData = useCallback(async (forceRefresh = false) => {
     if (forceRefresh) {
@@ -1259,6 +1264,44 @@ export default function AuditoriaRetornoPage() {
   const handleManualRefresh = async () => {
     await loadAuditData(true);
     toast.success('Portafolio de Auditoría y Retorno actualizado.');
+  };
+
+  const handleSyncDimensionsAudit = async () => {
+    try {
+      setSyncingDimensionsAudit(true);
+      const res = await fetch('/api/auditoria-retorno', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'sync_dimensions_audit' }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        result?: {
+          apcMatchedInDimensions?: number;
+          translationsMatchedInDimensions?: number;
+        };
+        error?: string;
+      };
+      if (!res.ok || !json.ok) {
+        throw new Error(
+          json.error || 'No se pudo completar el cruce con Dimensions AI.',
+        );
+      }
+      const apcFound = Number(json.result?.apcMatchedInDimensions || 0);
+      const transFound = Number(json.result?.translationsMatchedInDimensions || 0);
+      toast.success(
+        `Dimensions AI: ${apcFound} artículo${apcFound === 1 ? '' : 's'} APC y ${transFound} manuscrito${transFound === 1 ? '' : 's'} ENAGO detectados publicados con DOI.`,
+      );
+      await loadAuditData(true);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Error consultando Dimensions AI.';
+      toast.error(msg);
+    } finally {
+      setSyncingDimensionsAudit(false);
+    }
   };
 
   /* ─── Derived Datasets & Single-Pass Aggregations ──────────────────────── */
@@ -2106,6 +2149,8 @@ export default function AuditoriaRetornoPage() {
     let postCutoffCount = 0;
     let trackedCount = 0;
     let trackedCOP = 0;
+    let dimensionsFoundCount = 0;
+    let dimensionsFoundCOP = 0;
 
     for (const item of all) {
       if (facultyFilter !== 'all' && item.faculty !== facultyFilter) continue;
@@ -2118,6 +2163,11 @@ export default function AuditoriaRetornoPage() {
       }
       scoped.push(item);
       totalCOP += item.paidCOP;
+
+      if (item.dimensionsAudit?.found) {
+        dimensionsFoundCount += 1;
+        dimensionsFoundCOP += item.paidCOP;
+      }
 
       const jStatus = item.journalAudit?.status;
       if (jStatus === 'VIGENTE_SCOPUS') {
@@ -2146,12 +2196,16 @@ export default function AuditoriaRetornoPage() {
       postCutoffCount,
       trackedCount,
       trackedCOP,
+      dimensionsFoundCount,
+      dimensionsFoundCOP,
     };
   }, [yearScopedWatchlist, facultyFilter, watchJournalKey]);
 
   const filteredWatchItems = useMemo(() => {
     const base = watchStats.scoped;
     switch (watchFilter) {
+      case 'EN_DIMENSIONS':
+        return base.filter((w) => Boolean(w.dimensionsAudit?.found));
       case 'VIGENTES':
         return base.filter((w) => w.journalAudit?.status === 'VIGENTE_SCOPUS');
       case 'DESCONTINUADAS':
@@ -3334,6 +3388,19 @@ export default function AuditoriaRetornoPage() {
         onClick: () => setWatchFilter('TODAS'),
       },
       {
+        id: 'watch-dimensions',
+        label: 'Publicados en Dimensions AI',
+        value: formatCOP(watchStats.dimensionsFoundCOP),
+        badge: {
+          text: `${watchStats.dimensionsFoundCount} con DOI`,
+          tone: 'info',
+        },
+        hint: 'Ya salieron publicados con DOI antes de indexarse en Scopus',
+        icon: <Target aria-hidden="true" />,
+        active: watchFilter === 'EN_DIMENSIONS',
+        onClick: () => setWatchFilter('EN_DIMENSIONS'),
+      },
+      {
         id: 'watch-vigentes',
         label: 'Revistas Vigentes (Recuperables)',
         value: formatCOP(watchStats.activeCOP),
@@ -3374,6 +3441,11 @@ export default function AuditoriaRetornoPage() {
     () => [
       { value: 'TODAS', label: 'Todas', count: watchStats.totalCount },
       {
+        value: 'EN_DIMENSIONS',
+        label: 'Ya publicados en Dimensions AI',
+        count: watchStats.dimensionsFoundCount,
+      },
+      {
         value: 'VIGENTES',
         label: 'Revistas Vigentes (Recuperables)',
         count: watchStats.activeCount,
@@ -3404,6 +3476,8 @@ export default function AuditoriaRetornoPage() {
         row.issn,
         row.forensicBucket,
         row.tracking?.reportedDoi,
+        row.dimensionsAudit?.doi,
+        row.dimensionsAudit?.journalTitle,
       ]
         .filter(Boolean)
         .join(' '),
@@ -3492,6 +3566,41 @@ export default function AuditoriaRetornoPage() {
               <Badge tone={fb.tone} size="sm" dot>
                 {fb.shortLabel}
               </Badge>
+              {item.dimensionsAudit?.found ? (
+                <div className="space-y-0.5 pt-0.5 tabular-nums">
+                  <Badge tone="info" size="sm">
+                    Publicado en Dimensions
+                  </Badge>
+                  {item.dimensionsAudit.doi ? (
+                    <div>
+                      <a
+                        href={buildDoiUrl(item.dimensionsAudit.doi)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 font-mono text-[10.5px] text-info hover:underline break-all"
+                      >
+                        <span>{item.dimensionsAudit.doi}</span>
+                        <ExternalLink className="size-3 shrink-0" aria-hidden="true" />
+                      </a>
+                    </div>
+                  ) : null}
+                  {(item.dimensionsAudit.citations > 0 ||
+                    item.dimensionsAudit.altmetric > 0) ? (
+                    <div className="font-mono text-[10.5px] text-fg-muted">
+                      {item.dimensionsAudit.citations > 0
+                        ? `${item.dimensionsAudit.citations} citas`
+                        : ''}
+                      {item.dimensionsAudit.citations > 0 &&
+                      item.dimensionsAudit.altmetric > 0
+                        ? ' · '
+                        : ''}
+                      {item.dimensionsAudit.altmetric > 0
+                        ? `Altmetric ${item.dimensionsAudit.altmetric}`
+                        : ''}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
               {item.journalAudit?.hijackAlert ? (
                 <div className="text-[11px] font-medium text-warning">
                   Verificar dominio (alerta clonación)
@@ -3733,6 +3842,18 @@ export default function AuditoriaRetornoPage() {
             >
               Actualizar
             </Button>
+            {canEdit ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                loading={syncingDimensionsAudit}
+                leftIcon={<Target aria-hidden="true" />}
+                onClick={() => void handleSyncDimensionsAudit()}
+              >
+                Cruzar con Dimensions AI
+              </Button>
+            ) : null}
             <Button
               type="button"
               variant="secondary"
@@ -4420,7 +4541,7 @@ export default function AuditoriaRetornoPage() {
 
         {/* ─── PESTAÑA 3: APC NO INDEXADOS (WATCHLIST) ────────────────────── */}
         <TabsContent value="apc-watchlist" className="space-y-4 min-w-0">
-          <MetrikKpiStrip columns={4} items={watchKpiItems} />
+          <MetrikKpiStrip columns={5} items={watchKpiItems} />
 
           <ElsevierWatchlistAdmissibilityGuide />
 
@@ -5165,6 +5286,104 @@ export default function AuditoriaRetornoPage() {
                 </p>
               ) : null}
             </div>
+
+            {/* Evidencia en vivo Dimensions AI (Artículo ya publicado con DOI antes de Scopus) */}
+            {selectedWatch.dimensionsAudit?.found ? (
+              <div className="rounded-xl border border-info/40 bg-info-soft/25 p-3.5 space-y-2.5 tabular-nums">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge tone="info" size="sm">
+                      Publicado en Dimensions AI (Pre-Scopus)
+                    </Badge>
+                    {selectedWatch.dimensionsAudit.hasUnisimonGrid ? (
+                      <Badge tone="success" size="sm">
+                        GRID Unisimón verificado
+                      </Badge>
+                    ) : null}
+                  </div>
+                  {selectedWatch.dimensionsAudit.dimensionsId ? (
+                    <span className="font-mono text-[11px] text-fg-subtle">
+                      {selectedWatch.dimensionsAudit.dimensionsId}
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="text-xs sm:text-sm font-semibold text-fg leading-snug break-words">
+                  {selectedWatch.dimensionsAudit.title}
+                </div>
+
+                <div className="text-xs text-fg-muted">
+                  {selectedWatch.dimensionsAudit.journalTitle ||
+                    selectedWatch.journal ||
+                    'Revista en Dimensions'}
+                  {selectedWatch.dimensionsAudit.year
+                    ? ` (${selectedWatch.dimensionsAudit.year})`
+                    : ''}
+                  {` · ${selectedWatch.dimensionsAudit.citations} citas`}
+                  {selectedWatch.dimensionsAudit.fcr != null
+                    ? ` · FCR ${Number(selectedWatch.dimensionsAudit.fcr).toFixed(2)}x`
+                    : ''}
+                  {selectedWatch.dimensionsAudit.altmetric > 0
+                    ? ` · Altmetric ${selectedWatch.dimensionsAudit.altmetric}`
+                    : ''}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {selectedWatch.dimensionsAudit.doi ? (
+                      <Button
+                        asChild
+                        size="sm"
+                        variant="outline"
+                        rightIcon={<ExternalLink aria-hidden="true" />}
+                      >
+                        <a
+                          href={buildDoiUrl(selectedWatch.dimensionsAudit.doi)}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Abrir DOI ({selectedWatch.dimensionsAudit.doi})
+                        </a>
+                      </Button>
+                    ) : null}
+                    {selectedWatch.dimensionsAudit.dimensionsId ? (
+                      <Button
+                        asChild
+                        size="sm"
+                        variant="ghost"
+                        rightIcon={<ExternalLink aria-hidden="true" />}
+                      >
+                        <a
+                          href={`https://app.dimensions.ai/details/sources/publication/${encodeURIComponent(selectedWatch.dimensionsAudit.dimensionsId)}`}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Dimensions
+                        </a>
+                      </Button>
+                    ) : null}
+                  </div>
+
+                  {canEdit && selectedWatch.dimensionsAudit.doi ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setDraftWatchDoi(
+                          selectedWatch.dimensionsAudit?.doi || '',
+                        );
+                        toast.success(
+                          'DOI detectado en Dimensions copiado al campo de seguimiento APC.',
+                        );
+                      }}
+                    >
+                      Usar DOI detectado
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
 
             {/* Auditoría de la Revista en Scopus */}
             <div className="rounded-xl border border-border bg-surface p-3.5 space-y-2.5">

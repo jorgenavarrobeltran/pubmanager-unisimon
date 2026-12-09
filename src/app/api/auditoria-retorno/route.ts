@@ -26,11 +26,16 @@ import {
   type TranslationAuditScope,
   type TranslationOrderPayload,
 } from '@/lib/translationBilingualMatcher';
+import {
+  syncAuditoriaWithDimensionsLive,
+  type DimensionsAuditMatch,
+} from '@/lib/dimensionsEngine';
 
 const READ_ROLES = new Set(['admin', 'vicerrector', 'coord_proyectos', 'director']);
 const EDIT_ROLES = new Set(['admin', 'coord_proyectos']);
 
 const AUDIT_CACHE_NAMESPACES = [
+  'auditoria-retorno-v4',
   'auditoria-retorno-v3',
   'auditoria-retorno-v2',
   'auditoria-retorno-v1',
@@ -517,8 +522,8 @@ export async function GET(req: NextRequest) {
     const forceRefresh = new URL(req.url).searchParams.get('refresh') === '1';
 
     const cachedData = await getOrComputeServerCache(
-      'auditoria-retorno-v3',
-      'ALL-v3',
+      'auditoria-retorno-v4',
+      'ALL-v4',
       async () => {
         const [
           dossiersAll,
@@ -913,6 +918,9 @@ export async function GET(req: NextRequest) {
                 updatedBy: wt?.updatedBy ? String(wt.updatedBy) : null,
                 updatedAt: wt?.updatedAt ? String(wt.updatedAt) : null,
               },
+              dimensionsAudit:
+                (p?.payload?.dimensions_audit as DimensionsAuditMatch | undefined) ||
+                null,
             };
           })
           .sort((a, b) => (b.year || 0) - (a.year || 0) || b.paidCOP - a.paidCOP);
@@ -1427,6 +1435,9 @@ export async function GET(req: NextRequest) {
             notes,
             reportedDoi,
             aiSuggestion,
+            dimensionsAudit:
+              (o?.payload?.dimensions_audit as DimensionsAuditMatch | undefined) ||
+              null,
           };
         });
 
@@ -2102,6 +2113,15 @@ export async function GET(req: NextRequest) {
           articles: histDiscontinuedArticles,
         };
 
+        const apcWatchlistDimensionsFoundCount = apcWatchlist.filter(
+          (w) => Boolean(w.dimensionsAudit?.found)
+        ).length;
+        const translationsDimensionsFoundCount = translationAuditItems.filter(
+          (t) =>
+            Boolean(t.dimensionsAudit?.found) &&
+            t.reconciliationStatus !== 'CONCILIADO_SCOPUS'
+        ).length;
+
         return {
           updatedAt: new Date().toISOString(),
           globalSummary: {
@@ -2144,6 +2164,7 @@ export async function GET(req: NextRequest) {
             apcDiscontinuedCOP,
             apcNonScopusCount,
             apcNonScopusCOP,
+            apcWatchlistDimensionsFoundCount,
             translationsNominal2024_2026Count,
             translationsNominal2024_2026COP,
             translationsSuggestedMatchCount,
@@ -2152,6 +2173,7 @@ export async function GET(req: NextRequest) {
             translationsInTransitCOP,
             translationsOverdueCount,
             translationsOverdueCOP,
+            translationsDimensionsFoundCount,
           },
           byFaculty: Array.from(facultyBuckets.values()),
           apcAnnualSummary,
@@ -3154,6 +3176,16 @@ export async function POST(req: NextRequest) {
         evaluatedCount: batch.length,
         matchedCount,
         suggestions: persistedSuggestions,
+      });
+    }
+
+    /* ─── 8. Cruce en Vivo con Dimensions AI (Watchlist APC + ENAGO Pre-Scopus) ─ */
+    if (action === 'sync_dimensions_audit') {
+      const result = await syncAuditoriaWithDimensionsLive(admin);
+      invalidateServerCache(AUDIT_CACHE_NAMESPACES);
+      return NextResponse.json({
+        ok: true,
+        result,
       });
     }
 

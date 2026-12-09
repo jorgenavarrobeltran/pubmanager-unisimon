@@ -12,6 +12,7 @@ import {
   Link2Off,
   Save,
   Sparkles,
+  Target,
 } from 'lucide-react';
 import { OFFICIAL_UNISIMON_FACULTIES } from '@/lib/unisimonFaculties';
 import {
@@ -80,6 +81,23 @@ export interface TranslationAiSuggestion {
   reason: string;
 }
 
+export interface DimensionsAuditInfo {
+  found: boolean;
+  dimensionsId: string | null;
+  doi: string | null;
+  title: string | null;
+  journalTitle: string | null;
+  year: number | null;
+  docType: string | null;
+  citations: number;
+  altmetric: number;
+  fcr: number | null;
+  hasUnisimonGrid: boolean;
+  matchScore: number;
+  matchedBy: 'doi' | 'title_author' | 'bilingual_author' | 'none';
+  checkedAt: string;
+}
+
 export interface TranslationAuditItem {
   id: string;
   assignmentNumber: string;
@@ -109,6 +127,7 @@ export interface TranslationAuditItem {
   notes: string | null;
   reportedDoi: string | null;
   aiSuggestion: TranslationAiSuggestion | null;
+  dimensionsAudit?: DimensionsAuditInfo | null;
 }
 
 export interface GlobalSummary {
@@ -149,6 +168,7 @@ export interface GlobalSummary {
   apcDiscontinuedCOP: number;
   apcNonScopusCount: number;
   apcNonScopusCOP: number;
+  apcWatchlistDimensionsFoundCount?: number;
   translationsNominal2024_2026Count: number;
   translationsNominal2024_2026COP: number;
   translationsSuggestedMatchCount: number;
@@ -157,6 +177,7 @@ export interface GlobalSummary {
   translationsInTransitCOP: number;
   translationsOverdueCount: number;
   translationsOverdueCOP: number;
+  translationsDimensionsFoundCount?: number;
 }
 
 export interface TranslationsBilingualAuditTabProps {
@@ -173,6 +194,7 @@ export interface TranslationsBilingualAuditTabProps {
 type TranslationSegmentKey =
   | 'NOMINALES'
   | 'SUGERENCIA_BILINGUE'
+  | 'EN_DIMENSIONS'
   | 'CONCILIADO_SCOPUS'
   | 'REZAGADO_12M'
   | 'EN_TRANSITO'
@@ -237,6 +259,7 @@ const TRACKING_STATUS_LABELS: Record<string, string> = {
 const SEGMENT_LABELS: Record<TranslationSegmentKey, string> = {
   NOMINALES: 'Manuscritos docentes 2024–2026',
   SUGERENCIA_BILINGUE: 'Sugerencias bilingües ES ↔ EN',
+  EN_DIMENSIONS: 'Publicados en Dimensions (Pre-Scopus)',
   CONCILIADO_SCOPUS: 'Confirmados en Scopus',
   REZAGADO_12M: 'Rezagados ≥ 12 meses',
   EN_TRANSITO: 'En tránsito < 12 meses',
@@ -335,6 +358,7 @@ export default function TranslationsBilingualAuditTab({
   const [unlinkingOrderId, setUnlinkingOrderId] = useState<string | null>(null);
   const [savingCase, setSavingCase] = useState(false);
   const [runningAiMatch, setRunningAiMatch] = useState(false);
+  const [syncingDimensions, setSyncingDimensions] = useState(false);
   const [exportingExcel, setExportingExcel] = useState(false);
 
   // Sheet form state (populated directly inside event handler — zero cascading effects)
@@ -359,6 +383,8 @@ export default function TranslationsBilingualAuditTab({
     let overdueCOP = 0;
     let transitCount = 0;
     let transitCOP = 0;
+    let dimensionsCount = 0;
+    let dimensionsCOP = 0;
     let exemptCount = 0;
     let exemptCOP = 0;
     let historicCount = 0;
@@ -391,15 +417,21 @@ export default function TranslationsBilingualAuditTab({
       if (item.reconciliationStatus === 'CONCILIADO_SCOPUS') {
         confirmedCount += 1;
         confirmedCOP += item.feeCOP;
-      } else if (item.reconciliationStatus === 'SUGERENCIA_BILINGUE') {
-        suggestedCount += 1;
-        suggestedCOP += item.feeCOP;
-      } else if (item.reconciliationStatus === 'REZAGADO_12M') {
-        overdueCount += 1;
-        overdueCOP += item.feeCOP;
       } else {
-        transitCount += 1;
-        transitCOP += item.feeCOP;
+        if (item.dimensionsAudit?.found) {
+          dimensionsCount += 1;
+          dimensionsCOP += item.feeCOP;
+        }
+        if (item.reconciliationStatus === 'SUGERENCIA_BILINGUE') {
+          suggestedCount += 1;
+          suggestedCOP += item.feeCOP;
+        } else if (item.reconciliationStatus === 'REZAGADO_12M') {
+          overdueCount += 1;
+          overdueCOP += item.feeCOP;
+        } else {
+          transitCount += 1;
+          transitCOP += item.feeCOP;
+        }
       }
     }
 
@@ -439,6 +471,8 @@ export default function TranslationsBilingualAuditTab({
       transitCOP: useGlobal
         ? globalSummary.translationsInTransitCOP
         : transitCOP,
+      dimensionsCount,
+      dimensionsCOP,
       exemptCount: useGlobal
         ? globalSummary.exemptTranslationsCount
         : exemptCount,
@@ -468,6 +502,13 @@ export default function TranslationsBilingualAuditTab({
         (x) =>
           x.reconciliationStatus !== 'EXENTO_INSTITUCIONAL' &&
           x.reconciliationStatus !== 'HISTORICO_SIN_TITULO',
+      );
+    }
+    if (effectiveSegment === 'EN_DIMENSIONS') {
+      return base.filter(
+        (x) =>
+          Boolean(x.dimensionsAudit?.found) &&
+          x.reconciliationStatus !== 'CONCILIADO_SCOPUS',
       );
     }
     return base.filter((x) => x.reconciliationStatus === effectiveSegment);
@@ -652,6 +693,47 @@ export default function TranslationsBilingualAuditTab({
     }
   }, [onMutated]);
 
+  const handleSyncDimensionsEnago = useCallback(async () => {
+    try {
+      setSyncingDimensions(true);
+      const res = await fetch('/api/auditoria-retorno', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'sync_dimensions_audit' }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        result?: {
+          apcMatchedInDimensions?: number;
+          translationsMatchedInDimensions?: number;
+        };
+        error?: string;
+      };
+      if (!res.ok || !json.ok) {
+        throw new Error(
+          json.error || 'No se pudo completar el cruce con Dimensions AI.',
+        );
+      }
+      const transFound = Number(json.result?.translationsMatchedInDimensions || 0);
+      const apcFound = Number(json.result?.apcMatchedInDimensions || 0);
+      toast.success(
+        `Dimensions AI: ${transFound} manuscrito${transFound === 1 ? '' : 's'} ENAGO y ${apcFound} artículo${apcFound === 1 ? '' : 's'} APC detectados con DOI publicado.`,
+      );
+      if (transFound > 0) {
+        setSegment('EN_DIMENSIONS');
+      }
+      onMutated();
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Error consultando Dimensions AI.';
+      toast.error(msg);
+    } finally {
+      setSyncingDimensions(false);
+    }
+  }, [onMutated]);
+
   const handleExportExcel = useCallback(async () => {
     try {
       setExportingExcel(true);
@@ -730,6 +812,19 @@ export default function TranslationsBilingualAuditTab({
         onClick: () => setSegment('SUGERENCIA_BILINGUE'),
       },
       {
+        id: 'dimensions',
+        label: 'En Dimensions (Pre-Scopus)',
+        value: formatCOP(scopedStats.dimensionsCOP),
+        badge: {
+          text: `${formatInt(scopedStats.dimensionsCount)} con DOI`,
+          tone: 'info',
+        },
+        hint: 'Publicados con DOI en Dimensions antes de ingresar a Scopus',
+        icon: <Target aria-hidden="true" />,
+        active: effectiveSegment === 'EN_DIMENSIONS',
+        onClick: () => setSegment('EN_DIMENSIONS'),
+      },
+      {
         id: 'conciliados',
         label: 'Conciliados en Scopus',
         value: formatCOP(scopedStats.confirmedCOP),
@@ -806,6 +901,11 @@ export default function TranslationsBilingualAuditTab({
         count: scopedStats.suggestedCount,
       },
       {
+        value: 'EN_DIMENSIONS',
+        label: 'En Dimensions (Pre-Scopus)',
+        count: scopedStats.dimensionsCount,
+      },
+      {
         value: 'CONCILIADO_SCOPUS',
         label: 'Confirmados Scopus',
         count: scopedStats.confirmedCount,
@@ -858,6 +958,9 @@ export default function TranslationsBilingualAuditTab({
           row.bestSuggestion?.title,
           row.bestSuggestion?.journal,
           row.bestSuggestion?.eid,
+          row.dimensionsAudit?.title,
+          row.dimensionsAudit?.journalTitle,
+          row.dimensionsAudit?.doi,
           row.reportedDoi,
         ]
           .filter(Boolean)
@@ -1001,6 +1104,42 @@ export default function TranslationsBilingualAuditTab({
                     </div>
                   ) : null}
                 </div>
+              ) : item.dimensionsAudit?.found ? (
+                <div className="rounded-lg border border-info/35 bg-info-soft/35 px-2.5 py-2 space-y-1">
+                  <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
+                    <Badge tone="info" size="sm">
+                      {`Publicado en Dimensions (Pre-Scopus) · ${item.dimensionsAudit.matchScore}%`}
+                    </Badge>
+                    {item.dimensionsAudit.citations > 0 ? (
+                      <Badge tone="neutral" size="sm" className="font-mono">
+                        {`${item.dimensionsAudit.citations} citas`}
+                      </Badge>
+                    ) : null}
+                    {item.dimensionsAudit.altmetric > 0 ? (
+                      <Badge tone="accent" size="sm" className="font-mono">
+                        {`Altmetric ${item.dimensionsAudit.altmetric}`}
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <div className="text-xs font-semibold text-fg leading-snug break-words">
+                    {item.dimensionsAudit.title}
+                  </div>
+                  <div className="text-[11px] text-fg-muted break-words tabular-nums">
+                    {item.dimensionsAudit.journalTitle || 'Revista indexada en Dimensions'}
+                    {item.dimensionsAudit.year ? ` (${item.dimensionsAudit.year})` : ''}
+                  </div>
+                  {item.dimensionsAudit.doi ? (
+                    <a
+                      href={buildDoiUrl(item.dimensionsAudit.doi)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-mono text-[10.5px] text-info hover:underline break-all"
+                    >
+                      <span>DOI: {item.dimensionsAudit.doi}</span>
+                      <ExternalLink className="size-3 shrink-0" aria-hidden="true" />
+                    </a>
+                  ) : null}
+                </div>
               ) : null}
             </div>
           );
@@ -1127,8 +1266,8 @@ export default function TranslationsBilingualAuditTab({
 
   return (
     <div className="w-full max-w-full min-w-0 space-y-4">
-      {/* 1. Tira de 4 KPIs interactivos + Barra proporcional nominal */}
-      <MetrikKpiStrip columns={4} items={kpiItems} />
+      {/* 1. Tira de 5 KPIs interactivos + Barra proporcional nominal */}
+      <MetrikKpiStrip columns={5} items={kpiItems} />
 
       {scopedStats.nominalCOP > 0 ? (
         <Card className="w-full max-w-full min-w-0 rounded-xl bg-surface shadow-xs">
@@ -1199,6 +1338,19 @@ export default function TranslationsBilingualAuditTab({
             >
               Exportar Excel
             </Button>
+
+            {canEdit ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                loading={syncingDimensions}
+                leftIcon={<Target aria-hidden="true" />}
+                onClick={() => void handleSyncDimensionsEnago()}
+              >
+                Cruzar con Dimensions AI
+              </Button>
+            ) : null}
 
             {canEdit ? (
               <Button
@@ -1463,6 +1615,104 @@ export default function TranslationsBilingualAuditTab({
                       onClick={() => void handleUnlinkMatch(selectedOrder.id)}
                     >
                       Desvincular
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+
+            {/* Hallazgo en Dimensions AI (publicado con DOI antes de ingresar a Scopus) */}
+            {!selectedOrder.confirmedScopus &&
+            selectedOrder.dimensionsAudit?.found ? (
+              <div className="rounded-xl border border-info/40 bg-info-soft/25 p-3.5 space-y-2.5 tabular-nums">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge tone="info" size="sm">
+                      Publicado en Dimensions AI (Pre-Scopus)
+                    </Badge>
+                    {selectedOrder.dimensionsAudit.hasUnisimonGrid ? (
+                      <Badge tone="success" size="sm">
+                        GRID Unisimón verificado
+                      </Badge>
+                    ) : null}
+                  </div>
+                  {selectedOrder.dimensionsAudit.dimensionsId ? (
+                    <span className="font-mono text-[11px] text-fg-subtle">
+                      {selectedOrder.dimensionsAudit.dimensionsId}
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="text-xs sm:text-sm font-semibold text-fg leading-snug break-words">
+                  {selectedOrder.dimensionsAudit.title}
+                </div>
+
+                <div className="text-xs text-fg-muted">
+                  {selectedOrder.dimensionsAudit.journalTitle ||
+                    'Revista indexada en Dimensions'}
+                  {selectedOrder.dimensionsAudit.year
+                    ? ` (${selectedOrder.dimensionsAudit.year})`
+                    : ''}
+                  {` · ${selectedOrder.dimensionsAudit.citations} citas`}
+                  {selectedOrder.dimensionsAudit.fcr != null
+                    ? ` · FCR ${Number(selectedOrder.dimensionsAudit.fcr).toFixed(2)}x`
+                    : ''}
+                  {selectedOrder.dimensionsAudit.altmetric > 0
+                    ? ` · Altmetric ${selectedOrder.dimensionsAudit.altmetric}`
+                    : ''}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {selectedOrder.dimensionsAudit.doi ? (
+                      <Button
+                        asChild
+                        variant="outline"
+                        size="sm"
+                        rightIcon={<ExternalLink aria-hidden="true" />}
+                      >
+                        <a
+                          href={buildDoiUrl(selectedOrder.dimensionsAudit.doi)}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Abrir DOI ({selectedOrder.dimensionsAudit.doi})
+                        </a>
+                      </Button>
+                    ) : null}
+                    {selectedOrder.dimensionsAudit.dimensionsId ? (
+                      <Button
+                        asChild
+                        variant="ghost"
+                        size="sm"
+                        rightIcon={<ExternalLink aria-hidden="true" />}
+                      >
+                        <a
+                          href={`https://app.dimensions.ai/details/sources/publication/${encodeURIComponent(selectedOrder.dimensionsAudit.dimensionsId)}`}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Dimensions
+                        </a>
+                      </Button>
+                    ) : null}
+                  </div>
+
+                  {canEdit && selectedOrder.dimensionsAudit.doi ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setDraftReportedDoi(
+                          selectedOrder.dimensionsAudit?.doi || '',
+                        );
+                        toast.success(
+                          'DOI detectado en Dimensions copiado al formulario del expediente.',
+                        );
+                      }}
+                    >
+                      Usar DOI en expediente
                     </Button>
                   ) : null}
                 </div>
