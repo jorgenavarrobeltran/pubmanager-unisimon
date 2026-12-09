@@ -390,8 +390,8 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
     1. `titular_y_encargado_confidencialidad` (Equipo Editorial, Directivos, Decanaturas y Aliados Metri-K/Biblioteca): autorización propia + compromiso expreso de reserva y circulación restringida (**Art. 4 lit. h Ley 1581 de 2012** y **Ley 1273 de 2009**).
     2. `titular_docente` (Docentes e Investigadores): autorización expresa e informada para trámites editoriales, bibliometría, ODS y certificados con QR.
   - Desplegado inicialmente con `PRIVACY_PILOT_ONLY_JORGE = true` para que **solo `jorge.navarro@unisimon.edu.co`** vea la compuerta bloqueante y pueda revisar ambas redacciones antes de activarlo para todos los usuarios (`PRIVACY_PILOT_ONLY_JORGE = false`).
-- **UI Metri-K (`src/components/PrivacyConsentGateModal.tsx`, `src/components/AppShell.tsx`, `src/contexts/AuthContext.tsx`, `src/app/perfil/page.tsx`):**
-  - Casilla desmarcada por defecto (*conducta inequívoca*), pausa de precargas de datos en `AppShell` hasta que el usuario acepta, conmutador piloto para previsualizar ambas vistas de rol y botón **"Volver a ver ventana Habeas Data"** en el toast de confirmación y en `/perfil?tab=seguridad`.
+- **UI Metri-K Mínima No Invasiva (`src/components/PrivacyConsentGateModal.tsx`, `src/components/AppShell.tsx`, `src/contexts/AuthContext.tsx`, `src/app/perfil/page.tsx`):**
+  - Ventana flotante compacta (`max-w-md`) sobre la interfaz de SIGED con resumen ejecutivo de 2 líneas, casilla desmarcada por defecto (*conducta inequívoca*) y enlace desplegable **`Ver detalle completo y cláusulas`** (`showDetail` expande a `max-w-2xl` las 4 cláusulas jurídicas bajo demanda). Incluye pausa de precargas de datos hasta aceptar, conmutador piloto (`Piloto: Equipo` / `Piloto: Docente`) y botón **"Volver a ver ventana Habeas Data"** en el toast y en `/perfil?tab=seguridad`.
 
 
 

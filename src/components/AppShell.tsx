@@ -181,16 +181,6 @@ function ProtectedLayout({ children }: { children: ReactNode }) {
     );
   }
 
-  if (profile && requiresPrivacyConsent) {
-    return (
-      <PrivacyConsentGateModal
-        profile={profile}
-        onAccepted={refreshProfile}
-        onDeclineSignOut={signOut}
-      />
-    );
-  }
-
   // Redirect roles without global Dashboard directly to Mi Panel 360° (or /articulos if Mi Panel is disabled)
   if (profile && pathname === '/' && !hasAccess('dashboard')) {
     const fallbackPath = hasAccess('mi-panel') ? '/mi-panel' : '/articulos';
@@ -259,7 +249,9 @@ function ProtectedLayout({ children }: { children: ReactNode }) {
       ) : null}
       <main className="main-content">
         <NotificationBellBar onOpenMobileMenu={() => setMobileMenuOpen(true)} />
-        {isDenied ? (
+        {requiresPrivacyConsent && profile ? (
+          <div className="metrik-scope min-h-[75dvh] p-6" aria-hidden="true" />
+        ) : isDenied ? (
           <div className="metrik-scope flex items-center justify-center min-h-[75dvh] p-6">
             <Card className="w-full max-w-md rounded-xl shadow-sm">
               <CardContent className="pt-8 pb-7 px-7 flex flex-col items-center text-center">
@@ -307,7 +299,15 @@ function ProtectedLayout({ children }: { children: ReactNode }) {
       </main>
       <MobileBottomDock onOpenMenu={() => setMobileMenuOpen(true)} />
       <GlobalCommandPalette />
+      {requiresPrivacyConsent && profile ? (
+        <PrivacyConsentGateModal
+          profile={profile}
+          onAccepted={refreshProfile}
+          onDeclineSignOut={signOut}
+        />
+      ) : null}
       {profile?.role === 'admin' &&
+      !requiresPrivacyConsent &&
       (profile?.email || '').toLowerCase().trim() === 'jorge.navarro@unisimon.edu.co' ? (
         <AIChatWidget />
       ) : null}

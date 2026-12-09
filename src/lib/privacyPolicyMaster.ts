@@ -31,6 +31,8 @@ export interface PrivacyPolicyDocument {
   audienceLabel: string;
   title: string;
   subtitle: string;
+  shortSummary: string;
+  shortCheckboxLabel: string;
   sections: PrivacyPolicySection[];
   checkboxDeclaration: string;
   auditFooterNotice: string;
@@ -67,6 +69,10 @@ const STAFF_AND_ALLIES_POLICY: PrivacyPolicyDocument = {
     'Autorización de Tratamiento de Datos Personales y Compromiso Institucional de Confidencialidad',
   subtitle:
     'Sistema de Gestión Editorial de Libros y Revistas Científicas (SIGED) · Departamento de Publicaciones',
+  shortSummary:
+    'Tus datos institucionales se tratan exclusivamente para la operación y trazabilidad de SIGED (Ley 1581 de 2012). Por los permisos de tu rol, el acceso conlleva deber de reserva sobre registros internos, manuscritos y datos personales consultados.',
+  shortCheckboxLabel:
+    'Acepto la Política de Tratamiento de Datos Personales de Unisimón (v2026.1) y el compromiso institucional de confidencialidad.',
   sections: [
     {
       id: 'responsable',
@@ -125,6 +131,10 @@ const RESEARCHER_POLICY: PrivacyPolicyDocument = {
     'Autorización de Tratamiento de Datos Personales y Gestión de Producción Académica',
   subtitle:
     'Sistema de Gestión Editorial de Libros y Revistas Científicas (SIGED) · Departamento de Publicaciones',
+  shortSummary:
+    'Tus datos personales y académicos se tratan conforme a la Política Oficial de la Universidad Simón Bolívar (Ley 1581 de 2012) para trámites editoriales, analítica bibliométrica y expedición de certificados con código QR.',
+  shortCheckboxLabel:
+    'Acepto la Política de Tratamiento de Datos Personales de la Universidad Simón Bolívar (v2026.1) para el uso de SIGED.',
   sections: [
     {
       id: 'responsable',
@@ -194,6 +204,8 @@ export function buildCanonicalPolicyPlainText(scope: PrivacyConsentScope): strin
       }
     }
   }
+  lines.push(`SHORT_SUMMARY:${doc.shortSummary}`);
+  lines.push(`SHORT_CHECKBOX:${doc.shortCheckboxLabel}`);
   lines.push(`DECLARATION:${doc.checkboxDeclaration}`);
   return lines.join('\n');
 }

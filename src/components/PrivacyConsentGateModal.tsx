@@ -3,12 +3,13 @@
 import { useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ExternalLink,
   FileCheck2,
   LogOut,
   Mail,
   ShieldCheck,
-  Users,
 } from 'lucide-react';
 import SigedLogo from '@/components/SigedLogo';
 import type { UserProfile } from '@/contexts/AuthContext';
@@ -54,6 +55,7 @@ export default function PrivacyConsentGateModal({
   const actualScope = resolvePrivacyConsentScope(profile.role);
   const isPilotAdmin = isPrivacyPilotAdminEmail(profile.email);
   const [previewScope, setPreviewScope] = useState<PrivacyConsentScope>(actualScope);
+  const [showDetail, setShowDetail] = useState(false);
   const [checked, setChecked] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -72,7 +74,7 @@ export default function PrivacyConsentGateModal({
         await onAccepted();
       }
     } catch {
-      // Silencioso en acción secundaria de toast
+      // Silencioso en acción rápida de toast
     }
   };
 
@@ -93,13 +95,12 @@ export default function PrivacyConsentGateModal({
         ok?: boolean;
         error?: string;
         policySha256?: string;
-        policyVersion?: string;
       };
 
       if (!res.ok || !payload.ok) {
         setErrorMsg(
           payload.error ||
-            'No fue posible registrar tu autorización. Verifica tu conexión e inténtalo nuevamente.'
+            'No fue posible registrar tu autorización. Inténtalo nuevamente.'
         );
         setSubmitting(false);
         return;
@@ -107,17 +108,17 @@ export default function PrivacyConsentGateModal({
 
       await onAccepted();
 
-      const shortHash = (payload.policySha256 || '').slice(0, 12).toUpperCase();
+      const shortHash = (payload.policySha256 || '').slice(0, 10).toUpperCase();
       if (isPilotAdmin) {
         toast.success(
-          `Autorización Habeas Data registrada (v${CURRENT_PRIVACY_POLICY_VERSION})`,
+          `Privacidad aceptada (v${CURRENT_PRIVACY_POLICY_VERSION})`,
           {
             description: shortHash
-              ? `Constancia SHA-256 ${shortHash} guardada en Supabase. También puedes reabrir esta ventana desde Mi Perfil > Seguridad.`
-              : 'Constancia electrónica guardada en Supabase.',
-            duration: 12000,
+              ? `Huella SHA-256 ${shortHash}. Puedes reabrirla desde aquí o en Mi Perfil > Seguridad.`
+              : 'Constancia guardada en Supabase.',
+            duration: 10000,
             action: {
-              label: 'Volver a ver modal',
+              label: 'Volver a ver',
               onClick: () => {
                 void handleReopenPilotFromToast();
               },
@@ -126,13 +127,11 @@ export default function PrivacyConsentGateModal({
         );
       } else {
         toast.success(
-          `Autorización de tratamiento de datos registrada (v${CURRENT_PRIVACY_POLICY_VERSION})`
+          `Autorización de privacidad registrada (v${CURRENT_PRIVACY_POLICY_VERSION})`
         );
       }
     } catch {
-      setErrorMsg(
-        'Error de red al registrar la constancia electrónica. Por favor intenta de nuevo.'
-      );
+      setErrorMsg('Error de red al guardar tu aceptación. Intenta de nuevo.');
       setSubmitting(false);
     }
   };
@@ -142,177 +141,202 @@ export default function PrivacyConsentGateModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="siged-privacy-gate-title"
-      className="metrik-scope min-h-[100dvh] w-full bg-bg text-fg flex items-center justify-center p-3 sm:p-6"
+      className="metrik-scope fixed inset-0 z-modal bg-slate-950/35 flex items-center justify-center p-3 sm:p-4"
     >
-      <Card className="w-full max-w-3xl rounded-xl border border-border bg-surface shadow-lg overflow-hidden">
-        <CardContent className="p-4 sm:p-7 space-y-4 sm:space-y-5">
-          {/* Cabezote institucional */}
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <SigedLogo className="size-10 rounded-lg" title="SIGED Unisimón" />
+      <Card
+        className={cn(
+          'w-full rounded-xl border border-border bg-surface shadow-lg transition-all duration-base',
+          showDetail ? 'max-w-2xl' : 'max-w-md'
+        )}
+      >
+        <CardContent className="p-4 sm:p-5 space-y-3.5">
+          {/* Cabezote mínimo */}
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <SigedLogo className="size-8 rounded-md" title="SIGED Unisimón" />
               <div className="min-w-0">
-                <p className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle truncate">
-                  {UNISIMON_LEGAL_ENTITY}
-                </p>
-                <p className="font-display text-sm font-semibold text-fg truncate">
-                  SIGED · Protección de Datos Personales (Habeas Data)
+                <h1
+                  id="siged-privacy-gate-title"
+                  className="font-display text-sm sm:text-base font-bold text-fg tracking-tight truncate"
+                >
+                  Privacidad y Tratamiento de Datos
+                </h1>
+                <p className="text-[11px] text-fg-muted truncate">
+                  Universidad Simón Bolívar · Ley 1581 de 2012
                 </p>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-              <Badge tone="primary" size="sm" dot>
-                Ley 1581 de 2012 · v{doc.version}
-              </Badge>
+            <div className="flex items-center gap-1.5 shrink-0">
               {isPilotAdmin && PRIVACY_PILOT_ONLY_JORGE ? (
-                <Badge tone="info" size="sm">
-                  Piloto activo solo en tu perfil
-                </Badge>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPreviewScope((prev) =>
+                      prev === 'titular_y_encargado_confidencialidad'
+                        ? 'titular_docente'
+                        : 'titular_y_encargado_confidencialidad'
+                    )
+                  }
+                  title="Alternar vista piloto entre Equipo/Directivos y Docentes"
+                  className="inline-flex items-center rounded-full border border-border bg-surface-muted px-2 py-0.5 font-mono text-[10px] font-medium text-info hover:bg-info-soft transition-colors duration-fast cursor-pointer"
+                >
+                  {activeScope === 'titular_docente'
+                    ? 'Piloto: Docente'
+                    : 'Piloto: Equipo'}
+                </button>
               ) : null}
+              <Badge tone="neutral" size="sm" className="tabular-nums">
+                v{doc.version}
+              </Badge>
             </div>
           </div>
 
-          {/* Conmutador exclusivo de vista piloto para Jorge */}
-          {isPilotAdmin ? (
-            <div className="rounded-xl border border-border bg-surface-muted/60 p-3 sm:p-3.5 space-y-2.5">
-              <div className="flex items-start gap-2 min-w-0">
-                <Users
-                  className="size-4 text-info shrink-0 mt-0.5"
-                  aria-hidden="true"
-                />
-                <p className="text-xs leading-relaxed text-fg-muted">
-                  <strong className="font-semibold text-fg">
-                    Vista previa de Jefatura:
-                  </strong>{' '}
-                  ningún otro usuario ve aún esta ventana. Alterna aquí para revisar cómo se
-                  presenta el texto jurídico a cada grupo antes de habilitarlo globalmente:
-                </p>
-              </div>
+          {/* Resumen breve de 2-3 líneas + botón discreto para desplegar detalle */}
+          <div className="space-y-2">
+            <p className="text-xs sm:text-sm leading-relaxed text-fg-muted">
+              {doc.shortSummary}
+            </p>
 
-              <Tabs
-                value={previewScope}
-                onValueChange={(val) => {
-                  setPreviewScope(val as PrivacyConsentScope);
-                }}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                aria-expanded={showDetail}
+                onClick={() => setShowDetail((prev) => !prev)}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm cursor-pointer"
               >
-                <MetrikScrollableTabsList>
-                  <TabsTrigger value="titular_y_encargado_confidencialidad">
-                    1. Equipo, Directivos y Aliados (Tu perfil)
-                  </TabsTrigger>
-                  <TabsTrigger value="titular_docente">
-                    2. Docentes e Investigadores
-                  </TabsTrigger>
-                </MetrikScrollableTabsList>
-              </Tabs>
-
-              {previewScope !== actualScope ? (
-                <p className="text-[11px] text-info font-medium">
-                  Estás previsualizando la redacción para Docentes e Investigadores. Al pulsar
-                  &laquo;Aceptar e ingresar&raquo;, tu constancia real se guardará con el alcance de
-                  tu cargo (Jefatura / Administrador).
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-
-          {/* Título principal y ficha del titular autenticado */}
-          <div className="space-y-2.5">
-            <div className="space-y-1">
-              <h1
-                id="siged-privacy-gate-title"
-                className="font-display text-lg sm:text-xl font-bold text-fg tracking-tight leading-snug"
-              >
-                {doc.title}
-              </h1>
-              <p className="text-xs sm:text-sm text-fg-muted">{doc.subtitle}</p>
-            </div>
-
-            <div className="rounded-lg border border-border bg-surface-muted/40 px-3 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 text-xs">
-              <div className="min-w-0 truncate">
-                <span className="text-fg-muted">Usuario autenticado: </span>
-                <strong className="font-semibold text-fg">
-                  {profile.full_name || profile.email}
-                </strong>{' '}
-                <span className="font-mono text-[11px] text-fg-muted">
-                  ({profile.email})
+                <span>
+                  {showDetail
+                    ? 'Ocultar detalle legal'
+                    : 'Ver detalle completo y cláusulas'}
                 </span>
-              </div>
-              <div className="shrink-0">
-                <span className="text-fg-muted">Alcance: </span>
-                <span className="font-medium text-fg">{doc.audienceLabel}</span>
-              </div>
-            </div>
-          </div>
+                {showDetail ? (
+                  <ChevronUp className="size-3.5" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="size-3.5" aria-hidden="true" />
+                )}
+              </button>
 
-          {/* Cuerpo jurídico estructurado con desplazamiento interno */}
-          <div
-            tabIndex={0}
-            aria-label="Cláusulas de tratamiento de datos personales y confidencialidad"
-            className="rounded-xl border border-border bg-bg/70 max-h-[38dvh] sm:max-h-[42dvh] overflow-y-auto p-3.5 sm:p-5 space-y-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {doc.sections.map((section, idx) => (
-              <div key={section.id} className="space-y-2">
-                {idx > 0 ? <Separator /> : null}
-                <div className={cn('space-y-1.5', idx > 0 && 'pt-2')}>
-                  <div className="flex items-baseline gap-2">
-                    <span className="font-mono text-[11px] font-semibold uppercase tracking-widest text-primary tabular-nums">
-                      {section.number}
-                    </span>
-                    <h2 className="font-display text-sm sm:text-base font-semibold text-fg">
-                      {section.heading}
-                    </h2>
-                  </div>
-
-                  {section.paragraphs.map((paragraph, pIdx) => (
-                    <p
-                      key={`${section.id}-p-${pIdx}`}
-                      className="text-xs sm:text-sm leading-relaxed text-fg-muted"
-                    >
-                      {paragraph}
-                    </p>
-                  ))}
-
-                  {section.bullets && section.bullets.length > 0 ? (
-                    <ul className="space-y-1.5 pt-1">
-                      {section.bullets.map((bullet, bIdx) => (
-                        <li
-                          key={`${section.id}-b-${bIdx}`}
-                          className="flex items-start gap-2 text-xs sm:text-sm leading-relaxed text-fg"
-                        >
-                          <CheckCircle2
-                            className="size-3.5 text-primary shrink-0 mt-1"
-                            aria-hidden="true"
-                          />
-                          <span>{bullet}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </div>
-              </div>
-            ))}
-
-            <Separator />
-
-            <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-xs">
               <a
                 href={`mailto:${UNISIMON_HABEAS_DATA_EMAIL}`}
-                className="inline-flex items-center gap-1.5 font-medium text-info hover:underline"
+                className="text-[11px] text-fg-subtle hover:text-info hover:underline"
               >
-                <Mail className="size-3.5" aria-hidden="true" />
-                <span>{UNISIMON_HABEAS_DATA_EMAIL}</span>
-              </a>
-              <a
-                href={UNISIMON_OFFICIAL_PRIVACY_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 font-medium text-info hover:underline"
-              >
-                <span>Portal Oficial Universidad Simón Bolívar</span>
-                <ExternalLink className="size-3.5" aria-hidden="true" />
+                {UNISIMON_HABEAS_DATA_EMAIL}
               </a>
             </div>
           </div>
+
+          {/* Detalle completo desplegable solo bajo demanda */}
+          {showDetail ? (
+            <div className="space-y-3 pt-1">
+              {isPilotAdmin ? (
+                <Tabs
+                  value={previewScope}
+                  onValueChange={(val) =>
+                    setPreviewScope(val as PrivacyConsentScope)
+                  }
+                >
+                  <MetrikScrollableTabsList>
+                    <TabsTrigger value="titular_y_encargado_confidencialidad">
+                      1. Equipo, Directivos y Aliados (Tu perfil)
+                    </TabsTrigger>
+                    <TabsTrigger value="titular_docente">
+                      2. Docentes e Investigadores
+                    </TabsTrigger>
+                  </MetrikScrollableTabsList>
+                </Tabs>
+              ) : null}
+
+              <div
+                tabIndex={0}
+                aria-label="Detalle completo de política de tratamiento de datos y confidencialidad"
+                className="rounded-lg border border-border bg-bg/70 max-h-[40dvh] overflow-y-auto p-3.5 space-y-3.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <div className="space-y-0.5">
+                  <p className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                    {UNISIMON_LEGAL_ENTITY}
+                  </p>
+                  <p className="font-display text-xs sm:text-sm font-semibold text-fg">
+                    {doc.title}
+                  </p>
+                  <p className="text-[11px] text-fg-muted">
+                    Alcance: {doc.audienceLabel} · Usuario:{' '}
+                    {profile.full_name || profile.email}
+                  </p>
+                </div>
+
+                {doc.sections.map((section) => (
+                  <div key={section.id} className="space-y-1.5 pt-2 border-t border-border/70">
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="font-mono text-[10px] font-semibold uppercase tracking-widest text-primary tabular-nums">
+                        {section.number}
+                      </span>
+                      <h2 className="font-display text-xs sm:text-sm font-semibold text-fg">
+                        {section.heading}
+                      </h2>
+                    </div>
+
+                    {section.paragraphs.map((paragraph, pIdx) => (
+                      <p
+                        key={`${section.id}-p-${pIdx}`}
+                        className="text-xs leading-relaxed text-fg-muted"
+                      >
+                        {paragraph}
+                      </p>
+                    ))}
+
+                    {section.bullets && section.bullets.length > 0 ? (
+                      <ul className="space-y-1 pt-0.5">
+                        {section.bullets.map((bullet, bIdx) => (
+                          <li
+                            key={`${section.id}-b-${bIdx}`}
+                            className="flex items-start gap-1.5 text-xs leading-relaxed text-fg"
+                          >
+                            <CheckCircle2
+                              className="size-3 text-primary shrink-0 mt-1"
+                              aria-hidden="true"
+                            />
+                            <span>{bullet}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
+                ))}
+
+                <Separator />
+
+                <div className="space-y-2 text-[11px] text-fg-muted">
+                  <div className="flex items-start gap-1.5">
+                    <FileCheck2
+                      className="size-3.5 text-fg-subtle shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <p className="leading-relaxed">{doc.auditFooterNotice}</p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <a
+                      href={`mailto:${UNISIMON_HABEAS_DATA_EMAIL}`}
+                      className="inline-flex items-center gap-1 font-medium text-info hover:underline"
+                    >
+                      <Mail className="size-3" aria-hidden="true" />
+                      <span>{UNISIMON_HABEAS_DATA_EMAIL}</span>
+                    </a>
+                    <a
+                      href={UNISIMON_OFFICIAL_PRIVACY_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-medium text-info hover:underline"
+                    >
+                      <span>Política Oficial Unisimón</span>
+                      <ExternalLink className="size-3" aria-hidden="true" />
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : null}
 
           {errorMsg ? (
             <Alert tone="danger">
@@ -320,67 +344,57 @@ export default function PrivacyConsentGateModal({
             </Alert>
           ) : null}
 
-          {/* Casilla de conducta inequívoca (desmarcada por defecto — exigencia SIC) */}
+          {/* Casilla compacta de conducta inequívoca */}
           <div
             className={cn(
-              'rounded-xl border p-3.5 sm:p-4 space-y-2.5 transition-colors duration-fast',
+              'rounded-lg border px-3 py-2.5 flex items-start gap-2.5 transition-colors duration-fast',
               checked
                 ? 'border-primary bg-primary-soft/35'
-                : 'border-border-strong bg-surface'
+                : 'border-border bg-surface-muted/35'
             )}
           >
-            <div className="flex items-start gap-3">
-              <Checkbox
-                id="siged-privacy-consent-checkbox"
-                checked={checked}
-                onCheckedChange={(val) => setChecked(val === true)}
-                disabled={submitting}
-                className="mt-0.5"
-              />
-              <Label
-                htmlFor="siged-privacy-consent-checkbox"
-                className="text-xs sm:text-sm font-medium leading-relaxed text-fg cursor-pointer"
-              >
-                {doc.checkboxDeclaration}
-              </Label>
-            </div>
-
-            <div className="flex items-start gap-2 pl-7">
-              <FileCheck2
-                className="size-3.5 text-fg-subtle shrink-0 mt-0.5"
-                aria-hidden="true"
-              />
-              <p className="text-[11px] leading-relaxed text-fg-muted">
-                {doc.auditFooterNotice}
-              </p>
-            </div>
+            <Checkbox
+              id="siged-privacy-consent-checkbox"
+              checked={checked}
+              onCheckedChange={(val) => setChecked(val === true)}
+              disabled={submitting}
+              className="mt-0.5"
+            />
+            <Label
+              htmlFor="siged-privacy-consent-checkbox"
+              className="text-xs font-medium leading-snug text-fg cursor-pointer"
+            >
+              {showDetail ? doc.checkboxDeclaration : doc.shortCheckboxLabel}
+            </Label>
           </div>
 
-          {/* Botonera de decisión (máximo 1 botón primario según METRIK-UI-RULES) */}
-          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5 pt-1">
+          {/* Acciones compactas (1 solo botón primario) */}
+          <div className="flex items-center justify-between gap-2 pt-0.5">
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
+              size="sm"
               disabled={submitting}
-              leftIcon={<LogOut className="size-4" aria-hidden="true" />}
+              leftIcon={<LogOut className="size-3.5" aria-hidden="true" />}
               onClick={() => {
                 void onDeclineSignOut();
               }}
             >
-              No aceptar y cerrar sesión
+              Salir
             </Button>
 
             <Button
               type="button"
               variant="primary"
+              size="sm"
               disabled={!checked || submitting}
               loading={submitting}
-              leftIcon={<ShieldCheck className="size-4" aria-hidden="true" />}
+              leftIcon={<ShieldCheck className="size-3.5" aria-hidden="true" />}
               onClick={() => {
                 void handleAccept();
               }}
             >
-              Aceptar e ingresar a SIGED
+              Aceptar y continuar
             </Button>
           </div>
         </CardContent>
