@@ -375,5 +375,12 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
 3. **Cierre Automático de Sesión por Inactividad (`45 min`) y Jornada Continua (`10 h` máx. — `src/lib/sessionTimeoutPolicy.ts`, `src/contexts/AuthContext.tsx`, `src/lib/supabase/middleware.ts`, `src/app/login/page.tsx`):**
    - Aviso preventivo Metri-K `2 minutos` antes de expirar por inactividad y desconexión automática de WebSockets + `signOut()` al cumplir `45 min` sin interacción o `10 h` desde el inicio de sesión (impidiendo que ninguna sesión permanezca abierta de un día para otro), reforzado también en el Middleware de servidor mediante la cookie `siged_last_active`.
 
+#### Copiloto Ejecutivo 360° Privado Exclusivo para Jefatura (`jorge.navarro@unisimon.edu.co`)
+- **Restricción exclusiva en UI y servidor (`src/components/AppShell.tsx` y `src/app/api/ai-chat/route.ts`):**
+  - El widget flotante y el endpoint `POST /api/ai-chat` ahora son exclusivos para la cuenta activa `jorge.navarro@unisimon.edu.co` (`role === 'admin'`), respondiendo `403` a cualquier otro usuario o rol.
+- **Conexión de 10 herramientas de consulta 360° agregadas en servidor (`src/app/api/ai-chat/route.ts` y `src/components/AIChatWidget.tsx`):**
+  - Conectados en tiempo real: `query_certificates` (los 8 productos Minciencias 2024, estados `en_firma`, `expedido`, `observado` y códigos `USB-YYYY-XXXXXX`), `query_scopus_and_sdgs` (2.412+ artículos Scopus y 17 ODS), `query_journals` (5 revistas OJS con Google Scholar `h`/`h5` + Dimensions `FCR`/`Altmetric`), `query_books` y `query_chapters` (Cámara del Libro, Bonga, Dimensions y OC DataWave), `query_researcher_360` (ficha integral por nombre/cédula), `query_supports_and_audit` (APC, ENAGO, Compilatio, Watchlist en Dimensions y fuga `AF-ID 60026438`), `query_finances_datawave` (presupuesto y órdenes de compra del CC `340201008`) y `query_planner_tasks`, retirando `create_expense` de la antigua tabla `expenses`.
+
+
 
 

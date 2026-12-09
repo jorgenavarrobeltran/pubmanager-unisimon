@@ -286,7 +286,10 @@ function ProtectedLayout({ children }: { children: ReactNode }) {
       </main>
       <MobileBottomDock onOpenMenu={() => setMobileMenuOpen(true)} />
       <GlobalCommandPalette />
-      {profile?.role === 'admin' || profile?.role === 'vicerrector' ? <AIChatWidget /> : null}
+      {profile?.role === 'admin' &&
+      (profile?.email || '').toLowerCase().trim() === 'jorge.navarro@unisimon.edu.co' ? (
+        <AIChatWidget />
+      ) : null}
     </div>
   );
 }

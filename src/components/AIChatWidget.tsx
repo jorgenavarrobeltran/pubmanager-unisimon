@@ -12,7 +12,6 @@ import Image from 'next/image';
 import {
   BarChart3,
   BookOpen,
-  Camera,
   Check,
   DollarSign,
   FileText,
@@ -121,34 +120,34 @@ interface QuickPromptItem {
 
 const QUICK_PROMPTS: QuickPromptItem[] = [
   {
-    icon: BookOpen,
-    label: '¿Cuántos libros?',
-    prompt: '¿Cuántos libros tenemos publicados en total?',
+    icon: FileText,
+    label: 'Certificados en firma',
+    prompt: '¿Cuántos certificados tenemos pendientes o en bandeja de firma y cuáles son los más recientes?',
   },
   {
     icon: BarChart3,
-    label: 'Estado revistas',
-    prompt: '¿Cuál es el estado actual de nuestras revistas en Scopus y Publindex?',
+    label: 'Revistas + Dimensions',
+    prompt: 'Muéstrame el estado de nuestras 5 revistas en Scopus, Publindex, Google Scholar y su FCR/Altmetric en Dimensions AI.',
   },
   {
-    icon: Users,
-    label: 'Top autores',
-    prompt: '¿Quiénes son los 10 autores con más publicaciones?',
-  },
-  {
-    icon: DollarSign,
-    label: 'Balance financiero',
-    prompt: '¿Cuál es el balance financiero actual?',
-  },
-  {
-    icon: Camera,
-    label: 'Registrar libro',
-    prompt: 'Envíame una foto de un libro y lo registro automáticamente en el sistema',
+    icon: Globe,
+    label: 'Scopus y Top ODS',
+    prompt: '¿Cuántos artículos Scopus tenemos en 2026 por cuartil y cuáles son los principales ODS?',
   },
   {
     icon: Search,
-    label: 'Buscar en Google',
-    prompt: '¿Cuáles son las fechas de la próxima convocatoria Publindex?',
+    label: 'Auditoría APC y AF-ID',
+    prompt: 'Dame el resumen de pagos APC ejecutados, Watchlist en Dimensions AI y casos pendientes de recuperación AF-ID Scopus.',
+  },
+  {
+    icon: DollarSign,
+    label: 'Ejecución DataWave',
+    prompt: '¿Cómo va la ejecución presupuestal 2026 y las últimas órdenes de compra en DataWave?',
+  },
+  {
+    icon: Users,
+    label: 'Pulso general 360°',
+    prompt: 'Dame un pulso ejecutivo general de libros, capítulos, revistas, Scopus, certificados y tareas pendientes.',
   },
 ];
 
@@ -167,12 +166,6 @@ const ACTION_META: Record<
     label: 'Registrar Capítulo',
     borderClass: 'border-l-info',
     iconClass: 'text-info',
-  },
-  create_expense: {
-    icon: DollarSign,
-    label: 'Registrar Gasto',
-    borderClass: 'border-l-warning',
-    iconClass: 'text-warning',
   },
 };
 
@@ -768,14 +761,14 @@ export default function AIChatWidget() {
               </div>
               <div className="min-w-0">
                 <h2 className="font-display text-sm font-semibold text-fg truncate">
-                  Asistente SIGED
+                  Copiloto SIGED · Jefatura
                 </h2>
                 <div className="flex items-center gap-1.5 text-[11px] text-fg-muted">
                   <span
                     aria-hidden="true"
                     className="size-1.5 rounded-full bg-success shrink-0"
                   />
-                  <span className="truncate">Gemini · Multimodal + Acciones</span>
+                  <span className="truncate">Gemini 2.5 · Datos 360° en vivo</span>
                 </div>
               </div>
             </div>
@@ -812,11 +805,12 @@ export default function AIChatWidget() {
                   <Sparkles className="size-5" aria-hidden="true" />
                 </div>
                 <h3 className="font-display text-base font-semibold text-fg">
-                  Asistente Editorial IA
+                  Copiloto Ejecutivo 360°
                 </h3>
                 <p className="text-xs text-fg-muted leading-relaxed mt-1 max-w-xs">
-                  Consulta métricas en vivo, analiza imágenes o notas de voz, busca en
-                  Google y crea registros editoriales desde soportes.
+                  Exclusivo para Jefatura de Publicaciones: consulta en vivo certificados,
+                  Scopus/ODS, Dimensions AI, ficha 360° de docentes, auditoría APC/AF-ID y
+                  presupuesto DataWave.
                 </p>
                 <div className="mt-4 flex flex-wrap justify-center gap-1.5">
                   {QUICK_PROMPTS.map((p) => {
