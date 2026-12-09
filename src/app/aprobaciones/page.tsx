@@ -35,6 +35,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { invalidateInstantClientCache } from '@/lib/clientFastCache';
+import { logExportDownload } from '@/lib/exportAuditClient';
+import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
 import type { MentorEnrichmentSheet } from '@/lib/articlesTypesAndConstants';
 import JournalLossShieldBanner from '@/components/JournalLossShieldBanner';
@@ -1295,10 +1297,22 @@ function AprobacionesInner() {
     );
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Relacion_Mentor_VoBo');
-    XLSX.writeFile(
-      wb,
-      `Relacion_Solicitudes_Traduccion_y_APC_${new Date().toISOString().slice(0, 10)}.xlsx`,
-    );
+    const fileName = `Relacion_Solicitudes_Traduccion_y_APC_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    await downloadStyledInstitutionalWorkbook(wb, fileName, {
+      reportTitle:
+        'Relación Técnica de Solicitudes de Traducción ENAGO (INQ) y Pagos APC — VoBo Ejecutivo',
+      subtitle: `Alcance: ${filterScope} · Facultad: ${
+        selectedFaculty === 'ALL' ? 'Todas las Facultades' : selectedFaculty
+      }`,
+      includeBanner: true,
+    });
+    logExportDownload({
+      moduleKey: 'aprobaciones',
+      fileName,
+      rowCount: data.length,
+      exportFormat: 'xlsx',
+      filterSummary: `Alcance: ${filterScope} | Facultad: ${selectedFaculty}`,
+    });
     toast.success('Relación técnica exportada en formato Excel (.xlsx).');
   };
 

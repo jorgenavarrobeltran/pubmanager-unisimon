@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 
 export interface FinanceExportData {
   year: number;
@@ -140,7 +141,11 @@ export function exportFinancesToExcel(data: FinanceExportData) {
 
   // Guardar archivo
   const fileName = `SEGUMIENTO A GASTOS GENERALES E INGRESOS DPTO PUBLICACIONES ${data.year}.xlsx`;
-  XLSX.writeFile(wb, fileName);
+  void downloadStyledInstitutionalWorkbook(wb, fileName, {
+    reportTitle: 'Seguimiento a Gastos Generales e Ingresos — Departamento de Publicaciones',
+    subtitle: `Vigencia ${data.year}`,
+    includeBanner: true,
+  });
 }
 
 export interface ParsedExcelResult {

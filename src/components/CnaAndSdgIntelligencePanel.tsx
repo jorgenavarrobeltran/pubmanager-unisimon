@@ -15,6 +15,7 @@ import {
   ListChecks,
 } from 'lucide-react';
 import { readInstantClientCache, writeInstantClientCache } from '@/lib/clientFastCache';
+import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
 import {
   Badge,
@@ -527,14 +528,22 @@ export default function CnaAndSdgIntelligencePanel() {
       const safeProg = activeProgram
         ? activeProgram.program.replace(/[^a-zA-Z0-9]+/g, '_').slice(0, 28)
         : 'Institucional';
-      XLSX.writeFile(wb, `Dossier_CNA_17_ODS_${safeProg}_${data.periodLabel}.xlsx`);
+      await downloadStyledInstitutionalWorkbook(
+        wb,
+        `Dossier_CNA_17_ODS_${safeProg}_${data.periodLabel}.xlsx`,
+        {
+          reportTitle: 'Radar Institucional de los 17 ODS y Dossier de Acreditación CNA',
+          subtitle: `Ventana ${data.periodLabel} (${windowYears} años)${selectedFaculty !== 'ALL' ? ` · ${selectedFaculty}` : ''}${activeProgram ? ` · Programa: ${activeProgram.program}` : ''}`,
+          includeBanner: true,
+        },
+      );
       toast.success('Libro maestro CNA y 17 ODS exportado a Excel.');
     } catch {
       toast.error('No se pudo exportar el archivo Excel maestro.');
     } finally {
       setExportingExcel(false);
     }
-  }, [activeProgram, data, programs, sdgSummary]);
+  }, [activeProgram, data, programs, sdgSummary, selectedFaculty, windowYears]);
 
   const windowChips = useMemo<MetrikChipFilterItem<WindowYearsOption>[]>(
     () => [

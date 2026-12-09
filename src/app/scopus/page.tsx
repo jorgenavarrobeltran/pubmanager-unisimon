@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { readInstantClientCache, writeInstantClientCache } from '@/lib/clientFastCache';
 import { logExportDownload } from '@/lib/exportAuditClient';
+import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
 import {
   VIGENCIA_LE_2019,
@@ -1233,7 +1234,11 @@ export default function ScopusInstitutionalCatalogPage() {
           ? `_${vigenciaLabel.replace(/[^0-9A-Za-z]+/g, '_')}`
           : '';
       const fileName = `Produccion_Scopus_Unisimon${vigenciaSlug}_${filteredPubs.length}_pubs.xlsx`;
-      XLSX.writeFile(wb, fileName);
+      await downloadStyledInstitutionalWorkbook(wb, fileName, {
+        reportTitle: 'Producción Institucional Indexada en Elsevier Scopus',
+        subtitle: hasActiveFilters ? activeFilterSummary : `Vigencia: ${vigenciaLabel}`,
+        includeBanner: true,
+      });
       logExportDownload({
         moduleKey: 'scopus',
         fileName,

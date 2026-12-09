@@ -21,6 +21,7 @@ import {
   matchesVigenciaYear,
 } from '@/lib/vigenciaMultiSelect';
 import { useAuth } from '@/contexts/AuthContext';
+import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 import {
   Badge,
   Button,
@@ -883,9 +884,24 @@ export default function UnifiedArticleLifecycleExplorer({
         XLSX.utils.json_to_sheet(rows),
         'Historico 360 Articulos',
       );
-      XLSX.writeFile(
+      const subtitleParts: string[] = [];
+      if (activeYearLabel) subtitleParts.push(`Vigencia: ${activeYearLabel}`);
+      if (facultyFilter !== 'ALL') subtitleParts.push(facultyFilter);
+      if (quartileFilter !== 'ALL') subtitleParts.push(`Cuartil ${quartileFilter}`);
+      if (journeyFilter !== 'ALL') {
+        subtitleParts.push(JOURNEY_LABELS[journeyFilter] || journeyFilter);
+      }
+      await downloadStyledInstitutionalWorkbook(
         wb,
         `Historico_360_Expedientes_Articulos_${filteredDossiers.length}.xlsx`,
+        {
+          reportTitle: 'Explorador Histórico 360° de Expedientes de Artículos Científicos',
+          subtitle:
+            subtitleParts.length > 0
+              ? subtitleParts.join(' · ')
+              : `${filteredDossiers.length} expedientes consolidados (2020–2026)`,
+          includeBanner: true,
+        },
       );
     } finally {
       setExporting(false);

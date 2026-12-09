@@ -1,4 +1,6 @@
 import { normalizeUnisimonFaculty } from './unisimonFaculties';
+import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
+import { logExportDownload } from '@/lib/exportAuditClient';
 
 export interface JornadaSession {
   id: string;
@@ -406,5 +408,18 @@ export async function exportJornadaReportExcel(
   }
 
   const safeTitle = `Reporte_${edition.editionLabel.replace(/\s+/g, '_')}_${edition.year}${onlyCertifiable ? '_Certificables' : ''}.xlsx`;
-  XLSX.writeFile(wb, safeTitle);
+  await downloadStyledInstitutionalWorkbook(wb, safeTitle, {
+    reportTitle: onlyCertifiable
+      ? `Participantes Certificables — ${edition.editionLabel} (${edition.year})`
+      : `Reporte Consolidado de Asistencia y Satisfacción — ${edition.editionLabel} (${edition.year})`,
+    subtitle: `${edition.title} · ${edition.datesLabel}`,
+    includeBanner: true,
+  });
+  logExportDownload({
+    moduleKey: 'jornadas',
+    fileName: safeTitle,
+    rowCount: partSheetData.length,
+    exportFormat: 'xlsx',
+    filterSummary: `${edition.editionLabel} (${edition.year})${onlyCertifiable ? ' · Solo certificables' : ' · Consolidado completo'}`,
+  });
 }

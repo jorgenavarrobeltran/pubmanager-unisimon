@@ -21,6 +21,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
+import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 import {
   Alert,
   AlertDescription,
@@ -484,9 +485,16 @@ export default function CamlibroCollaboratorsAudit({
       const wb = XLSX.utils.book_new();
       const ws = XLSX.utils.json_to_sheet(rows);
       XLSX.utils.book_append_sheet(wb, ws, 'Auditoría Autores ISBN');
-      XLSX.writeFile(
+      await downloadStyledInstitutionalWorkbook(
         wb,
         `Auditoria_Autores_CamaraLibro_vs_SIGED_${new Date().toISOString().slice(0, 10)}.xlsx`,
+        {
+          reportTitle: 'Auditoría Oficial ISBN — Cámara Colombiana del Libro vs. SIGED',
+          subtitle: audit.camlibroUpdatedAt
+            ? `Corte oficial Cámara del Libro: ${String(audit.camlibroUpdatedAt).slice(0, 10)}`
+            : `${audit.items.length} obras cruzadas`,
+          includeBanner: true,
+        },
       );
       toast.success('Reporte Excel de auditoría ISBN descargado.');
     } finally {

@@ -24,6 +24,7 @@ import {
   readInstantClientCache,
 } from '@/lib/clientFastCache';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
+import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
 import {
   Alert,
@@ -595,9 +596,15 @@ export default function VerificarRevistaPublicPage() {
       );
 
       const dateStamp = new Date().toISOString().slice(0, 10);
-      XLSX.writeFile(
+      await downloadStyledInstitutionalWorkbook(
         wb,
         `Radar_Predictivo_y_Catalogo_Descontinuadas_Unisimon_${dateStamp}.xlsx`,
+        {
+          reportTitle:
+            'Radar Predictivo CSAB de Revistas Activas y Catálogo de Fuentes Excluidas',
+          subtitle: `Portafolio activo auditado: ${payload.activeRadarJournals.length} revistas · Catálogo excluido: ${payload.discontinuedCatalog.length} fuentes`,
+          includeBanner: true,
+        },
       );
       toast.success(
         'Libro Excel exportado con las 2 hojas institucionales del radar y catálogo.',

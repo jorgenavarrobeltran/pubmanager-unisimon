@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { OFFICIAL_UNISIMON_FACULTIES } from '@/lib/unisimonFaculties';
 import { logExportDownload } from '@/lib/exportAuditClient';
+import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 import {
   formatVigenciaSelectionLabel,
   serializeVigenciaYears,
@@ -837,7 +838,11 @@ export default function TranslationsBilingualAuditTab({
       XLSX.utils.book_append_sheet(wb, ws, 'Traducciones_Enago');
       const stamp = new Date().toISOString().slice(0, 10);
       const fileName = `Auditoria_Traducciones_ENAGO_${stamp}.xlsx`;
-      XLSX.writeFile(wb, fileName);
+      await downloadStyledInstitutionalWorkbook(wb, fileName, {
+        reportTitle: 'Auditoría y Conciliación Bilingüe de Traducciones ENAGO',
+        subtitle: `${SEGMENT_LABELS[effectiveSegment]} · Facultad: ${normalizedFaculty === 'all' ? 'Todas las facultades' : normalizedFaculty}`,
+        includeBanner: true,
+      });
       logExportDownload({
         moduleKey: 'auditoria-retorno',
         fileName,

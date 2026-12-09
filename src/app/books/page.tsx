@@ -45,6 +45,7 @@ import {
 } from '@/lib/constants';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
 import { logExportDownload } from '@/lib/exportAuditClient';
+import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 import type { BookFormRecord } from '@/components/BookForm';
 import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
 import {
@@ -1179,7 +1180,14 @@ export default function BooksPage() {
     const ws = XLSX.utils.json_to_sheet(rows);
     XLSX.utils.book_append_sheet(wb, ws, 'Catálogo Libros Unisimón');
     const fileName = `Catalogo_Vivo_Libros_Unisimon_${new Date().toISOString().slice(0, 10)}.xlsx`;
-    XLSX.writeFile(wb, fileName);
+    await downloadStyledInstitutionalWorkbook(wb, fileName, {
+      reportTitle: 'Catálogo Editorial de Libros y Capítulos — Ediciones Unisimón',
+      subtitle:
+        activeFilterParts.length > 0
+          ? activeFilterParts.join(' · ')
+          : 'Catálogo completo',
+      includeBanner: true,
+    });
     logExportDownload({
       moduleKey: 'books',
       fileName,

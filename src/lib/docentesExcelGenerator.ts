@@ -1,8 +1,12 @@
 import * as XLSX from 'xlsx';
-import { saveAs } from 'file-saver';
 import { logExportDownload } from './exportAuditClient';
+import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 
-export function exportDocentes360ToExcel(docentes: any[], summary: any, filterLabel: string) {
+export async function exportDocentes360ToExcel(
+  docentes: any[],
+  summary: any,
+  filterLabel: string,
+): Promise<void> {
   const wb = XLSX.utils.book_new();
 
   // Sheet 1: Resumen Ejecutivo por Facultad Oficial
@@ -114,6 +118,10 @@ export function exportDocentes360ToExcel(docentes: any[], summary: any, filterLa
   ];
 
   const wsSummary = XLSX.utils.aoa_to_sheet(summarySheetRows);
+  wsSummary['!merges'] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 14 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: 14 } },
+  ];
   XLSX.utils.book_append_sheet(wb, wsSummary, 'Resumen por Facultad');
 
   // Sheet 2: Detalle Nominal por Docente
@@ -169,10 +177,14 @@ export function exportDocentes360ToExcel(docentes: any[], summary: any, filterLa
   const wsDetails = XLSX.utils.json_to_sheet(detailRows);
   XLSX.utils.book_append_sheet(wb, wsDetails, 'Docentes 360');
 
-  const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
   const today = new Date().toISOString().split('T')[0];
   const fileName = `Docentes_360_Produccion_y_Gastos_Unisimon_${today}.xlsx`;
-  saveAs(new Blob([wbout], { type: 'application/octet-stream' }), fileName);
+  const baseTotal = summary?.totalDocentes ?? docentes.length;
+  await downloadStyledInstitutionalWorkbook(wb, fileName, {
+    reportTitle: 'Consolidado Maestro Docentes 360° — Producción e Inversión',
+    subtitle: `${filterLabel || 'Directorio Docentes 360°'} · Universo base: ${baseTotal} docentes`,
+    includeBanner: true,
+  });
   logExportDownload({
     moduleKey: 'docentes',
     fileName,

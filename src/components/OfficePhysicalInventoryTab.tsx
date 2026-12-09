@@ -21,6 +21,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
+import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 import {
   Alert,
   AlertDescription,
@@ -562,9 +563,14 @@ export default function OfficePhysicalInventoryTab({ canEdit }: OfficeInventoryP
 
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Planilla_Toma_Fisica');
-      XLSX.writeFile(
+      await downloadStyledInstitutionalWorkbook(
         wb,
         `Planilla_Inventario_Fisico_Libros_Oficina_${new Date().toISOString().slice(0, 10)}.xlsx`,
+        {
+          reportTitle: 'Planilla de Toma Física — Inventario de Libros en Oficina',
+          subtitle: `Sede: ${activeCampus} · Ubicación: ${activeShelf}`,
+          includeBanner: false,
+        },
       );
       toast.success('Planilla Excel de toma física descargada.');
     } finally {

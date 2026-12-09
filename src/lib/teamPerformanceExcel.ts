@@ -1,13 +1,14 @@
 import * as XLSX from 'xlsx';
 import { logExportDownload } from './exportAuditClient';
+import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 
-export function exportTeamPerformanceToExcel(payload: {
+export async function exportTeamPerformanceToExcel(payload: {
   teamMembers: any[];
   faculties360: any[];
   groupMeans: any;
   slaSummary?: any;
   slaPolicies?: any[];
-}) {
+}): Promise<void> {
   const wb = XLSX.utils.book_new();
 
   // Sheet 1: Rendimiento del Equipo vs Media Grupal, Evaluación Ponderada por Rol, SLA y Base 2025
@@ -166,7 +167,11 @@ export function exportTeamPerformanceToExcel(payload: {
   XLSX.utils.book_append_sheet(wb, wsCred, 'Credenciales_Acceso');
 
   const fileName = `Rendimiento_Equipo_Publicaciones_360_${new Date().toISOString().slice(0, 10)}.xlsx`;
-  XLSX.writeFile(wb, fileName);
+  await downloadStyledInstitutionalWorkbook(wb, fileName, {
+    reportTitle: 'Rendimiento 360° del Equipo Editorial, Evaluación por Rol y SLA',
+    subtitle: `Integrantes activos: ${teamRows.length} · Unidades académicas: ${facRows.length}`,
+    includeBanner: true,
+  });
   logExportDownload({
     moduleKey: 'team',
     fileName,

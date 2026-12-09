@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { createClient } from '@/lib/supabase/client';
 import { logExportDownload } from '@/lib/exportAuditClient';
+import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 import { useAuth } from '@/contexts/AuthContext';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
 import {
@@ -2017,7 +2018,18 @@ export default function FinancesPage() {
       );
 
       const fileName = `Finanzas_DataWave_Publicaciones_${selectedPeriod === 'ALL' ? `Historico_${yearRangeLabel.replace('–', '_')}` : selectedPeriod}.xlsx`;
-      XLSX.writeFile(wb, fileName);
+      const periodLabelText =
+        selectedPeriod === 'ALL'
+          ? `Histórico ${yearRangeLabel}`
+          : `Vigencia ${selectedPeriod}`;
+      await downloadStyledInstitutionalWorkbook(wb, fileName, {
+        reportTitle:
+          'Consolidado Financiero y Ejecución Presupuestal DataWave — CC 340201008',
+        subtitle: `${periodLabelText} · Grupo: ${
+          budgetGroupFilter === 'ALL' ? 'Todo el Centro de Costo' : budgetGroupFilter
+        }`,
+        includeBanner: true,
+      });
       logExportDownload({
         moduleKey: 'finances',
         fileName,

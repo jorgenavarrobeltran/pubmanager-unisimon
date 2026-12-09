@@ -26,6 +26,8 @@ import {
   type MetrikKpiItem,
 } from '@/components/ui/metrik-patterns';
 import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
+import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
+import { logExportDownload } from '@/lib/exportAuditClient';
 
 export interface FinanceReconciliationTabProps {
   canEdit: boolean;
@@ -776,10 +778,29 @@ export default function FinanceReconciliationTab({
         XLSX.utils.json_to_sheet(filteredFxDiff),
         'Diferencias_TRM_Retencion',
       );
-      XLSX.writeFile(
-        wb,
-        `Conciliacion_DataWave_Publicaciones_${new Date().toISOString().slice(0, 10)}.xlsx`,
-      );
+      const fileName = `Conciliacion_DataWave_Publicaciones_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      const periodLabel =
+        selectedYearFilter === 'ALL'
+          ? 'Histórico completo'
+          : `Vigencia ${selectedYearFilter}`;
+      const lineLabel =
+        lineFilter === 'ALL' ? 'Todas las líneas' : `Línea ${lineFilter}`;
+      await downloadStyledInstitutionalWorkbook(wb, fileName, {
+        reportTitle: 'Conciliación Contable DataWave y Auditoría Cambiaria TRM',
+        subtitle: `${periodLabel} · ${lineLabel}`,
+        includeBanner: true,
+      });
+      logExportDownload({
+        moduleKey: 'finances',
+        fileName,
+        rowCount:
+          filteredConciliadas.length +
+          filteredOcSinExp.length +
+          filteredExpSinOc.length +
+          filteredFxDiff.length,
+        exportFormat: 'xlsx',
+        filterSummary: `Conciliación DataWave · ${periodLabel} · ${lineLabel}`,
+      });
       toast.success('Reporte Excel de conciliación descargado.');
     } catch (err: unknown) {
       const message =

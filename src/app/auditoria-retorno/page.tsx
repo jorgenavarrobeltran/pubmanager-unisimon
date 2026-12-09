@@ -38,6 +38,7 @@ import {
 } from 'recharts';
 import { OFFICIAL_UNISIMON_FACULTIES } from '@/lib/unisimonFaculties';
 import { logExportDownload } from '@/lib/exportAuditClient';
+import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 import {
   readInstantClientCache,
   writeInstantClientCache,
@@ -2723,7 +2724,11 @@ export default function AuditoriaRetornoPage() {
 
       const stamp = new Date().toISOString().slice(0, 10);
       const fileName = `Auditoria_Retorno_Integral_Unisimon_${stamp}.xlsx`;
-      XLSX.writeFile(wb, fileName);
+      await downloadStyledInstitutionalWorkbook(wb, fileName, {
+        reportTitle: 'Auditoría Integral de Retorno APC y Traducciones ENAGO',
+        subtitle: `Vigencia: ${formatVigenciaSelectionLabel(selectedYears)} · Facultad: ${facultyFilter === 'all' ? 'Todas las facultades' : facultyFilter}`,
+        includeBanner: true,
+      });
       logExportDownload({
         moduleKey: 'auditoria-retorno',
         fileName,
@@ -2899,7 +2904,12 @@ export default function AuditoriaRetornoPage() {
 
       const batchFileName =
         'Elsevier_Scopus_Batch_Affiliation_Correction_Unisimon_Colombia.xlsx';
-      XLSX.writeFile(wb, batchFileName);
+      await downloadStyledInstitutionalWorkbook(wb, batchFileName, {
+        reportTitle:
+          'Elsevier Scopus Batch Affiliation Correction — Universidad Simón Bolívar (Colombia)',
+        subtitle: `AF-ID 60106970 (Barranquilla) & AF-ID 60112687 (Cúcuta) · ${batchActiveAfidItems.length} records`,
+        includeBanner: false,
+      });
       logExportDownload({
         moduleKey: 'auditoria-retorno',
         fileName: batchFileName,

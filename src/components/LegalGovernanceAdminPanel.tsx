@@ -29,6 +29,7 @@ import {
 } from '@/components/ui/metrik-patterns';
 import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
 import { logExportDownload } from '@/lib/exportAuditClient';
+import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 
 type LegalVaultTab = 'constancias' | 'descargas';
 
@@ -93,6 +94,10 @@ const MODULE_LABELS: Record<string, string> = {
   scopus: 'Catálogo Scopus',
   finances: 'Finanzas DataWave',
   similitud: 'Similitud Compilatio',
+  aprobaciones: 'Bandeja de Firmas y VoBo',
+  editors_school: 'Escuela de Editores',
+  mentorias: 'Mentorías Scienti',
+  jornadas: 'Jornadas Investigativas',
   settings_legal_governance: 'Bóveda Legal / SIC',
 };
 
@@ -337,7 +342,12 @@ export default function LegalGovernanceAdminPanel() {
       XLSX.utils.book_append_sheet(wb, wsExports, 'Bitacora_Descargas_Ley1273');
 
       const fileName = `Evidencias_HabeasData_y_Ley1273_SIGED_${new Date().toISOString().slice(0, 10)}.xlsx`;
-      XLSX.writeFile(wb, fileName);
+      await downloadStyledInstitutionalWorkbook(wb, fileName, {
+        reportTitle:
+          'Bóveda Probatoria de Habeas Data (SHA-256) y Bitácora de Descargas (Ley 1273)',
+        subtitle: `Política v${summary?.policyVersion || '2026.1'} · ${consents.length} actas SHA-256 · ${exportLogs.length} eventos auditados`,
+        includeBanner: true,
+      });
 
       logExportDownload({
         moduleKey: 'settings_legal_governance',

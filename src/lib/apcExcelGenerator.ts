@@ -1,7 +1,7 @@
 import * as XLSX from 'xlsx';
-import { saveAs } from 'file-saver';
-import type { APCPaymentExport, APCBudgetExport } from './apcWordGenerator';
+import type { APCBudgetExport } from './apcWordGenerator';
 import { logExportDownload } from './exportAuditClient';
+import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 
 export interface APCExcelExportOptions {
   yearFilter: string;
@@ -31,7 +31,7 @@ export interface APCExcelExportOptions {
   payments: any[];
 }
 
-export function exportAPCToExcel(options: APCExcelExportOptions) {
+export async function exportAPCToExcel(options: APCExcelExportOptions): Promise<void> {
   const { yearFilter, budgetInfo, stats, payments, scopusBenchmark } = options;
 
   const wb = XLSX.utils.book_new();
@@ -68,6 +68,10 @@ export function exportAPCToExcel(options: APCExcelExportOptions) {
   ];
 
   const wsSummary = XLSX.utils.aoa_to_sheet(summaryRows);
+  wsSummary['!merges'] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 1 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: 1 } },
+  ];
   XLSX.utils.book_append_sheet(wb, wsSummary, 'Resumen Ejecutivo');
 
   // Sheet 2: Pagos Detallados
@@ -157,17 +161,21 @@ export function exportAPCToExcel(options: APCExcelExportOptions) {
     ['TOTAL CONSOLIDADO 2020-2026', totalScopusConsolidado, totalApcConsolidado, pctConsolidado, 'Indicador calculado con conteo Scopus en vivo'],
   ];
   const wsBenchmark = XLSX.utils.aoa_to_sheet(benchmarkRows);
+  wsBenchmark['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 4 } }];
   XLSX.utils.book_append_sheet(wb, wsBenchmark, 'Benchmark Scopus');
 
-  // Generate buffer and save
-  const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-  const fileName = `Control_Pagos_APC_${yearFilter === 'all' ? '2020-2026' : yearFilter}_${new Date().toISOString().split('T')[0]}.xlsx`;
-  saveAs(new Blob([wbout], { type: 'application/octet-stream' }), fileName);
+  const periodLabel = yearFilter === 'all' ? '2020-2026' : yearFilter;
+  const fileName = `Control_Pagos_APC_${periodLabel}_${new Date().toISOString().split('T')[0]}.xlsx`;
+  await downloadStyledInstitutionalWorkbook(wb, fileName, {
+    reportTitle: 'Informe de Control de Pagos APC y Bolsa Presupuestal',
+    subtitle: `Vigencia: ${periodLabel} · Fondo Institucional APC`,
+    includeBanner: true,
+  });
   logExportDownload({
     moduleKey: 'apc',
     fileName,
     rowCount: detailRows.length,
     exportFormat: 'xlsx',
-    filterSummary: `Vigencia: ${yearFilter === 'all' ? '2020-2026' : yearFilter}`,
+    filterSummary: `Vigencia: ${periodLabel}`,
   });
 }

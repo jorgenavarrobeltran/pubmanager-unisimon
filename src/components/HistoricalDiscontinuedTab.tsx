@@ -28,6 +28,7 @@ import {
   serializeVigenciaYears,
 } from '@/lib/vigenciaMultiSelect';
 import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
+import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 import {
   Badge,
   Button,
@@ -762,9 +763,14 @@ export default function HistoricalDiscontinuedTab({
       );
 
       const stamp = new Date().toISOString().slice(0, 10);
-      XLSX.writeFile(
+      await downloadStyledInstitutionalWorkbook(
         wb,
         `Auditoria_Historica_Revistas_Descontinuadas_Unisimon_${stamp}.xlsx`,
+        {
+          reportTitle: 'Auditoría Histórica Pre-Corte en Revistas Descontinuadas de Scopus',
+          subtitle: `Vigencia: ${formatVigenciaSelectionLabel(selectedYears)} · Facultad: ${normalizedFaculty === 'all' ? 'Todas las facultades' : normalizedFaculty}`,
+          includeBanner: true,
+        },
       );
       toast.success(
         `Auditoría histórica exportada a Excel (4 hojas · ${formatInt(sheet4Articulos.length)} documentos).`,
@@ -776,7 +782,7 @@ export default function HistoricalDiscontinuedTab({
     } finally {
       setExportingExcel(false);
     }
-  }, [payload, derived, tableArticles]);
+  }, [payload, derived, tableArticles, selectedYears, normalizedFaculty]);
 
   /* ─── Search & Table Column Definitions ──────────────────────────────── */
 

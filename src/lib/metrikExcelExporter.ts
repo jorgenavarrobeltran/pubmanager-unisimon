@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import type { ScientificArticle } from './articlesTypesAndConstants';
 import { logExportDownload } from './exportAuditClient';
+import { downloadStyledInstitutionalWorkbook } from './institutionalExcelStyler';
 
 const STAGE_LABELS: Record<string, string> = {
   EN_PREPARACION: 'En preparación',
@@ -258,7 +259,11 @@ export function exportMetrikArticlesExcel(params: {
 
   const safeFac = facultyFilter.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 28);
   const fileName = `Metrik_Articulos_Consolidado_${safeFac}_${new Date().toISOString().slice(0, 10)}.xlsx`;
-  XLSX.writeFile(wb, fileName);
+  void downloadStyledInstitutionalWorkbook(wb, fileName, {
+    reportTitle: 'Consolidado Institucional de Artículos Científicos — Matriz Metri-K',
+    subtitle: `Facultad: ${facultyFilter} | Sede: ${campusFilter} | Corte: ${cutoffFilter}`,
+    includeBanner: false,
+  });
   logExportDownload({
     moduleKey: 'articulos',
     fileName,

@@ -47,6 +47,7 @@ import {
 } from '@/lib/articlesTypesAndConstants';
 import { normalizeUnisimonFaculty } from '@/lib/unisimonFaculties';
 import { logExportDownload } from '@/lib/exportAuditClient';
+import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
 import {
   buildVigenciaItemsFromCounts,
@@ -1107,7 +1108,18 @@ export default function SimilitudModulePage() {
       XLSX.utils.book_append_sheet(wb, wsDetail, 'Consolidado_Compilatio');
 
       const fileName = `Consolidado_Similitud_Compilatio_Unisimon_${new Date().toISOString().slice(0, 10)}.xlsx`;
-      XLSX.writeFile(wb, fileName);
+      await downloadStyledInstitutionalWorkbook(wb, fileName, {
+        reportTitle:
+          'Consolidado de Similitud e Integridad Textual — Compilatio Magister+',
+        subtitle: `Vigencia: ${vigenciaLabel} · Universo: ${
+          compScope === 'ALL'
+            ? 'Todo Compilatio'
+            : compScope === 'ARTICLES'
+              ? 'Artículos y Libros'
+              : 'Tesis y Proyectos'
+        }`,
+        includeBanner: true,
+      });
       logExportDownload({
         moduleKey: 'similitud',
         fileName,
@@ -1685,7 +1697,14 @@ export default function SimilitudModulePage() {
       const ws = XLSX.utils.json_to_sheet(rows);
       XLSX.utils.book_append_sheet(wb, ws, 'Solicitudes Similitud');
       const fileName = `Solicitudes_Similitud_Trazabilidad_${new Date().toISOString().slice(0, 10)}.xlsx`;
-      XLSX.writeFile(wb, fileName);
+      await downloadStyledInstitutionalWorkbook(wb, fileName, {
+        reportTitle:
+          'Bandeja de Solicitudes y Encargos de Similitud ART (Lineamiento L5)',
+        subtitle: `Vigencia: ${vigenciaLabel} · Facultad: ${
+          facultyFilter === 'all' ? 'Todas las Facultades' : shortFaculty(facultyFilter)
+        }`,
+        includeBanner: true,
+      });
       logExportDownload({
         moduleKey: 'similitud',
         fileName,

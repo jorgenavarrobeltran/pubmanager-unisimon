@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { OFFICIAL_UNISIMON_FACULTIES } from '@/lib/unisimonFaculties';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
+import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 import {
   formatVigenciaSelectionLabel,
   matchesAnyVigenciaYear,
@@ -1254,9 +1255,14 @@ export default function PipelineAfidWorkspace({
         Notas: r.notes || '',
       }));
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Recuperacion_AFID_Scopus');
-      XLSX.writeFile(
+      await downloadStyledInstitutionalWorkbook(
         wb,
         `Auditoria_Recuperacion_AFID_Scopus_${new Date().toISOString().slice(0, 10)}.xlsx`,
+        {
+          reportTitle: 'Recuperación de Filiación Institucional AF-ID en Elsevier Scopus',
+          subtitle: `${hasExternalYearFilter ? `Vigencia: ${externalYearsLabel} · ` : ''}Facultad: ${facFilter === 'all' ? 'Todas las facultades' : facFilter} · Sede: ${afidCampusFilter === 'all' ? 'Ambas sedes' : afidCampusFilter}`,
+          includeBanner: true,
+        },
       );
       toast.success(`Archivo Excel generado (${rows.length} casos AF-ID).`);
     } catch {
@@ -1338,9 +1344,14 @@ export default function PipelineAfidWorkspace({
         XLSX.utils.json_to_sheet(articleRows),
         'Articulos_Pendientes_APC',
       );
-      XLSX.writeFile(
+      await downloadStyledInstitutionalWorkbook(
         wb,
         `Auditoria_APC_Pendientes_Scopus_${new Date().toISOString().slice(0, 10)}.xlsx`,
+        {
+          reportTitle: 'Vigilancia Forense de Artículos Financiados con APC Pendientes de Scopus',
+          subtitle: `${hasExternalYearFilter ? `Vigencia: ${externalYearsLabel} · ` : effectiveWatchYearFilter !== 'all' ? `Vigencia: ${effectiveWatchYearFilter} · ` : ''}Facultad: ${facFilter === 'all' ? 'Todas las facultades' : facFilter}`,
+          includeBanner: true,
+        },
       );
       toast.success(
         `Auditoría exportada (${articleRows.length} artículos y ${journalRows.length} revistas).`,

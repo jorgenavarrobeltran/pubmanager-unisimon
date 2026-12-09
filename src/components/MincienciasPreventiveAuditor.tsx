@@ -17,6 +17,7 @@ import {
   Award,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
 import {
   Alert,
@@ -338,9 +339,22 @@ export default function MincienciasPreventiveAuditor({
       }));
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Auditoria_Minciencias_MetriK');
-      XLSX.writeFile(
+      const filterParts: string[] = [];
+      if (kindFilter !== 'ALL') filterParts.push(KIND_LABELS[kindFilter]);
+      if (semaphoreFilter !== 'ALL') filterParts.push(SEMAPHORE_META[semaphoreFilter].label);
+      if (facultyFilter !== 'ALL') filterParts.push(facultyFilter);
+      if (yearFilter !== 'ALL') filterParts.push(`Año ${yearFilter}`);
+      await downloadStyledInstitutionalWorkbook(
         wb,
         `Auditor_Preventivo_Minciencias_MetriK_${new Date().toISOString().slice(0, 10)}.xlsx`,
+        {
+          reportTitle: 'Auditor Preventivo Convocatoria Minciencias — Semáforo Pre-Corte',
+          subtitle:
+            filterParts.length > 0
+              ? filterParts.join(' · ')
+              : 'Todos los productos bibliográficos evaluados',
+          includeBanner: true,
+        },
       );
       toast.success('Matriz preventiva Minciencias exportada a Excel.');
     } catch {
@@ -348,7 +362,7 @@ export default function MincienciasPreventiveAuditor({
     } finally {
       setExportingExcel(false);
     }
-  }, [tableRows]);
+  }, [tableRows, kindFilter, semaphoreFilter, facultyFilter, yearFilter]);
 
   const hasActiveFilters =
     kindFilter !== defaultKind ||

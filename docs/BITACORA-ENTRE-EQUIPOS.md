@@ -413,6 +413,9 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
    - Renombrado el quinto KPI de Compilatio en `/similitud` a **`Promedio Textos Sospechosos`** con subtítulo autoexplicativo **`Media global (Similitud + IA) · N docs`** y tooltip metodológico.
 8. **Auditoría Forense `EID` por `EID` de los 11 `AF-ID` Temporales Hallados con Metri-K (`src/lib/globalAfidLeakHunter.ts` + `public.scopus_afid_recoveries`):**
    - Inspeccionados en `abstract/eid/{eid}?view=FULL` los `24` `EID` únicos de `125180280, 127637821, 124573030, 127821983, 124647835, 133084081, 133083788, 127579091, 133234500, 124658644, 126381455` (`132564587` está en `0` docs): **24 de 24 (100 %)** corresponden legítimamente a docentes con cédula verificada de Unisimón Colombia (`7` ya co-acreditados en `60106970`/`60112687`, `8` ya existentes en `scopus_afid_recoveries` enriquecidos con su `detected_afid`, y **`9` nuevos `EID` insertados** en `scopus_afid_recoveries`, subiendo la bandeja activa a **`69` casos**).
+9. **Motor Centralizado de Formato Ejecutivo Institucional para Todos los Excel de SIGED (`src/lib/institutionalExcelStyler.ts` + 27 exportadores):**
+   - Reemplazadas el 100 % de las descargas `XLSX.writeFile` / `saveAs` planas en los **27 módulos y generadores Excel** por `downloadStyledInstitutionalWorkbook` (`SpreadsheetML / OOXML` vía `pizzip`, cero dependencias nuevas y carga dinámica diferida).
+   - Aplica automáticamente cabezote verde institucional Universidad Simón Bolívar (con opción `includeBanner: false` en plantillas re-importables para conservar encabezados en Fila 1), paneles inmovilizados (`Freeze Panes`), autofiltros activos, filas cebra, bordes finos, formato moneda COP/USD, miles, hipervínculos clicables automáticos (`DOI`, `EID` Scopus, URLs) y píldoras semánticas de color (`Q1–Q4`, estados y semáforos).
 
 
 

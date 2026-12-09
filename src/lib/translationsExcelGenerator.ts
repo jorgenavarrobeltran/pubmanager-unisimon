@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx';
-import { saveAs } from 'file-saver';
 import { logExportDownload } from './exportAuditClient';
+import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 
 export interface TranslationOrder {
   id: string;
@@ -54,7 +54,7 @@ export interface TranslationsExcelOptions {
   deposits: TranslationDeposit[];
 }
 
-export function exportTranslationsToExcel(opts: TranslationsExcelOptions) {
+export async function exportTranslationsToExcel(opts: TranslationsExcelOptions): Promise<void> {
   const { yearFilter, stats, balance, orders, deposits } = opts;
   const wb = XLSX.utils.book_new();
 
@@ -78,6 +78,10 @@ export function exportTranslationsToExcel(opts: TranslationsExcelOptions) {
     ['Tiempo promedio de entrega (días):', stats.avgTurnaround],
   ];
   const wsSummary = XLSX.utils.aoa_to_sheet(summary);
+  wsSummary['!merges'] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 1 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: 1 } },
+  ];
   wsSummary['!cols'] = [{ wch: 42 }, { wch: 70 }];
   XLSX.utils.book_append_sheet(wb, wsSummary, 'Resumen');
 
@@ -117,10 +121,13 @@ export function exportTranslationsToExcel(opts: TranslationsExcelOptions) {
   wsDeposits['!cols'] = [14, 14, 14, 14, 40].map(wch => ({ wch }));
   XLSX.utils.book_append_sheet(wb, wsDeposits, 'Depósitos');
 
-  const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
   const suffix = yearFilter === 'all' ? 'Historico' : yearFilter;
   const fileName = `Traducciones_ENAGO_${suffix}.xlsx`;
-  saveAs(new Blob([buf], { type: 'application/octet-stream' }), fileName);
+  await downloadStyledInstitutionalWorkbook(wb, fileName, {
+    reportTitle: 'Traducciones y Edición Científica — Convenio ENAGO',
+    subtitle: `Vigencia: ${yearFilter === 'all' ? 'Histórico completo' : yearFilter} · Depósito Prepagado USD`,
+    includeBanner: true,
+  });
   logExportDownload({
     moduleKey: 'traducciones',
     fileName,

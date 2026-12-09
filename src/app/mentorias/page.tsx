@@ -50,6 +50,8 @@ import {
   normalizeUnisimonFaculty,
 } from '@/lib/unisimonFaculties';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
+import { logExportDownload } from '@/lib/exportAuditClient';
+import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 import {
   Alert,
   AlertDescription,
@@ -1448,7 +1450,22 @@ function MentoriasPageContent() {
       );
 
       const stamp = new Date().toISOString().slice(0, 10);
-      XLSX.writeFile(wb, `Mentorias_Scienti_Unisimon_${stamp}.xlsx`);
+      const fileName = `Mentorias_Scienti_Unisimon_${stamp}.xlsx`;
+      await downloadStyledInstitutionalWorkbook(wb, fileName, {
+        reportTitle:
+          'Mentorías de Investigación, Directorio Docente y Grupos Scienti',
+        subtitle: hasActiveFilters
+          ? `Sesiones filtradas: ${sessionRows.length} · Grupos Scienti: ${groupRows.length}`
+          : `Consolidado institucional · ${sessionRows.length} sesiones · ${groupRows.length} grupos Scienti`,
+        includeBanner: true,
+      });
+      logExportDownload({
+        moduleKey: 'mentorias',
+        fileName,
+        rowCount: sessionRows.length + researcherRows.length + groupRows.length,
+        exportFormat: 'xlsx',
+        filterSummary: `Acción: ${filterAction} | Mentor: ${filterMentor} | Facultad: ${filterFaculty} | Metri-K: ${filterPlatform}`,
+      });
       toast.success('Libro Excel exportado correctamente.');
     } catch {
       toast.error('No fue posible generar el archivo Excel.');

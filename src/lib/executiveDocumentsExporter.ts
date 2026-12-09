@@ -3,6 +3,7 @@ import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import { exportReportToWord } from './reportWordGenerator';
 import { logExportDownload } from './exportAuditClient';
+import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 
 export type ExecutiveExportFormat = 'docx' | 'pdf' | 'xlsx';
 export type ExecutivePeriodFilter = 'anual' | 'T1' | 'T2' | 'T3' | 'T4';
@@ -155,7 +156,11 @@ export async function exportVicerrectoriaReport(params: {
       ),
       'Consolidado_6_Facultades'
     );
-    XLSX.writeFile(wb, `${fileBase}.xlsx`);
+    await downloadStyledInstitutionalWorkbook(wb, `${fileBase}.xlsx`, {
+      reportTitle: 'Informe Ejecutivo para Vicerrectoría de Investigación',
+      subtitle: pLabel,
+      includeBanner: true,
+    });
     logExportDownload({
       moduleKey: 'reports',
       fileName: `${fileBase}.xlsx`,
@@ -378,7 +383,11 @@ export async function exportFacultyExecutiveReport(params: {
       ),
       'Top_Investigadores'
     );
-    XLSX.writeFile(wb, `${fileBase}.xlsx`);
+    await downloadStyledInstitutionalWorkbook(wb, `${fileBase}.xlsx`, {
+      reportTitle: `Informe Ejecutivo por Unidad Académica — ${f.facultyName}`,
+      subtitle: pLabel,
+      includeBanner: true,
+    });
     logExportDownload({
       moduleKey: 'reports',
       fileName: `${fileBase}.xlsx`,
@@ -542,7 +551,11 @@ export async function exportTeamEvaluationOfficialReport(params: {
       }
     }
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(kpiRows), 'Desglose_KPI_Por_Rol');
-    XLSX.writeFile(wb, `${fileBase}.xlsx`);
+    await downloadStyledInstitutionalWorkbook(wb, `${fileBase}.xlsx`, {
+      reportTitle: 'Evaluación Ponderada por Rol y Cumplimiento SLA del Equipo Editorial',
+      subtitle: 'Vigencia 2026 · Departamento de Publicaciones',
+      includeBanner: true,
+    });
     logExportDownload({
       moduleKey: 'reports',
       fileName: `${fileBase}.xlsx`,

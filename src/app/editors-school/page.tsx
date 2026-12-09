@@ -44,6 +44,8 @@ import {
   invalidateInstantClientCache,
 } from '@/lib/clientFastCache';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
+import { logExportDownload } from '@/lib/exportAuditClient';
+import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
 import {
   Alert,
@@ -1135,7 +1137,27 @@ export default function EditorsSchoolPage() {
               /\s+/g,
               '_',
             )}_${currentCohort.period}.xlsx`;
-        XLSX.writeFile(wb, fileName);
+        const totalExportedRows = exportAll
+          ? sortedAsc.reduce((acc, ed) => acc + ed.participants.length, 0)
+          : (hasCrossFilters ? filteredParticipants : currentCohort.participants)
+              .length;
+        await downloadStyledInstitutionalWorkbook(wb, fileName, {
+          reportTitle: exportAll
+            ? 'Escuela de Editoras y Editores — Consolidado Histórico (2024–2026)'
+            : `Escuela de Editoras y Editores — ${currentCohort.cohortLabel} (${currentCohort.period})`,
+          subtitle:
+            'Pasantía Editorial Científica (PEC — SI2) · Departamento de Publicaciones',
+          includeBanner: true,
+        });
+        logExportDownload({
+          moduleKey: 'editors_school',
+          fileName,
+          rowCount: totalExportedRows,
+          exportFormat: 'xlsx',
+          filterSummary: exportAll
+            ? 'Consolidado histórico completo (2024–2026)'
+            : `Cohorte: ${currentCohort.cohortLabel} (${currentCohort.period}) | Facultad: ${facFilter} | Programa: ${progFilter} | Sede: ${sedeFilter} | Estado: ${stateFilter}`,
+        });
         toast.success(`Archivo Excel generado: ${fileName}`);
       } catch {
         toast.error('No fue posible generar el reporte Excel.');
@@ -1143,7 +1165,17 @@ export default function EditorsSchoolPage() {
         setExportingExcel(false);
       }
     },
-    [currentCohort, editions, filteredParticipants, hasCrossFilters, isAllCohorts],
+    [
+      currentCohort,
+      editions,
+      facFilter,
+      filteredParticipants,
+      hasCrossFilters,
+      isAllCohorts,
+      progFilter,
+      sedeFilter,
+      stateFilter,
+    ],
   );
 
   const handleCreateCohort = async (e: FormEvent<HTMLFormElement>) => {
