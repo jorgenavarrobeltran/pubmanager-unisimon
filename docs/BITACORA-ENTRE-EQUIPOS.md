@@ -417,8 +417,25 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
    - Reemplazadas el 100 % de las descargas `XLSX.writeFile` / `saveAs` planas en los **27 módulos y generadores Excel** por `downloadStyledInstitutionalWorkbook` (`SpreadsheetML / OOXML` vía `pizzip`, cero dependencias nuevas y carga dinámica diferida).
    - Aplica automáticamente cabezote verde institucional Universidad Simón Bolívar (con opción `includeBanner: false` en plantillas re-importables para conservar encabezados en Fila 1), paneles inmovilizados (`Freeze Panes`), autofiltros activos, filas cebra, bordes finos, formato moneda COP/USD, miles, hipervínculos clicables automáticos (`DOI`, `EID` Scopus, URLs) y píldoras semánticas de color (`Q1–Q4`, estados y semáforos).
 
-
-
-
-
+### 3. Pendiente Abierto para Retomar Mañana (`2026-12-10`) — Nuevo Isotipo Editorial-Digital de SIGED (**Opción D Seleccionada**)
+- **Contexto y decisión de Jorge:** Para eliminar cualquier pareidolia botánica del isotipo anterior (5 hojas en abanico radial) y reflejar que las revistas científicas de Unisimón son **100 % digitales** y la mayoría de los libros también, se diseñaron 4 propuestas editoriales-digitales (`A`, `B`, `C` y `D`) con la paleta oficial (`#063B27`, `#FFFFFF`, `#009F97`, `#7FD5B8`). **Jorge eligió la `Opción D` (*Portal E-Book / Tablet Editorial + Píxeles Digitales*)** e indicó continuar mañana con su aplicación/despliegue.
+- **Archivos a actualizar mañana al retomar:**
+  1. `src/components/SigedLogo.tsx`
+  2. `public/siged-logo.svg`
+  3. `src/app/icon.svg`
+  4. `docs/LOGO-MANIFEST.md` (manteniendo intactos `public/boletin/*`, `public/downloads/*`, `public/editors-school/*`, `public/jornadas/*` y `src/app/favicon.ico` salvo instrucción expresa).
+- **Geometría SVG base aprobada de la `Opción D` (`viewBox="0 0 48 48"`):**
+  ```xml
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+    <rect width="48" height="48" rx="11" fill="#063B27"/>
+    <path d="M11.6 22.2H10.4C9.5 22.2 8.8 22.9 8.8 23.8V35.6C8.8 36.9 9.9 38.0 11.2 38.0H36.8C38.1 38.0 39.2 36.9 39.2 35.6V23.8C39.2 22.9 38.5 22.2 37.6 22.2H36.4" stroke="#009F97" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M12.6 19.6L14.2 19.4V31.8C17.2 31.8 19.8 32.6 22.0 34.4C19.0 33.6 15.8 33.5 12.6 34.1V19.6Z" fill="#FFFFFF"/>
+    <path d="M35.4 19.6L33.8 19.4V31.8C30.8 31.8 28.2 32.6 26.0 34.4C29.0 33.6 32.2 33.5 35.4 34.1V19.6Z" fill="#FFFFFF"/>
+    <path d="M15.4 16.4C18.8 16.5 21.4 17.8 23.1 20.0V34.2C21.2 32.1 18.6 30.9 15.4 30.8V16.4Z" fill="#FFFFFF"/>
+    <path d="M32.6 15.6C29.2 15.8 26.6 17.4 24.9 20.0V34.2C26.8 31.8 29.4 30.4 32.6 30.2V15.6Z" fill="#7FD5B8"/>
+    <rect x="32.2" y="11.2" width="2.4" height="2.4" rx="0.35" fill="#7FD5B8"/>
+    <rect x="35.2" y="14.1" width="2.6" height="2.6" rx="0.35" fill="#FFFFFF"/>
+    <rect x="36.2" y="9.9" width="2.0" height="2.0" rx="0.35" fill="#7FD5B8"/>
+  </svg>
+  ```
 
