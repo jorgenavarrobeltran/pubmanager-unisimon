@@ -10,6 +10,8 @@ import AIChatWidget from '@/components/AIChatWidget';
 import GlobalCommandPalette from '@/components/GlobalCommandPalette';
 import NotificationBellBar from '@/components/NotificationBellBar';
 import MobileBottomDock from '@/components/MobileBottomDock';
+import PrivacyConsentGateModal from '@/components/PrivacyConsentGateModal';
+import { shouldEnforcePrivacyConsent } from '@/lib/privacyPolicyMaster';
 import { fetchAndCacheJson, readInstantClientCache } from '@/lib/clientFastCache';
 import {
   Button,
@@ -52,13 +54,22 @@ function resolveModuleFromPath(pathname: string): string | null {
 
 function ProtectedLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { user, profile, loading, hasAccess, signOut } = useAuth();
+  const { user, profile, loading, hasAccess, signOut, refreshProfile } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
 
+  const requiresPrivacyConsent = Boolean(
+    profile &&
+      profile.active !== false &&
+      shouldEnforcePrivacyConsent({
+        email: profile.email,
+        acceptedVersion: profile.privacy_policy_version,
+      })
+  );
+
   // Idle background warmup of PostgreSQL SWR caches for heavy modules so navigation opens in 0 ms
   useEffect(() => {
-    if (loading || !profile || !user || profile.active === false) return;
+    if (loading || !profile || !user || profile.active === false || requiresPrivacyConsent) return;
     const uid = profile.id || user.id;
     const timer = setTimeout(() => {
       const warmQueue: Array<[string, string]> = [];
@@ -100,7 +111,7 @@ function ProtectedLayout({ children }: { children: ReactNode }) {
     }, 650);
 
     return () => clearTimeout(timer);
-  }, [loading, profile, user, hasAccess]);
+  }, [loading, profile, user, hasAccess, requiresPrivacyConsent]);
 
   // Only external QR verification (/verificar/[code]) renders standalone when unauthenticated
   const isPublicQrVerify = pathname === '/verificar' || pathname.startsWith('/verificar/');
@@ -167,6 +178,16 @@ function ProtectedLayout({ children }: { children: ReactNode }) {
           </CardContent>
         </Card>
       </div>
+    );
+  }
+
+  if (profile && requiresPrivacyConsent) {
+    return (
+      <PrivacyConsentGateModal
+        profile={profile}
+        onAccepted={refreshProfile}
+        onDeclineSignOut={signOut}
+      />
     );
   }
 

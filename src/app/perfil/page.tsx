@@ -49,6 +49,13 @@ import {
 } from '@/lib/mobileDockCatalog';
 import { createClient } from '@/lib/supabase/client';
 import { invalidateInstantClientCache } from '@/lib/clientFastCache';
+import {
+  CURRENT_PRIVACY_POLICY_VERSION,
+  UNISIMON_HABEAS_DATA_EMAIL,
+  getPrivacyPolicyDocument,
+  isPrivacyPilotAdminEmail,
+  resolvePrivacyConsentScope,
+} from '@/lib/privacyPolicyMaster';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
 import {
   Alert,
@@ -263,6 +270,27 @@ export default function MiPerfilPage() {
   const [activeTab, setActiveTab] = useState<ProfileTab>(() =>
     readInitialUrlParam<ProfileTab>('tab', 'datos', PROFILE_TABS),
   );
+  const [resettingPrivacyPilot, setResettingPrivacyPilot] = useState(false);
+
+  const handleReopenPrivacyPilotModal = useCallback(async () => {
+    setResettingPrivacyPilot(true);
+    try {
+      const res = await fetch('/api/privacy-consent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reset_pilot_preview' }),
+      });
+      if (!res.ok) {
+        toast.error('No fue posible reabrir la vista piloto de Habeas Data.');
+        return;
+      }
+      await refreshProfile();
+    } catch {
+      toast.error('Error de red al reactivar la ventana piloto.');
+    } finally {
+      setResettingPrivacyPilot(false);
+    }
+  }, [refreshProfile]);
   const [loadingData, setLoadingData] = useState(true);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
@@ -2279,6 +2307,84 @@ export default function MiPerfilPage() {
                         </Badge>
                       ))}
                     </div>
+                  </div>
+
+                  {/* CONSTANCIA DE HABEAS DATA Y COMPROMISO DE CONFIDENCIALIDAD (LEY 1581 DE 2012) */}
+                  <div className="rounded-xl border border-border bg-surface p-4 sm:p-5 space-y-3 min-w-0">
+                    <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
+                      <div className="space-y-1 min-w-0">
+                        <div className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+                          LEY 1581 DE 2012 · DECRETO 1074 DE 2015
+                        </div>
+                        <div className="flex items-center gap-2 font-display text-sm font-semibold text-fg">
+                          <ShieldCheck className="size-4 text-primary shrink-0" aria-hidden="true" />
+                          <span>
+                            Protección de Datos Personales y Compromiso de Confidencialidad
+                          </span>
+                        </div>
+                      </div>
+
+                      {profile?.privacy_policy_version === CURRENT_PRIVACY_POLICY_VERSION ? (
+                        <Badge tone="success" size="sm" dot className="tabular-nums">
+                          Aceptada · v{CURRENT_PRIVACY_POLICY_VERSION}
+                        </Badge>
+                      ) : (
+                        <Badge tone="warning" size="sm" dot className="tabular-nums">
+                          Pendiente · v{CURRENT_PRIVACY_POLICY_VERSION}
+                        </Badge>
+                      )}
+                    </div>
+
+                    <p className="text-xs text-fg-muted leading-relaxed">
+                      Alcance aplicable a tu cargo:{' '}
+                      <strong className="font-semibold text-fg">
+                        {
+                          getPrivacyPolicyDocument(
+                            resolvePrivacyConsentScope(profile?.role)
+                          ).audienceLabel
+                        }
+                      </strong>
+                      .
+                      {profile?.privacy_accepted_at ? (
+                        <>
+                          {' '}
+                          Constancia electrónica registrada el{' '}
+                          <span className="font-mono tabular-nums text-fg">
+                            {new Date(profile.privacy_accepted_at).toLocaleString('es-CO', {
+                              dateStyle: 'medium',
+                              timeStyle: 'short',
+                            })}
+                          </span>
+                          .
+                        </>
+                      ) : null}{' '}
+                      Consultas o derechos de Habeas Data ante la Oficina Jurídica en{' '}
+                      <a
+                        href={`mailto:${UNISIMON_HABEAS_DATA_EMAIL}`}
+                        className="font-medium text-info hover:underline"
+                      >
+                        {UNISIMON_HABEAS_DATA_EMAIL}
+                      </a>
+                      .
+                    </p>
+
+                    {isPrivacyPilotAdminEmail(profile?.email) ? (
+                      <div className="pt-2 border-t border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                        <span className="text-xs text-fg-muted">
+                          Modo piloto activo únicamente en tu perfil para revisión de textos jurídicos.
+                        </span>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          loading={resettingPrivacyPilot}
+                          leftIcon={<RotateCcw className="size-3.5" aria-hidden="true" />}
+                          onClick={() => void handleReopenPrivacyPilotModal()}
+                        >
+                          Volver a ver ventana Habeas Data
+                        </Button>
+                      </div>
+                    ) : null}
                   </div>
                 </TabsContent>
               </Tabs>

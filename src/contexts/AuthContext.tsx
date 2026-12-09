@@ -44,6 +44,8 @@ export interface UserProfile {
   password_changed_at?: string | null;
   custom_password_changed?: boolean;
   mobile_dock_keys?: string[] | null;
+  privacy_policy_version?: string | null;
+  privacy_accepted_at?: string | null;
 }
 
 interface AuthContextType {

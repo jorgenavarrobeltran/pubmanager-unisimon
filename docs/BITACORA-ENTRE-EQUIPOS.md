@@ -381,6 +381,19 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
 - **Conexión de 10 herramientas de consulta 360° agregadas en servidor (`src/app/api/ai-chat/route.ts` y `src/components/AIChatWidget.tsx`):**
   - Conectados en tiempo real: `query_certificates` (los 8 productos Minciencias 2024, estados `en_firma`, `expedido`, `observado` y códigos `USB-YYYY-XXXXXX`), `query_scopus_and_sdgs` (2.412+ artículos Scopus y 17 ODS), `query_journals` (5 revistas OJS con Google Scholar `h`/`h5` + Dimensions `FCR`/`Altmetric`), `query_books` y `query_chapters` (Cámara del Libro, Bonga, Dimensions y OC DataWave), `query_researcher_360` (ficha integral por nombre/cédula), `query_supports_and_audit` (APC, ENAGO, Compilatio, Watchlist en Dimensions y fuga `AF-ID 60026438`), `query_finances_datawave` (presupuesto y órdenes de compra del CC `340201008`) y `query_planner_tasks`, retirando `create_expense` de la antigua tabla `expenses`.
 
+#### Compuerta Auditable de Habeas Data y Confidencialidad (`Ley 1581 de 2012` / `Decreto 1074 de 2015` / `Ley 1273 de 2009` — Modo Piloto en Perfil de Jefatura)
+- **Migración SQL (`data_privacy_consents_v1`):**
+  - Añadidas `privacy_policy_version` (`text`) y `privacy_accepted_at` (`timestamptz`) en `public.user_profiles`.
+  - Creada tabla forense `public.data_privacy_consents` con RLS (`user_id`, `email`, `full_name`, `doc_id`, `role`, `consent_scope`, `policy_version`, `policy_sha256`, `ip_address`, `user_agent`, `accepted_at`) para cumplir el deber de prueba de la autorización (**Art. 2.2.2.25.2.5 Decreto 1074 de 2015**).
+- **Motor normativo y API (`src/lib/privacyPolicyMaster.ts` + `src/app/api/privacy-consent/route.ts`):**
+  - Dos alcances canónicos diferenciados (`Versión 2026.1`) alineados con la Política Oficial de la Universidad Simón Bolívar (`NIT 890.104.633-9`, `habeasdata@unisimon.edu.co`, Circular Externa 002 de 2024 SIC):
+    1. `titular_y_encargado_confidencialidad` (Equipo Editorial, Directivos, Decanaturas y Aliados Metri-K/Biblioteca): autorización propia + compromiso expreso de reserva y circulación restringida (**Art. 4 lit. h Ley 1581 de 2012** y **Ley 1273 de 2009**).
+    2. `titular_docente` (Docentes e Investigadores): autorización expresa e informada para trámites editoriales, bibliometría, ODS y certificados con QR.
+  - Desplegado inicialmente con `PRIVACY_PILOT_ONLY_JORGE = true` para que **solo `jorge.navarro@unisimon.edu.co`** vea la compuerta bloqueante y pueda revisar ambas redacciones antes de activarlo para todos los usuarios (`PRIVACY_PILOT_ONLY_JORGE = false`).
+- **UI Metri-K (`src/components/PrivacyConsentGateModal.tsx`, `src/components/AppShell.tsx`, `src/contexts/AuthContext.tsx`, `src/app/perfil/page.tsx`):**
+  - Casilla desmarcada por defecto (*conducta inequívoca*), pausa de precargas de datos en `AppShell` hasta que el usuario acepta, conmutador piloto para previsualizar ambas vistas de rol y botón **"Volver a ver ventana Habeas Data"** en el toast de confirmación y en `/perfil?tab=seguridad`.
+
+
 
 
 
