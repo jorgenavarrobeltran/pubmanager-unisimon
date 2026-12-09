@@ -365,4 +365,15 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
   - Cada registro Scopus y OJS devuelve ahora `sdg_goals`, `sdg_labels`, `sdg_source` y `sdg_details`.
   - Nuevo parámetro de filtro `?sdg=` (ej. `?sdg=3` o `?sdg=3,4`) y matriz agregada `summary.sdg_breakdown` (17 ODS con conteos Scopus, citas Scopus y conteos OJS) + `summary.sdg_provenance`.
 
+#### Hardening de Seguridad y Optimización de Recursos (Auditoría Sharon: `/api/books-catalog`, WebSocket `/api/notifications` y Expiración de Sesión)
+1. **Blindaje de `GET /api/books-catalog` (`src/app/api/books-catalog/route.ts` + `src/app/books/page.tsx`):**
+   - Bloqueo explícito (`403`) de acceso directo pegando la URL en el navegador (`sec-fetch-dest === 'document'` / ausencia de encabezado interno `X-SIGED-Client: books-ui`).
+   - Validación estricta de usuario activo (`resolveServerCaller()`) y permiso RBAC explícito sobre `books` (`roleHasModuleAccess(caller.role, 'books')`), redacción automática de campos contables DataWave (`final_cost`, `estimated_cost`, `purchase_order_number`) para todo rol sin acceso a `finances`, y cabeceras `Cache-Control: private, no-store, no-cache, must-revalidate`.
+2. **Notificaciones por WebSocket Puro sin *Polling* Repetitivo (`enable_app_notifications_realtime_ws_v1` + `src/components/NotificationBellBar.tsx`):**
+   - Habilitada replicación lógica en vivo `ALTER PUBLICATION supabase_realtime ADD TABLE public.app_notifications` (`REPLICA IDENTITY FULL`) con política RLS `SELECT` evaluada sobre `auth.jwt()` para que el WebSocket `wss://.../realtime/v1/websocket` entregue eventos `INSERT` / `UPDATE` / `DELETE` directamente en memoria del cliente.
+   - Eliminado el `setInterval` constante de `45s` hacia `GET /api/notifications` (cero llamadas repetidas mientras el WebSocket está `SUBSCRIBED` o cuando la pestaña está oculta `visibilityState === 'hidden'`), y aplicado *cooldown* de `30 min` en `sessionStorage` sobre `sync_sla_alerts`.
+3. **Cierre Automático de Sesión por Inactividad (`45 min`) y Jornada Continua (`10 h` máx. — `src/lib/sessionTimeoutPolicy.ts`, `src/contexts/AuthContext.tsx`, `src/lib/supabase/middleware.ts`, `src/app/login/page.tsx`):**
+   - Aviso preventivo Metri-K `2 minutos` antes de expirar por inactividad y desconexión automática de WebSockets + `signOut()` al cumplir `45 min` sin interacción o `10 h` desde el inicio de sesión (impidiendo que ninguna sesión permanezca abierta de un día para otro), reforzado también en el Middleware de servidor mediante la cookie `siged_last_active`.
+
+
 

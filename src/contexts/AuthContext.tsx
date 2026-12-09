@@ -9,6 +9,15 @@ import {
   roleHasModuleAccess,
   type Role,
 } from '@/lib/roleAccessMatrix';
+import {
+  SIGED_ACTIVITY_THROTTLE_MS,
+  SIGED_IDLE_WARNING_MS,
+  clearClientSessionStamp,
+  isSessionStampExpired,
+  readClientSessionStamp,
+  writeClientSessionStamp,
+} from '@/lib/sessionTimeoutPolicy';
+import { toast } from '@juanarenas31/metrik-ui';
 import type { AuthChangeEvent, Session, User } from '@supabase/supabase-js';
 
 export { ACCESS_MATRIX, ALLOWED_REPORTS_BY_ROLE, type Role };
@@ -216,11 +225,120 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     : [];
 
   const signOut = useCallback(async () => {
+    clearClientSessionStamp();
+    void supabase.removeAllChannels();
     await supabase.auth.signOut();
     setUser(null);
     setProfile(null);
     window.location.href = '/login';
   }, [supabase]);
+
+  // Cierre automático de sesión por inactividad (45 min) o fin de jornada continua (10 h máx., nunca de un día para otro)
+  const activeUserId = user?.id ?? null;
+  useEffect(() => {
+    if (!activeUserId || typeof window === 'undefined') return;
+
+    let closing = false;
+    let warnedForStamp = 0;
+    let lastWriteMs = 0;
+
+    // Inicializar marca si es una sesión recién abierta sin marca previa; si ya tenía marca vencida (ej. pestaña del día anterior), cerrarla de inmediato
+    const initialStamp = readClientSessionStamp();
+    const nowInit = Date.now();
+    if (!initialStamp) {
+      writeClientSessionStamp(nowInit, true);
+      lastWriteMs = nowInit;
+    } else if (isSessionStampExpired(initialStamp, nowInit).expired) {
+      closing = true;
+      clearClientSessionStamp();
+      void supabase.removeAllChannels();
+      void supabase.auth.signOut().finally(() => {
+        setUser(null);
+        setProfile(null);
+        window.location.assign('/login?reason=timeout');
+      });
+      return;
+    }
+
+    const forceExpireSession = () => {
+      if (closing) return;
+      closing = true;
+      clearClientSessionStamp();
+      void supabase.removeAllChannels();
+      void supabase.auth.signOut().finally(() => {
+        setUser(null);
+        setProfile(null);
+        window.location.assign('/login?reason=timeout');
+      });
+    };
+
+    const checkExpiration = () => {
+      if (closing) return;
+      const stamp = readClientSessionStamp();
+      if (!stamp) return;
+      const now = Date.now();
+      const check = isSessionStampExpired(stamp, now);
+      if (check.expired) {
+        forceExpireSession();
+        return;
+      }
+
+      const idleMs = now - stamp.lastActiveMs;
+      if (
+        idleMs >= SIGED_IDLE_WARNING_MS &&
+        warnedForStamp !== stamp.lastActiveMs &&
+        document.visibilityState === 'visible'
+      ) {
+        warnedForStamp = stamp.lastActiveMs;
+        toast.warning(
+          'Tu sesión se cerrará en 2 minutos por inactividad. Haz clic o mueve el cursor para mantenerla activa.',
+        );
+      }
+    };
+
+    const recordUserActivity = () => {
+      if (closing) return;
+      const now = Date.now();
+      const current = readClientSessionStamp();
+      if (current && isSessionStampExpired(current, now).expired) {
+        forceExpireSession();
+        return;
+      }
+      if (now - lastWriteMs < SIGED_ACTIVITY_THROTTLE_MS) return;
+      lastWriteMs = now;
+      warnedForStamp = 0;
+      writeClientSessionStamp(now, false);
+    };
+
+    const onVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        checkExpiration();
+      }
+    };
+
+    const activityEvents: Array<keyof WindowEventMap> = [
+      'pointerdown',
+      'keydown',
+      'touchstart',
+      'scroll',
+    ];
+    for (const ev of activityEvents) {
+      window.addEventListener(ev, recordUserActivity, { passive: true });
+    }
+    document.addEventListener('visibilitychange', onVisibilityOrFocus);
+    window.addEventListener('focus', onVisibilityOrFocus);
+
+    const watchdogId = window.setInterval(checkExpiration, 30_000);
+
+    return () => {
+      window.clearInterval(watchdogId);
+      for (const ev of activityEvents) {
+        window.removeEventListener(ev, recordUserActivity);
+      }
+      document.removeEventListener('visibilitychange', onVisibilityOrFocus);
+      window.removeEventListener('focus', onVisibilityOrFocus);
+    };
+  }, [activeUserId, supabase]);
 
   return (
     <AuthContext.Provider value={{

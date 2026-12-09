@@ -1,5 +1,12 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+import {
+  SIGED_ACTIVITY_COOKIE,
+  SIGED_ACTIVITY_COOKIE_MAX_AGE_SEC,
+  isSessionStampExpired,
+  parseSessionStamp,
+  serializeSessionStamp,
+} from '@/lib/sessionTimeoutPolicy';
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
@@ -62,6 +69,53 @@ export async function updateSession(request: NextRequest) {
     const url = request.nextUrl.clone();
     url.pathname = '/login';
     return NextResponse.redirect(url);
+  }
+
+  // Control servidor de expiración de sesión por inactividad (45 min) o fin de jornada (10 h máx., evita sesiones abiertas de un día para otro)
+  if (user && !isPublicRoute) {
+    const nowMs = Date.now();
+    const rawStamp = request.cookies.get(SIGED_ACTIVITY_COOKIE)?.value;
+    const parsedStamp = parseSessionStamp(rawStamp);
+
+    if (parsedStamp && isSessionStampExpired(parsedStamp, nowMs).expired) {
+      await supabase.auth.signOut().catch(() => null);
+
+      const expiredResponse = pathname.startsWith('/api/')
+        ? NextResponse.json(
+            { error: 'Sesión expirada automáticamente por inactividad. Inicia sesión nuevamente.' },
+            { status: 401 }
+          )
+        : (() => {
+            const url = request.nextUrl.clone();
+            url.pathname = '/login';
+            url.search = '?reason=timeout';
+            return NextResponse.redirect(url);
+          })();
+
+      expiredResponse.cookies.delete(SIGED_ACTIVITY_COOKIE);
+      for (const ck of request.cookies.getAll()) {
+        if (ck.name.startsWith('sb-')) {
+          expiredResponse.cookies.delete(ck.name);
+        }
+      }
+      return expiredResponse;
+    }
+
+    // Inicializar o refrescar marca de actividad en navegaciones activas (no refrescar en llamadas pasivas de lectura de notificaciones)
+    const isPassiveCheck = pathname === '/api/notifications' && request.method === 'GET';
+    if (!parsedStamp || !isPassiveCheck) {
+      const startMs = parsedStamp ? parsedStamp.sessionStartMs : nowMs;
+      supabaseResponse.cookies.set(
+        SIGED_ACTIVITY_COOKIE,
+        serializeSessionStamp(nowMs, startMs),
+        {
+          path: '/',
+          maxAge: SIGED_ACTIVITY_COOKIE_MAX_AGE_SEC,
+          sameSite: 'lax',
+          secure: request.nextUrl.protocol === 'https:',
+        }
+      );
+    }
   }
 
   const metaAppRole = user?.user_metadata?.app_role;

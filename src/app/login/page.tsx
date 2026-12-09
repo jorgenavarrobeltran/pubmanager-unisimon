@@ -12,6 +12,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { writeClientSessionStamp } from '@/lib/sessionTimeoutPolicy';
 import SigedLogo from '@/components/SigedLogo';
 import {
   Alert,
@@ -61,6 +62,10 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [timedOutBanner] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('reason') === 'timeout';
+  });
 
   const handleLogin = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -98,6 +103,9 @@ export default function LoginPage() {
         setError('No se pudo establecer la sesión. Verifica tus credenciales.');
         return;
       }
+
+      // Registrar inicio fresco de sesión para política institucional de cierre por inactividad (45m) / jornada (10h)
+      writeClientSessionStamp(Date.now(), true);
 
       // Hard navigation guarantees fresh SSR cookies reach Vercel Middleware without RSC router.refresh() race
       window.location.assign(payload.redirectTo || '/mi-panel');
@@ -164,6 +172,14 @@ export default function LoginPage() {
               {hint.helpText}
             </p>
           </Tabs>
+
+          {timedOutBanner && !error ? (
+            <Alert tone="info" className="mt-4">
+              <AlertDescription>
+                Tu sesión anterior se cerró automáticamente por inactividad para proteger tu cuenta y los recursos del servidor.
+              </AlertDescription>
+            </Alert>
+          ) : null}
 
           {error ? (
             <Alert tone="danger" className="mt-4">

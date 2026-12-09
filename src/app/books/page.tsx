@@ -289,7 +289,10 @@ export default function BooksPage() {
     if (!silent) setLoading(true);
     setLoadError(null);
     try {
-      const res = await fetch('/api/books-catalog', { cache: 'no-store' });
+      const res = await fetch('/api/books-catalog', {
+        cache: 'no-store',
+        headers: { 'X-SIGED-Client': 'books-ui' },
+      });
       if (!res.ok) {
         throw new Error(
           'No fue posible consultar el catálogo editorial de libros.',
@@ -350,7 +353,10 @@ export default function BooksPage() {
     if (activeTab !== 'stats' || statsLoaded) return;
     let cancelled = false;
     const id = window.setTimeout(() => {
-      fetch('/api/books-catalog?includeStats=1', { cache: 'no-store' })
+      fetch('/api/books-catalog?includeStats=1', {
+        cache: 'no-store',
+        headers: { 'X-SIGED-Client': 'books-ui' },
+      })
         .then((r) => (r.ok ? r.json() : null))
         .then((json) => {
           if (cancelled || !json) return;

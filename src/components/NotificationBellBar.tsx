@@ -134,8 +134,40 @@ export default function NotificationBellBar({
     profile?.role && !['investigador', 'decano_facultad', 'apoyo_metrik'].includes(profile.role),
   );
 
+  const userId = user?.id ?? null;
+  const userRole = profile?.role ?? null;
+  const userEmail = (profile?.email || user?.email || '').toLowerCase().trim();
+  const wsConnectedRef = useRef<boolean>(false);
+  const lastHiddenAtRef = useRef<number>(0);
+
+  const isRowTargetedToMe = useCallback(
+    (row: Record<string, unknown>): boolean => {
+      const targetMail = String(row.recipient_email || '')
+        .toLowerCase()
+        .trim();
+      const targetRole = String(row.recipient_role || '').trim();
+      const cat = String(row.category || '').trim();
+      if (userRole === 'admin') {
+        return (
+          (Boolean(targetMail) && targetMail === userEmail) ||
+          targetRole === 'admin' ||
+          cat === 'sla' ||
+          cat === 'cron'
+        );
+      }
+      return (
+        (Boolean(targetMail) && targetMail === userEmail) ||
+        (Boolean(targetRole) && targetRole === userRole)
+      );
+    },
+    [userEmail, userRole],
+  );
+
   const loadNotifications = useCallback(async () => {
-    if (!user) return;
+    if (!userId) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      return;
+    }
     try {
       const res = await fetch('/api/notifications', { cache: 'no-store' });
       if (res.ok) {
@@ -146,10 +178,13 @@ export default function NotificationBellBar({
     } catch {
       // ignore transient network errors
     }
-  }, [user]);
+  }, [userId]);
 
   const loadAuxCounters = useCallback(async () => {
-    if (!user || !profile) return;
+    if (!userId || !userRole) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      return;
+    }
     if (canUseApprovalsInbox) {
       fetch('/api/approvals-inbox?summary=1', { cache: 'no-store' })
         .then((r) => (r.ok ? (r.json() as Promise<ApprovalsSummaryResponse>) : null))
@@ -170,26 +205,42 @@ export default function NotificationBellBar({
         })
         .catch(() => {});
     }
-  }, [user, profile, canUseApprovalsInbox, canSeeTrm]);
+  }, [userId, userRole, canUseApprovalsInbox, canSeeTrm]);
 
   useEffect(() => {
+    if (!userId) return;
     const initTimer = window.setTimeout(() => {
       void loadNotifications();
       void loadAuxCounters();
     }, 0);
 
-    // Trigger SLA breach check once silently after mount for staff
+    // Evaluar vencimientos SLA como máximo 1 vez cada 30 minutos por sesión (evita llamadas repetidas al navegar)
     let tSla: number | undefined;
-    if (profile?.role && !['investigador', 'decano_facultad'].includes(profile.role)) {
-      tSla = window.setTimeout(() => {
-        fetch('/api/notifications', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'sync_sla_alerts' }),
-        })
-          .then(() => loadNotifications())
-          .catch(() => {});
-      }, 2800);
+    if (userRole && !['investigador', 'decano_facultad', 'apoyo_metrik'].includes(userRole)) {
+      const SLA_COOLDOWN_MS = 30 * 60 * 1000;
+      let shouldRunSla = true;
+      try {
+        const lastRun = Number(window.sessionStorage.getItem('siged_sla_last_sync_ms') || 0);
+        if (lastRun > 0 && Date.now() - lastRun < SLA_COOLDOWN_MS) {
+          shouldRunSla = false;
+        }
+      } catch {
+        // ignore storage errors
+      }
+      if (shouldRunSla) {
+        tSla = window.setTimeout(() => {
+          try {
+            window.sessionStorage.setItem('siged_sla_last_sync_ms', String(Date.now()));
+          } catch {
+            // ignore
+          }
+          fetch('/api/notifications', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'sync_sla_alerts' }),
+          }).catch(() => {});
+        }, 3200);
+      }
     }
 
     return () => {
@@ -198,7 +249,7 @@ export default function NotificationBellBar({
         window.clearTimeout(tSla);
       }
     };
-  }, [loadNotifications, loadAuxCounters, profile?.role]);
+  }, [userId, userRole, loadNotifications, loadAuxCounters]);
 
   // Register lightweight PWA Service Worker + Optimistic VoBo listener
   useEffect(() => {
@@ -264,38 +315,59 @@ export default function NotificationBellBar({
     }
   };
 
-  // Supabase Realtime channel + 45s lightweight fallback poll + Native Push trigger
+  // Canal WebSocket puro (Supabase Realtime `wss://`) sin polling repetitivo HTTP
   useEffect(() => {
-    if (!user) return;
+    if (!userId) return;
     const supabase = createClient();
     const channel = supabase
-      .channel('pubmanager-live-bell')
+      .channel(`pubmanager-live-bell-${userId}`)
       .on(
         'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'app_notifications' },
-        (payload: { new?: Record<string, unknown> }) => {
-          void loadNotifications();
-          void loadAuxCounters();
-          const row = payload?.new;
-          if (
-            row &&
-            typeof window !== 'undefined' &&
-            'Notification' in window &&
-            Notification.permission === 'granted'
-          ) {
-            const targetMail = String(row.recipient_email || '')
-              .toLowerCase()
-              .trim();
-            const targetRole = String(row.recipient_role || '').trim();
-            const myMail = (profile?.email || user.email || '').toLowerCase().trim();
-            const isForMe =
-              (!targetMail && !targetRole) ||
-              (Boolean(targetMail) && targetMail === myMail) ||
-              (Boolean(targetRole) && targetRole === profile?.role);
-            if (isForMe) {
-              const title = String(row.title || 'Nueva alerta en SIGED');
-              const body = String(row.message || '');
-              const url = String(row.action_url || '/');
+        { event: '*', schema: 'public', table: 'app_notifications' },
+        (payload: {
+          eventType?: string;
+          new?: Record<string, unknown>;
+          old?: Record<string, unknown>;
+        }) => {
+          const ev = payload.eventType;
+          const newRow = payload.new;
+          const oldRow = payload.old;
+
+          if (ev === 'INSERT' && newRow && newRow.id) {
+            if (!isRowTargetedToMe(newRow)) return;
+            const mapped: NotificationItem = {
+              id: String(newRow.id),
+              category: String(newRow.category || 'sistema'),
+              severity: (newRow.severity as NotificationSeverity) || 'info',
+              title: String(newRow.title || 'Nueva notificación'),
+              message: String(newRow.message || ''),
+              action_url: newRow.action_url ? String(newRow.action_url) : null,
+              entity_code: newRow.entity_code ? String(newRow.entity_code) : null,
+              actor_name: newRow.actor_name ? String(newRow.actor_name) : null,
+              is_read: Boolean(newRow.is_read),
+              email_status: String(newRow.email_status || 'skipped'),
+              created_at: String(newRow.created_at || new Date().toISOString()),
+            };
+
+            setNotifications((prev) => {
+              if (prev.some((n) => n.id === mapped.id)) return prev;
+              const next = [mapped, ...prev].slice(0, 60);
+              setUnreadCount(next.filter((x) => !x.is_read).length);
+              return next;
+            });
+
+            if (canUseApprovalsInbox) {
+              void loadAuxCounters();
+            }
+
+            if (
+              typeof window !== 'undefined' &&
+              'Notification' in window &&
+              Notification.permission === 'granted'
+            ) {
+              const title = mapped.title || 'Nueva alerta en SIGED';
+              const body = mapped.message || '';
+              const url = mapped.action_url || '/';
               if (swRegRef.current) {
                 swRegRef.current
                   .showNotification(title, {
@@ -316,20 +388,71 @@ export default function NotificationBellBar({
                 }
               }
             }
+          } else if (ev === 'UPDATE' && newRow && newRow.id) {
+            const targetId = String(newRow.id);
+            setNotifications((prev) => {
+              if (!prev.some((n) => n.id === targetId)) return prev;
+              const next = prev.map((n) =>
+                n.id === targetId
+                  ? { ...n, is_read: Boolean(newRow.is_read) }
+                  : n,
+              );
+              setUnreadCount(next.filter((x) => !x.is_read).length);
+              return next;
+            });
+          } else if (ev === 'DELETE' && oldRow && oldRow.id) {
+            const targetId = String(oldRow.id);
+            setNotifications((prev) => {
+              if (!prev.some((n) => n.id === targetId)) return prev;
+              const next = prev.filter((n) => n.id !== targetId);
+              setUnreadCount(next.filter((x) => !x.is_read).length);
+              return next;
+            });
           }
         },
       )
-      .subscribe();
+      .subscribe((status: string) => {
+        wsConnectedRef.current = status === 'SUBSCRIBED';
+      });
 
-    const interval = window.setInterval(() => {
-      void loadNotifications();
-    }, 45_000);
+    // Solo respaldar cada 5 min si el WebSocket estuviera desconectado Y la pestaña está visible en primer plano
+    const degradedFallbackInterval = window.setInterval(() => {
+      if (
+        !wsConnectedRef.current &&
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'visible'
+      ) {
+        void loadNotifications();
+      }
+    }, 300_000);
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        lastHiddenAtRef.current = Date.now();
+      } else if (
+        document.visibilityState === 'visible' &&
+        lastHiddenAtRef.current > 0 &&
+        Date.now() - lastHiddenAtRef.current > 10 * 60 * 1000 &&
+        !wsConnectedRef.current
+      ) {
+        void loadNotifications();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
-      window.clearInterval(interval);
+      wsConnectedRef.current = false;
+      window.clearInterval(degradedFallbackInterval);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       void supabase.removeChannel(channel);
     };
-  }, [user, profile?.email, profile?.role, loadNotifications, loadAuxCounters]);
+  }, [
+    userId,
+    canUseApprovalsInbox,
+    isRowTargetedToMe,
+    loadNotifications,
+    loadAuxCounters,
+  ]);
 
   useEffect(() => {
     if (!open) return;
