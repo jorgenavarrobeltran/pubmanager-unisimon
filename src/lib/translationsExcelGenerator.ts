@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
+import { logExportDownload } from './exportAuditClient';
 
 export interface TranslationOrder {
   id: string;
@@ -118,5 +119,13 @@ export function exportTranslationsToExcel(opts: TranslationsExcelOptions) {
 
   const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
   const suffix = yearFilter === 'all' ? 'Historico' : yearFilter;
-  saveAs(new Blob([buf], { type: 'application/octet-stream' }), `Traducciones_ENAGO_${suffix}.xlsx`);
+  const fileName = `Traducciones_ENAGO_${suffix}.xlsx`;
+  saveAs(new Blob([buf], { type: 'application/octet-stream' }), fileName);
+  logExportDownload({
+    moduleKey: 'traducciones',
+    fileName,
+    rowCount: orders.length,
+    exportFormat: 'xlsx',
+    filterSummary: `Vigencia: ${suffix} | Depósitos: ${deposits.length}`,
+  });
 }

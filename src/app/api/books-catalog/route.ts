@@ -3,6 +3,12 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { getRelationalAdminClient } from '@/lib/docentesRelationalEngine';
 import { roleHasModuleAccess } from '@/lib/roleAccessMatrix';
 import { resolveServerCaller } from '@/lib/serverCallerAuth';
+import {
+  buildBookCertificatesIndex,
+  type CertificateCatalogRow,
+  evaluateBookMincienciasReadiness,
+  matchCertificatesForBook,
+} from '@/lib/booksMincienciasReadiness';
 
 const PRIVATE_NO_STORE_HEADERS = {
   'Cache-Control': 'private, no-store, no-cache, must-revalidate',
@@ -28,6 +34,29 @@ async function fetchTableParallel(
         .select(selectCols)
         .range(i * pageSize, (i + 1) * pageSize - 1)
         .then((r) => (r.data as Array<Record<string, unknown>> | null) || [])
+    )
+  );
+  return chunks.flat();
+}
+
+async function fetchIssuedCertificatesParallel(
+  admin: SupabaseClient
+): Promise<CertificateCatalogRow[]> {
+  const { count, error: cErr } = await admin
+    .from('certificates')
+    .select('id', { count: 'exact', head: true })
+    .in('status', ['expedido', 'atendido']);
+  if (cErr || !count) return [];
+  const pageSize = 1000;
+  const pages = Math.ceil(count / pageSize);
+  const chunks = await Promise.all(
+    Array.from({ length: pages }, (_, i) =>
+      admin
+        .from('certificates')
+        .select('id, certificate_type, status, title_reference, generated_data')
+        .in('status', ['expedido', 'atendido'])
+        .range(i * pageSize, (i + 1) * pageSize - 1)
+        .then((r) => (r.data as CertificateCatalogRow[] | null) || [])
     )
   );
   return chunks.flat();
@@ -88,10 +117,18 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const { data: books, error } = await admin
-      .from('v_books_catalog')
-      .select('*')
-      .order('created_at', { ascending: false, nullsFirst: false });
+    const [booksResult, issuedCertificates] = await Promise.all([
+      admin
+        .from('v_books_catalog')
+        .select('*')
+        .order('created_at', { ascending: false, nullsFirst: false }),
+      fetchIssuedCertificatesParallel(admin).catch((certErr) => {
+        console.warn('[GET /api/books-catalog] Advertencia consultando certificates:', certErr);
+        return [] as CertificateCatalogRow[];
+      }),
+    ]);
+
+    const { data: books, error } = booksResult;
 
     if (error) {
       return NextResponse.json(
@@ -100,16 +137,28 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    // 3. Redactar campos contables DataWave (`final_cost`, `estimated_cost`, `purchase_order_number`) para roles sin acceso a `/finances`
+    // 3. Cruzar certificados expedidos/atendidos en O(N + M) y redactar campos contables DataWave si no tiene acceso a `/finances`
+    const certIndex = buildBookCertificatesIndex(issuedCertificates);
     const rawBooks = (books || []) as Array<Record<string, unknown>>;
-    const sanitizedBooks = canViewFinances
-      ? rawBooks
-      : rawBooks.map((b) => ({
+    const sanitizedBooks = rawBooks.map((b) => {
+      const matchedCerts = matchCertificatesForBook(b, certIndex);
+      const mincienciasReadiness = evaluateBookMincienciasReadiness(b, matchedCerts);
+
+      if (canViewFinances) {
+        return {
           ...b,
-          final_cost: null,
-          estimated_cost: null,
-          purchase_order_number: null,
-        }));
+          minciencias_readiness: mincienciasReadiness,
+        };
+      }
+
+      return {
+        ...b,
+        final_cost: null,
+        estimated_cost: null,
+        purchase_order_number: null,
+        minciencias_readiness: mincienciasReadiness,
+      };
+    });
 
     return NextResponse.json(
       { books: sanitizedBooks },

@@ -736,6 +736,29 @@ export async function POST(request: NextRequest) {
         action: 'Solicitud de Revisión de Similitud radicada (Intento 1 de 3)',
       });
     } else if (initialService === 'TRADUCCION') {
+      const translationAlerts = buildPolicyAlertsForService(newArticle, 'TRADUCCION');
+      const discontinuedMatch = await findDiscontinuedScopusAuditMatch(
+        admin,
+        newArticle.issn,
+        newArticle.journalName
+      );
+      if (discontinuedMatch) {
+        const auditStatusLabel =
+          discontinuedMatch.status === 'DESCONTINUADA_SCOPUS'
+            ? 'DESCONTINUADA en Scopus'
+            : 'NO INDEXADA en Scopus';
+        const shieldAlert = `Alerta Escudo Anti-Pérdida (Traducción): La revista destino "${discontinuedMatch.official_title}" figura ${auditStatusLabel} (${discontinuedMatch.discontinued_date_label || 'sin cobertura activa'}). Verificar alcance antes de autorizar inversión ENAGO.`;
+        if (!translationAlerts.includes(shieldAlert)) {
+          translationAlerts.unshift(shieldAlert);
+        }
+      }
+      if (body.translationRiskAccepted === true) {
+        const respNote =
+          'Declaración expresa del autor: confirmó solicitud de traducción bajo su responsabilidad para revista no indexada en Scopus / OJS institucional.';
+        if (!translationAlerts.includes(respNote)) {
+          translationAlerts.push(respNote);
+        }
+      }
       newArticle.translationService = {
         active: true,
         status: 'SOLICITADO',
@@ -744,7 +767,7 @@ export async function POST(request: NextRequest) {
         manuscriptUrl: cleanStr(body.manuscriptUrl) || undefined,
         manuscriptName: cleanStr(body.manuscriptName) || undefined,
         authorNotes: cleanStr(body.serviceNotes) || undefined,
-        policyAlerts: buildPolicyAlertsForService(newArticle, 'TRADUCCION'),
+        policyAlerts: translationAlerts,
       };
       newArticle.auditTrail.unshift({
         id: crypto.randomUUID(),
@@ -846,6 +869,7 @@ export async function POST(request: NextRequest) {
     const incomingJournal = cleanStr(body.journalName);
     const incomingPublisher = cleanStr(body.publisher);
     const incomingIssn = cleanStr(body.issn);
+    const incomingJournalUrl = cleanStr(body.journalUrl);
     const incomingQuartile = normalizeIncomingQuartile(body.quartile);
 
     if (service === 'APC' || body.requestApc === true) {
@@ -904,6 +928,12 @@ export async function POST(request: NextRequest) {
     }
     if (body.issn !== undefined && incomingIssn) {
       art.issn = incomingIssn;
+    }
+    if (
+      body.journalUrl !== undefined &&
+      (incomingJournalUrl || service === 'APC' || service === 'TRADUCCION')
+    ) {
+      art.journalUrl = incomingJournalUrl;
     }
     if (incomingQuartile) {
       art.quartile = incomingQuartile;
@@ -965,6 +995,29 @@ export async function POST(request: NextRequest) {
         action: `Manuscrito enviado para Revisión de Similitud (Intento ${nextAttemptNum} de 3)`,
       });
     } else if (service === 'TRADUCCION') {
+      const translationAlerts = buildPolicyAlertsForService(art, 'TRADUCCION');
+      const discontinuedMatch = await findDiscontinuedScopusAuditMatch(
+        admin,
+        art.issn,
+        art.journalName
+      );
+      if (discontinuedMatch) {
+        const auditStatusLabel =
+          discontinuedMatch.status === 'DESCONTINUADA_SCOPUS'
+            ? 'DESCONTINUADA en Scopus'
+            : 'NO INDEXADA en Scopus';
+        const shieldAlert = `Alerta Escudo Anti-Pérdida (Traducción): La revista destino "${discontinuedMatch.official_title}" figura ${auditStatusLabel} (${discontinuedMatch.discontinued_date_label || 'sin cobertura activa'}). Verificar alcance antes de autorizar inversión ENAGO.`;
+        if (!translationAlerts.includes(shieldAlert)) {
+          translationAlerts.unshift(shieldAlert);
+        }
+      }
+      if (body.translationRiskAccepted === true) {
+        const respNote =
+          'Declaración expresa del autor: confirmó solicitud de traducción bajo su responsabilidad para revista no indexada en Scopus / OJS institucional.';
+        if (!translationAlerts.includes(respNote)) {
+          translationAlerts.push(respNote);
+        }
+      }
       art.translationService = {
         ...art.translationService,
         active: true,
@@ -974,7 +1027,7 @@ export async function POST(request: NextRequest) {
         manuscriptUrl: cleanStr(body.manuscriptUrl) || art.translationService?.manuscriptUrl,
         manuscriptName: cleanStr(body.manuscriptName) || art.translationService?.manuscriptName,
         authorNotes: cleanStr(body.authorNotes) || art.translationService?.authorNotes,
-        policyAlerts: buildPolicyAlertsForService(art, 'TRADUCCION'),
+        policyAlerts: translationAlerts,
       };
       art.auditTrail.unshift({
         id: crypto.randomUUID(),

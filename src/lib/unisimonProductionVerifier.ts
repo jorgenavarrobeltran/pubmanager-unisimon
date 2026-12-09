@@ -226,9 +226,24 @@ export function normalizeDoi(raw?: string | null): string | null {
 
 export function isUnisimonColombiaAffiliationText(raw?: string | null): boolean {
   if (!raw) return false;
+  const rawLower = String(raw).toLowerCase();
   const n = normalizeTextPlain(raw);
-  if (n.includes('venezuela') || n.includes('caracas') || n.includes('sartenejas')) {
-    // Exclude Universidad Simón Bolívar (Venezuela) unless Colombia/Barranquilla/Cúcuta is also explicitly present
+  if (
+    rawLower.includes('grid.441873.d') ||
+    rawLower.includes('grid.1081854.31') ||
+    n.includes('grid 441873 d') ||
+    n.includes('grid 1081854 31') ||
+    n.includes('02njbw696')
+  ) {
+    return true;
+  }
+  if (
+    n.includes('venezuela') ||
+    n.includes('caracas') ||
+    n.includes('sartenejas') ||
+    n.includes('60026438')
+  ) {
+    // Exclude Universidad Simón Bolívar (Venezuela, AF-ID 60026438) unless Colombia/Barranquilla/Cúcuta is also explicitly present
     if (!n.includes('colombia') && !n.includes('barranquilla') && !n.includes('cucuta')) {
       return false;
     }

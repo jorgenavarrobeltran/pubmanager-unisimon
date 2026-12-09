@@ -42,6 +42,7 @@ import {
   Button,
   Card,
   CardContent,
+  Checkbox,
   Input,
   Label,
   MetrikChipFilterBar,
@@ -75,6 +76,8 @@ import {
 } from '@/components/ui/metrik-patterns';
 import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
+import JournalLossShieldBanner from '@/components/JournalLossShieldBanner';
+import type { JournalLossShieldVerdict } from '@/lib/journalLossShield';
 
 /* ─── Carga diferida de subcomponentes pesados (bundle-dynamic-imports) ──── */
 
@@ -388,11 +391,14 @@ export default function SolicitarServiciosPage() {
   const [title, setTitle] = useState('');
   const [journalName, setJournalName] = useState('');
   const [issn, setIssn] = useState('');
+  const [journalUrl, setJournalUrl] = useState('');
   const [publisher, setPublisher] = useState('');
   const [quartile, setQuartile] = useState<QuartileType>('Q1');
   const [language, setLanguage] = useState('Inglés');
   const [hasStudents, setHasStudents] = useState(false);
   const [studentNames, setStudentNames] = useState('');
+  const [shieldVerdict, setShieldVerdict] = useState<JournalLossShieldVerdict | null>(null);
+  const [translationRiskAccepted, setTranslationRiskAccepted] = useState(false);
 
   // Campos específicos por servicio de artículo
   const [transType, setTransType] = useState('Traducción + Edición');
@@ -450,8 +456,14 @@ export default function SolicitarServiciosPage() {
   }, [activeService, tramitesTab]);
 
   const applyPrevManuscriptFields = useCallback(
-    (item: PreviousManuscriptItem, targetService: ServiceKey) => {
+    (
+      item: PreviousManuscriptItem,
+      targetService: ServiceKey,
+      sourceArticles?: ScientificArticle[],
+    ) => {
       setJournalDiscontinuedWarning(null);
+      setShieldVerdict(null);
+      setTranslationRiskAccepted(false);
       setSelectedPrevKey(item.key);
       setSelectedArticleId(item.operationalArticleId || '');
       setTitle(item.title || '');
@@ -464,6 +476,15 @@ export default function SolicitarServiciosPage() {
       );
       setPublisher(item.publisher || '');
       setIssn(item.issn || '');
+      const itemWithOptionalUrl = item as PreviousManuscriptItem & {
+        journalUrl?: string | null;
+      };
+      const matchedOpArticle = item.operationalArticleId
+        ? (sourceArticles ?? articles).find((a) => a.id === item.operationalArticleId)
+        : undefined;
+      setJournalUrl(
+        (itemWithOptionalUrl.journalUrl || matchedOpArticle?.journalUrl || '').trim(),
+      );
       setQuartile(item.quartile || 'Q1');
       setLanguage(
         (targetService === 'apc' || targetService === 'publicacion') &&
@@ -475,11 +496,15 @@ export default function SolicitarServiciosPage() {
         setDoi((prev) => (prev ? prev : item.serviceSummary.doi || ''));
       }
     },
-    [],
+    [articles],
   );
 
   const syncServiceDefaultsWithManuscripts = useCallback(
-    (nextPrevList: PreviousManuscriptItem[], targetService: ServiceKey) => {
+    (
+      nextPrevList: PreviousManuscriptItem[],
+      targetService: ServiceKey,
+      sourceArticles?: ScientificArticle[],
+    ) => {
       if (
         (targetService === 'traduccion' ||
           targetService === 'apc' ||
@@ -489,7 +514,7 @@ export default function SolicitarServiciosPage() {
         setArticleMode('existing');
         const candidate = pickBestPrevManuscript(nextPrevList, targetService);
         if (candidate) {
-          applyPrevManuscriptFields(candidate, targetService);
+          applyPrevManuscriptFields(candidate, targetService, sourceArticles);
         }
       } else if (targetService === 'similitud') {
         setArticleMode('new');
@@ -531,7 +556,7 @@ export default function SolicitarServiciosPage() {
               setSelectedArticleId(preferred.operationalArticleId || '');
             }
           } else if (options?.targetService) {
-            syncServiceDefaultsWithManuscripts(nextPrev, options.targetService);
+            syncServiceDefaultsWithManuscripts(nextPrev, options.targetService, nextArticles);
           } else if (nextArticles.length > 0) {
             setSelectedArticleId((prev) => prev || nextArticles[0].id);
           }
@@ -564,7 +589,7 @@ export default function SolicitarServiciosPage() {
                 setSelectedArticleId(preferred.operationalArticleId || '');
               }
             } else if (options?.targetService) {
-              syncServiceDefaultsWithManuscripts(nextPrev, options.targetService);
+              syncServiceDefaultsWithManuscripts(nextPrev, options.targetService, nextArticles);
             }
           }
         }
@@ -591,6 +616,8 @@ export default function SolicitarServiciosPage() {
       setLastRadicadoCode(null);
       setErrorMsg(null);
       setJournalDiscontinuedWarning(null);
+      setShieldVerdict(null);
+      setTranslationRiskAccepted(false);
 
       if (
         (next === 'traduccion' || next === 'apc' || next === 'publicacion') &&
@@ -610,6 +637,7 @@ export default function SolicitarServiciosPage() {
           setJournalName('');
           setPublisher('');
           setIssn('');
+          setJournalUrl('');
           setQuartile('Q1');
           setLanguage('Inglés');
         }
@@ -627,6 +655,8 @@ export default function SolicitarServiciosPage() {
     (nextMode: 'existing' | 'new') => {
       setArticleMode(nextMode);
       setJournalDiscontinuedWarning(null);
+      setShieldVerdict(null);
+      setTranslationRiskAccepted(false);
       if (nextMode === 'existing') {
         const candidate =
           previousManuscripts.find((m) => m.key === selectedPrevKey) ??
@@ -641,6 +671,7 @@ export default function SolicitarServiciosPage() {
         setJournalName('');
         setPublisher('');
         setIssn('');
+        setJournalUrl('');
         setQuartile('Q1');
         setLanguage('Inglés');
       }
@@ -664,11 +695,16 @@ export default function SolicitarServiciosPage() {
       setLastRadicadoCode(null);
       setErrorMsg(null);
       setJournalDiscontinuedWarning(null);
+      setShieldVerdict(null);
+      setTranslationRiskAccepted(false);
       setArticleMode('existing');
 
       const matchingPrev = previousManuscripts.find((m) => m.operationalArticleId === art.id);
       if (matchingPrev) {
         applyPrevManuscriptFields(matchingPrev, nextSvc);
+        if (art.journalUrl) {
+          setJournalUrl(art.journalUrl);
+        }
       } else {
         setSelectedPrevKey(`op:${art.id}`);
         setSelectedArticleId(art.id);
@@ -682,6 +718,7 @@ export default function SolicitarServiciosPage() {
         );
         setPublisher(art.publisher || '');
         setIssn(art.issn || '');
+        setJournalUrl(art.journalUrl || '');
         setQuartile(art.quartile || 'Q1');
         setLanguage(art.language || 'Inglés');
       }
@@ -731,7 +768,7 @@ export default function SolicitarServiciosPage() {
       if (nextArticles.length > 0) {
         setSelectedArticleId((prev) => prev || nextArticles[0].id);
       }
-      syncServiceDefaultsWithManuscripts(nextPrev, activeService);
+      syncServiceDefaultsWithManuscripts(nextPrev, activeService, nextArticles);
       setShowIdentityLookup(false);
       toast.success(
         r.foundInDb
@@ -891,9 +928,26 @@ export default function SolicitarServiciosPage() {
       setErrorMsg('Ingresa el título del artículo o manuscrito.');
       return;
     }
-    if (activeService === 'apc' && journalDiscontinuedWarning) {
+    if (
+      activeService === 'apc' &&
+      (journalDiscontinuedWarning || shieldVerdict?.shieldTier === 'ROJO_BLOQUEO')
+    ) {
       setErrorMsg(
-        `No es posible radicar solicitud de Pago APC: ${journalDiscontinuedWarning} Conforme al Lineamiento Institucional, evalúa una revista con cobertura vigente en /verificar-revista.`,
+        `No es posible radicar solicitud de Pago APC: ${
+          shieldVerdict?.shieldReason ||
+          journalDiscontinuedWarning ||
+          'la revista destino presenta bloqueo preventivo en el Escudo Anti-Pérdida.'
+        } Evalúa una revista con cobertura vigente en /verificar-revista.`,
+      );
+      return;
+    }
+    if (
+      activeService === 'traduccion' &&
+      shieldVerdict?.shieldTier === 'ROJO_BLOQUEO' &&
+      !translationRiskAccepted
+    ) {
+      setErrorMsg(
+        'Para continuar con la solicitud de Traducción hacia una fuente con bloqueo preventivo en Scopus, debes marcar la confirmación expresa de responsabilidad.',
       );
       return;
     }
@@ -927,6 +981,7 @@ export default function SolicitarServiciosPage() {
           journalName: journalName.trim(),
           publisher: publisher.trim(),
           issn: issn.trim(),
+          journalUrl: journalUrl.trim(),
           quartile,
           authorNotes: notes,
           observations: notes,
@@ -938,6 +993,8 @@ export default function SolicitarServiciosPage() {
           body.serviceType = transType;
           body.manuscriptUrl = uploadedFiles.manuscript?.url;
           body.manuscriptName = uploadedFiles.manuscript?.fileName;
+          body.translationRiskAccepted =
+            shieldVerdict?.shieldTier === 'ROJO_BLOQUEO' ? translationRiskAccepted : undefined;
         } else if (svcEnum === 'APC') {
           body.beneficiaryPublisher = publisher.trim() || journalName.trim();
           body.invoiceNumber = invoiceNumber.trim();
@@ -985,6 +1042,7 @@ export default function SolicitarServiciosPage() {
         setNotes('');
         setUploadedFiles({});
         setJournalDiscontinuedWarning(null);
+        setTranslationRiskAccepted(false);
         void loadWorkspace({
           preferredArticleId: data.article.id || selectedPrevItem.operationalArticleId,
           fallbackIdentity: { docId: docente.docId, email: docente.email },
@@ -1019,11 +1077,16 @@ export default function SolicitarServiciosPage() {
           journalName: journalName.trim() || 'Por definir / En selección',
           publisher: publisher.trim(),
           issn: issn.trim(),
+          journalUrl: journalUrl.trim(),
           indexing: 'Scopus',
           quartile,
           isOpenAccess: true,
           initialService: svcEnum,
           translationServiceType: transType,
+          translationRiskAccepted:
+            svcEnum === 'TRADUCCION' && shieldVerdict?.shieldTier === 'ROJO_BLOQUEO'
+              ? translationRiskAccepted
+              : undefined,
           articleStage: pubStage,
           publicationYear: pubYear,
           doi: doi.trim(),
@@ -1096,6 +1159,7 @@ export default function SolicitarServiciosPage() {
         setNotes('');
         setUploadedFiles({});
         setJournalDiscontinuedWarning(null);
+        setTranslationRiskAccepted(false);
         void loadWorkspace({
           preferredArticleId: data.article.id,
           fallbackIdentity: { docId: docente.docId, email: docente.email },
@@ -2114,6 +2178,7 @@ export default function SolicitarServiciosPage() {
                       value={journalName}
                       onChange={(e) => {
                         setJournalName(e.target.value);
+                        setTranslationRiskAccepted(false);
                         if (journalDiscontinuedWarning) {
                           setJournalDiscontinuedWarning(null);
                         }
@@ -2130,6 +2195,7 @@ export default function SolicitarServiciosPage() {
                         value={issn}
                         onChange={(e) => {
                           setIssn(e.target.value);
+                          setTranslationRiskAccepted(false);
                           if (journalDiscontinuedWarning) {
                             setJournalDiscontinuedWarning(null);
                           }
@@ -2163,7 +2229,42 @@ export default function SolicitarServiciosPage() {
                   </div>
                 </div>
 
-                {journalDiscontinuedWarning ? (
+                {activeService === 'apc' || activeService === 'traduccion' ? (
+                  <div className="space-y-3 min-w-0">
+                    <div className="space-y-1.5 min-w-0">
+                      <Label htmlFor="article-journal-url">
+                        URL oficial de envío de la revista — validación anti-clonación
+                      </Label>
+                      <Input
+                        id="article-journal-url"
+                        type="url"
+                        value={journalUrl}
+                        onChange={(e) => {
+                          setJournalUrl(e.target.value);
+                          setTranslationRiskAccepted(false);
+                        }}
+                        placeholder="https://..."
+                        className="min-w-0"
+                      />
+                    </div>
+
+                    <JournalLossShieldBanner
+                      mode="form_live"
+                      issn={issn}
+                      journalName={journalName}
+                      journalUrl={journalUrl}
+                      faculty={docente?.faculty || null}
+                      service={activeService}
+                      onVerdictChange={setShieldVerdict}
+                    />
+                  </div>
+                ) : null}
+
+                {journalDiscontinuedWarning &&
+                !(
+                  (activeService === 'apc' || activeService === 'traduccion') &&
+                  shieldVerdict?.shieldTier === 'ROJO_BLOQUEO'
+                ) ? (
                   <Alert
                     tone="danger"
                     icon={<ShieldAlert className="size-5 text-danger" aria-hidden="true" />}
@@ -2583,6 +2684,26 @@ export default function SolicitarServiciosPage() {
                 />
               </div>
 
+              {activeService === 'traduccion' &&
+              shieldVerdict?.shieldTier === 'ROJO_BLOQUEO' ? (
+                <div className="rounded-xl border border-danger/40 bg-danger-soft/40 p-3.5 flex items-start gap-3 min-w-0">
+                  <Checkbox
+                    id="chk-translation-risk-responsibility"
+                    checked={translationRiskAccepted}
+                    onCheckedChange={(checked) =>
+                      setTranslationRiskAccepted(checked === true)
+                    }
+                    className="mt-0.5 shrink-0"
+                  />
+                  <Label
+                    htmlFor="chk-translation-risk-responsibility"
+                    className="text-xs leading-relaxed text-fg font-medium cursor-pointer"
+                  >
+                    Confirmo que esta traducción se destina a una revista no indexada en Scopus / OJS institucional bajo mi responsabilidad
+                  </Label>
+                </div>
+              ) : null}
+
               <div className="flex justify-end pt-1">
                 <Button
                   type="submit"
@@ -2590,7 +2711,12 @@ export default function SolicitarServiciosPage() {
                   loading={submitting}
                   disabled={
                     Boolean(uploadingKey) ||
-                    (activeService === 'apc' && Boolean(journalDiscontinuedWarning))
+                    (activeService === 'apc' &&
+                      (Boolean(journalDiscontinuedWarning) ||
+                        shieldVerdict?.shieldTier === 'ROJO_BLOQUEO')) ||
+                    (activeService === 'traduccion' &&
+                      shieldVerdict?.shieldTier === 'ROJO_BLOQUEO' &&
+                      !translationRiskAccepted)
                   }
                   rightIcon={<ArrowRight aria-hidden="true" />}
                   className="w-full sm:w-auto"

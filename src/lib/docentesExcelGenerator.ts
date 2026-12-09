@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
+import { logExportDownload } from './exportAuditClient';
 
 export function exportDocentes360ToExcel(docentes: any[], summary: any, filterLabel: string) {
   const wb = XLSX.utils.book_new();
@@ -170,5 +171,13 @@ export function exportDocentes360ToExcel(docentes: any[], summary: any, filterLa
 
   const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
   const today = new Date().toISOString().split('T')[0];
-  saveAs(new Blob([wbout], { type: 'application/octet-stream' }), `Docentes_360_Produccion_y_Gastos_Unisimon_${today}.xlsx`);
+  const fileName = `Docentes_360_Produccion_y_Gastos_Unisimon_${today}.xlsx`;
+  saveAs(new Blob([wbout], { type: 'application/octet-stream' }), fileName);
+  logExportDownload({
+    moduleKey: 'docentes',
+    fileName,
+    rowCount: detailRows.length,
+    exportFormat: 'xlsx',
+    filterSummary: filterLabel || 'Directorio Docentes 360',
+  });
 }

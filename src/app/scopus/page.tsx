@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { readInstantClientCache, writeInstantClientCache } from '@/lib/clientFastCache';
+import { logExportDownload } from '@/lib/exportAuditClient';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
 import {
   VIGENCIA_LE_2019,
@@ -1231,10 +1232,15 @@ export default function ScopusInstitutionalCatalogPage() {
         selectedYears.length > 0
           ? `_${vigenciaLabel.replace(/[^0-9A-Za-z]+/g, '_')}`
           : '';
-      XLSX.writeFile(
-        wb,
-        `Produccion_Scopus_Unisimon${vigenciaSlug}_${filteredPubs.length}_pubs.xlsx`,
-      );
+      const fileName = `Produccion_Scopus_Unisimon${vigenciaSlug}_${filteredPubs.length}_pubs.xlsx`;
+      XLSX.writeFile(wb, fileName);
+      logExportDownload({
+        moduleKey: 'scopus',
+        fileName,
+        rowCount: rows.length,
+        exportFormat: 'xlsx',
+        filterSummary: hasActiveFilters ? activeFilterSummary : `Vigencia: ${vigenciaLabel}`,
+      });
       toast.success(
         `Archivo Excel generado (${vigenciaLabel}: ${filteredPubs.length.toLocaleString('es-CO')} publicaciones).`,
       );

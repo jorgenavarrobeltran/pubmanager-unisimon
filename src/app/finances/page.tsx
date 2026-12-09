@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { createClient } from '@/lib/supabase/client';
+import { logExportDownload } from '@/lib/exportAuditClient';
 import { useAuth } from '@/contexts/AuthContext';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
 import {
@@ -2015,10 +2016,15 @@ export default function FinancesPage() {
         'Proveedores_CC340201008',
       );
 
-      XLSX.writeFile(
-        wb,
-        `Finanzas_DataWave_Publicaciones_${selectedPeriod === 'ALL' ? `Historico_${yearRangeLabel.replace('–', '_')}` : selectedPeriod}.xlsx`,
-      );
+      const fileName = `Finanzas_DataWave_Publicaciones_${selectedPeriod === 'ALL' ? `Historico_${yearRangeLabel.replace('–', '_')}` : selectedPeriod}.xlsx`;
+      XLSX.writeFile(wb, fileName);
+      logExportDownload({
+        moduleKey: 'finances',
+        fileName,
+        rowCount: budRows.length + poRows.length + provRows.length,
+        exportFormat: 'xlsx',
+        filterSummary: `Periodo: ${selectedPeriod} | Grupo: ${budgetGroupFilter} | Categoría OC: ${poCategoryFilter} | Estado OC: ${poStateFilter}`,
+      });
       toast.success('Consolidado financiero exportado en formato Excel.');
     } catch (err: unknown) {
       const msg =

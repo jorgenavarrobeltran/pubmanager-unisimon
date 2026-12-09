@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import { exportReportToWord } from './reportWordGenerator';
+import { logExportDownload } from './exportAuditClient';
 
 export type ExecutiveExportFormat = 'docx' | 'pdf' | 'xlsx';
 export type ExecutivePeriodFilter = 'anual' | 'T1' | 'T2' | 'T3' | 'T4';
@@ -155,6 +156,13 @@ export async function exportVicerrectoriaReport(params: {
       'Consolidado_6_Facultades'
     );
     XLSX.writeFile(wb, `${fileBase}.xlsx`);
+    logExportDownload({
+      moduleKey: 'reports',
+      fileName: `${fileBase}.xlsx`,
+      rowCount: kpiRows.length + qRows.length + journals.length + faculties.length,
+      exportFormat: 'xlsx',
+      filterSummary: `Informe Vicerrectoría · ${pLabel}`,
+    });
     return;
   }
 
@@ -225,6 +233,13 @@ export async function exportVicerrectoriaReport(params: {
 
     finalizePdfFooters(doc);
     doc.save(`${fileBase}.pdf`);
+    logExportDownload({
+      moduleKey: 'reports',
+      fileName: `${fileBase}.pdf`,
+      rowCount: kpiRows.length + qRows.length + journals.length + faculties.length,
+      exportFormat: 'pdf',
+      filterSummary: `Informe Vicerrectoría · ${pLabel}`,
+    });
     return;
   }
 
@@ -280,6 +295,13 @@ export async function exportVicerrectoriaReport(params: {
     reportMarkdown: md,
     period: pLabel,
     fileName: `${fileBase}.docx`,
+  });
+  logExportDownload({
+    moduleKey: 'reports',
+    fileName: `${fileBase}.docx`,
+    rowCount: kpiRows.length + qRows.length + journals.length + faculties.length,
+    exportFormat: 'docx',
+    filterSummary: `Informe Vicerrectoría · ${pLabel}`,
   });
 }
 
@@ -357,6 +379,13 @@ export async function exportFacultyExecutiveReport(params: {
       'Top_Investigadores'
     );
     XLSX.writeFile(wb, `${fileBase}.xlsx`);
+    logExportDownload({
+      moduleKey: 'reports',
+      fileName: `${fileBase}.xlsx`,
+      rowCount: summaryRows.length + qRows.length + (f.topResearchers || []).length,
+      exportFormat: 'xlsx',
+      filterSummary: `Informe Facultad: ${f.facultyName} · ${pLabel}`,
+    });
     return;
   }
 
@@ -410,6 +439,13 @@ export async function exportFacultyExecutiveReport(params: {
 
     finalizePdfFooters(doc);
     doc.save(`${fileBase}.pdf`);
+    logExportDownload({
+      moduleKey: 'reports',
+      fileName: `${fileBase}.pdf`,
+      rowCount: summaryRows.length + qRows.length + (f.topResearchers || []).length,
+      exportFormat: 'pdf',
+      filterSummary: `Informe Facultad: ${f.facultyName} · ${pLabel}`,
+    });
     return;
   }
 
@@ -448,6 +484,13 @@ export async function exportFacultyExecutiveReport(params: {
     reportMarkdown: md,
     period: pLabel,
     fileName: `${fileBase}.docx`,
+  });
+  logExportDownload({
+    moduleKey: 'reports',
+    fileName: `${fileBase}.docx`,
+    rowCount: summaryRows.length + qRows.length + (f.topResearchers || []).length,
+    exportFormat: 'docx',
+    filterSummary: `Informe Facultad: ${f.facultyName} · ${pLabel}`,
   });
 }
 
@@ -500,6 +543,13 @@ export async function exportTeamEvaluationOfficialReport(params: {
     }
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(kpiRows), 'Desglose_KPI_Por_Rol');
     XLSX.writeFile(wb, `${fileBase}.xlsx`);
+    logExportDownload({
+      moduleKey: 'reports',
+      fileName: `${fileBase}.xlsx`,
+      rowCount: members.length + kpiRows.length,
+      exportFormat: 'xlsx',
+      filterSummary: 'Evaluación Ponderada Equipo y SLA 2026',
+    });
     return;
   }
 
@@ -545,6 +595,13 @@ export async function exportTeamEvaluationOfficialReport(params: {
 
     finalizePdfFooters(doc);
     doc.save(`${fileBase}.pdf`);
+    logExportDownload({
+      moduleKey: 'reports',
+      fileName: `${fileBase}.pdf`,
+      rowCount: members.length + slaServices.length,
+      exportFormat: 'pdf',
+      filterSummary: 'Evaluación Ponderada Equipo y SLA 2026',
+    });
     return;
   }
 
@@ -578,5 +635,12 @@ export async function exportTeamEvaluationOfficialReport(params: {
     reportMarkdown: md,
     period: 'Vigencia 2026',
     fileName: `${fileBase}.docx`,
+  });
+  logExportDownload({
+    moduleKey: 'reports',
+    fileName: `${fileBase}.docx`,
+    rowCount: members.length + slaServices.length,
+    exportFormat: 'docx',
+    filterSummary: 'Evaluación Ponderada Equipo y SLA 2026',
   });
 }

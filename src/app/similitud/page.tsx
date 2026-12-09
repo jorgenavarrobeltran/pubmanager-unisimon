@@ -46,6 +46,7 @@ import {
   type SimilarityStatus,
 } from '@/lib/articlesTypesAndConstants';
 import { normalizeUnisimonFaculty } from '@/lib/unisimonFaculties';
+import { logExportDownload } from '@/lib/exportAuditClient';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
 import {
   buildVigenciaItemsFromCounts,
@@ -1104,10 +1105,15 @@ export default function SimilitudModulePage() {
       const wsDetail = XLSX.utils.json_to_sheet(detailRows);
       XLSX.utils.book_append_sheet(wb, wsDetail, 'Consolidado_Compilatio');
 
-      XLSX.writeFile(
-        wb,
-        `Consolidado_Similitud_Compilatio_Unisimon_${new Date().toISOString().slice(0, 10)}.xlsx`,
-      );
+      const fileName = `Consolidado_Similitud_Compilatio_Unisimon_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      XLSX.writeFile(wb, fileName);
+      logExportDownload({
+        moduleKey: 'similitud',
+        fileName,
+        rowCount: detailRows.length,
+        exportFormat: 'xlsx',
+        filterSummary: `Compilatio | Vigencia: ${vigenciaLabel} | Universo: ${compScope} | Colección: ${compCollectionFilter} | Dictamen: ${compStatusFilter}`,
+      });
       toast.success('Consolidado Compilatio exportado a Excel.');
     } catch {
       toast.error('No fue posible generar el archivo Excel.');
@@ -1677,10 +1683,15 @@ export default function SimilitudModulePage() {
       const wb = XLSX.utils.book_new();
       const ws = XLSX.utils.json_to_sheet(rows);
       XLSX.utils.book_append_sheet(wb, ws, 'Solicitudes Similitud');
-      XLSX.writeFile(
-        wb,
-        `Solicitudes_Similitud_Trazabilidad_${new Date().toISOString().slice(0, 10)}.xlsx`,
-      );
+      const fileName = `Solicitudes_Similitud_Trazabilidad_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      XLSX.writeFile(wb, fileName);
+      logExportDownload({
+        moduleKey: 'similitud',
+        fileName,
+        rowCount: rows.length,
+        exportFormat: 'xlsx',
+        filterSummary: `Bandeja ART | Vigencia: ${vigenciaLabel} | Facultad: ${facultyFilter} | Sede: ${campusFilter} | Estado: ${statusFilter}`,
+      });
       toast.success('Solicitudes de similitud ART exportadas a Excel.');
     } catch {
       toast.error('No fue posible generar el archivo Excel.');

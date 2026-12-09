@@ -6,7 +6,7 @@ export const CURRENT_PRIVACY_POLICY_VERSION = '2026.1' as const;
  *   (`jorge.navarro@unisimon.edu.co`) para revisión y validación piloto en vivo.
  * - `false`: activa la exigencia obligatoria de aceptación para todos los usuarios autenticados de SIGED.
  */
-export const PRIVACY_PILOT_ONLY_JORGE = true;
+export const PRIVACY_PILOT_ONLY_JORGE = false;
 
 export const PRIVACY_PILOT_ADMIN_EMAIL = 'jorge.navarro@unisimon.edu.co' as const;
 export const UNISIMON_HABEAS_DATA_EMAIL = 'habeasdata@unisimon.edu.co' as const;

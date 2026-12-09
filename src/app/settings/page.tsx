@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   RefreshCw,
@@ -18,6 +19,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { isPrivacyPilotAdminEmail } from '@/lib/privacyPolicyMaster';
 import {
   Alert,
   AlertDescription,
@@ -40,6 +42,11 @@ import {
   type MetrikKpiItem,
 } from '@/components/ui/metrik-patterns';
 import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
+
+const LegalGovernanceAdminPanel = dynamic(
+  () => import('@/components/LegalGovernanceAdminPanel'),
+  { ssr: false },
+);
 
 interface CronStepTrm {
   usdCop?: number;
@@ -154,6 +161,7 @@ function formatCronSummaryText(r: CronRunRow): string {
 export default function SettingsPage() {
   const { profile, loading: authLoading } = useAuth();
   const isAdmin = profile?.role === 'admin';
+  const isLegalCustodian = isAdmin && isPrivacyPilotAdminEmail(profile?.email);
   const canViewSettings = isAdmin || profile?.role === 'vicerrector';
 
   const [cronRuns, setCronRuns] = useState<CronRunRow[]>([]);
@@ -344,8 +352,8 @@ export default function SettingsPage() {
   }, []);
 
   const visibleCards = useMemo(
-    () => MODULE_CARDS.filter((c) => !c.adminOnly || canViewSettings),
-    [canViewSettings],
+    () => MODULE_CARDS.filter((c) => !c.adminOnly || isAdmin),
+    [isAdmin],
   );
 
   if (authLoading) {
@@ -394,6 +402,8 @@ export default function SettingsPage() {
       />
 
       <MetrikKpiStrip columns={4} items={kpiItems} />
+
+      {isLegalCustodian ? <LegalGovernanceAdminPanel /> : null}
 
       {isAdmin ? (
         <MetrikSectionCard

@@ -5,6 +5,7 @@ import { fetchAllPgRows } from '@/lib/docentesRelationalEngine';
 import { recomputeArticleCosts } from '@/lib/articlesTypesAndConstants';
 import { emitInstitutionalNotification } from '@/lib/notificationsEngine';
 import { invalidateServerCache } from '@/lib/fastModuleCache';
+import { evaluateBatchApprovalJournalShield } from '@/lib/journalLossShield';
 
 const ALLOWED_INBOX_ROLES = new Set([
   'admin',
@@ -162,6 +163,7 @@ export async function GET(req: NextRequest) {
           const lastSim = art.similarityService.attempts[art.similarityService.attempts.length - 1];
           if (lastSim?.reportPdfUrl) supports.push({ label: 'Informe Compilatio PDF', url: lastSim.reportPdfUrl });
         }
+        const mentorSheet = buildFallbackMentorSheet(art, 'TRADUCCION');
         items.push({
           uid: `enago:${art.id}`,
           id: art.id,
@@ -177,6 +179,14 @@ export async function GET(req: NextRequest) {
           program: art.program || null,
           faculty: art.faculty,
           journalOrPublisher: art.journalName,
+          journalTitle: art.journalName || mentorSheet.verifiedJournal || null,
+          issn:
+            art.issn ||
+            (mentorSheet.verifiedIssn && mentorSheet.verifiedIssn !== 'Por verificar'
+              ? mentorSheet.verifiedIssn
+              : null),
+          journalUrl: art.journalUrl || null,
+          journalShield: null,
           quartile: art.quartile,
           serviceDetail: `${art.translationService.serviceType || 'Traducción + Edición'}${art.translationService.wordCount ? ` · ${Number(art.translationService.wordCount).toLocaleString('es-CO')} palabras` : ''}`,
           quotedAmountUSD: art.translationService.quotedAmountUSD || null,
@@ -184,7 +194,7 @@ export async function GET(req: NextRequest) {
           requestedAt: art.translationService.quotedAt || art.updatedAt || art.createdAt,
           assignedMentorName: art.assignedProfessionalName,
           canApprove: canActOnKind(caller.role, caller.email, kind),
-          mentorSheet: buildFallbackMentorSheet(art, 'TRADUCCION'),
+          mentorSheet,
           supports,
           policyAlerts: art.translationService.policyAlerts || [],
         });
@@ -222,6 +232,7 @@ export async function GET(req: NextRequest) {
               ? `${art.apcService.invoiceAmountOriginal} ${art.apcService.currency || 'USD'}`
               : 'Monto en factura';
 
+          const mentorSheet = buildFallbackMentorSheet(art, 'APC');
           items.push({
             uid: `apc:${art.id}:${kind}`,
             id: art.id,
@@ -237,13 +248,21 @@ export async function GET(req: NextRequest) {
             program: art.program || null,
             faculty: art.faculty,
             journalOrPublisher: art.apcService.beneficiaryPublisher || art.journalName,
+            journalTitle: art.journalName || mentorSheet.verifiedJournal || null,
+            issn:
+              art.issn ||
+              (mentorSheet.verifiedIssn && mentorSheet.verifiedIssn !== 'Por verificar'
+                ? mentorSheet.verifiedIssn
+                : null),
+            journalUrl: art.journalUrl || null,
+            journalShield: null,
             quartile: art.quartile,
             serviceDetail: `Pago APC · Factura ${art.apcService.invoiceNumber || 'S/N'}${art.apcService.projectsReview?.bankVerified ? ' · Banco verificado por Proyectos' : ''}`,
             amountLabel: amt,
             requestedAt: art.updatedAt || art.createdAt,
             assignedMentorName: art.assignedProfessionalName,
             canApprove: canActOnKind(caller.role, caller.email, kind),
-            mentorSheet: buildFallbackMentorSheet(art, 'APC'),
+            mentorSheet,
             projectsReview: art.apcService.projectsReview || null,
             supports,
             policyAlerts: art.apcService.policyAlerts || [],
@@ -299,6 +318,24 @@ export async function GET(req: NextRequest) {
         totalMyPending,
         certsEnFirmaCount: certs.filter((c: any) => c.status === 'en_firma').length,
       });
+    }
+
+    const articleApprovalItems = items.filter((it) => it.kind !== 'CERT_EN_FIRMA');
+    if (articleApprovalItems.length > 0) {
+      const shieldMap = await evaluateBatchApprovalJournalShield(
+        caller.admin,
+        articleApprovalItems.map((it) => ({
+          key: it.uid,
+          issn: it.issn,
+          journalName: it.journalTitle,
+          journalUrl: it.journalUrl,
+          faculty: it.faculty,
+          service: it.kind === 'ENAGO_VOBO_DIRECCION' ? 'traduccion' : 'apc',
+        }))
+      );
+      for (const it of articleApprovalItems) {
+        it.journalShield = shieldMap.get(it.uid) || null;
+      }
     }
 
     // Candidate certificates for Bulk Drag & Drop Signed PDF Matcher

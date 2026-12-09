@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import type { APCPaymentExport, APCBudgetExport } from './apcWordGenerator';
+import { logExportDownload } from './exportAuditClient';
 
 export interface APCExcelExportOptions {
   yearFilter: string;
@@ -162,4 +163,11 @@ export function exportAPCToExcel(options: APCExcelExportOptions) {
   const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
   const fileName = `Control_Pagos_APC_${yearFilter === 'all' ? '2020-2026' : yearFilter}_${new Date().toISOString().split('T')[0]}.xlsx`;
   saveAs(new Blob([wbout], { type: 'application/octet-stream' }), fileName);
+  logExportDownload({
+    moduleKey: 'apc',
+    fileName,
+    rowCount: detailRows.length,
+    exportFormat: 'xlsx',
+    filterSummary: `Vigencia: ${yearFilter === 'all' ? '2020-2026' : yearFilter}`,
+  });
 }

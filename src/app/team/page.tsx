@@ -1845,12 +1845,12 @@ export default function TeamPerformancePage() {
               title={`Carga Operativa Integral ${data.currentYear} vs. Media Grupal`}
               description={`Suma de Mentorías + Revisiones Compilatio + Traducciones + APC Facultad + Planificador. Línea coral punteada = Media Grupal (${gm.operationalWorkload2026}).`}
             >
-              <div className="h-64 sm:h-72 w-full min-w-0">
+              <div className="h-72 sm:h-80 w-full min-w-0">
                 <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                   <BarChart
                     data={operationalChartData}
                     layout="vertical"
-                    margin={{ left: 4, right: 24, top: 8, bottom: 6 }}
+                    margin={{ left: 4, right: 24, top: 28, bottom: 6 }}
                   >
                     <CartesianGrid
                       strokeDasharray="3 3"
@@ -1879,8 +1879,10 @@ export default function TeamPerformancePage() {
                       label={{
                         value: `Media (${gm.operationalWorkload2026})`,
                         position: 'top',
+                        offset: 6,
                         fill: METRIK_CHART_COLORS.coral,
                         fontSize: 11,
+                        fontWeight: 600,
                       }}
                     />
                     <Bar

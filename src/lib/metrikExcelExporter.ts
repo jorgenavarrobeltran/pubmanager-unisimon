@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import type { ScientificArticle } from './articlesTypesAndConstants';
+import { logExportDownload } from './exportAuditClient';
 
 const STAGE_LABELS: Record<string, string> = {
   EN_PREPARACION: 'En preparación',
@@ -258,4 +259,11 @@ export function exportMetrikArticlesExcel(params: {
   const safeFac = facultyFilter.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 28);
   const fileName = `Metrik_Articulos_Consolidado_${safeFac}_${new Date().toISOString().slice(0, 10)}.xlsx`;
   XLSX.writeFile(wb, fileName);
+  logExportDownload({
+    moduleKey: 'articulos',
+    fileName,
+    rowCount: rows40.length,
+    exportFormat: 'xlsx',
+    filterSummary: `Facultad: ${facultyFilter} | Sede: ${campusFilter} | Corte: ${cutoffFilter}`,
+  });
 }

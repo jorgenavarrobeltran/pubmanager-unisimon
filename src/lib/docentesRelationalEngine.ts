@@ -3,6 +3,26 @@ import { OFFICIAL_UNISIMON_FACULTIES, normalizeUnisimonFaculty } from './unisimo
 import { resolveCanonicalTeamMember } from './unisimonTeamMaster';
 import { getOrComputeServerCache } from './fastModuleCache';
 
+export type AffiliationPurityTier =
+  | 'VERIFICADA_FUERTE'
+  | 'CON_PENDIENTES_REVISION'
+  | 'SOLO_IDENTIFICADORES'
+  | 'SIN_TRAZA_EXTERNA';
+
+export type AffiliationAnchorKind =
+  | 'AF-ID Scopus'
+  | 'GRID Dimensions'
+  | 'ORCID'
+  | 'ROR OpenAlex';
+
+export interface DocenteAffiliationPurity {
+  tier: AffiliationPurityTier;
+  confirmedWorksCount: number;
+  pendingReviewCount: number;
+  rejectedHomonymCount: number;
+  anchors: AffiliationAnchorKind[];
+}
+
 export function getRelationalAdminClient(): SupabaseClient {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
@@ -26,6 +46,7 @@ export function normKey(raw?: string | null): string {
     .trim();
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function fetchAllPgRows<T = any>(
   admin: SupabaseClient,
   table: string,
@@ -50,6 +71,22 @@ export async function fetchAllPgRows<T = any>(
   return out;
 }
 
+interface FacultyLookupRow {
+  id: string;
+  name: string | null;
+}
+
+interface ResearcherLookupRow {
+  id: string;
+  doc_id: string | null;
+  doc_id_alt?: string | null;
+  name: string;
+  legal_name?: string | null;
+  email: string | null;
+  faculty: string;
+  faculty_id: string | null;
+}
+
 export interface RelationalLookupMaps {
   facultyNameToId: Map<string, string>;
   findResearcher: (params: {
@@ -64,8 +101,8 @@ export interface RelationalLookupMaps {
 export async function buildRelationalLookupMaps(admin?: SupabaseClient): Promise<RelationalLookupMaps> {
   const client = admin || getRelationalAdminClient();
   const [faculties, researchers] = await Promise.all([
-    fetchAllPgRows<any>(client, 'faculties', 'id, name'),
-    fetchAllPgRows<any>(client, 'researchers', 'id, doc_id, doc_id_alt, name, legal_name, email, faculty, faculty_id'),
+    fetchAllPgRows<FacultyLookupRow>(client, 'faculties', 'id, name'),
+    fetchAllPgRows<ResearcherLookupRow>(client, 'researchers', 'id, doc_id, doc_id_alt, name, legal_name, email, faculty, faculty_id'),
   ]);
 
   const facultyNameToId = new Map<string, string>();
@@ -73,9 +110,9 @@ export async function buildRelationalLookupMaps(admin?: SupabaseClient): Promise
     if (f.name) facultyNameToId.set(f.name, f.id);
   }
 
-  const byCedula = new Map<string, any>();
-  const byEmail = new Map<string, any>();
-  const byName = new Map<string, any>();
+  const byCedula = new Map<string, ResearcherLookupRow>();
+  const byEmail = new Map<string, ResearcherLookupRow>();
+  const byName = new Map<string, ResearcherLookupRow>();
 
   for (const r of researchers) {
     const c1 = cleanDigits(r.doc_id);
@@ -89,13 +126,13 @@ export async function buildRelationalLookupMaps(admin?: SupabaseClient): Promise
 
   const findResearcher: RelationalLookupMaps['findResearcher'] = ({ cedula, email, name, altName }) => {
     const c = cleanDigits(cedula);
-    if (c && byCedula.has(c)) return byCedula.get(c);
-    if (email && byEmail.has(normKey(email))) return byEmail.get(normKey(email));
-    if (name && byName.has(normKey(name))) return byName.get(normKey(name));
-    if (altName && byName.has(normKey(altName))) return byName.get(normKey(altName));
+    if (c && byCedula.has(c)) return byCedula.get(c)!;
+    if (email && byEmail.has(normKey(email))) return byEmail.get(normKey(email))!;
+    if (name && byName.has(normKey(name))) return byName.get(normKey(name))!;
+    if (altName && byName.has(normKey(altName))) return byName.get(normKey(altName))!;
     if (name) {
       const firstPart = String(name).split(/[,;/|]/)[0].trim();
-      if (firstPart && byName.has(normKey(firstPart))) return byName.get(normKey(firstPart));
+      if (firstPart && byName.has(normKey(firstPart))) return byName.get(normKey(firstPart))!;
     }
     return null;
   };
@@ -127,13 +164,31 @@ export interface CompactDocenteOption {
   scopusAuthorIds: string[];
 }
 
+interface ResearcherCompactRow {
+  id: string;
+  doc_id?: string | null;
+  doc_id_alt?: string | null;
+  name: string;
+  legal_name?: string | null;
+  email?: string | null;
+  faculty?: string | null;
+  program?: string | null;
+  campus?: string | null;
+  group_name?: string | null;
+  group_code?: string | null;
+  category_2024?: string | null;
+  orcid?: string | null;
+  scopus_author_id?: string | null;
+  scopus_author_ids?: string[] | null;
+}
+
 export async function loadDocentesCompactFromPg(admin?: SupabaseClient, forceRefresh = false): Promise<CompactDocenteOption[]> {
   return getOrComputeServerCache(
     'docentes-compact',
     'all',
     async () => {
       const client = admin || getRelationalAdminClient();
-      const rows = await fetchAllPgRows<any>(
+      const rows = await fetchAllPgRows<ResearcherCompactRow>(
         client,
         'researchers',
         'id, doc_id, doc_id_alt, name, legal_name, email, faculty, program, campus, group_name, group_code, category_2024, orcid, scopus_author_id, scopus_author_ids',
@@ -174,10 +229,186 @@ function isExcludedApcStatus(status?: string | null): boolean {
   );
 }
 
+interface BookSnapshotItemRow {
+  bookId?: string;
+  id?: string;
+  title?: string | null;
+  year?: number | string | null;
+  roles?: string[];
+  isbn?: string | null;
+  bongaUrl?: string | null;
+  proRataCostCOP?: number | null;
+  totalBookCostCOP?: number | null;
+  [key: string]: unknown;
+}
+
+interface BooksSnapshotPayload {
+  count?: number;
+  asAuthor?: number;
+  asEditorCompiler?: number;
+  proRataCostCOP?: number;
+  totalObrasCostCOP?: number;
+  items?: BookSnapshotItemRow[];
+}
+
+interface Researcher360PgRow {
+  id: string;
+  doc_id?: string | null;
+  doc_id_alt?: string | null;
+  name: string;
+  legal_name?: string | null;
+  email?: string | null;
+  faculty?: string | null;
+  program?: string | null;
+  campus?: string | null;
+  group_name?: string | null;
+  group_code?: string | null;
+  category_2024?: string | null;
+  orcid?: string | null;
+  scopus_author_id?: string | null;
+  scopus_author_ids?: string[] | null;
+  sources?: string[] | null;
+  books_snapshot?: BooksSnapshotPayload | null;
+  h_index_scopus?: number | null;
+  h_index_unisimon?: number | null;
+  i10_index_unisimon?: number | null;
+  scopus_docs_total?: number | null;
+  scopus_citations_total?: number | null;
+  unisimon_docs_total?: number | null;
+  unisimon_citations_total?: number | null;
+  scopus_coauthors_count?: number | null;
+  scopus_pub_range?: string | null;
+  h_index_openalex?: number | null;
+  i10_index_openalex?: number | null;
+  citedness_2yr?: number | null;
+}
+
+interface ApcPgRow {
+  id: string;
+  year?: number | null;
+  researcher_id?: string | null;
+  cedula?: string | null;
+  investigador?: string | null;
+  articulo?: string | null;
+  revista?: string | null;
+  cuartil?: string | null;
+  valor_pagado_pesos?: number | null;
+  es_proyectado?: boolean | null;
+  estado_final?: string | null;
+  estado_solicitud?: string | null;
+  en_scopus?: boolean | null;
+  en_scopus_afid_unisimon?: boolean | null;
+  scopus_eid?: string | null;
+  scopus_cited_by?: number | null;
+}
+
+interface TranslationPgRow {
+  id: string;
+  assignment_number?: string | null;
+  year?: number | null;
+  researcher_id?: string | null;
+  cedula?: string | null;
+  investigador_estandarizado?: string | null;
+  researcher_team?: string | null;
+  service?: string | null;
+  manuscript_title?: string | null;
+  journal?: string | null;
+  quartile?: string | null;
+  word_count?: number | null;
+  fee_usd?: number | null;
+  fee_cop_estimado?: number | null;
+  status?: string | null;
+}
+
+interface DossierPgRow {
+  id: string;
+  article_code?: string | null;
+  year?: number | null;
+  origin_kind?: string | null;
+  researcher_id?: string | null;
+  doc_id?: string | null;
+  author_name?: string | null;
+  title?: string | null;
+  journal_name?: string | null;
+  quartile?: string | null;
+  apc_cost_cop?: number | null;
+  translation_cost_usd?: number | null;
+}
+
+interface SimilarityPgRow {
+  id: string;
+  year?: number | null;
+  researcher_id?: string | null;
+  inferred_author?: string | null;
+  file_name?: string | null;
+  doc_type?: string | null;
+  similarity_pct?: number | null;
+  ai_pct?: number | null;
+  status?: string | null;
+}
+
+interface MentoringPgRow {
+  id: string;
+  session_date?: string | null;
+  action?: string | null;
+  mentor_name?: string | null;
+  researcher_id?: string | null;
+  researcher_name?: string | null;
+  researcher_email?: string | null;
+}
+
+interface CertificatePgRow {
+  id: string;
+  consecutive_number?: string | number | null;
+  certificate_type?: string | null;
+  recipient_name?: string | null;
+  recipient_cedula?: string | null;
+  title_reference?: string | null;
+  status?: string | null;
+  issue_date?: string | null;
+}
+
+interface JornadaPgRow {
+  id: string;
+  edition_id?: string | null;
+  researcher_id?: string | null;
+  documento?: string | null;
+  nombre?: string | null;
+  horas_acumuladas?: number | null;
+  cumple_certificacion?: boolean | null;
+}
+
+interface CurationPgRow {
+  doc_id?: string | null;
+  item_kind?: string | null;
+  item_key?: string | null;
+  decision?: string | null;
+}
+
+interface ScopusInstPgRow {
+  eid?: string | null;
+  cited_by_count?: number | null;
+  open_access?: boolean | null;
+  unisimon_author_ids?: string[] | null;
+}
+
+interface VerifiedWorkPgRow {
+  researcher_id?: string | null;
+  doc_id?: string | null;
+  work_key: string;
+  eid?: string | null;
+  category?: string | null;
+  cited_by_count?: number | null;
+  confidence_status?: string | null;
+  unisimon_affiliation_verified?: boolean | null;
+  affiliation_evidence?: string | null;
+  source_origin?: string | null;
+}
+
 /**
  * Ensambla en vivo el consolidado 360° de Docentes Unisimón directamente desde las tablas
  * relacionales de PostgreSQL (researchers + apc_payments + translation_orders + manuscript_dossiers
- * + similarity_reviews + mentoring_sessions + certificates + jornada_participants + books).
+ * + similarity_reviews + mentoring_sessions + certificates + jornada_participants + books + researcher_verified_works).
  */
 export async function loadDocentes360FromPg(admin?: SupabaseClient, forceRefresh = false) {
   return getOrComputeServerCache(
@@ -202,57 +433,63 @@ async function computeDocentes360FromPgUncached(admin?: SupabaseClient) {
     jornadaRows,
     curationExclusions,
     scopusInstPubs,
+    verifiedWorksRows,
   ] = await Promise.all([
-    fetchAllPgRows<any>(
+    fetchAllPgRows<Researcher360PgRow>(
       client,
       'researchers',
       'id, doc_id, doc_id_alt, name, legal_name, email, faculty, program, campus, group_name, group_code, category_2024, orcid, scopus_author_id, scopus_author_ids, sources, books_snapshot, h_index_scopus, h_index_unisimon, i10_index_unisimon, scopus_docs_total, scopus_citations_total, unisimon_docs_total, unisimon_citations_total, scopus_coauthors_count, scopus_pub_range, h_index_openalex, i10_index_openalex, citedness_2yr'
     ),
-    fetchAllPgRows<any>(
+    fetchAllPgRows<ApcPgRow>(
       client,
       'apc_payments',
       'id, year, researcher_id, cedula, investigador, articulo, revista, cuartil, valor_pagado_pesos, es_proyectado, estado_final, estado_solicitud, en_scopus, en_scopus_afid_unisimon, scopus_eid, scopus_cited_by'
     ),
-    fetchAllPgRows<any>(
+    fetchAllPgRows<TranslationPgRow>(
       client,
       'translation_orders',
       'id, assignment_number, year, researcher_id, cedula, investigador_estandarizado, researcher_team, service, manuscript_title, journal, quartile, word_count, fee_usd, fee_cop_estimado, status'
     ),
-    fetchAllPgRows<any>(
+    fetchAllPgRows<DossierPgRow>(
       client,
       'manuscript_dossiers',
       'id, article_code, year, origin_kind, researcher_id, doc_id, author_name, title, journal_name, quartile, apc_cost_cop, translation_cost_usd'
     ),
-    fetchAllPgRows<any>(
+    fetchAllPgRows<SimilarityPgRow>(
       client,
       'similarity_reviews',
       'id, year, researcher_id, inferred_author, file_name, doc_type, similarity_pct, ai_pct, status'
     ),
-    fetchAllPgRows<any>(
+    fetchAllPgRows<MentoringPgRow>(
       client,
       'mentoring_sessions',
       'id, session_date, action, mentor_name, researcher_id, researcher_name, researcher_email'
     ),
-    fetchAllPgRows<any>(
+    fetchAllPgRows<CertificatePgRow>(
       client,
       'certificates',
       'id, consecutive_number, certificate_type, recipient_name, recipient_cedula, title_reference, status, issue_date'
     ),
-    fetchAllPgRows<any>(
+    fetchAllPgRows<JornadaPgRow>(
       client,
       'jornada_participants',
       'id, edition_id, researcher_id, documento, nombre, horas_acumuladas, cumple_certificacion'
     ),
-    fetchAllPgRows<any>(
+    fetchAllPgRows<CurationPgRow>(
       client,
       'researcher_production_curation',
       'doc_id, item_kind, item_key, decision'
-    ).catch(() => []),
-    fetchAllPgRows<any>(
+    ).catch(() => [] as CurationPgRow[]),
+    fetchAllPgRows<ScopusInstPgRow>(
       client,
       'scopus_institutional_publications',
       'eid, cited_by_count, open_access, unisimon_author_ids'
-    ).catch(() => []),
+    ).catch(() => [] as ScopusInstPgRow[]),
+    fetchAllPgRows<VerifiedWorkPgRow>(
+      client,
+      'researcher_verified_works',
+      'researcher_id, doc_id, work_key, eid, category, cited_by_count, confidence_status, unisimon_affiliation_verified, affiliation_evidence, source_origin'
+    ).catch(() => [] as VerifiedWorkPgRow[]),
   ]);
 
   // Index institutional Scopus papers by Scopus AU-ID for instant fallback Unisimón H-index / i10-index
@@ -272,16 +509,26 @@ async function computeDocentes360FromPgUncached(admin?: SupabaseClient) {
   }
 
   const excludedBookKeysByDocId = new Map<string, Set<string>>();
+  const curationWorkDecisionByDocKey = new Map<string, 'CONFIRMED' | 'EXCLUDED'>();
+  const docIdsWithWorkCuration = new Set<string>();
+
   for (const cur of curationExclusions || []) {
-    if (cur.decision === 'EXCLUDED' && cur.item_kind === 'book' && cur.doc_id) {
-      const k = String(cur.doc_id).trim();
-      if (!excludedBookKeysByDocId.has(k)) excludedBookKeysByDocId.set(k, new Set());
-      excludedBookKeysByDocId.get(k)!.add(String(cur.item_key));
+    if (!cur.doc_id || !cur.item_key) continue;
+    const rawDoc = String(cur.doc_id).trim();
+    const normDoc = cleanDigits(rawDoc) || rawDoc;
+    if (cur.item_kind === 'book') {
+      if (cur.decision === 'EXCLUDED') {
+        if (!excludedBookKeysByDocId.has(rawDoc)) excludedBookKeysByDocId.set(rawDoc, new Set());
+        excludedBookKeysByDocId.get(rawDoc)!.add(String(cur.item_key));
+      }
+    } else if (cur.decision === 'CONFIRMED' || cur.decision === 'EXCLUDED') {
+      docIdsWithWorkCuration.add(normDoc);
+      curationWorkDecisionByDocKey.set(`${normDoc}:${cur.item_key}`, cur.decision);
     }
   }
 
   // Index researchers by UUID, cedula, and normalized name
-  const resByUuid = new Map<string, any>();
+  const resByUuid = new Map<string, Researcher360PgRow>();
   const uuidByCedula = new Map<string, string>();
   const uuidByName = new Map<string, string>();
 
@@ -304,7 +551,7 @@ async function computeDocentes360FromPgUncached(admin?: SupabaseClient) {
   };
 
   // Group child records by researcher UUID
-  const apcByRes = new Map<string, any[]>();
+  const apcByRes = new Map<string, ApcPgRow[]>();
   for (const p of apcRows) {
     if (isExcludedApcStatus(p.estado_final) || isExcludedApcStatus(p.estado_solicitud)) continue;
     const uid = resolveUuid(p.researcher_id, p.cedula, p.investigador);
@@ -313,7 +560,7 @@ async function computeDocentes360FromPgUncached(admin?: SupabaseClient) {
     apcByRes.get(uid)!.push(p);
   }
 
-  const transByRes = new Map<string, any[]>();
+  const transByRes = new Map<string, TranslationPgRow[]>();
   for (const o of transRows) {
     if (o.status === 'Cancelado') continue;
     const uid = resolveUuid(o.researcher_id, o.cedula, o.investigador_estandarizado || o.researcher_team);
@@ -322,7 +569,7 @@ async function computeDocentes360FromPgUncached(admin?: SupabaseClient) {
     transByRes.get(uid)!.push(o);
   }
 
-  const dossiersByRes = new Map<string, any[]>();
+  const dossiersByRes = new Map<string, DossierPgRow[]>();
   for (const a of dossierRows) {
     if (a.origin_kind && a.origin_kind !== 'operativo') continue;
     const uid = resolveUuid(a.researcher_id, a.doc_id, a.author_name);
@@ -331,7 +578,7 @@ async function computeDocentes360FromPgUncached(admin?: SupabaseClient) {
     dossiersByRes.get(uid)!.push(a);
   }
 
-  const simByRes = new Map<string, any[]>();
+  const simByRes = new Map<string, SimilarityPgRow[]>();
   for (const s of simRows) {
     const uid = resolveUuid(s.researcher_id, null, s.inferred_author);
     if (!uid) continue;
@@ -339,7 +586,7 @@ async function computeDocentes360FromPgUncached(admin?: SupabaseClient) {
     simByRes.get(uid)!.push(s);
   }
 
-  const mentByRes = new Map<string, any[]>();
+  const mentByRes = new Map<string, MentoringPgRow[]>();
   for (const m of mentoringRows) {
     const uid = resolveUuid(m.researcher_id, null, m.researcher_name);
     if (!uid) continue;
@@ -347,7 +594,7 @@ async function computeDocentes360FromPgUncached(admin?: SupabaseClient) {
     mentByRes.get(uid)!.push(m);
   }
 
-  const certsByRes = new Map<string, any[]>();
+  const certsByRes = new Map<string, CertificatePgRow[]>();
   for (const c of certRows) {
     const uid = resolveUuid(null, c.recipient_cedula, c.recipient_name);
     if (!uid) continue;
@@ -355,12 +602,20 @@ async function computeDocentes360FromPgUncached(admin?: SupabaseClient) {
     certsByRes.get(uid)!.push(c);
   }
 
-  const jornByRes = new Map<string, any[]>();
+  const jornByRes = new Map<string, JornadaPgRow[]>();
   for (const j of jornadaRows) {
     const uid = resolveUuid(j.researcher_id, j.documento, j.nombre);
     if (!uid) continue;
     if (!jornByRes.has(uid)) jornByRes.set(uid, []);
     jornByRes.get(uid)!.push(j);
+  }
+
+  const verifiedWorksByRes = new Map<string, VerifiedWorkPgRow[]>();
+  for (const w of verifiedWorksRows || []) {
+    const uid = resolveUuid(w.researcher_id, w.doc_id, null);
+    if (!uid) continue;
+    if (!verifiedWorksByRes.has(uid)) verifiedWorksByRes.set(uid, []);
+    verifiedWorksByRes.get(uid)!.push(w);
   }
 
   let withCedula = 0;
@@ -382,6 +637,7 @@ async function computeDocentes360FromPgUncached(admin?: SupabaseClient) {
     const myMent = mentByRes.get(r.id) || [];
     const myCerts = certsByRes.get(r.id) || [];
     const myJorn = jornByRes.get(r.id) || [];
+    const myVerifiedWorks = verifiedWorksByRes.get(r.id) || [];
 
     const apcPaidCOP = myApc.filter((p) => !p.es_proyectado).reduce((s, p) => s + Number(p.valor_pagado_pesos || 0), 0);
     const apcProjCOP = myApc.filter((p) => p.es_proyectado).reduce((s, p) => s + Number(p.valor_pagado_pesos || 0), 0);
@@ -399,12 +655,12 @@ async function computeDocentes360FromPgUncached(admin?: SupabaseClient) {
       0
     );
 
-    const bSnap = r.books_snapshot && typeof r.books_snapshot === 'object' ? r.books_snapshot : {};
+    const bSnap: BooksSnapshotPayload = r.books_snapshot && typeof r.books_snapshot === 'object' ? r.books_snapshot : {};
     const exBookSet = r.doc_id ? excludedBookKeysByDocId.get(String(r.doc_id).trim()) : undefined;
-    const rawBookItems = Array.isArray(bSnap.items) ? bSnap.items : [];
+    const rawBookItems: BookSnapshotItemRow[] = Array.isArray(bSnap.items) ? bSnap.items : [];
     const bookItems = exBookSet
       ? rawBookItems.filter(
-          (b: any) => !exBookSet.has(String(b.bookId || b.isbn || b.title)) && !exBookSet.has(String(b.title || ''))
+          (b) => !exBookSet.has(String(b.bookId || b.isbn || b.title)) && !exBookSet.has(String(b.title || ''))
         )
       : rawBookItems;
     const booksCount = exBookSet ? bookItems.length : Number(bSnap.count ?? bookItems.length);
@@ -442,7 +698,6 @@ async function computeDocentes360FromPgUncached(admin?: SupabaseClient) {
     sumTranslationsUSD += transUSD;
     sumBooksProRataCOP += booksProRataCOP;
 
-    // Compute live fallback Unisimón bibliometric indices across all known Scopus AU-IDs of this researcher
     const allAuIds = Array.from(
       new Set(
         [
@@ -453,15 +708,158 @@ async function computeDocentes360FromPgUncached(admin?: SupabaseClient) {
           .filter(Boolean)
       )
     );
+
+    const normDocKey = cleanDigits(r.doc_id) || (r.doc_id ? String(r.doc_id).trim() : '');
+    const hasWorkCuration = Boolean(normDocKey && docIdsWithWorkCuration.has(normDocKey));
+
+    let confirmedWorksCount = 0;
+    let pendingReviewCount = 0;
+    let rejectedHomonymCount = 0;
+    let hasAfidWorkEvidence = false;
+    let hasGridDimensionsEvidence = false;
+    let hasRorOpenAlexEvidence = false;
+    let hasOrcidWorkEvidence = false;
+
+    const blockedEids = new Set<string>();
+    const confirmedWorkEids = new Set<string>();
+    const cleanUsbCitesMap = new Map<string, { cites: number; isScopus: boolean }>();
+
+    for (const w of myVerifiedWorks) {
+      const curDec = normDocKey ? curationWorkDecisionByDocKey.get(`${normDocKey}:${w.work_key}`) : undefined;
+      const eidStr = w.eid ? String(w.eid).trim() : '';
+
+      if (curDec === 'EXCLUDED') {
+        if (w.confidence_status === 'REJECTED_HOMONYM') {
+          rejectedHomonymCount += 1;
+        }
+        if (eidStr) blockedEids.add(eidStr);
+        continue;
+      }
+
+      if (w.confidence_status === 'REJECTED_HOMONYM' && curDec !== 'CONFIRMED') {
+        rejectedHomonymCount += 1;
+        if (eidStr) blockedEids.add(eidStr);
+        continue;
+      }
+
+      if (
+        (w.confidence_status === 'PENDING_CONFIRMATION' || w.unisimon_affiliation_verified === false) &&
+        curDec !== 'CONFIRMED'
+      ) {
+        pendingReviewCount += 1;
+        if (eidStr) blockedEids.add(eidStr);
+        continue;
+      }
+
+      // Confirmed Unisimón work
+      confirmedWorksCount += 1;
+      if (eidStr) confirmedWorkEids.add(eidStr);
+
+      const evLower = String(w.affiliation_evidence || '').toLowerCase();
+      if (
+        eidStr ||
+        w.category === 'scopus_unisimon' ||
+        evLower.includes('af-id') ||
+        evLower.includes('60106970') ||
+        evLower.includes('60112687') ||
+        evLower.includes('60105372')
+      ) {
+        hasAfidWorkEvidence = true;
+      }
+      if (
+        evLower.includes('dimensions') ||
+        evLower.includes('grid.441873.d') ||
+        evLower.includes('grid.1081854.31') ||
+        evLower.includes('grid unisim')
+      ) {
+        hasGridDimensionsEvidence = true;
+      }
+      if (
+        w.source_origin === 'openalex_api' ||
+        evLower.includes('openalex') ||
+        evLower.includes('ror') ||
+        evLower.includes('02njbw696')
+      ) {
+        hasRorOpenAlexEvidence = true;
+      }
+      if (evLower.includes('orcid')) {
+        hasOrcidWorkEvidence = true;
+      }
+
+      if (w.category !== 'preprint_unisimon' && w.category !== 'pending_affiliation_review') {
+        const dedupKey = eidStr || String(w.work_key);
+        const cVal = Number(w.cited_by_count || 0);
+        const isScop = Boolean(eidStr || w.category === 'scopus_unisimon');
+        const prev = cleanUsbCitesMap.get(dedupKey);
+        cleanUsbCitesMap.set(dedupKey, {
+          cites: prev ? Math.max(prev.cites, cVal) : cVal,
+          isScopus: Boolean(prev?.isScopus || isScop),
+        });
+      }
+    }
+
+    // Merge institutional Scopus papers not blocked/quarantined
     const uniqueInstByEid = new Map<string, { cites: number; oa: boolean }>();
     for (const auid of allAuIds) {
       for (const p of instPubsByAuId.get(auid) || []) {
-        if (p.eid) uniqueInstByEid.set(p.eid, { cites: p.cites, oa: p.oa });
+        if (p.eid && !blockedEids.has(p.eid)) {
+          uniqueInstByEid.set(p.eid, { cites: p.cites, oa: p.oa });
+        }
       }
     }
-    const instCiteList = Array.from(uniqueInstByEid.values())
-      .map((x) => x.cites)
-      .sort((a, b) => b - a);
+
+    for (const [eid, info] of uniqueInstByEid.entries()) {
+      hasAfidWorkEvidence = true;
+      if (!confirmedWorkEids.has(eid)) {
+        confirmedWorksCount += 1;
+        confirmedWorkEids.add(eid);
+      }
+      const prev = cleanUsbCitesMap.get(eid);
+      cleanUsbCitesMap.set(eid, {
+        cites: prev ? Math.max(prev.cites, info.cites) : info.cites,
+        isScopus: true,
+      });
+    }
+
+    if (myApc.some((p) => p.en_scopus && p.en_scopus_afid_unisimon)) {
+      hasAfidWorkEvidence = true;
+    }
+
+    const anchors: AffiliationAnchorKind[] = [];
+    if (hasAfidWorkEvidence || allAuIds.length > 0) {
+      anchors.push('AF-ID Scopus');
+    }
+    if (hasGridDimensionsEvidence) {
+      anchors.push('GRID Dimensions');
+    }
+    if (Boolean(r.orcid && String(r.orcid).trim()) || hasOrcidWorkEvidence) {
+      anchors.push('ORCID');
+    }
+    if (hasRorOpenAlexEvidence || r.h_index_openalex != null) {
+      anchors.push('ROR OpenAlex');
+    }
+
+    let purityTier: AffiliationPurityTier;
+    if (pendingReviewCount > 0 || (rejectedHomonymCount > 0 && confirmedWorksCount === 0)) {
+      purityTier = 'CON_PENDIENTES_REVISION';
+    } else if (confirmedWorksCount > 0 || myApc.some((p) => p.en_scopus && p.en_scopus_afid_unisimon)) {
+      purityTier = 'VERIFICADA_FUERTE';
+    } else if (anchors.length > 0) {
+      purityTier = 'SOLO_IDENTIFICADORES';
+    } else {
+      purityTier = 'SIN_TRAZA_EXTERNA';
+    }
+
+    const affiliationPurity: DocenteAffiliationPurity = {
+      tier: purityTier,
+      confirmedWorksCount,
+      pendingReviewCount,
+      rejectedHomonymCount,
+      anchors,
+    };
+
+    const cleanUsbEntries = Array.from(cleanUsbCitesMap.values());
+    const instCiteList = cleanUsbEntries.map((x) => x.cites).sort((a, b) => b - a);
     let calcHUsb = 0;
     for (let i = 0; i < instCiteList.length; i++) {
       if (instCiteList[i] >= i + 1) calcHUsb = i + 1;
@@ -470,23 +868,55 @@ async function computeDocentes360FromPgUncached(admin?: SupabaseClient) {
     const calcI10Usb = instCiteList.filter((c) => c >= 10).length;
     const calcUsbDocs = instCiteList.length;
     const calcUsbCites = instCiteList.reduce((s, c) => s + c, 0);
+    const scopusOnlyCites = cleanUsbEntries
+      .filter((x) => x.isScopus)
+      .map((x) => x.cites)
+      .sort((a, b) => b - a);
+    let calcHScopusUsb = 0;
+    for (let i = 0; i < scopusOnlyCites.length; i++) {
+      if (scopusOnlyCites[i] >= i + 1) calcHScopusUsb = i + 1;
+      else break;
+    }
+    const calcScopusUsbDocs = scopusOnlyCites.length;
+    const calcScopusUsbCites = scopusOnlyCites.reduce((s, c) => s + c, 0);
 
-    const hIndexUnisimon = r.h_index_unisimon != null ? Math.max(Number(r.h_index_unisimon), calcHUsb) : calcHUsb;
-    const i10IndexUnisimon = r.i10_index_unisimon != null ? Math.max(Number(r.i10_index_unisimon), calcI10Usb) : calcI10Usb;
-    const unisimonDocsTotal = r.unisimon_docs_total != null ? Math.max(Number(r.unisimon_docs_total), calcUsbDocs) : calcUsbDocs;
-    const unisimonCitationsTotal = r.unisimon_citations_total != null ? Math.max(Number(r.unisimon_citations_total), calcUsbCites) : calcUsbCites;
+    // Anti-inflation rule: never let Math.max re-inflate depurated metrics with stale researcher columns
+    const hasAuditedWorks = myVerifiedWorks.length > 0 || hasWorkCuration;
+    const hIndexUnisimon = hasAuditedWorks
+      ? calcHUsb
+      : calcUsbDocs > 0
+        ? calcHUsb
+        : Number(r.h_index_unisimon ?? 0);
+    const i10IndexUnisimon = hasAuditedWorks
+      ? calcI10Usb
+      : calcUsbDocs > 0
+        ? calcI10Usb
+        : Number(r.i10_index_unisimon ?? 0);
+    const unisimonDocsTotal = hasAuditedWorks
+      ? calcUsbDocs
+      : calcUsbDocs > 0
+        ? calcUsbDocs
+        : Number(r.unisimon_docs_total ?? 0);
+    const unisimonCitationsTotal = hasAuditedWorks
+      ? calcUsbCites
+      : calcUsbDocs > 0
+        ? calcUsbCites
+        : Number(r.unisimon_citations_total ?? 0);
+
     const hIndexScopus =
       r.h_index_scopus != null
-        ? Math.max(Number(r.h_index_scopus), hIndexUnisimon)
-        : allAuIds.length > 0 && hIndexUnisimon > 0
-          ? hIndexUnisimon
+        ? Math.max(Number(r.h_index_scopus), calcHScopusUsb)
+        : allAuIds.length > 0 && (calcHScopusUsb > 0 || (!hasAuditedWorks && hIndexUnisimon > 0))
+          ? (calcHScopusUsb || hIndexUnisimon)
           : null;
     const scopusDocsTotal =
-      r.scopus_docs_total != null ? Math.max(Number(r.scopus_docs_total), unisimonDocsTotal) : (unisimonDocsTotal || null);
+      r.scopus_docs_total != null
+        ? Math.max(Number(r.scopus_docs_total), calcScopusUsbDocs)
+        : (calcScopusUsbDocs || (hasAuditedWorks ? null : unisimonDocsTotal || null));
     const scopusCitationsTotal =
       r.scopus_citations_total != null
-        ? Math.max(Number(r.scopus_citations_total), unisimonCitationsTotal, apcCitations)
-        : Math.max(unisimonCitationsTotal, apcCitations);
+        ? Math.max(Number(r.scopus_citations_total), calcScopusUsbCites, apcCitations)
+        : Math.max(calcScopusUsbCites, hasAuditedWorks ? 0 : unisimonCitationsTotal, apcCitations);
 
     return {
       id: r.doc_id || r.id,
@@ -505,6 +935,7 @@ async function computeDocentes360FromPgUncached(admin?: SupabaseClient) {
       orcid: r.orcid || null,
       scopusAuthorId: r.scopus_author_id || allAuIds[0] || null,
       scopusAuthorIds: allAuIds,
+      affiliationPurity,
       authorMetrics: {
         hIndexScopus,
         hIndexUnisimon,

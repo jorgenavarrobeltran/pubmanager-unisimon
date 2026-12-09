@@ -25,6 +25,7 @@ import {
   Layers,
   Receipt,
   RefreshCw,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -36,6 +37,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { invalidateInstantClientCache } from '@/lib/clientFastCache';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
 import type { MentorEnrichmentSheet } from '@/lib/articlesTypesAndConstants';
+import JournalLossShieldBanner from '@/components/JournalLossShieldBanner';
+import type { BatchJournalShieldSummary } from '@/lib/journalLossShield';
 import {
   Alert,
   AlertDescription,
@@ -119,6 +122,10 @@ interface ApprovalItem {
   program?: string | null;
   faculty?: string | null;
   journalOrPublisher?: string | null;
+  journalTitle?: string | null;
+  issn?: string | null;
+  journalUrl?: string | null;
+  journalShield?: BatchJournalShieldSummary | null;
   quartile?: string | null;
   serviceDetail?: string | null;
   quotedAmountUSD?: number | null;
@@ -396,6 +403,30 @@ function FocusedApprovalDetail({
             <div className="text-fg">{item.projectsReview.comments}</div>
           ) : null}
         </div>
+      ) : null}
+
+      {/* Escudo Preventivo Anti-Pérdida (ENAGO / APC) */}
+      {item.kind !== 'CERT_EN_FIRMA' ? (
+        <JournalLossShieldBanner
+          mode="approval_detail"
+          issn={
+            item.issn ||
+            (item.mentorSheet?.verifiedIssn &&
+            item.mentorSheet.verifiedIssn !== 'Por verificar'
+              ? item.mentorSheet.verifiedIssn
+              : null)
+          }
+          journalName={
+            item.journalTitle ||
+            item.mentorSheet?.verifiedJournal ||
+            item.journalOrPublisher ||
+            null
+          }
+          journalUrl={item.journalUrl || null}
+          faculty={item.faculty || null}
+          service={item.kind === 'ENAGO_VOBO_DIRECCION' ? 'traduccion' : 'apc'}
+          initialShield={item.journalShield || null}
+        />
       ) : null}
 
       {/* Ficha Técnica Verificada por el Mentor */}
@@ -1667,6 +1698,42 @@ function AprobacionesInner() {
                               {it.quartile ? (
                                 <Badge tone="info" size="sm">
                                   {it.quartile}
+                                </Badge>
+                              ) : null}
+                              {it.kind !== 'CERT_EN_FIRMA' && it.journalShield ? (
+                                <Badge
+                                  tone={
+                                    it.journalShield.shieldTier === 'ROJO_BLOQUEO'
+                                      ? 'danger'
+                                      : it.journalShield.shieldTier === 'AMARILLO_OBSERVACION'
+                                        ? 'warning'
+                                        : 'success'
+                                  }
+                                  size="sm"
+                                >
+                                  {it.journalShield.shieldTier === 'ROJO_BLOQUEO' ? (
+                                    <ShieldAlert
+                                      aria-hidden="true"
+                                      className="size-3 mr-1 shrink-0"
+                                    />
+                                  ) : it.journalShield.shieldTier === 'AMARILLO_OBSERVACION' ? (
+                                    <AlertTriangle
+                                      aria-hidden="true"
+                                      className="size-3 mr-1 shrink-0"
+                                    />
+                                  ) : (
+                                    <ShieldCheck
+                                      aria-hidden="true"
+                                      className="size-3 mr-1 shrink-0"
+                                    />
+                                  )}
+                                  <span>
+                                    {it.journalShield.shieldTier === 'ROJO_BLOQUEO'
+                                      ? 'Escudo: Bloqueo'
+                                      : it.journalShield.shieldTier === 'AMARILLO_OBSERVACION'
+                                        ? 'Escudo: Observación'
+                                        : 'Escudo: Scopus OK'}
+                                  </span>
                                 </Badge>
                               ) : null}
                               <span className="ml-auto font-mono text-xs font-semibold text-primary tabular-nums">

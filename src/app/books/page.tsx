@@ -4,9 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
+  AlertTriangle,
+  Award,
   BarChart3,
   BookOpen,
   Building2,
+  CheckCircle2,
   Download,
   ExternalLink,
   Eye,
@@ -30,12 +33,18 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import {
+  type BookMincienciasReadiness,
+  type BookMincienciasReadinessTier,
+  evaluateBookMincienciasReadiness,
+} from '@/lib/booksMincienciasReadiness';
+import {
   BOOK_STAGES,
   BOOK_STATUSES,
   BOOK_TYPES,
   EDITION_TYPES,
 } from '@/lib/constants';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
+import { logExportDownload } from '@/lib/exportAuditClient';
 import type { BookFormRecord } from '@/components/BookForm';
 import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
 import {
@@ -75,6 +84,7 @@ import {
   type MetrikSegmentItem,
   type MetrikSegmentTone,
   MetrikShareViewButton,
+  Progress,
   Select,
   SelectContent,
   SelectItem,
@@ -138,6 +148,17 @@ interface Book {
   dimensions_altmetric?: number | null;
   dimensions_chapters_citations?: number | null;
   dimensions_synced_at?: string | null;
+  page_count?: number | null;
+  deposit_number?: string | null;
+  has_credit_cert?: boolean | null;
+  has_endorsement_cert?: boolean | null;
+  has_peer_eval?: boolean | null;
+  editorial_committee_act?: string | null;
+  research_group_code?: string | null;
+  minciencias_category?: string | null;
+  open_access?: boolean | null;
+  compilatio_pct?: number | null;
+  minciencias_readiness?: BookMincienciasReadiness;
   created_at?: string | null;
   updated_at?: string | null;
 }
@@ -152,6 +173,8 @@ type BookTab =
 
 type SortOption =
   | 'recent'
+  | 'readiness_desc'
+  | 'readiness_asc'
   | 'cost_desc'
   | 'year_desc'
   | 'year_asc'
@@ -159,6 +182,8 @@ type SortOption =
   | 'title_desc'
   | 'authors_desc'
   | 'chapters_desc';
+
+type ReadinessFilter = 'ALL' | BookMincienciasReadinessTier;
 
 type KpiScopeFilter =
   | 'all'
@@ -182,6 +207,48 @@ const BOOK_TABS: readonly BookTab[] = [
   'audit',
   'simeh_omp',
 ];
+
+const READINESS_FILTERS: readonly ReadinessFilter[] = [
+  'ALL',
+  'LISTO_100',
+  'SUBSANABLE',
+  'BRECHA_CRITICA',
+  'NO_APLICA_NO_ESP',
+];
+
+const READINESS_FILTER_LABELS: Record<Exclude<ReadinessFilter, 'ALL'>, string> = {
+  LISTO_100: 'Listo 100% Minciencias',
+  SUBSANABLE: 'Subsanable (65–99%)',
+  BRECHA_CRITICA: 'Brecha crítica (< 65%)',
+  NO_APLICA_NO_ESP: 'No Especializada (NO_ESP)',
+};
+
+const READINESS_BADGE_TONE: Record<BookMincienciasReadinessTier, MetrikBadgeTone> = {
+  LISTO_100: 'success',
+  SUBSANABLE: 'warning',
+  BRECHA_CRITICA: 'danger',
+  NO_APLICA_NO_ESP: 'info',
+};
+
+const READINESS_PROGRESS_TONE: Record<
+  BookMincienciasReadinessTier,
+  'primary' | 'success' | 'warning' | 'danger'
+> = {
+  LISTO_100: 'success',
+  SUBSANABLE: 'warning',
+  BRECHA_CRITICA: 'danger',
+  NO_APLICA_NO_ESP: 'primary',
+};
+
+function resolveBookReadiness(book: Book): BookMincienciasReadiness {
+  if (book.minciencias_readiness) {
+    return book.minciencias_readiness;
+  }
+  return evaluateBookMincienciasReadiness(
+    book as unknown as Record<string, unknown>,
+    [],
+  );
+}
 
 const UNASSIGNED_FACULTY = 'Sin facultad asignada';
 
@@ -267,6 +334,9 @@ export default function BooksPage() {
   const [yearFilter, setYearFilter] = useState<string>(() =>
     readInitialUrlParam<string>('year', 'all'),
   );
+  const [readinessFilter, setReadinessFilter] = useState<ReadinessFilter>(() =>
+    readInitialUrlParam<ReadinessFilter>('readiness', 'ALL', READINESS_FILTERS),
+  );
   const [kpiScopeFilter, setKpiScopeFilter] = useState<KpiScopeFilter>('all');
   const [sortBy, setSortBy] = useState<SortOption>('recent');
 
@@ -336,6 +406,7 @@ export default function BooksPage() {
         status: statusFilter,
         type: typeFilter,
         year: yearFilter,
+        readiness: readinessFilter,
       },
       {
         tab: 'catalog',
@@ -344,9 +415,18 @@ export default function BooksPage() {
         status: 'all',
         type: 'all',
         year: 'all',
+        readiness: 'ALL',
       },
     );
-  }, [activeTab, stageFilter, facultyFilter, statusFilter, typeFilter, yearFilter]);
+  }, [
+    activeTab,
+    stageFilter,
+    facultyFilter,
+    statusFilter,
+    typeFilter,
+    yearFilter,
+    readinessFilter,
+  ]);
 
   // Lazy-load detailed chapter/author links ONLY when opening the Estadísticas tab
   useEffect(() => {
@@ -413,14 +493,69 @@ export default function BooksPage() {
     });
   }, [books, typeFilter, yearFilter, facultyFilter]);
 
-  // Base filtered set (before KPI scope toggle so KPI cards keep contextual counts)
-  const baseFiltered = useMemo(() => {
+  // Stage & Status filtered set (used to compute live Minciencias readiness chip counts)
+  const preReadinessFiltered = useMemo(() => {
     return booksScopedByDimensions.filter((b) => {
       if (statusFilter !== 'all' && b.status !== statusFilter) return false;
       if (stageFilter !== 'all' && b.current_stage !== stageFilter) return false;
       return true;
     });
   }, [booksScopedByDimensions, statusFilter, stageFilter]);
+
+  const readinessChipItems = useMemo<MetrikChipFilterItem<ReadinessFilter>[]>(() => {
+    let listoCount = 0;
+    let subsanableCount = 0;
+    let brechaCount = 0;
+    let noEspCount = 0;
+
+    for (const b of preReadinessFiltered) {
+      const tier = resolveBookReadiness(b).tier;
+      if (tier === 'LISTO_100') listoCount++;
+      else if (tier === 'SUBSANABLE') subsanableCount++;
+      else if (tier === 'BRECHA_CRITICA') brechaCount++;
+      else if (tier === 'NO_APLICA_NO_ESP') noEspCount++;
+    }
+
+    return [
+      {
+        value: 'ALL',
+        label: 'Todos Minciencias',
+        count: preReadinessFiltered.length,
+      },
+      {
+        value: 'LISTO_100',
+        label: 'Listos 100%',
+        count: listoCount,
+        icon: <CheckCircle2 className="size-3.5" aria-hidden="true" />,
+      },
+      {
+        value: 'SUBSANABLE',
+        label: 'Subsanables (65–99%)',
+        count: subsanableCount,
+        icon: <AlertTriangle className="size-3.5" aria-hidden="true" />,
+      },
+      {
+        value: 'BRECHA_CRITICA',
+        label: 'Brecha crítica (<65%)',
+        count: brechaCount,
+        icon: <ShieldAlert className="size-3.5" aria-hidden="true" />,
+      },
+      {
+        value: 'NO_APLICA_NO_ESP',
+        label: 'No especializada (NO_ESP)',
+        count: noEspCount,
+        icon: <BookOpen className="size-3.5" aria-hidden="true" />,
+      },
+    ];
+  }, [preReadinessFiltered]);
+
+  // Base filtered set (before KPI scope toggle so KPI cards keep contextual counts)
+  const baseFiltered = useMemo(() => {
+    if (readinessFilter === 'ALL') return preReadinessFiltered;
+    return preReadinessFiltered.filter(
+      (b) => resolveBookReadiness(b).tier === readinessFilter,
+    );
+  }, [preReadinessFiltered, readinessFilter]);
 
   // Final filtered set (including interactive KPI scope filter)
   const filtered = useMemo(() => {
@@ -448,6 +583,24 @@ export default function BooksPage() {
       switch (sortBy) {
         case 'recent':
           return (b.created_at || '').localeCompare(a.created_at || '');
+        case 'readiness_desc': {
+          const rA = resolveBookReadiness(a);
+          const rB = resolveBookReadiness(b);
+          const rankA =
+            rA.tier === 'NO_APLICA_NO_ESP' ? 100.5 : rA.scorePct + (rA.tier === 'LISTO_100' ? 1 : 0);
+          const rankB =
+            rB.tier === 'NO_APLICA_NO_ESP' ? 100.5 : rB.scorePct + (rB.tier === 'LISTO_100' ? 1 : 0);
+          if (rankB !== rankA) return rankB - rankA;
+          return (b.year_published || 0) - (a.year_published || 0);
+        }
+        case 'readiness_asc': {
+          const rA = resolveBookReadiness(a);
+          const rB = resolveBookReadiness(b);
+          const rankA = rA.tier === 'NO_APLICA_NO_ESP' ? 101 : rA.scorePct;
+          const rankB = rB.tier === 'NO_APLICA_NO_ESP' ? 101 : rB.scorePct;
+          if (rankA !== rankB) return rankA - rankB;
+          return (b.year_published || 0) - (a.year_published || 0);
+        }
         case 'cost_desc':
           return (Number(b.final_cost) || 0) - (Number(a.final_cost) || 0);
         case 'year_desc':
@@ -531,6 +684,7 @@ export default function BooksPage() {
       typeFilter !== 'all' ||
       yearFilter !== 'all' ||
       facultyFilter !== 'all' ||
+      readinessFilter !== 'ALL' ||
       kpiScopeFilter !== 'all',
   );
 
@@ -775,6 +929,7 @@ export default function BooksPage() {
     setTypeFilter('all');
     setYearFilter('all');
     setFacultyFilter('all');
+    setReadinessFilter('ALL');
     setKpiScopeFilter('all');
   }, []);
 
@@ -964,36 +1119,77 @@ export default function BooksPage() {
     }
   };
 
+  const activeFilterParts = useMemo(() => {
+    const parts: string[] = [];
+    if (statusFilter !== 'all') parts.push(`Estado: ${statusLabel(statusFilter)}`);
+    if (stageFilter !== 'all') parts.push(`Etapa: ${stageLabel(stageFilter)}`);
+    if (facultyFilter !== 'all') parts.push(`Facultad: ${facultyFilter}`);
+    if (typeFilter !== 'all') parts.push(`Tipo: ${typeLabel(typeFilter)}`);
+    if (yearFilter !== 'all') parts.push(`Año: ${yearFilter}`);
+    if (readinessFilter !== 'ALL') {
+      parts.push(`Minciencias: ${READINESS_FILTER_LABELS[readinessFilter]}`);
+    }
+    if (kpiScopeFilter !== 'all') {
+      parts.push(`Indicador: ${KPI_SCOPE_LABELS[kpiScopeFilter]}`);
+    }
+    return parts;
+  }, [
+    statusFilter,
+    stageFilter,
+    facultyFilter,
+    typeFilter,
+    yearFilter,
+    readinessFilter,
+    kpiScopeFilter,
+  ]);
+
   const handleExportLiveExcel = async () => {
     const XLSX = await import('xlsx');
-    const rows = sorted.map((b, idx) => ({
-      'N°': idx + 1,
-      Código: b.code || '',
-      Título: b.title,
-      Tipo: typeLabel(b.book_type || ''),
-      Estado: statusLabel(b.status),
-      Etapa: stageLabel(b.current_stage),
-      'Año Publicación': b.year_published || '',
-      'ISBN Digital': b.isbn_digital || '',
-      'ISBN Impreso': b.isbn_print || '',
-      DOI: b.doi || '',
-      'Enlace Repositorio Bonga': b.repository_url || '',
-      Editorial: b.editorial || 'Ediciones Universidad Simón Bolívar',
-      Facultad: b.faculty_name || '',
-      Autores: (bookAuthorsMap.get(b.id) || []).join('; '),
-      'N° Autores': bookAuthorsMap.get(b.id)?.length || b.num_authors || 0,
-      'N° Capítulos': b.num_chapters || 0,
-      'Costo Producción DataWave (COP)': Number(b.final_cost || 0) || '',
-      'N° Orden Compra DataWave': b.purchase_order_number || '',
-      'Clasificación Minciencias': b.tipo_minciencias || '',
-    }));
+    const rows = sorted.map((b, idx) => {
+      const readiness = resolveBookReadiness(b);
+      return {
+        'N°': idx + 1,
+        Código: b.code || '',
+        Título: b.title,
+        Tipo: typeLabel(b.book_type || ''),
+        Estado: statusLabel(b.status),
+        Etapa: stageLabel(b.current_stage),
+        'Año Publicación': b.year_published || '',
+        'ISBN Digital': b.isbn_digital || '',
+        'ISBN Impreso': b.isbn_print || '',
+        DOI: b.doi || '',
+        'Enlace Repositorio Bonga': b.repository_url || '',
+        Editorial: b.editorial || 'Ediciones Universidad Simón Bolívar',
+        Facultad: b.faculty_name || '',
+        Autores: (bookAuthorsMap.get(b.id) || []).join('; '),
+        'N° Autores': bookAuthorsMap.get(b.id)?.length || b.num_authors || 0,
+        'N° Capítulos': b.num_chapters || 0,
+        'Costo Producción DataWave (COP)': Number(b.final_cost || 0) || '',
+        'N° Orden Compra DataWave': b.purchase_order_number || '',
+        'Clasificación Minciencias': b.tipo_minciencias || '',
+        'Alistamiento Minciencias (%)': readiness.scorePct,
+        'Estado Minciencias': readiness.tierLabel,
+        'Soportes Faltantes':
+          readiness.missingChecks.length > 0
+            ? readiness.missingChecks.join('; ')
+            : 'Ninguno',
+      };
+    });
     const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.json_to_sheet(rows);
     XLSX.utils.book_append_sheet(wb, ws, 'Catálogo Libros Unisimón');
-    XLSX.writeFile(
-      wb,
-      `Catalogo_Vivo_Libros_Unisimon_${new Date().toISOString().slice(0, 10)}.xlsx`,
-    );
+    const fileName = `Catalogo_Vivo_Libros_Unisimon_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    XLSX.writeFile(wb, fileName);
+    logExportDownload({
+      moduleKey: 'books',
+      fileName,
+      rowCount: rows.length,
+      exportFormat: 'xlsx',
+      filterSummary:
+        activeFilterParts.length > 0
+          ? activeFilterParts.join(' · ')
+          : 'Catálogo completo',
+    });
   };
 
   const searchBookRow = useCallback(
@@ -1068,19 +1264,44 @@ export default function BooksPage() {
       {
         id: 'tipologia',
         header: 'Tipología',
-        accessorFn: (row) => typeLabel(row.book_type || ''),
+        accessorFn: (row) => resolveBookReadiness(row).scorePct,
         cell: ({ row }) => {
           const b = row.original;
+          const readiness = resolveBookReadiness(b);
+          const missingCount = readiness.missingChecks.length;
+          const badgeLabel =
+            readiness.tier === 'NO_APLICA_NO_ESP'
+              ? 'Minciencias NO_ESP · 100%'
+              : readiness.tier === 'LISTO_100' || missingCount === 0
+                ? `Minciencias ${readiness.scorePct}%`
+                : `Minciencias ${readiness.scorePct}% · -${missingCount} ${missingCount === 1 ? 'soporte' : 'soportes'}`;
+          const badgeTooltip =
+            missingCount > 0
+              ? `${readiness.tierLabel} · Pendiente: ${readiness.missingChecks.join(', ')}`
+              : readiness.tierLabel;
+
           return (
             <div className="space-y-1 min-w-0">
-              <Badge tone="neutral" size="sm">
-                {typeLabel(b.book_type || '')}
-              </Badge>
+              <div className="flex flex-wrap items-center gap-1">
+                <Badge tone="neutral" size="sm">
+                  {typeLabel(b.book_type || '')}
+                </Badge>
+              </div>
               {b.tipo_minciencias ? (
-                <div className="text-[11px] text-fg-muted truncate max-w-[180px]">
+                <div className="text-[11px] text-fg-muted truncate max-w-[200px]">
                   {b.tipo_minciencias}
                 </div>
               ) : null}
+              <div>
+                <Badge
+                  tone={READINESS_BADGE_TONE[readiness.tier]}
+                  size="sm"
+                  className="font-mono tabular-nums"
+                  title={badgeTooltip}
+                >
+                  {badgeLabel}
+                </Badge>
+              </div>
             </div>
           );
         },
@@ -1288,27 +1509,7 @@ export default function BooksPage() {
     [books, selectedBookId],
   );
 
-  const activeFilterParts = useMemo(() => {
-    const parts: string[] = [];
-    if (statusFilter !== 'all') parts.push(`Estado: ${statusLabel(statusFilter)}`);
-    if (stageFilter !== 'all') parts.push(`Etapa: ${stageLabel(stageFilter)}`);
-    if (facultyFilter !== 'all') parts.push(`Facultad: ${facultyFilter}`);
-    if (typeFilter !== 'all') parts.push(`Tipo: ${typeLabel(typeFilter)}`);
-    if (yearFilter !== 'all') parts.push(`Año: ${yearFilter}`);
-    if (kpiScopeFilter !== 'all') {
-      parts.push(`Indicador: ${KPI_SCOPE_LABELS[kpiScopeFilter]}`);
-    }
-    return parts;
-  }, [
-    statusFilter,
-    stageFilter,
-    facultyFilter,
-    typeFilter,
-    yearFilter,
-    kpiScopeFilter,
-  ]);
-
-  const resetTableKey = `${statusFilter}|${stageFilter}|${facultyFilter}|${typeFilter}|${yearFilter}|${kpiScopeFilter}|${sortBy}`;
+  const resetTableKey = `${statusFilter}|${stageFilter}|${facultyFilter}|${typeFilter}|${yearFilter}|${readinessFilter}|${kpiScopeFilter}|${sortBy}`;
 
   const shareSummaryText = useMemo(() => {
     const scopeSummary =
@@ -1533,7 +1734,7 @@ export default function BooksPage() {
             />
           </div>
 
-          {/* Controles unificados de estado y dimensiones */}
+          {/* Controles unificados de estado, alistamiento Minciencias y dimensiones */}
           <Card className="w-full max-w-full min-w-0 rounded-xl p-4 space-y-3.5">
             <MetrikChipFilterBar
               items={statusChipItems}
@@ -1541,6 +1742,22 @@ export default function BooksPage() {
               onChange={setStatusFilter}
               ariaLabel="Filtrar catálogo por estado editorial"
             />
+
+            <div className="space-y-1.5 pt-1 border-t border-border min-w-0">
+              <div className="font-mono text-[10.5px] uppercase tracking-widest text-fg-subtle">
+                Pre-Validador de Alistamiento Minciencias 2024
+              </div>
+              <MetrikChipFilterBar
+                items={readinessChipItems}
+                value={readinessFilter}
+                onChange={(next) =>
+                  setReadinessFilter((prev) =>
+                    next !== 'ALL' && prev === next ? 'ALL' : next,
+                  )
+                }
+                ariaLabel="Filtrar catálogo por nivel de alistamiento Minciencias 2024"
+              />
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 min-w-0">
               <div className="space-y-1.5 min-w-0">
@@ -1640,6 +1857,12 @@ export default function BooksPage() {
                   </SelectTrigger>
                   <SelectContent className="metrik-scope">
                     <SelectItem value="recent">Más recientes</SelectItem>
+                    <SelectItem value="readiness_desc">
+                      Alistamiento Minciencias (100% primero)
+                    </SelectItem>
+                    <SelectItem value="readiness_asc">
+                      Alistamiento Minciencias (brechas primero)
+                    </SelectItem>
                     <SelectItem value="cost_desc">
                       Mayor costo OC DataWave
                     </SelectItem>
@@ -1827,6 +2050,116 @@ export default function BooksPage() {
                 }
               />
             </div>
+
+            {(() => {
+              const readiness = resolveBookReadiness(selectedBook);
+              return (
+                <div className="rounded-xl border border-border bg-surface p-3.5 sm:p-4 space-y-3 min-w-0">
+                  <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                        Convocatoria Minciencias · Soportes en Vivo
+                      </div>
+                      <h3 className="font-display text-sm font-semibold text-fg">
+                        Pre-Validador de Requisitos Minciencias 2024
+                      </h3>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Badge
+                        tone={READINESS_BADGE_TONE[readiness.tier]}
+                        size="sm"
+                        dot
+                      >
+                        {readiness.tierLabel}
+                      </Badge>
+                      <span className="font-display text-lg font-bold tabular-nums text-fg">
+                        {readiness.scorePct}%
+                      </span>
+                    </div>
+                  </div>
+
+                  <Progress
+                    value={readiness.scorePct}
+                    tone={READINESS_PROGRESS_TONE[readiness.tier]}
+                    aria-label="Porcentaje de alistamiento Minciencias 2024"
+                  />
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-fg-muted tabular-nums">
+                    <span>
+                      {readiness.passedChecks.length} de{' '}
+                      {readiness.checkpoints.length} puntos de control verificados
+                    </span>
+                    <span>
+                      {readiness.issuedCertsCount > 0
+                        ? `${readiness.issuedCertsCount} ${readiness.issuedCertsCount === 1 ? 'certificado oficial expedido' : 'certificados oficiales expedidos'}`
+                        : 'Sin certificados expedidos cruzados aún'}
+                    </span>
+                  </div>
+
+                  <div className="space-y-2 min-w-0">
+                    {readiness.checkpoints.map((cp) => (
+                      <div
+                        key={cp.id}
+                        className="flex items-start gap-2.5 rounded-lg border border-border bg-surface-muted/40 px-3 py-2 text-xs min-w-0"
+                      >
+                        {cp.passed ? (
+                          <CheckCircle2
+                            className="size-4 text-success shrink-0 mt-0.5"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <AlertTriangle
+                            className="size-4 text-warning shrink-0 mt-0.5"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <div className="flex-1 min-w-0 space-y-0.5">
+                          <div className="flex items-start justify-between gap-2 min-w-0">
+                            <span className="font-medium text-fg break-words">
+                              {cp.label}
+                            </span>
+                            <span className="font-mono text-[10.5px] tabular-nums text-fg-subtle shrink-0">
+                              {cp.weight}%
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-fg-muted break-words">
+                            {cp.detail}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {hasAccess('certificates') ? (
+                      <Button type="button" variant="outline" size="sm" asChild>
+                        <Link href="/certificates">
+                          <Award className="size-3.5" aria-hidden="true" />
+                          <span>Gestionar en Certificados</span>
+                        </Link>
+                      </Button>
+                    ) : null}
+                    {canEdit ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        loading={loadingEditId === selectedBook.id}
+                        leftIcon={<Pencil aria-hidden="true" />}
+                        onClick={() => {
+                          const target = selectedBook;
+                          setSelectedBookId(null);
+                          void handleOpenEditBook(target);
+                        }}
+                      >
+                        Editar libro
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
               <div className="rounded-lg border border-border bg-surface-muted/40 p-3 min-w-0">

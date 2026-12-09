@@ -6,6 +6,7 @@ import Link from 'next/link';
 import {
   AlertTriangle,
   Award,
+  Bell,
   BookOpen,
   Building2,
   CheckCircle2,
@@ -18,6 +19,7 @@ import {
   Mail,
   RefreshCw,
   Save,
+  Search,
   ShieldAlert,
   ShieldCheck,
   Target,
@@ -35,6 +37,7 @@ import {
   YAxis,
 } from 'recharts';
 import { OFFICIAL_UNISIMON_FACULTIES } from '@/lib/unisimonFaculties';
+import { logExportDownload } from '@/lib/exportAuditClient';
 import {
   readInstantClientCache,
   writeInstantClientCache,
@@ -254,6 +257,8 @@ interface ApcWatchlistTracking {
   notes: string | null;
   updatedBy: string | null;
   updatedAt: string | null;
+  reminderCount?: number;
+  lastReminderAt?: string | null;
 }
 
 interface ApcWatchlistItem {
@@ -274,6 +279,8 @@ interface ApcWatchlistItem {
   status: string;
   journalAudit?: ScopusJournalAuditInfo | null;
   tracking: ApcWatchlistTracking;
+  reminderCount?: number;
+  lastReminderAt?: string | null;
   dimensionsAudit?: DimensionsAuditInfo | null;
 }
 
@@ -319,6 +326,19 @@ interface DoubleInvestedItem {
   transCOP: number;
 }
 
+interface LastVigiaRunInfo {
+  id: string;
+  job_name: string;
+  execution_id: string;
+  trigger_source: string;
+  status: string;
+  started_at: string;
+  finished_at?: string | null;
+  duration_ms?: number | null;
+  summary?: Record<string, unknown> | null;
+  error_message?: string | null;
+}
+
 interface AuditoriaRetornoApiResponse {
   canEdit: boolean;
   updatedAt: string;
@@ -331,6 +351,7 @@ interface AuditoriaRetornoApiResponse {
   apcJournalSummary: ApcJournalSummaryItem[];
   translationAuditItems: TranslationAuditItem[];
   historicalDiscontinued?: HistoricalDiscontinuedPayload;
+  lastVigiaRun?: LastVigiaRunInfo | null;
 }
 
 interface EnrichedFacultyChartRow extends FacultyAuditRow {
@@ -346,7 +367,7 @@ interface EnrichedFacultyChartRow extends FacultyAuditRow {
 
 /* ─── Constants & Pure Helpers ───────────────────────────────────────────── */
 
-const CACHE_KEY = 'auditoria-retorno-v5';
+const CACHE_KEY = 'auditoria-retorno-v6';
 
 const ELSEVIER_SCOPUS_CONTACT_URL = 'https://www.elsevier.support/scopus/contact';
 const SIGED_HELP_FLOWS_URL =
@@ -1196,6 +1217,11 @@ export default function AuditoriaRetornoPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [exportingIntegral, setExportingIntegral] = useState(false);
   const [syncingDimensionsAudit, setSyncingDimensionsAudit] = useState(false);
+  const [runningVigiaNow, setRunningVigiaNow] = useState(false);
+  const [huntingGlobalAfidLeaks, setHuntingGlobalAfidLeaks] = useState(false);
+  const [sendingWatchReminderId, setSendingWatchReminderId] = useState<
+    string | null
+  >(null);
 
   const loadAuditData = useCallback(async (forceRefresh = false) => {
     if (forceRefresh) {
@@ -1303,6 +1329,164 @@ export default function AuditoriaRetornoPage() {
       setSyncingDimensionsAudit(false);
     }
   };
+
+  const handleRunVigiaNow = async () => {
+    try {
+      setRunningVigiaNow(true);
+      const res = await fetch('/api/auditoria-retorno', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'run_vigia_retorno_now' }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        result?: {
+          summary?: {
+            apcConsolidatedInScopus?: number;
+            apcDetectedWithoutAfid?: number;
+            translationsConsolidatedInScopus?: number;
+            translationsDetectedWithoutAfid?: number;
+            liveDoisVerifiedInElsevier?: number;
+          };
+        };
+        error?: string;
+      };
+      if (!res.ok || !json.ok) {
+        throw new Error(
+          json.error || 'No se pudo ejecutar el Vigía Semanal de Retorno.',
+        );
+      }
+      const s = json.result?.summary;
+      const apcOk = Number(s?.apcConsolidatedInScopus || 0);
+      const transOk = Number(s?.translationsConsolidatedInScopus || 0);
+      const noAfid =
+        Number(s?.apcDetectedWithoutAfid || 0) +
+        Number(s?.translationsDetectedWithoutAfid || 0);
+      const doisChecked = Number(s?.liveDoisVerifiedInElsevier || 0);
+      toast.success(
+        `Vigía Semanal completado (${doisChecked} DOIs verificados en Elsevier): ${apcOk} APC y ${transOk} ENAGO consolidados en Scopus · ${noAfid} nuevos casos sin AF-ID.`,
+      );
+      await loadAuditData(true);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Error ejecutando el Vigía Semanal de Retorno.';
+      toast.error(msg);
+    } finally {
+      setRunningVigiaNow(false);
+    }
+  };
+
+  const handleHuntGlobalAfidLeaks = async () => {
+    try {
+      setHuntingGlobalAfidLeaks(true);
+      const res = await fetch('/api/auditoria-retorno', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'hunt_global_afid_leaks' }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        result?: {
+          scannedResearchers?: number;
+          newLeaksInserted?: number;
+          usbCaracasFound?: number;
+          temporalAfidFound?: number;
+          totalActiveRecoveries?: number;
+        };
+        error?: string;
+      };
+      if (!res.ok || !json.ok) {
+        throw new Error(
+          json.error ||
+            'No se pudo completar el barrido global de fugas de filiación AF-ID.',
+        );
+      }
+      const r = json.result;
+      const scanned = Number(r?.scannedResearchers || 0);
+      const inserted = Number(r?.newLeaksInserted || 0);
+      const caracas = Number(r?.usbCaracasFound || 0);
+      const temporal = Number(r?.temporalAfidFound || 0);
+      if (inserted > 0) {
+        toast.success(
+          `Cazador Global (${formatInt(scanned)} docentes): ${inserted} nueva${inserted === 1 ? '' : 's'} fuga${inserted === 1 ? '' : 's'} detectada${inserted === 1 ? '' : 's'} (${caracas} USB Caracas · ${temporal} AF-ID temporal).`,
+        );
+      } else {
+        toast.info(
+          `Barrido completado sobre ${formatInt(scanned)} docentes: sin nuevas fugas adicionales fuera de los ${formatInt(Number(r?.totalActiveRecoveries || 0))} casos activos.`,
+        );
+      }
+      await loadAuditData(true);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Error ejecutando el Cazador Global de Fugas AF-ID.';
+      toast.error(msg);
+    } finally {
+      setHuntingGlobalAfidLeaks(false);
+    }
+  };
+
+  const handleSendWatchReminder = useCallback(
+    async (item: ApcWatchlistItem) => {
+      try {
+        setSendingWatchReminderId(item.id);
+        const res = await fetch('/api/auditoria-retorno', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'send_return_reminder',
+            kind: 'apc',
+            recordId: item.id,
+          }),
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          reminderCount?: number;
+          lastReminderAt?: string;
+          emailStatus?: string;
+          mailtoFallbackHref?: string | null;
+          error?: string;
+        };
+        if (!res.ok || !json.ok) {
+          throw new Error(
+            json.error || 'No fue posible enviar el recordatorio APC al docente.',
+          );
+        }
+        const count = Number(json.reminderCount || 1);
+        const msg =
+          json.emailStatus === 'sent'
+            ? `Recordatorio APC #${count} enviado a campana SIGED y correo institucional de ${item.authorName}.`
+            : `Recordatorio APC #${count} enviado a campana SIGED de ${item.authorName}.`;
+
+        if (json.mailtoFallbackHref) {
+          const href = json.mailtoFallbackHref;
+          toast.success(msg, {
+            action: {
+              label: 'Abrir correo',
+              onClick: () => {
+                window.location.href = href;
+              },
+            },
+          });
+        } else {
+          toast.success(msg);
+        }
+        await loadAuditData(true);
+      } catch (err: unknown) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Error enviando recordatorio APC.';
+        toast.error(msg);
+      } finally {
+        setSendingWatchReminderId(null);
+      }
+    },
+    [loadAuditData],
+  );
 
   /* ─── Derived Datasets & Single-Pass Aggregations ──────────────────────── */
 
@@ -2538,7 +2722,19 @@ export default function AuditoriaRetornoPage() {
       );
 
       const stamp = new Date().toISOString().slice(0, 10);
-      XLSX.writeFile(wb, `Auditoria_Retorno_Integral_Unisimon_${stamp}.xlsx`);
+      const fileName = `Auditoria_Retorno_Integral_Unisimon_${stamp}.xlsx`;
+      XLSX.writeFile(wb, fileName);
+      logExportDownload({
+        moduleKey: 'auditoria-retorno',
+        fileName,
+        rowCount:
+          sheetResumen.length +
+          sheetAfid.length +
+          sheetWatchlist.length +
+          sheetTraducciones.length,
+        exportFormat: 'xlsx',
+        filterSummary: `facultad=${facultyFilter}; vigencias=${serializeVigenciaYears(selectedYears, 'ALL')}`,
+      });
       toast.success(
         'Libro Excel integral generado con las 4 hojas de auditoría.',
       );
@@ -2553,6 +2749,8 @@ export default function AuditoriaRetornoPage() {
     yearScopedAfidRecoveries,
     yearScopedWatchlist,
     yearScopedTranslations,
+    facultyFilter,
+    selectedYears,
   ]);
 
   const batchActiveAfidItems = useMemo<AfidRecoveryItem[]>(
@@ -2699,10 +2897,16 @@ export default function AuditoriaRetornoPage() {
       XLSX.utils.book_append_sheet(wb, wsBatch, '1_Batch_Affiliation_List');
       XLSX.utils.book_append_sheet(wb, wsRules, '2_Disambiguation_Rule_Request');
 
-      XLSX.writeFile(
-        wb,
-        'Elsevier_Scopus_Batch_Affiliation_Correction_Unisimon_Colombia.xlsx',
-      );
+      const batchFileName =
+        'Elsevier_Scopus_Batch_Affiliation_Correction_Unisimon_Colombia.xlsx';
+      XLSX.writeFile(wb, batchFileName);
+      logExportDownload({
+        moduleKey: 'auditoria-retorno',
+        fileName: batchFileName,
+        rowCount: sheetBatchRows.length,
+        exportFormat: 'xlsx',
+        filterSummary: `alcance=${afidScopeFilter}; facultad=${facultyFilter}; sede=${afidCampusFilter}`,
+      });
       toast.success(
         `Archivo oficial Elsevier generado con ${batchActiveAfidItems.length} publicaciones verificadas.`,
       );
@@ -2711,7 +2915,12 @@ export default function AuditoriaRetornoPage() {
     } finally {
       setExportingBatchElsevier(false);
     }
-  }, [batchActiveAfidItems]);
+  }, [
+    batchActiveAfidItems,
+    afidScopeFilter,
+    facultyFilter,
+    afidCampusFilter,
+  ]);
 
   /* ─── Executive Top KPIs & Segmented Bars ──────────────────────────────── */
 
@@ -3629,6 +3838,15 @@ export default function AuditoriaRetornoPage() {
                   DOI: {item.tracking.reportedDoi}
                 </div>
               ) : null}
+              {(item.reminderCount ?? item.tracking?.reminderCount ?? 0) > 0 &&
+              (item.lastReminderAt || item.tracking?.lastReminderAt) ? (
+                <div className="font-mono text-[10.5px] text-fg-subtle tabular-nums">
+                  Últ. recordatorio:{' '}
+                  {String(
+                    item.lastReminderAt || item.tracking?.lastReminderAt || '',
+                  ).slice(0, 10)}
+                </div>
+              ) : null}
             </div>
           );
         },
@@ -3646,24 +3864,42 @@ export default function AuditoriaRetornoPage() {
       {
         id: 'acciones',
         header: 'Acciones',
-        cell: ({ row }) => (
-          <div
-            data-stack-full="true"
-            className="w-full flex flex-wrap items-center justify-end gap-1.5"
-          >
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => openWatchSheet(row.original)}
+        cell: ({ row }) => {
+          const item = row.original;
+          const remCount =
+            item.reminderCount ?? item.tracking?.reminderCount ?? 0;
+          return (
+            <div
+              data-stack-full="true"
+              className="w-full flex flex-wrap items-center justify-end gap-1.5"
             >
-              Gestionar
-            </Button>
-          </div>
-        ),
+              {canEdit ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  leftIcon={<Bell aria-hidden="true" />}
+                  loading={sendingWatchReminderId === item.id}
+                  onClick={() => void handleSendWatchReminder(item)}
+                  className="tabular-nums"
+                >
+                  {remCount > 0 ? `Recordado (${remCount})` : 'Recordar'}
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => openWatchSheet(item)}
+              >
+                Gestionar
+              </Button>
+            </div>
+          );
+        },
       },
     ],
-    [openWatchSheet],
+    [canEdit, sendingWatchReminderId, handleSendWatchReminder, openWatchSheet],
   );
 
   const watchJournalColumns = useMemo<ColumnDef<ApcJournalSummaryItem>[]>(
@@ -3845,6 +4081,18 @@ export default function AuditoriaRetornoPage() {
             {canEdit ? (
               <Button
                 type="button"
+                variant="primary"
+                size="sm"
+                loading={runningVigiaNow}
+                leftIcon={<ShieldCheck aria-hidden="true" />}
+                onClick={() => void handleRunVigiaNow()}
+              >
+                Ejecutar Vigía Semanal
+              </Button>
+            ) : null}
+            {canEdit ? (
+              <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 loading={syncingDimensionsAudit}
@@ -3895,6 +4143,11 @@ export default function AuditoriaRetornoPage() {
               <Badge tone="neutral" size="sm" className="tabular-nums">
                 {formatCOP(gs.totalPortfolioCOP)}
               </Badge>
+              {data.lastVigiaRun?.started_at ? (
+                <Badge tone="info" size="sm" className="font-mono tabular-nums">
+                  {`Último Vigía: ${String(data.lastVigiaRun.started_at).slice(0, 10)}`}
+                </Badge>
+              ) : null}
             </div>
             <span className="text-xs text-fg-muted tabular-nums">
               {formatInt(gs.consolidatedApcCitations)} citas Scopus acumuladas en APC
@@ -4330,7 +4583,19 @@ export default function AuditoriaRetornoPage() {
                 </p>
               </div>
 
-              <div className="shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {canEdit ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    loading={huntingGlobalAfidLeaks}
+                    leftIcon={<Search aria-hidden="true" />}
+                    onClick={() => void handleHuntGlobalAfidLeaks()}
+                  >
+                    Cazar Fugas Planta Docente
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   size="sm"
@@ -4360,7 +4625,7 @@ export default function AuditoriaRetornoPage() {
                 onClick={() => setAfidScopeFilter('TODOS_ALCANCES')}
                 className="tabular-nums"
               >
-                {`Universo Institucional (${formatInt(
+                {`Todos (Con y Sin APC) (${formatInt(
                   afidStats.allActiveCount,
                 )} · ${formatInt(afidStats.allActiveCites)} citas)`}
               </Button>
@@ -4390,7 +4655,7 @@ export default function AuditoriaRetornoPage() {
                 onClick={() => setAfidScopeFilter('PRODUCCION_SIN_APC')}
                 className="tabular-nums"
               >
-                {`Producción General sin APC (${formatInt(
+                {`Producción Sin APC (${formatInt(
                   afidStats.genScopeActiveCount,
                 )} · ${formatInt(afidStats.genScopeActiveCites)} citas)`}
               </Button>

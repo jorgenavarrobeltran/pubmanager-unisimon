@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { logExportDownload } from './exportAuditClient';
 
 export function exportTeamPerformanceToExcel(payload: {
   teamMembers: any[];
@@ -164,5 +165,13 @@ export function exportTeamPerformanceToExcel(payload: {
   const wsCred = XLSX.utils.json_to_sheet(credRows);
   XLSX.utils.book_append_sheet(wb, wsCred, 'Credenciales_Acceso');
 
-  XLSX.writeFile(wb, `Rendimiento_Equipo_Publicaciones_360_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  const fileName = `Rendimiento_Equipo_Publicaciones_360_${new Date().toISOString().slice(0, 10)}.xlsx`;
+  XLSX.writeFile(wb, fileName);
+  logExportDownload({
+    moduleKey: 'team',
+    fileName,
+    rowCount: teamRows.length + facRows.length,
+    exportFormat: 'xlsx',
+    filterSummary: `Integrantes activos: ${teamRows.length} | Facultades: ${facRows.length}`,
+  });
 }

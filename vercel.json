@@ -3,6 +3,10 @@
     {
       "path": "/api/cron/editorial-sync",
       "schedule": "0 7 * * *"
+    },
+    {
+      "path": "/api/cron/vigia-retorno",
+      "schedule": "0 11 * * 1"
     }
   ]
 }

@@ -30,11 +30,17 @@ import {
   syncAuditoriaWithDimensionsLive,
   type DimensionsAuditMatch,
 } from '@/lib/dimensionsEngine';
+import { huntGlobalUnisimonAfidLeaks } from '@/lib/globalAfidLeakHunter';
+import {
+  runWeeklyVigiaRetorno,
+  sendReturnFollowupReminder,
+} from '@/lib/vigiaRetornoEngine';
 
 const READ_ROLES = new Set(['admin', 'vicerrector', 'coord_proyectos', 'director']);
 const EDIT_ROLES = new Set(['admin', 'coord_proyectos']);
 
 const AUDIT_CACHE_NAMESPACES = [
+  'auditoria-retorno-v5',
   'auditoria-retorno-v4',
   'auditoria-retorno-v3',
   'auditoria-retorno-v2',
@@ -154,6 +160,9 @@ interface WatchlistTrackingMeta {
   notes?: string | null;
   updatedBy?: string | null;
   updatedAt?: string | null;
+  reminderCount?: number | null;
+  lastReminderAt?: string | null;
+  lastReminderBy?: string | null;
 }
 
 interface ApcPayload {
@@ -387,6 +396,22 @@ interface PostRequestBody {
   scopusEid?: string;
   scopeOverride?: string | null;
   orderIds?: unknown[];
+  kind?: 'apc' | 'traduccion' | string;
+  recordId?: string;
+  maxBatches?: number;
+}
+
+interface ScheduledVigiaRunRow {
+  id: string;
+  job_name: string;
+  execution_id: string;
+  trigger_source: string;
+  status: string;
+  started_at: string;
+  finished_at?: string | null;
+  duration_ms?: number | null;
+  summary?: Record<string, unknown> | null;
+  error_message?: string | null;
 }
 
 function getErrorMessage(err: unknown, fallback: string): string {
@@ -522,8 +547,8 @@ export async function GET(req: NextRequest) {
     const forceRefresh = new URL(req.url).searchParams.get('refresh') === '1';
 
     const cachedData = await getOrComputeServerCache(
-      'auditoria-retorno-v4',
-      'ALL-v4',
+      'auditoria-retorno-v5',
+      'ALL-v5',
       async () => {
         const [
           dossiersAll,
@@ -534,6 +559,7 @@ export async function GET(req: NextRequest) {
           researchersAll,
           staffRows,
           coverageAuditRows,
+          lastVigiaRun,
         ] = await Promise.all([
           fetchAllPgRows<DossierRow>(
             admin,
@@ -580,6 +606,23 @@ export async function GET(req: NextRequest) {
               return data as ScopusSourceCoverageAuditRow[];
             } catch {
               return [];
+            }
+          })(),
+          (async (): Promise<ScheduledVigiaRunRow | null> => {
+            try {
+              const { data, error } = await admin
+                .from('scheduled_job_runs')
+                .select(
+                  'id, job_name, execution_id, trigger_source, status, started_at, finished_at, duration_ms, summary, error_message'
+                )
+                .eq('job_name', 'vigia-retorno-semanal')
+                .order('started_at', { ascending: false })
+                .limit(1)
+                .maybeSingle();
+              if (error || !data) return null;
+              return data as ScheduledVigiaRunRow;
+            } catch {
+              return null;
             }
           })(),
         ]);
@@ -917,7 +960,11 @@ export async function GET(req: NextRequest) {
                 notes: wt?.notes ? String(wt.notes) : null,
                 updatedBy: wt?.updatedBy ? String(wt.updatedBy) : null,
                 updatedAt: wt?.updatedAt ? String(wt.updatedAt) : null,
+                reminderCount: Math.max(0, Number(wt?.reminderCount || 0)),
+                lastReminderAt: wt?.lastReminderAt ? String(wt.lastReminderAt) : null,
               },
+              reminderCount: Math.max(0, Number(wt?.reminderCount || 0)),
+              lastReminderAt: wt?.lastReminderAt ? String(wt.lastReminderAt) : null,
               dimensionsAudit:
                 (p?.payload?.dimensions_audit as DimensionsAuditMatch | undefined) ||
                 null,
@@ -1406,6 +1453,13 @@ export async function GET(req: NextRequest) {
                 }
               : null;
 
+          const auditRecReminderMeta = auditRec as
+            | (typeof auditRec & {
+                reminderCount?: number | null;
+                lastReminderAt?: string | null;
+              })
+            | null;
+
           return {
             id: String(o.id),
             assignmentNumber: String(o.assignment_number || o.id),
@@ -1435,6 +1489,13 @@ export async function GET(req: NextRequest) {
             notes,
             reportedDoi,
             aiSuggestion,
+            reminderCount: Math.max(
+              0,
+              Number(auditRecReminderMeta?.reminderCount || 0)
+            ),
+            lastReminderAt: auditRecReminderMeta?.lastReminderAt
+              ? String(auditRecReminderMeta.lastReminderAt)
+              : null,
             dimensionsAudit:
               (o?.payload?.dimensions_audit as DimensionsAuditMatch | undefined) ||
               null,
@@ -2183,6 +2244,7 @@ export async function GET(req: NextRequest) {
           apcJournalSummary,
           translationAuditItems,
           historicalDiscontinued,
+          lastVigiaRun,
         };
       },
       { forceRefresh }
@@ -3187,6 +3249,66 @@ export async function POST(req: NextRequest) {
         ok: true,
         result,
       });
+    }
+
+    /* ─── 9. Cazador Global de Fugas de Filiación AF-ID en Planta Docente ──── */
+    if (action === 'hunt_global_afid_leaks') {
+      const maxBatches =
+        typeof body.maxBatches === 'number' && body.maxBatches > 0
+          ? Math.floor(body.maxBatches)
+          : undefined;
+      const result = await huntGlobalUnisimonAfidLeaks(admin, {
+        maxBatches,
+        updatedBy: actorEmail,
+      });
+      invalidateServerCache(AUDIT_CACHE_NAMESPACES);
+      return NextResponse.json({
+        ok: true,
+        result,
+      });
+    }
+
+    /* ─── 10. Ejecutar Vigía Semanal de Retorno bajo demanda ───────────────── */
+    if (action === 'run_vigia_retorno_now') {
+      const result = await runWeeklyVigiaRetorno(admin, 'manual', actorEmail);
+      invalidateServerCache(AUDIT_CACHE_NAMESPACES);
+      return NextResponse.json({
+        ok: true,
+        result,
+      });
+    }
+
+    /* ─── 11. Enviar Recordatorio Institucional en 1 Clic a Docente ────────── */
+    if (action === 'send_return_reminder') {
+      const rawKind = String(body.kind || '').trim();
+      if (rawKind !== 'apc' && rawKind !== 'traduccion') {
+        return NextResponse.json(
+          { error: 'Tipo de recordatorio inválido (apc | traduccion).' },
+          { status: 400 }
+        );
+      }
+      const recordId = String(
+        body.recordId || body.id || body.orderId || ''
+      ).trim();
+      if (!recordId) {
+        return NextResponse.json(
+          { error: 'Falta identificador del registro a recordar.' },
+          { status: 400 }
+        );
+      }
+      const actorName = String(
+        caller.profile?.full_name ||
+          caller.email ||
+          'Coordinación de Proyectos · Publicaciones'
+      );
+      const reminderResult = await sendReturnFollowupReminder(admin, {
+        kind: rawKind,
+        recordId,
+        actorName,
+        actorEmail,
+      });
+      invalidateServerCache(AUDIT_CACHE_NAMESPACES);
+      return NextResponse.json(reminderResult);
     }
 
     return NextResponse.json({ error: 'Acción no válida' }, { status: 400 });

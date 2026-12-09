@@ -21,6 +21,7 @@ import {
   Presentation,
   Receipt,
   RefreshCw,
+  ShieldCheck,
   Users,
 } from 'lucide-react';
 import {
@@ -34,6 +35,12 @@ import {
   YAxis,
 } from 'recharts';
 import { OFFICIAL_UNISIMON_FACULTIES } from '@/lib/unisimonFaculties';
+import { useAuth } from '@/contexts/AuthContext';
+import type {
+  AffiliationAnchorKind,
+  AffiliationPurityTier,
+  DocenteAffiliationPurity,
+} from '@/lib/docentesRelationalEngine';
 import { readInstantClientCache, writeInstantClientCache } from '@/lib/clientFastCache';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
 import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
@@ -71,6 +78,7 @@ import {
   TabsTrigger,
   cn,
   toast,
+  type MetrikBadgeTone,
   type MetrikChipFilterItem,
   type MetrikCrossFilterRow,
   type MetrikKpiItem,
@@ -100,6 +108,16 @@ const ALLOWED_SERVICES = [
 ] as const;
 
 type ServiceFilterValue = (typeof ALLOWED_SERVICES)[number];
+
+const ALLOWED_PURITY_FILTERS = [
+  'all',
+  'verificada',
+  'con_pendientes',
+  'con_grid_dimensions',
+  'sin_identificadores',
+] as const;
+
+type PurityFilterValue = (typeof ALLOWED_PURITY_FILTERS)[number];
 
 type SortByValue =
   | 'inversion'
@@ -245,6 +263,7 @@ interface Docente360Record {
   orcid?: string | null;
   scopusAuthorId?: string | null;
   scopusAuthorIds?: string[];
+  affiliationPurity?: DocenteAffiliationPurity;
   authorMetrics?: DocenteAuthorMetrics;
   apc: {
     count: number;
@@ -386,6 +405,132 @@ const SERVICE_LABELS: Record<ServiceFilterValue, string> = {
   con_h_index: 'Índice h Scopus (> 0)',
 };
 
+const PURITY_FILTER_LABELS: Record<PurityFilterValue, string> = {
+  all: 'Toda pureza de afiliación',
+  verificada: 'Filiación verificada fuerte',
+  con_pendientes: 'Con pendientes / homónimos',
+  con_grid_dimensions: 'Respaldados por GRID Dimensions',
+  sin_identificadores: 'Sin identificadores externos',
+};
+
+const ANCHOR_BADGE_TONES: Record<AffiliationAnchorKind, MetrikBadgeTone> = {
+  'AF-ID Scopus': 'warning',
+  'GRID Dimensions': 'info',
+  ORCID: 'success',
+  'ROR OpenAlex': 'primary',
+};
+
+interface ResolvedDocentePurityMeta {
+  tier: AffiliationPurityTier;
+  tierLabel: string;
+  compactLabel: string;
+  badgeTone: MetrikBadgeTone;
+  anchors: AffiliationAnchorKind[];
+  confirmedWorksCount: number;
+  pendingReviewCount: number;
+  rejectedHomonymCount: number;
+}
+
+function resolveDocentePurityMeta(d: Docente360Record): ResolvedDocentePurityMeta {
+  if (d.affiliationPurity) {
+    const p = d.affiliationPurity;
+    if (p.tier === 'VERIFICADA_FUERTE') {
+      return {
+        tier: p.tier,
+        tierLabel: 'Verificada Fuerte',
+        compactLabel: 'Filiación verificada',
+        badgeTone: 'primary',
+        anchors: p.anchors,
+        confirmedWorksCount: p.confirmedWorksCount,
+        pendingReviewCount: p.pendingReviewCount,
+        rejectedHomonymCount: p.rejectedHomonymCount,
+      };
+    }
+    if (p.tier === 'CON_PENDIENTES_REVISION') {
+      return {
+        tier: p.tier,
+        tierLabel: 'Con Pendientes de Revisión',
+        compactLabel:
+          p.pendingReviewCount > 0
+            ? `Revisión (${p.pendingReviewCount})`
+            : `Homónimo desc. (${p.rejectedHomonymCount})`,
+        badgeTone: 'warning',
+        anchors: p.anchors,
+        confirmedWorksCount: p.confirmedWorksCount,
+        pendingReviewCount: p.pendingReviewCount,
+        rejectedHomonymCount: p.rejectedHomonymCount,
+      };
+    }
+    if (p.tier === 'SOLO_IDENTIFICADORES') {
+      return {
+        tier: p.tier,
+        tierLabel: 'Solo Identificadores',
+        compactLabel: 'Solo IDs',
+        badgeTone: 'neutral',
+        anchors: p.anchors,
+        confirmedWorksCount: p.confirmedWorksCount,
+        pendingReviewCount: p.pendingReviewCount,
+        rejectedHomonymCount: p.rejectedHomonymCount,
+      };
+    }
+    return {
+      tier: 'SIN_TRAZA_EXTERNA',
+      tierLabel: 'Sin Traza Externa',
+      compactLabel: 'Sin traza ext.',
+      badgeTone: 'danger',
+      anchors: p.anchors,
+      confirmedWorksCount: p.confirmedWorksCount,
+      pendingReviewCount: p.pendingReviewCount,
+      rejectedHomonymCount: p.rejectedHomonymCount,
+    };
+  }
+
+  // Fallback instantáneo si el caché local previo aún no contenía `affiliationPurity`
+  const fallbackAnchors: AffiliationAnchorKind[] = [];
+  const hasScopusId = Boolean(
+    d.scopusAuthorId || (Array.isArray(d.scopusAuthorIds) && d.scopusAuthorIds.length > 0),
+  );
+  if (hasScopusId) fallbackAnchors.push('AF-ID Scopus');
+  if (d.orcid) fallbackAnchors.push('ORCID');
+  if (d.authorMetrics?.hIndexOpenAlex != null) fallbackAnchors.push('ROR OpenAlex');
+  const usbDocs = d.authorMetrics?.unisimonDocsTotal || 0;
+
+  if (usbDocs > 0) {
+    return {
+      tier: 'VERIFICADA_FUERTE',
+      tierLabel: 'Verificada Fuerte',
+      compactLabel: 'Filiación verificada',
+      badgeTone: 'primary',
+      anchors: fallbackAnchors,
+      confirmedWorksCount: usbDocs,
+      pendingReviewCount: 0,
+      rejectedHomonymCount: 0,
+    };
+  }
+  if (fallbackAnchors.length > 0) {
+    return {
+      tier: 'SOLO_IDENTIFICADORES',
+      tierLabel: 'Solo Identificadores',
+      compactLabel: 'Solo IDs',
+      badgeTone: 'neutral',
+      anchors: fallbackAnchors,
+      confirmedWorksCount: 0,
+      pendingReviewCount: 0,
+      rejectedHomonymCount: 0,
+    };
+  }
+  return {
+    tier: 'SIN_TRAZA_EXTERNA',
+    tierLabel: 'Sin Traza Externa',
+    compactLabel: 'Sin traza ext.',
+    badgeTone: 'danger',
+    anchors: [],
+    confirmedWorksCount: 0,
+    pendingReviewCount: 0,
+    rejectedHomonymCount: 0,
+  };
+}
+
 const EMPTY_MASTER_DATA: DocentesMasterData = {
   officialFaculties: OFFICIAL_UNISIMON_FACULTIES,
   summary: {
@@ -454,6 +599,26 @@ function matchesServiceFilter(d: Docente360Record, service: ServiceFilterValue):
   if (service === 'similitud') return (d.similitud?.count || 0) > 0;
   if (service === 'con_h_index') {
     return (d.authorMetrics?.hIndexScopus || d.authorMetrics?.hIndexUnisimon || 0) > 0;
+  }
+  return true;
+}
+
+function matchesPurityFilter(d: Docente360Record, purity: PurityFilterValue): boolean {
+  if (purity === 'all') return true;
+  const meta = resolveDocentePurityMeta(d);
+  if (purity === 'verificada') return meta.tier === 'VERIFICADA_FUERTE';
+  if (purity === 'con_pendientes') {
+    return (
+      meta.tier === 'CON_PENDIENTES_REVISION' ||
+      meta.pendingReviewCount > 0 ||
+      meta.rejectedHomonymCount > 0
+    );
+  }
+  if (purity === 'con_grid_dimensions') {
+    return meta.anchors.includes('GRID Dimensions');
+  }
+  if (purity === 'sin_identificadores') {
+    return meta.tier === 'SIN_TRAZA_EXTERNA';
   }
   return true;
 }
@@ -661,6 +826,9 @@ function buildFacultyAnalytics(rows: Docente360Record[]): FacultyAnalyticsRow[] 
 /* ─── Main Page Component ────────────────────────────────────────────────── */
 
 export default function Docentes360Page() {
+  const { profile } = useAuth();
+  const isAdmin = profile?.role === 'admin';
+
   const [masterData, setMasterData] = useState<DocentesMasterData>(() => {
     const cached = readInstantClientCache<DocentesMasterData>('docentes-360');
     return cached && Array.isArray(cached.docentes) ? cached : EMPTY_MASTER_DATA;
@@ -672,6 +840,7 @@ export default function Docentes360Page() {
   });
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [isRunningPurityAudit, setIsRunningPurityAudit] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   // URL-synced filters
@@ -689,6 +858,9 @@ export default function Docentes360Page() {
   );
   const [selectedService, setSelectedService] = useState<ServiceFilterValue>(() =>
     readInitialUrlParam<ServiceFilterValue>('srv', 'all', ALLOWED_SERVICES),
+  );
+  const [purityFilter, setPurityFilter] = useState<PurityFilterValue>(() =>
+    readInitialUrlParam<PurityFilterValue>('pureza', 'all', ALLOWED_PURITY_FILTERS),
   );
   const [sortBy, setSortBy] = useState<SortByValue>('inversion');
 
@@ -758,6 +930,7 @@ export default function Docentes360Page() {
         sede: selectedCampus,
         fac: selectedFaculty,
         srv: selectedService,
+        pureza: purityFilter,
       },
       {
         tab: 'directorio',
@@ -765,9 +938,45 @@ export default function Docentes360Page() {
         sede: 'all',
         fac: 'all',
         srv: 'all',
+        pureza: 'all',
       },
     );
-  }, [activeTab, selectedYear, selectedCampus, selectedFaculty, selectedService]);
+  }, [activeTab, selectedYear, selectedCampus, selectedFaculty, selectedService, purityFilter]);
+
+  const handleRunPurityAudit = useCallback(async () => {
+    try {
+      setIsRunningPurityAudit(true);
+      const res = await fetch('/api/docentes/purity-audit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dryRun: false }),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        error?: string;
+        verifiedWorksConfirmed?: number;
+        worksBackedByDimensionsGrid?: number;
+        worksQuarantinedPending?: number;
+        homonymsRejected?: number;
+        researchersMetricsAdjusted?: number;
+      } | null;
+
+      if (!res.ok || !json) {
+        toast.error(
+          json?.error || 'No fue posible ejecutar la depuración masiva anti-homónimos.',
+        );
+        return;
+      }
+
+      toast.success(
+        `Auditoría completada: ${(json.verifiedWorksConfirmed ?? 0).toLocaleString('es-CO')} obras confirmadas (${(json.worksBackedByDimensionsGrid ?? 0).toLocaleString('es-CO')} con GRID Dimensions), ${(json.worksQuarantinedPending ?? 0).toLocaleString('es-CO')} en revisión y ${(json.homonymsRejected ?? 0).toLocaleString('es-CO')} homónimos descartados · ${(json.researchersMetricsAdjusted ?? 0).toLocaleString('es-CO')} perfiles ajustados.`,
+      );
+      await loadDocentes(true);
+    } catch {
+      toast.error('Error de red al ejecutar la depuración anti-homónimos.');
+    } finally {
+      setIsRunningPurityAudit(false);
+    }
+  }, [loadDocentes]);
 
   const allDocentes = useMemo<Docente360Record[]>(
     () => masterData.docentes || [],
@@ -862,27 +1071,39 @@ export default function Docentes360Page() {
       yearScopedDocentes.filter((d) => {
         if (selectedFaculty !== 'all' && d.faculty !== selectedFaculty) return false;
         if (selectedCampus !== 'all' && d.campus !== selectedCampus) return false;
-        return true;
+        return matchesPurityFilter(d, purityFilter);
       }),
-    [yearScopedDocentes, selectedFaculty, selectedCampus],
+    [yearScopedDocentes, selectedFaculty, selectedCampus, purityFilter],
   );
 
   const crossFilterFacultyDocentes = useMemo(
     () =>
       yearScopedDocentes.filter((d) => {
         if (selectedCampus !== 'all' && d.campus !== selectedCampus) return false;
+        if (!matchesPurityFilter(d, purityFilter)) return false;
         return matchesServiceFilter(d, selectedService);
       }),
-    [yearScopedDocentes, selectedCampus, selectedService],
+    [yearScopedDocentes, selectedCampus, selectedService, purityFilter],
   );
 
   const crossFilterCampusDocentes = useMemo(
     () =>
       yearScopedDocentes.filter((d) => {
         if (selectedFaculty !== 'all' && d.faculty !== selectedFaculty) return false;
+        if (!matchesPurityFilter(d, purityFilter)) return false;
         return matchesServiceFilter(d, selectedService);
       }),
-    [yearScopedDocentes, selectedFaculty, selectedService],
+    [yearScopedDocentes, selectedFaculty, selectedService, purityFilter],
+  );
+
+  const crossFilterPurityDocentes = useMemo(
+    () =>
+      yearScopedDocentes.filter((d) => {
+        if (selectedFaculty !== 'all' && d.faculty !== selectedFaculty) return false;
+        if (selectedCampus !== 'all' && d.campus !== selectedCampus) return false;
+        return matchesServiceFilter(d, selectedService);
+      }),
+    [yearScopedDocentes, selectedFaculty, selectedCampus, selectedService],
   );
 
   const filteredDocentes = useMemo<Docente360Record[]>(() => {
@@ -931,34 +1152,39 @@ export default function Docentes360Page() {
 
   const rankedFilteredDocentes = useMemo<RankedDocenteRow[]>(
     () =>
-      filteredDocentes.map((d, idx) => ({
-        ...d,
-        rank: idx + 1,
-        supportTotal:
-          (d.mentorias?.count || 0) +
-          (d.certificados?.count || 0) +
-          (d.jornadas?.count || 0) +
-          (d.similitud?.count || 0) +
-          (d.articulos?.count || 0),
-        searchHaystack: normText(
-          [
-            d.name,
-            d.legalName,
-            d.docId,
-            d.docIdAlt,
-            d.email,
-            d.faculty,
-            d.campus,
-            d.program,
-            d.groupName,
-            d.orcid,
-            d.scopusAuthorId,
-            ...(d.scopusAuthorIds || []),
-          ]
-            .filter(Boolean)
-            .join(' | '),
-        ),
-      })),
+      filteredDocentes.map((d, idx) => {
+        const purityMeta = resolveDocentePurityMeta(d);
+        return {
+          ...d,
+          rank: idx + 1,
+          supportTotal:
+            (d.mentorias?.count || 0) +
+            (d.certificados?.count || 0) +
+            (d.jornadas?.count || 0) +
+            (d.similitud?.count || 0) +
+            (d.articulos?.count || 0),
+          searchHaystack: normText(
+            [
+              d.name,
+              d.legalName,
+              d.docId,
+              d.docIdAlt,
+              d.email,
+              d.faculty,
+              d.campus,
+              d.program,
+              d.groupName,
+              d.orcid,
+              d.scopusAuthorId,
+              ...(d.scopusAuthorIds || []),
+              purityMeta.tierLabel,
+              ...purityMeta.anchors,
+            ]
+              .filter(Boolean)
+              .join(' | '),
+          ),
+        };
+      }),
     [filteredDocentes],
   );
 
@@ -1203,6 +1429,81 @@ export default function Docentes360Page() {
       });
   }, [crossFilterCampusDocentes]);
 
+  const purityCrossFilterRows = useMemo<MetrikCrossFilterRow[]>(() => {
+    const total = crossFilterPurityDocentes.length;
+    let verifiedCount = 0;
+    let verifiedWorksSum = 0;
+    let gridCount = 0;
+    let gridWorksSum = 0;
+    let pendingCount = 0;
+    let pendingItemsSum = 0;
+    let noIdsCount = 0;
+
+    for (const d of crossFilterPurityDocentes) {
+      const meta = resolveDocentePurityMeta(d);
+      if (meta.tier === 'VERIFICADA_FUERTE') {
+        verifiedCount += 1;
+        verifiedWorksSum += meta.confirmedWorksCount;
+      }
+      if (meta.anchors.includes('GRID Dimensions')) {
+        gridCount += 1;
+        gridWorksSum += meta.confirmedWorksCount;
+      }
+      if (
+        meta.tier === 'CON_PENDIENTES_REVISION' ||
+        meta.pendingReviewCount > 0 ||
+        meta.rejectedHomonymCount > 0
+      ) {
+        pendingCount += 1;
+        pendingItemsSum += meta.pendingReviewCount + meta.rejectedHomonymCount;
+      }
+      if (meta.tier === 'SIN_TRAZA_EXTERNA') {
+        noIdsCount += 1;
+      }
+    }
+
+    const pct = (n: number) => (total > 0 ? (n / total) * 100 : 0);
+
+    return [
+      {
+        id: 'verificada',
+        label: 'Verificada Fuerte (AF-ID / GRID / ORCID)',
+        primaryMetric: `${verifiedCount.toLocaleString('es-CO')} doc.`,
+        secondaryLeft: `${verifiedWorksSum.toLocaleString('es-CO')} obras Unisimón confirmadas`,
+        secondaryRight: `${pct(verifiedCount).toFixed(1)}%`,
+        sharePct: pct(verifiedCount),
+        tone: 'primary',
+      },
+      {
+        id: 'con_grid_dimensions',
+        label: 'Respaldados por GRID Dimensions (Colombia)',
+        primaryMetric: `${gridCount.toLocaleString('es-CO')} doc.`,
+        secondaryLeft: `grid.441873.d / grid.1081854.31 · ${gridWorksSum.toLocaleString('es-CO')} obras`,
+        secondaryRight: `${pct(gridCount).toFixed(1)}%`,
+        sharePct: pct(gridCount),
+        tone: 'info',
+      },
+      {
+        id: 'con_pendientes',
+        label: 'Con Pendientes de Revisión / Homónimos',
+        primaryMetric: `${pendingCount.toLocaleString('es-CO')} doc.`,
+        secondaryLeft: `${pendingItemsSum.toLocaleString('es-CO')} obras en revisión o descartadas`,
+        secondaryRight: `${pct(pendingCount).toFixed(1)}%`,
+        sharePct: pct(pendingCount),
+        tone: 'warning',
+      },
+      {
+        id: 'sin_identificadores',
+        label: 'Sin Traza ni Identificadores Externos',
+        primaryMetric: `${noIdsCount.toLocaleString('es-CO')} doc.`,
+        secondaryLeft: 'Sin AU-ID Scopus, ORCID, GRID ni ROR',
+        secondaryRight: `${pct(noIdsCount).toFixed(1)}%`,
+        sharePct: pct(noIdsCount),
+        tone: 'danger',
+      },
+    ];
+  }, [crossFilterPurityDocentes]);
+
   const top12Investment = useMemo(
     () =>
       [...filteredDocentes]
@@ -1278,13 +1579,15 @@ export default function Docentes360Page() {
     selectedYear !== 'all' ||
     selectedCampus !== 'all' ||
     selectedFaculty !== 'all' ||
-    selectedService !== 'all';
+    selectedService !== 'all' ||
+    purityFilter !== 'all';
 
   const resetAllFilters = useCallback(() => {
     setSelectedYear('all');
     setSelectedCampus('all');
     setSelectedFaculty('all');
     setSelectedService('all');
+    setPurityFilter('all');
     setSortBy('inversion');
   }, []);
 
@@ -1306,7 +1609,7 @@ export default function Docentes360Page() {
       exportDocentes360ToExcel(
         filteredDocentes,
         masterData.summary,
-        `Año: ${selectedYear === 'all' ? 'Histórico Completo' : selectedYear} | ${selectedFaculty === 'all' ? 'Todas las Facultades' : selectedFaculty} | Sede: ${selectedCampus === 'all' ? 'Ambas Sedes' : selectedCampus} | Servicio: ${SERVICE_LABELS[selectedService]}`,
+        `Año: ${selectedYear === 'all' ? 'Histórico Completo' : selectedYear} | ${selectedFaculty === 'all' ? 'Todas las Facultades' : selectedFaculty} | Sede: ${selectedCampus === 'all' ? 'Ambas Sedes' : selectedCampus} | Servicio: ${SERVICE_LABELS[selectedService]} | Pureza: ${PURITY_FILTER_LABELS[purityFilter]}`,
       );
       toast.success('Matriz Docentes 360° exportada en Excel (.xlsx).');
     } catch {
@@ -1317,6 +1620,7 @@ export default function Docentes360Page() {
   }, [
     filteredDocentes,
     masterData.summary,
+    purityFilter,
     selectedCampus,
     selectedFaculty,
     selectedService,
@@ -1350,6 +1654,8 @@ export default function Docentes360Page() {
         accessorFn: (row) => row.name,
         cell: ({ row }) => {
           const d = row.original;
+          const purityMeta = resolveDocentePurityMeta(d);
+          const hasGridAnchor = purityMeta.anchors.includes('GRID Dimensions');
           return (
             <div className="min-w-0 space-y-1">
               <button
@@ -1362,6 +1668,14 @@ export default function Docentes360Page() {
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-fg-muted">
                 {d.docId ? (
                   <span className="font-mono tabular-nums">CC {d.docId}</span>
+                ) : null}
+                <Badge tone={purityMeta.badgeTone} size="sm" className="tabular-nums">
+                  {purityMeta.compactLabel}
+                </Badge>
+                {hasGridAnchor ? (
+                  <Badge tone="info" size="sm" className="font-mono">
+                    GRID
+                  </Badge>
                 ) : null}
                 {d.scopusAuthorId ? (
                   <Badge tone="warning" size="sm" className="font-mono tabular-nums">
@@ -1721,8 +2035,13 @@ export default function Docentes360Page() {
       {selectedCampus !== 'all' ? ` · Sede ${selectedCampus}` : ''}
       {selectedFaculty !== 'all' ? ` · ${selectedFaculty}` : ''}
       {selectedService !== 'all' ? ` · ${SERVICE_LABELS[selectedService]}` : ''}
+      {purityFilter !== 'all' ? ` · ${PURITY_FILTER_LABELS[purityFilter]}` : ''}
     </span>
   );
+
+  const selectedDocentePurityMeta = selectedDocente
+    ? resolveDocentePurityMeta(selectedDocente)
+    : null;
 
   const selectedDocenteSupportCount = selectedDocente
     ? (selectedDocente.mentorias?.count || 0) +
@@ -1751,6 +2070,18 @@ export default function Docentes360Page() {
         }
         actions={
           <>
+            {isAdmin ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={isRunningPurityAudit}
+                leftIcon={<ShieldCheck aria-hidden="true" />}
+                onClick={() => void handleRunPurityAudit()}
+              >
+                Depurar Homónimos (GRID + AF-ID)
+              </Button>
+            ) : null}
             <MetrikShareViewButton
               title="Docentes 360° e Inversión Acumulada — Unisimón"
               summaryText={`Corte Docentes 360° (${selectedYear === 'all' ? 'Histórico completo' : `Vigencia ${selectedYear}`}) · ${filteredDocentes.length.toLocaleString('es-CO')} investigadores · Inversión ${fmtMillions(kpis.invTotal)} COP.`}
@@ -1894,7 +2225,7 @@ export default function Docentes360Page() {
             description="Consulta cruzada por cédula, correo, ORCID y AU-ID Scopus sobre los 8 módulos misionales del Departamento de Publicaciones."
           >
             <div className="space-y-4 min-w-0">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 min-w-0">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 min-w-0">
                 <div className="space-y-1 min-w-0">
                   <Label
                     htmlFor="docentes-filter-sede"
@@ -1972,6 +2303,36 @@ export default function Docentes360Page() {
 
                 <div className="space-y-1 min-w-0">
                   <Label
+                    htmlFor="docentes-filter-pureza"
+                    className="font-mono text-[10.5px] uppercase tracking-wider text-fg-subtle"
+                  >
+                    Pureza de afiliación
+                  </Label>
+                  <Select
+                    value={purityFilter}
+                    onValueChange={(val) => setPurityFilter(val as PurityFilterValue)}
+                  >
+                    <SelectTrigger id="docentes-filter-pureza" className="w-full">
+                      <SelectValue placeholder="Pureza de afiliación" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Toda Pureza de Afiliación</SelectItem>
+                      <SelectItem value="verificada">Verificada Fuerte (AF-ID / GRID)</SelectItem>
+                      <SelectItem value="con_grid_dimensions">
+                        Respaldados por GRID Dimensions
+                      </SelectItem>
+                      <SelectItem value="con_pendientes">
+                        Con Pendientes de Revisión / Homónimos
+                      </SelectItem>
+                      <SelectItem value="sin_identificadores">
+                        Sin Identificadores Externos
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1 min-w-0">
+                  <Label
                     htmlFor="docentes-filter-orden"
                     className="font-mono text-[10.5px] uppercase tracking-wider text-fg-subtle"
                   >
@@ -2000,7 +2361,7 @@ export default function Docentes360Page() {
               <MetrikDataTable
                 stackOnMobile
                 pageSize={20}
-                resetKey={`${selectedYear}|${selectedCampus}|${selectedFaculty}|${selectedService}|${sortBy}`}
+                resetKey={`${selectedYear}|${selectedCampus}|${selectedFaculty}|${selectedService}|${purityFilter}|${sortBy}`}
                 searchFn={searchDocenteRow}
                 searchPlaceholder="Buscar docente por nombre, cédula, correo, ORCID, AU-ID o facultad..."
                 searchAriaLabel="Buscar docente investigador"
@@ -2091,7 +2452,7 @@ export default function Docentes360Page() {
               </MetrikSectionCard>
             </div>
 
-            <div className="lg:col-span-5 min-w-0 space-y-4">
+            <div className="lg:col-span-5 min-w-0">
               <MetrikCrossFilterCard
                 eyebrow="CROSS-FILTERING · UNIDAD ACADÉMICA"
                 title="Participación por Facultad Oficial"
@@ -2101,19 +2462,35 @@ export default function Docentes360Page() {
                 onSelect={(fac) =>
                   setSelectedFaculty((prev) => (prev === fac ? 'all' : fac))
                 }
-              />
-
-              <MetrikCrossFilterCard
-                eyebrow="CROSS-FILTERING · SEDE INSTITUCIONAL"
-                title="Distribución por Sede"
-                icon={<MapPin aria-hidden="true" />}
-                rows={campusCrossFilterRows}
-                selectedId={selectedCampus === 'all' ? null : selectedCampus}
-                onSelect={(sede) =>
-                  setSelectedCampus((prev) => (prev === sede ? 'all' : sede))
-                }
+                className="h-full"
               />
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 min-w-0">
+            <MetrikCrossFilterCard
+              eyebrow="CROSS-FILTERING · SEDE INSTITUCIONAL"
+              title="Distribución por Sede"
+              icon={<MapPin aria-hidden="true" />}
+              rows={campusCrossFilterRows}
+              selectedId={selectedCampus === 'all' ? null : selectedCampus}
+              onSelect={(sede) =>
+                setSelectedCampus((prev) => (prev === sede ? 'all' : sede))
+              }
+            />
+
+            <MetrikCrossFilterCard
+              eyebrow="CROSS-FILTERING · AUDITORÍA ANTI-HOMÓNIMOS"
+              title="Pureza de Afiliación Institucional"
+              icon={<ShieldCheck aria-hidden="true" />}
+              rows={purityCrossFilterRows}
+              selectedId={purityFilter === 'all' ? null : purityFilter}
+              onSelect={(id) =>
+                setPurityFilter((prev) =>
+                  prev === id ? 'all' : (id as PurityFilterValue),
+                )
+              }
+            />
           </div>
 
           <MetrikSectionCard
@@ -2125,7 +2502,7 @@ export default function Docentes360Page() {
               stackOnMobile
               hideToolbar
               pageSize={10}
-              resetKey={`fac-matrix|${selectedYear}|${selectedCampus}|${selectedFaculty}|${selectedService}`}
+              resetKey={`fac-matrix|${selectedYear}|${selectedCampus}|${selectedFaculty}|${selectedService}|${purityFilter}`}
               columns={facultyColumns}
               data={facultyAnalytics}
             />
@@ -2420,6 +2797,101 @@ export default function Docentes360Page() {
                   </div>
                   <div className="text-[11px] text-fg-muted truncate">
                     {selectedDocente.authorMetrics.pubRange || 'Filiación Unisimón'}
+                  </div>
+                </div>
+              </div>
+            ) : null}
+
+            {/* Auditoría Anti-Homónimos y Anclajes Verificados */}
+            {selectedDocentePurityMeta ? (
+              <div className="rounded-xl border border-border bg-surface p-3.5 space-y-3 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <ShieldCheck className="size-4 text-primary shrink-0" aria-hidden="true" />
+                    <h4 className="font-display text-sm font-semibold text-fg">
+                      Auditoría Anti-Homónimos y Anclajes Verificados
+                    </h4>
+                  </div>
+                  <Badge tone={selectedDocentePurityMeta.badgeTone} size="sm">
+                    {selectedDocentePurityMeta.tierLabel}
+                  </Badge>
+                </div>
+
+                <div className="space-y-1.5 min-w-0">
+                  <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                    Identificadores e Instituciones Ancladas (Colombia)
+                  </div>
+                  {selectedDocentePurityMeta.anchors.length > 0 ? (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {selectedDocentePurityMeta.anchors.map((anc) => (
+                        <Badge
+                          key={anc}
+                          tone={ANCHOR_BADGE_TONES[anc]}
+                          size="sm"
+                          className="font-mono"
+                        >
+                          {anc}
+                        </Badge>
+                      ))}
+                      {selectedDocentePurityMeta.anchors.includes('GRID Dimensions') ? (
+                        <span className="font-mono text-[11px] text-fg-muted tabular-nums">
+                          grid.441873.d · grid.1081854.31
+                        </span>
+                      ) : null}
+                      {selectedDocentePurityMeta.anchors.includes('AF-ID Scopus') ? (
+                        <span className="font-mono text-[11px] text-fg-muted tabular-nums">
+                          AF-ID 60106970
+                        </span>
+                      ) : null}
+                      {selectedDocentePurityMeta.anchors.includes('ROR OpenAlex') ? (
+                        <span className="font-mono text-[11px] text-fg-muted tabular-nums">
+                          ROR 02njbw696
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-fg-muted">
+                      Sin anclajes externos verificados aún (AF-ID Scopus, GRID Dimensions, ORCID o
+                      ROR OpenAlex).
+                    </p>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 tabular-nums">
+                  <div className="rounded-lg border border-border bg-surface-muted/40 px-3 py-2 min-w-0">
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                      Obras Confirmadas
+                    </div>
+                    <div className="font-display text-base font-bold text-primary">
+                      {selectedDocentePurityMeta.confirmedWorksCount.toLocaleString('es-CO')}
+                    </div>
+                    <div className="text-[11px] text-fg-muted">
+                      Filiación Unisimón Colombia
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-border bg-surface-muted/40 px-3 py-2 min-w-0">
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                      En Revisión
+                    </div>
+                    <div className="font-display text-base font-bold text-fg">
+                      {selectedDocentePurityMeta.pendingReviewCount.toLocaleString('es-CO')}
+                    </div>
+                    <div className="text-[11px] text-fg-muted">
+                      Inicial ambigua / confirmar
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-border bg-surface-muted/40 px-3 py-2 min-w-0">
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+                      Homónimos Descartados
+                    </div>
+                    <div className="font-display text-base font-bold text-fg">
+                      {selectedDocentePurityMeta.rejectedHomonymCount.toLocaleString('es-CO')}
+                    </div>
+                    <div className="text-[11px] text-fg-muted">
+                      Nombre incompatible / Caracas
+                    </div>
                   </div>
                 </div>
               </div>

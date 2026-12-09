@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Bell,
   CheckCircle2,
   Clock,
   ExternalLink,
@@ -15,6 +16,7 @@ import {
   Target,
 } from 'lucide-react';
 import { OFFICIAL_UNISIMON_FACULTIES } from '@/lib/unisimonFaculties';
+import { logExportDownload } from '@/lib/exportAuditClient';
 import {
   formatVigenciaSelectionLabel,
   serializeVigenciaYears,
@@ -127,6 +129,8 @@ export interface TranslationAuditItem {
   notes: string | null;
   reportedDoi: string | null;
   aiSuggestion: TranslationAiSuggestion | null;
+  reminderCount?: number;
+  lastReminderAt?: string | null;
   dimensionsAudit?: DimensionsAuditInfo | null;
 }
 
@@ -356,6 +360,7 @@ export default function TranslationsBilingualAuditTab({
   // Action loading states
   const [confirmingOrderId, setConfirmingOrderId] = useState<string | null>(null);
   const [unlinkingOrderId, setUnlinkingOrderId] = useState<string | null>(null);
+  const [remindingOrderId, setRemindingOrderId] = useState<string | null>(null);
   const [savingCase, setSavingCase] = useState(false);
   const [runningAiMatch, setRunningAiMatch] = useState(false);
   const [syncingDimensions, setSyncingDimensions] = useState(false);
@@ -734,6 +739,65 @@ export default function TranslationsBilingualAuditTab({
     }
   }, [onMutated]);
 
+  const handleSendReminder = useCallback(
+    async (item: TranslationAuditItem) => {
+      try {
+        setRemindingOrderId(item.id);
+        const res = await fetch('/api/auditoria-retorno', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'send_return_reminder',
+            kind: 'traduccion',
+            recordId: item.id,
+          }),
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          reminderCount?: number;
+          lastReminderAt?: string;
+          emailStatus?: string;
+          mailtoFallbackHref?: string | null;
+          error?: string;
+        };
+        if (!res.ok || !json.ok) {
+          throw new Error(
+            json.error || 'No fue posible enviar el recordatorio al docente.',
+          );
+        }
+        const count = Number(json.reminderCount || 1);
+        const msg =
+          json.emailStatus === 'sent'
+            ? `Recordatorio #${count} enviado a campana SIGED y correo institucional (${item.assignmentNumber}).`
+            : `Recordatorio #${count} registrado en campana SIGED (${item.assignmentNumber}).`;
+
+        if (json.mailtoFallbackHref) {
+          const href = json.mailtoFallbackHref;
+          toast.success(msg, {
+            action: {
+              label: 'Abrir correo',
+              onClick: () => {
+                window.location.href = href;
+              },
+            },
+          });
+        } else {
+          toast.success(msg);
+        }
+        onMutated();
+      } catch (err: unknown) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Error enviando recordatorio institucional.';
+        toast.error(msg);
+      } finally {
+        setRemindingOrderId(null);
+      }
+    },
+    [onMutated],
+  );
+
   const handleExportExcel = useCallback(async () => {
     try {
       setExportingExcel(true);
@@ -772,14 +836,22 @@ export default function TranslationsBilingualAuditTab({
       const ws = XLSX.utils.json_to_sheet(rows);
       XLSX.utils.book_append_sheet(wb, ws, 'Traducciones_Enago');
       const stamp = new Date().toISOString().slice(0, 10);
-      XLSX.writeFile(wb, `Auditoria_Traducciones_ENAGO_${stamp}.xlsx`);
+      const fileName = `Auditoria_Traducciones_ENAGO_${stamp}.xlsx`;
+      XLSX.writeFile(wb, fileName);
+      logExportDownload({
+        moduleKey: 'auditoria-retorno',
+        fileName,
+        rowCount: rows.length,
+        exportFormat: 'xlsx',
+        filterSummary: `segmento=${effectiveSegment}; facultad=${normalizedFaculty}`,
+      });
       toast.success(`Exportadas ${rows.length} órdenes de traducción a Excel.`);
     } catch {
       toast.error('No fue posible generar el archivo Excel de Traducciones.');
     } finally {
       setExportingExcel(false);
     }
-  }, [filteredItems]);
+  }, [filteredItems, effectiveSegment, normalizedFaculty]);
 
   /* ─── KPIs, Segments & Chip Bar ────────────────────────────────────────── */
 
@@ -1194,6 +1266,11 @@ export default function TranslationsBilingualAuditTab({
                   DOI: {item.reportedDoi}
                 </div>
               ) : null}
+              {(item.reminderCount ?? 0) > 0 && item.lastReminderAt ? (
+                <div className="font-mono text-[10.5px] text-fg-subtle tabular-nums">
+                  Últ. recordatorio: {String(item.lastReminderAt).slice(0, 10)}
+                </div>
+              ) : null}
             </div>
           );
         },
@@ -1207,6 +1284,10 @@ export default function TranslationsBilingualAuditTab({
             canEdit &&
             item.reconciliationStatus === 'SUGERENCIA_BILINGUE' &&
             Boolean(item.bestSuggestion);
+          const canRemind =
+            canEdit &&
+            item.reconciliationStatus !== 'CONCILIADO_SCOPUS' &&
+            item.reconciliationStatus !== 'EXENTO_INSTITUCIONAL';
 
           return (
             <div
@@ -1231,6 +1312,21 @@ export default function TranslationsBilingualAuditTab({
                   Confirmar vínculo
                 </Button>
               ) : null}
+              {canRemind ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  leftIcon={<Bell aria-hidden="true" />}
+                  loading={remindingOrderId === item.id}
+                  onClick={() => void handleSendReminder(item)}
+                  className="tabular-nums"
+                >
+                  {(item.reminderCount ?? 0) > 0
+                    ? `Recordado (${item.reminderCount})`
+                    : 'Recordar'}
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 size="sm"
@@ -1244,7 +1340,14 @@ export default function TranslationsBilingualAuditTab({
         },
       },
     ],
-    [canEdit, confirmingOrderId, handleConfirmMatch, openOrderSheet],
+    [
+      canEdit,
+      confirmingOrderId,
+      remindingOrderId,
+      handleConfirmMatch,
+      handleSendReminder,
+      openOrderSheet,
+    ],
   );
 
   const hasActiveVigencia = Boolean(selectedYears && selectedYears.length > 0);
