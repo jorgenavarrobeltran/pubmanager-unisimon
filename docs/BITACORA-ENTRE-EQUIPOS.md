@@ -408,8 +408,9 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
    - Evalúa en vivo los 6 requisitos documentales Minciencias 2024 por libro (cruzando `v_books_catalog` contra `public.certificates` expedidos y excluyendo normativamente obras `NO_ESP` / `< 49` páginas), con chips de filtro, barra `<Progress />` y lista de brechas subsanables en el `<MetrikResponsiveSheet>`.
 6. **Cierre del Blindaje Legal `Ley 1581` + `Ley 1273` (`src/lib/privacyPolicyMaster.ts`, `src/lib/exportAuditClient.ts`, `src/app/api/audit-exports/route.ts`, `src/components/LegalGovernanceAdminPanel.tsx`, `src/app/settings/page.tsx` y exportadores Excel):**
    - Activada globalmente (`PRIVACY_PILOT_ONLY_JORGE = false`) la ventana mínima de Habeas Data y confidencialidad para los **17 roles**, instrumentada la bitácora inmutable de descargas `public.audit_export_logs` (`Ley 1273`) en los exportadores institucionales, e integrada en `/settings` la **Bóveda Legal (`SHA-256` + Bitácora de Descargas)** bloqueada exclusivamente para `jorge.navarro@unisimon.edu.co`.
-7. **Ajuste Visual en Gráfico Benchmark de `/team` (`src/app/team/page.tsx`):**
-   - Ampliado `margin.top` (`8 -> 28`) y `offset` de la etiqueta `Media (...)` en `ReferenceLine` de Recharts para que nunca quede recortada en el borde superior del SVG.
+7. **Ajuste Visual en Gráfico Benchmark de `/team` y Claridad de KPI en `/similitud` (`src/app/team/page.tsx`, `src/app/similitud/page.tsx`):**
+   - Ampliado `margin.top` (`8 -> 28`) y `offset` de la etiqueta `Media (...)` en `ReferenceLine` de Recharts en `/team` para que nunca quede recortada en el borde superior del SVG.
+   - Renombrado el quinto KPI de Compilatio en `/similitud` a **`Promedio Textos Sospechosos`** con subtítulo autoexplicativo **`Media global (Similitud + IA) · N docs`** y tooltip metodológico.
 
 
 

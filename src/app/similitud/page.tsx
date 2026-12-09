@@ -954,6 +954,7 @@ export default function SimilitudModulePage() {
       exceededGt20,
       approvalRate,
       avgSim,
+      withSuspCount,
       avgSusp,
       withAiCount,
       avgAi,
@@ -2311,9 +2312,13 @@ export default function SimilitudModulePage() {
       },
       {
         id: 'sospechosos',
-        label: 'Textos Sospechosos',
+        label: 'Promedio Textos Sospechosos',
         value: `${compAnalytics.avgSusp}%`,
-        hint: `${compAnalytics.byReviewer.length} revisores activos`,
+        hint: (
+          <span title="Promedio aritmético por documento del índice combinado de Compilatio Magister+ (Similitud textual + Escritura potencial IA + Caracteres alterados, sin duplicar párrafos).">
+            Media global (Similitud + IA) · {compAnalytics.withSuspCount} docs
+          </span>
+        ),
         icon: <ShieldCheck />,
       },
     ],
