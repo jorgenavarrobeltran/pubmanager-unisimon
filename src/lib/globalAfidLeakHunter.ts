@@ -19,6 +19,19 @@ import {
 
 const UNISIMON_OFFICIAL_AFIDS = new Set(['60106970', '60112687']);
 const USB_CARACAS_AFID = '60026438';
+export const UNISIMON_KNOWN_TEMP_AFIDS = [
+  '125180280',
+  '127637821',
+  '124573030',
+  '127821983',
+  '124647835',
+  '133084081',
+  '133083788',
+  '127579091',
+  '133234500',
+  '124658644',
+  '126381455',
+] as const;
 const TIME_BUDGET_MS = 32_500;
 
 interface ResearcherHuntRow {
@@ -425,6 +438,16 @@ export async function huntGlobalUnisimonAfidLeaks(
       for (const entry of page2.entries) {
         registerCandidate(entry, 'usb_caracas_colombia');
       }
+    }
+  }
+
+  // 4a-bis. Perfiles temporales huérfanos verificados de Unisimón Colombia (Metri-K + Publicaciones)
+  if (hasTimeBudget(5000)) {
+    const tempOr = UNISIMON_KNOWN_TEMP_AFIDS.map((id) => `AF-ID(${id})`).join(' OR ');
+    const queryTemp = `(${tempOr}) AND NOT (AF-ID(60106970) OR AF-ID(60112687))`;
+    const tempPage = await searchScopusEntries(queryTemp, 25, 0);
+    for (const entry of tempPage.entries) {
+      registerCandidate(entry, 'usb_caracas_colombia');
     }
   }
 

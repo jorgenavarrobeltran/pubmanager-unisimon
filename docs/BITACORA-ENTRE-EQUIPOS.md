@@ -411,6 +411,8 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
 7. **Ajuste Visual en Gráfico Benchmark de `/team` y Claridad de KPI en `/similitud` (`src/app/team/page.tsx`, `src/app/similitud/page.tsx`):**
    - Ampliado `margin.top` (`8 -> 28`) y `offset` de la etiqueta `Media (...)` en `ReferenceLine` de Recharts en `/team` para que nunca quede recortada en el borde superior del SVG.
    - Renombrado el quinto KPI de Compilatio en `/similitud` a **`Promedio Textos Sospechosos`** con subtítulo autoexplicativo **`Media global (Similitud + IA) · N docs`** y tooltip metodológico.
+8. **Auditoría Forense `EID` por `EID` de los 11 `AF-ID` Temporales Hallados con Metri-K (`src/lib/globalAfidLeakHunter.ts` + `public.scopus_afid_recoveries`):**
+   - Inspeccionados en `abstract/eid/{eid}?view=FULL` los `24` `EID` únicos de `125180280, 127637821, 124573030, 127821983, 124647835, 133084081, 133083788, 127579091, 133234500, 124658644, 126381455` (`132564587` está en `0` docs): **24 de 24 (100 %)** corresponden legítimamente a docentes con cédula verificada de Unisimón Colombia (`7` ya co-acreditados en `60106970`/`60112687`, `8` ya existentes en `scopus_afid_recoveries` enriquecidos con su `detected_afid`, y **`9` nuevos `EID` insertados** en `scopus_afid_recoveries`, subiendo la bandeja activa a **`69` casos**).
 
 
 
