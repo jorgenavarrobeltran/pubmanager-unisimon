@@ -10,9 +10,12 @@ import {
   Users,
   Building2,
   ShieldCheck,
+  Moon,
+  Sun,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { writeClientSessionStamp } from '@/lib/sessionTimeoutPolicy';
+import { useSigedTheme } from '@/lib/sigedTheme';
 import SigedLogo from '@/components/SigedLogo';
 import {
   Alert,
@@ -56,6 +59,7 @@ const TAB_HINTS: Record<
 };
 
 export default function LoginPage() {
+  const { isDark, toggleTheme } = useSigedTheme();
   const [profileTab, setProfileTab] = useState<ProfileTab>('docente');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -118,7 +122,26 @@ export default function LoginPage() {
   const hint = TAB_HINTS[profileTab];
 
   return (
-    <div className="metrik-scope min-h-[100dvh] bg-bg text-fg font-sans flex items-center justify-center p-4">
+    <div className="metrik-scope relative min-h-[100dvh] bg-bg text-fg font-sans flex items-center justify-center p-4">
+      <div className="fixed top-3.5 right-3.5 z-sticky">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={toggleTheme}
+          aria-label={isDark ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'}
+          leftIcon={
+            isDark ? (
+              <Sun className="size-3.5 text-warning" aria-hidden="true" />
+            ) : (
+              <Moon className="size-3.5 text-fg-muted" aria-hidden="true" />
+            )
+          }
+          className="h-8 px-2.5 text-xs bg-surface"
+        >
+          {isDark ? 'Tema claro' : 'Tema oscuro'}
+        </Button>
+      </div>
       <div className="w-full max-w-md min-w-0 space-y-6">
         {/* Bloque oficial de marca institucional — docs/LOGO-MANIFEST.md */}
         <div className="text-center space-y-1">

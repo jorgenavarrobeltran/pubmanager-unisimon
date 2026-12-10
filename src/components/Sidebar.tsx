@@ -31,6 +31,7 @@ import {
   Library,
   LogOut,
   Megaphone,
+  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Presentation,
@@ -39,6 +40,7 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
+  Sun,
   User,
   UserCheck,
   Users,
@@ -46,6 +48,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { useSigedTheme } from '@/lib/sigedTheme';
 import { createClient } from '@/lib/supabase/client';
 import SigedLogo from '@/components/SigedLogo';
 import {
@@ -277,6 +280,7 @@ export default function Sidebar({
 }: SidebarProps = {}) {
   const pathname = usePathname();
   const { user, profile, hasAccess, signOut, loading } = useAuth();
+  const { isDark, toggleTheme } = useSigedTheme();
   const [activeServicio, setActiveServicio] = useState('');
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
   const [pendingApprovals, setPendingApprovals] = useState<number>(0);
@@ -819,6 +823,19 @@ export default function Sidebar({
                   <Camera className="size-4 text-primary shrink-0" aria-hidden="true" />
                   <span>Mi Perfil y Subir Foto</span>
                 </Link>
+              </DropdownMenuItem>
+
+              <DropdownMenuItem
+                onSelect={() => {
+                  toggleTheme();
+                }}
+              >
+                {isDark ? (
+                  <Sun className="size-4 text-warning shrink-0" aria-hidden="true" />
+                ) : (
+                  <Moon className="size-4 text-fg-muted shrink-0" aria-hidden="true" />
+                )}
+                <span>{isDark ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'}</span>
               </DropdownMenuItem>
 
               <DropdownMenuItem

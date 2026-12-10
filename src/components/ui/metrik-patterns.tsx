@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { Calendar, FilterX, RotateCcw, Search, Share2, X } from 'lucide-react';
 import { shareInstitutionalItem } from '@/lib/nativeShare';
+import { useSigedTheme } from '@/lib/sigedTheme';
 import {
   Alert,
   AlertDescription,
@@ -251,6 +252,7 @@ export interface MetrikPageShellProps {
 }
 
 export function MetrikPageShell({ children, className }: MetrikPageShellProps) {
+  const { theme } = useSigedTheme();
   return (
     <div
       className={cn(
@@ -259,7 +261,7 @@ export function MetrikPageShell({ children, className }: MetrikPageShellProps) {
       )}
     >
       {children}
-      <Toaster />
+      <Toaster theme={theme} />
     </div>
   );
 }

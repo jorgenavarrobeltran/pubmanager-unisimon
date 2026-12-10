@@ -27,12 +27,14 @@ import {
   Mail,
   MapPin,
   Menu,
+  Moon,
   Phone,
   Plus,
   RotateCcw,
   ShieldCheck,
   Smartphone,
   Sparkles,
+  Sun,
   Trash2,
   UploadCloud,
   User,
@@ -57,6 +59,7 @@ import {
   resolvePrivacyConsentScope,
 } from '@/lib/privacyPolicyMaster';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
+import { useSigedTheme } from '@/lib/sigedTheme';
 import {
   Alert,
   AlertDescription,
@@ -265,6 +268,7 @@ async function compressAvatarImage(file: File): Promise<File> {
 
 export default function MiPerfilPage() {
   const { user, profile, hasAccess, refreshProfile } = useAuth();
+  const { theme, isDark, setTheme } = useSigedTheme();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [activeTab, setActiveTab] = useState<ProfileTab>(() =>
@@ -2043,6 +2047,94 @@ export default function MiPerfilPage() {
                       </Button>
                     </div>
                   </form>
+
+                  {/* APARIENCIA DE LA INTERFAZ: TEMA CLARO (PREDETERMINADO) U OSCURO */}
+                  <div className="rounded-xl border border-border bg-surface p-4 sm:p-5 space-y-3.5 min-w-0">
+                    <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
+                      <div className="space-y-1 min-w-0">
+                        <div className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+                          APARIENCIA PERSONALIZABLE
+                        </div>
+                        <div className="flex items-center gap-2 font-display text-base font-semibold text-fg min-w-0">
+                          {isDark ? (
+                            <Moon className="size-4 text-primary shrink-0" aria-hidden="true" />
+                          ) : (
+                            <Sun className="size-4 text-primary shrink-0" aria-hidden="true" />
+                          )}
+                          <span className="break-words">Tema visual de la plataforma</span>
+                        </div>
+                      </div>
+                      <Badge tone={isDark ? 'info' : 'primary'} size="sm" dot className="shrink-0">
+                        {isDark ? 'Tema oscuro activo' : 'Tema claro activo (Predeterminado)'}
+                      </Badge>
+                    </div>
+
+                    <p className="text-xs sm:text-sm text-fg-muted leading-relaxed">
+                      Por defecto SIGED inicia siempre en <strong className="font-semibold text-fg">Tema claro</strong> para todos los usuarios. Puedes alternar en cualquier momento entre vista clara u oscura desde aquí o con el icono superior de luna/sol.
+                    </p>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => setTheme('light')}
+                        aria-pressed={theme === 'light'}
+                        className={cn(
+                          'flex items-center justify-between gap-3 rounded-xl border p-3.5 text-left transition-colors duration-fast min-w-0',
+                          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                          theme === 'light'
+                            ? 'border-primary bg-primary-soft/40 text-fg'
+                            : 'border-border bg-bg/60 text-fg-muted hover:border-border-strong hover:text-fg',
+                        )}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="size-9 rounded-lg border border-border bg-surface flex items-center justify-center shrink-0">
+                            <Sun className="size-4 text-primary" aria-hidden="true" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs sm:text-sm font-semibold text-fg truncate">
+                              Tema Claro
+                            </div>
+                            <div className="text-[11px] text-fg-muted truncate">
+                              Predeterminado institucional
+                            </div>
+                          </div>
+                        </div>
+                        {theme === 'light' ? (
+                          <Check className="size-4 text-primary shrink-0" aria-hidden="true" />
+                        ) : null}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setTheme('dark')}
+                        aria-pressed={theme === 'dark'}
+                        className={cn(
+                          'flex items-center justify-between gap-3 rounded-xl border p-3.5 text-left transition-colors duration-fast min-w-0',
+                          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                          theme === 'dark'
+                            ? 'border-primary bg-primary-soft/40 text-fg'
+                            : 'border-border bg-bg/60 text-fg-muted hover:border-border-strong hover:text-fg',
+                        )}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="size-9 rounded-lg border border-border bg-surface flex items-center justify-center shrink-0">
+                            <Moon className="size-4 text-primary" aria-hidden="true" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs sm:text-sm font-semibold text-fg truncate">
+                              Tema Oscuro
+                            </div>
+                            <div className="text-[11px] text-fg-muted truncate">
+                              Descanso visual nocturno
+                            </div>
+                          </div>
+                        </div>
+                        {theme === 'dark' ? (
+                          <Check className="size-4 text-primary shrink-0" aria-hidden="true" />
+                        ) : null}
+                      </button>
+                    </div>
+                  </div>
 
                   {/* SELECTOR INTERACTIVO: MIS ATAJOS RÁPIDOS EN CELULAR */}
                   <div className="rounded-xl border border-border bg-surface p-4 sm:p-5 space-y-4 min-w-0">

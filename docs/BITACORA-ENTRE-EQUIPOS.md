@@ -425,3 +425,15 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
   3. `src/app/icon.svg` (Favicon vectorial dinámico de pestañas del navegador en Next.js App Router)
   4. `docs/LOGO-MANIFEST.md` (conservando intactos `0 files changed` en `public/boletin/*`, `public/downloads/*`, `public/editors-school/*`, `public/jornadas/*` y `src/app/favicon.ico`).
 
+### 4. Tema Claro Predeterminado para Todos los Usuarios + Conmutador Libre Claro / Oscuro (`2026-12-10`)
+- **Causa raíz corregida:** En `@juanarenas31/metrik-ui`, `<Toaster />` invocaba internamente `useTheme("system")`, guardando `localStorage["metrik-theme"] = "system"` y activando automáticamente `.dark` en `<html>` a cualquier usuario cuyo Windows/Mac/celular tuviera modo oscuro en el sistema operativo (además de que Tailwind v4 sin `@custom-variant dark` evalúa `dark:*` por `@media (prefers-color-scheme: dark)`).
+- **Solución implementada:**
+  1. **Script síncrono anti-parpadeo en `<head>` (`src/app/layout.tsx`) + `@custom-variant dark (&:where(.dark, .dark *));` (`src/app/metrik-tailwind.css`) + motor `src/lib/sigedTheme.ts` (`useSigedTheme`):**
+     - Fija **`Tema Claro` (`light`) como predeterminado universal para el 100 % de los usuarios** (migrando incluso navegadores donde `metrik-theme` había quedado en `"system"`), salvo cuando el usuario elija explícitamente `Tema Oscuro` (`siged-theme-preference = 'dark'`).
+     - Sincroniza en `0 ms` `<html class="light|dark">`, `color-scheme`, `localStorage['metrik-theme']` y `<Toaster theme={theme} />` en `MetrikPageShell`.
+  2. **Controles de cambio Claro / Oscuro a 1 clic en toda la aplicación:**
+     - Botón de luna/sol en la barra superior global (`src/components/NotificationBellBar.tsx`) + opción dentro del menú desplegable de perfil superior.
+     - Opción en el menú de usuario del panel lateral (`src/components/Sidebar.tsx`).
+     - Botón superior derecho en la pantalla de ingreso (`src/app/login/page.tsx`) y botón rápido en el pie de `Ctrl + K` (`src/components/GlobalCommandPalette.tsx`).
+     - Tarjeta interactiva **"Tema visual de la plataforma (`Tema Claro` predeterminado / `Tema Oscuro`)"** en `Mi Perfil` (`src/app/perfil/page.tsx`, pestaña `3. Contraseña y Accesos`).
+

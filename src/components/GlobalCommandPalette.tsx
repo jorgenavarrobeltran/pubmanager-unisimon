@@ -22,9 +22,11 @@ import {
   Inbox,
   Languages,
   Library,
+  Moon,
   Receipt,
   Search,
   ShieldCheck,
+  Sun,
   UserCheck,
   Users,
   X,
@@ -41,6 +43,7 @@ import {
   type MetrikBadgeTone,
 } from '@/components/ui/metrik-patterns';
 import { isExecutiveSupervisorRole } from '@/lib/roleAccessMatrix';
+import { useSigedTheme } from '@/lib/sigedTheme';
 import { useAuth } from '@/contexts/AuthContext';
 
 interface CommandCenterResult {
@@ -149,6 +152,7 @@ function resolveBadgeTone(item: CommandCenterResult): MetrikBadgeTone {
 export default function GlobalCommandPalette() {
   const router = useRouter();
   const { profile, hasAccess } = useAuth();
+  const { isDark, toggleTheme } = useSigedTheme();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<CommandCenterResult[]>([]);
@@ -564,9 +568,23 @@ export default function GlobalCommandPalette() {
               <span>Abrir</span>
             </span>
           </div>
-          <span className="hidden sm:inline font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
-            Ctrl + K
-          </span>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-2 py-0.5 text-[11px] font-medium text-fg hover:bg-surface-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {isDark ? (
+                <Sun className="size-3 text-warning shrink-0" aria-hidden="true" />
+              ) : (
+                <Moon className="size-3 text-fg-muted shrink-0" aria-hidden="true" />
+              )}
+              <span>{isDark ? 'Tema claro' : 'Tema oscuro'}</span>
+            </button>
+            <span className="hidden sm:inline font-mono text-[10px] uppercase tracking-wider text-fg-subtle">
+              Ctrl + K
+            </span>
+          </div>
         </div>
       </DialogContent>
     </Dialog>

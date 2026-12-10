@@ -26,6 +26,8 @@ export const metadata: Metadata = {
   },
 };
 
+const SIGED_THEME_BOOT_SCRIPT = `(function(){try{var p=localStorage.getItem('siged-theme-preference');var t=p==='dark'?'dark':'light';localStorage.setItem('metrik-theme',t);var d=document.documentElement;d.classList.toggle('dark',t==='dark');d.classList.toggle('light',t==='light');d.style.colorScheme=t;}catch(e){}})();`;
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -34,6 +36,7 @@ export default function RootLayout({
   return (
     <html lang="es" className="light" data-scroll-behavior="smooth" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: SIGED_THEME_BOOT_SCRIPT }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link

@@ -18,7 +18,9 @@ import {
   LogOut,
   MailCheck,
   Menu,
+  Moon,
   Sparkles,
+  Sun,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -34,6 +36,7 @@ import {
   cn,
 } from '@/components/ui/metrik-patterns';
 import { useAuth } from '@/contexts/AuthContext';
+import { useSigedTheme } from '@/lib/sigedTheme';
 import { createClient } from '@/lib/supabase/client';
 
 type NotificationSeverity = 'info' | 'success' | 'warning' | 'critical';
@@ -105,6 +108,7 @@ export default function NotificationBellBar({
   onOpenMobileMenu?: () => void;
 } = {}) {
   const { profile, user, hasAccess, signOut } = useAuth();
+  const { isDark, toggleTheme } = useSigedTheme();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<NotificationFilter>('all');
@@ -661,6 +665,22 @@ export default function NotificationBellBar({
         </Link>
       </Button>
 
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
+        onClick={toggleTheme}
+        aria-label={isDark ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'}
+        title={isDark ? 'Cambiar a tema claro (predeterminado)' : 'Cambiar a tema oscuro'}
+        className="size-8 shrink-0"
+      >
+        {isDark ? (
+          <Sun className="size-3.5 text-warning" aria-hidden="true" />
+        ) : (
+          <Moon className="size-3.5 text-fg-muted" aria-hidden="true" />
+        )}
+      </Button>
+
       <div ref={dropdownRef} className="static sm:relative shrink-0">
         <Button
           type="button"
@@ -964,6 +984,25 @@ export default function NotificationBellBar({
               </Link>
             </DropdownMenuItem>
           ) : null}
+
+          <DropdownMenuItem
+            onSelect={() => {
+              toggleTheme();
+            }}
+            className="cursor-pointer flex items-center justify-between gap-2.5"
+          >
+            <span className="inline-flex items-center gap-2.5">
+              {isDark ? (
+                <Sun className="size-4 text-warning shrink-0" aria-hidden="true" />
+              ) : (
+                <Moon className="size-4 text-fg-muted shrink-0" aria-hidden="true" />
+              )}
+              <span>{isDark ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'}</span>
+            </span>
+            <Badge tone="neutral" size="sm">
+              {isDark ? 'Oscuro' : 'Claro'}
+            </Badge>
+          </DropdownMenuItem>
 
           <DropdownMenuItem asChild className="cursor-pointer">
             <Link href="/ayuda" className="no-underline flex items-center gap-2.5">
