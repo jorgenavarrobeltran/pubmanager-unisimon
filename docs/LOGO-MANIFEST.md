@@ -24,7 +24,7 @@
 
 - **Nombre oficial corto:** `SIGED`
 - **Denominación oficial completa:** `Sistema de Gestión Editorial de Libros y Revistas Científicas de la Universidad Simón Bolívar` (propiedad 100 % del Departamento de Publicaciones — Universidad Simón Bolívar).
-- **Activos vectoriales oficiales `SIGED`:** `public/siged-logo.svg`, `src/app/icon.svg` y `src/components/SigedLogo.tsx` (Isotipo *Corona de 5 Hojas + Libro Maestro*).
+- **Activos vectoriales oficiales `SIGED`:** `public/siged-logo.svg`, `src/app/icon.svg` y `src/components/SigedLogo.tsx` (Isotipo *Portal E-Book / Tablet Editorial + Libro Abierto y Píxeles de Ciencia Abierta*).
 - `src/components/Sidebar.tsx` — `<SigedLogo />` + `SIGED` + `Universidad Simón Bolívar`
 - `src/app/login/page.tsx` — `<SigedLogo />` + `SIGED` + `Sistema de Gestión Editorial de Libros y Revistas Científicas · Universidad Simón Bolívar`
 - `src/components/BoletinEditorial2026.tsx:578-621, 1166-1174, 1345-1350, 1995-2002` — Monograma, cabezote Alta Calidad y QRs oficiales (intocable además por reglas `@media print` en `342-389`)
