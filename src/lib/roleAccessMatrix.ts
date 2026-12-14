@@ -157,6 +157,24 @@ export function isMarioBonfanteScopusAuditor(
   );
 }
 
+/**
+ * Perfiles con acceso a `/auditoria-retorno` únicamente en modo Scopus sin inversión
+ * (`tab=afid` Recuperación AF-ID + `tab=apc-watchlist` APC No Indexados, 0 montos $ COP / $ USD):
+ *  - Mario Alfonso Bonfante Aldana (Director de Biblioteca)
+ *  - Ing. Ivon Catherine Romero Pérez (Directora Metri-K / cuentas `director` no financieras)
+ */
+export function isZeroPriceTwoTabAuditor(
+  role?: string | null,
+  email?: string | null,
+  docId?: string | null,
+): boolean {
+  if (isMarioBonfanteScopusAuditor(email, docId)) return true;
+  if (role === 'director' && !canViewProfessorFinancialInvestment(role, email)) {
+    return true;
+  }
+  return false;
+}
+
 export function roleHasModuleAccess(
   role: string | null | undefined,
   moduleKey: string,
@@ -185,7 +203,6 @@ export function roleHasModuleAccess(
     (moduleKey === 'dashboard' ||
       moduleKey === 'docentes' ||
       moduleKey === 'similitud' ||
-      moduleKey === 'auditoria-retorno' ||
       moduleKey === 'apc' ||
       moduleKey === 'traducciones' ||
       moduleKey === 'finances') &&

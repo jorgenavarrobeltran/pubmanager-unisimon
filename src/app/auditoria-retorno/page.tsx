@@ -50,6 +50,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import {
   canViewProfessorFinancialInvestment,
   isMarioBonfanteScopusAuditor,
+  isZeroPriceTwoTabAuditor,
 } from '@/lib/roleAccessMatrix';
 import { logExportDownload } from '@/lib/exportAuditClient';
 import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
@@ -1285,6 +1286,11 @@ export default function AuditoriaRetornoPage() {
     profile?.email,
     profile?.doc_id,
   );
+  const isTwoTabZeroPriceProfile = isZeroPriceTwoTabAuditor(
+    profile?.role,
+    profile?.email,
+    profile?.doc_id,
+  );
   const scopedCacheKey = `${CACHE_KEY}:${profile?.email || profile?.doc_id || profile?.role || 'staff'}`;
 
   const loadAuditData = useCallback(async (forceRefresh = false) => {
@@ -1342,7 +1348,7 @@ export default function AuditoriaRetornoPage() {
   const canEditAfid = Boolean(data?.canEditAfid ?? data?.canEdit);
   const canEditWatchlist = Boolean(data?.canEditWatchlist ?? data?.canEdit);
   const isMarioTwoTab =
-    isMarioAuditorProfile || Boolean(data?.marioTwoTabMode);
+    isTwoTabZeroPriceProfile || Boolean(data?.marioTwoTabMode);
   const hidePrices =
     isMarioTwoTab ||
     Boolean(data?.hidePrices) ||
@@ -2845,8 +2851,12 @@ export default function AuditoriaRetornoPage() {
   );
 
   const batchCoverLetterEn = useMemo(
-    () => buildInstitutionalBatchCoverLetterEn(batchActiveAfidItems, isMarioTwoTab),
-    [batchActiveAfidItems, isMarioTwoTab],
+    () =>
+      buildInstitutionalBatchCoverLetterEn(
+        batchActiveAfidItems,
+        isMarioAuditorProfile,
+      ),
+    [batchActiveAfidItems, isMarioAuditorProfile],
   );
 
   const handleDownloadElsevierBatchExcel = useCallback(async () => {
@@ -4207,16 +4217,20 @@ export default function AuditoriaRetornoPage() {
       {/* 1. Cabecera Ejecutiva */}
       <MetrikPageHeader
         eyebrow={
-          isMarioTwoTab
+          isMarioAuditorProfile
             ? 'DIRECCIÓN DE BIBLIOTECA · ADMINISTRACIÓN SCOPUS (IPW)'
-            : 'GOBERNANZA Y RETORNO DE INVERSIÓN CIENTÍFICA · UNISIMÓN'
+            : isMarioTwoTab
+              ? 'AUDITORÍA DE FILIACIÓN Y COBERTURA SCOPUS · UNISIMÓN'
+              : 'GOBERNANZA Y RETORNO DE INVERSIÓN CIENTÍFICA · UNISIMÓN'
         }
         badgeText={
-          isMarioTwoTab
+          isMarioAuditorProfile
             ? 'Gestión Scopus · AF-ID y Cobertura'
-            : canEdit
-              ? 'Modo Gestión Activa'
-              : 'Vista Ejecutiva'
+            : isMarioTwoTab
+              ? 'Vista Analítica Scopus'
+              : canEdit
+                ? 'Modo Gestión Activa'
+                : 'Vista Ejecutiva'
         }
         badgeTone={canEditAfid ? 'primary' : 'info'}
         title="Auditoría y Retorno (APC + Traducciones)"
@@ -6139,7 +6153,7 @@ export default function AuditoriaRetornoPage() {
             <AlertDescription>
               Desde tu correo institucional (
               <span className="font-mono">
-                {isMarioTwoTab
+                {isMarioAuditorProfile
                   ? 'mario.bonfante@unisimon.edu.co'
                   : 'jorge.navarro@unisimon.edu.co'}
               </span>
@@ -6168,7 +6182,7 @@ export default function AuditoriaRetornoPage() {
                 Librarian / Administrator
               </div>
               <div className="text-[11px] text-fg-muted">
-                {isMarioTwoTab
+                {isMarioAuditorProfile
                   ? 'mario.bonfante@unisimon.edu.co'
                   : 'jorge.navarro@unisimon.edu.co'}
               </div>

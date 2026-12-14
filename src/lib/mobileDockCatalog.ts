@@ -1,5 +1,6 @@
 import {
   isMarioBonfanteScopusAuditor,
+  isZeroPriceTwoTabAuditor,
   roleHasModuleAccess,
 } from '@/lib/roleAccessMatrix';
 import { resolveCanonicalTeamMember } from '@/lib/unisimonTeamMaster';
@@ -294,7 +295,7 @@ function formatDockOptionForRole(
   }
   if (
     option.key === 'auditoria-retorno' &&
-    isMarioBonfanteScopusAuditor(email)
+    isZeroPriceTwoTabAuditor(role, email)
   ) {
     return {
       ...option,
@@ -347,7 +348,7 @@ export function getDefaultMobileDockKeys(
       if (cleanMail === 'nataly.galan@unisimon.edu.co') {
         return ['aprobaciones', 'auditoria-retorno', 'scopus', 'mi-panel'];
       }
-      return ['mi-panel', 'planner', 'scopus', 'verificar-revista'];
+      return ['mi-panel', 'planner', 'auditoria-retorno', 'scopus'];
     case 'gestor_firmas':
       return ['aprobaciones', 'certificates', 'books', 'articulos'];
     case 'editor_libros':

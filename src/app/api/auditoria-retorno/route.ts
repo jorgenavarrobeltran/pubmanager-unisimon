@@ -15,6 +15,7 @@ import { resolveServerCaller } from '@/lib/serverCallerAuth';
 import {
   canViewProfessorFinancialInvestment,
   isMarioBonfanteScopusAuditor,
+  isZeroPriceTwoTabAuditor,
 } from '@/lib/roleAccessMatrix';
 import {
   getOrComputeServerCache,
@@ -566,17 +567,15 @@ export async function GET(req: NextRequest) {
       caller.email,
       caller.docId
     );
+    const isTwoTabZeroPrice = isZeroPriceTwoTabAuditor(
+      caller.role,
+      caller.email,
+      caller.docId
+    );
     const canSeePrices = canViewProfessorFinancialInvestment(
       caller.role,
       caller.email
     );
-
-    if (caller.role === 'director' && !canSeePrices) {
-      return NextResponse.json(
-        { error: 'Acceso reservado a Dirección autorizada para Auditoría y Retorno.' },
-        { status: 403 }
-      );
-    }
 
     if (!READ_ROLES.has(caller.role) && !isMarioAuditor) {
       return NextResponse.json(
@@ -2440,12 +2439,12 @@ export async function GET(req: NextRequest) {
       };
     };
 
-    if (isMarioAuditor) {
+    if (isTwoTabZeroPrice) {
       const sanitized = buildPriceSanitizedPayload();
       return NextResponse.json({
         canEdit: false,
-        canEditAfid: true,
-        canEditWatchlist: true,
+        canEditAfid: isMarioAuditor,
+        canEditWatchlist: isMarioAuditor,
         hidePrices: true,
         marioTwoTabMode: true,
         restrictedTabs: ['afid', 'apc-watchlist'],
