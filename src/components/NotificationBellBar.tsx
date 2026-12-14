@@ -15,6 +15,7 @@ import {
   FileSignature,
   HelpCircle,
   Inbox,
+  KeyRound,
   LogOut,
   MailCheck,
   Menu,
@@ -38,6 +39,26 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { useSigedTheme } from '@/lib/sigedTheme';
 import { createClient } from '@/lib/supabase/client';
+
+const TOPBAR_ROLE_LABELS: Record<string, string> = {
+  admin: 'Administrador',
+  vicerrector: 'Vicerrectoría de Inv.',
+  director: 'Vista Ejecutiva',
+  decano_facultad: 'Decanatura / Facultad',
+  coord_proyectos: 'Coord. de Proyectos',
+  gestor_firmas: 'Firmas Vicerrectoría',
+  editor_libros: 'Gestora Editorial',
+  editor_revista: 'Coeditor(a) Revista',
+  admin_ojs: 'Admin. OJS (5 Revistas)',
+  editor_jefe: 'Editor(a) en Jefe',
+  coord_libros: 'Coord. de Libros',
+  mentor: 'Mentor(a)',
+  asistente: 'Apoyo Editorial',
+  apoyo_metrik: 'Gestor Metri-K',
+  apoyo_biblioteca: 'Dir. Biblioteca · Scopus',
+  apoyo_aliado: 'Equipo Aliado',
+  investigador: 'Docente Investigador',
+};
 
 type NotificationSeverity = 'info' | 'success' | 'warning' | 'critical';
 type NotificationFilter = 'all' | 'unread' | 'sla';
@@ -567,6 +588,7 @@ export default function NotificationBellBar({
     .join('');
 
   const firstName = (profile.full_name || 'Mi Perfil').split(' ')[0] || 'Perfil';
+  const roleLabel = TOPBAR_ROLE_LABELS[profile.role] || profile.role;
   const secondaryIdentity = profile.email?.endsWith('@docentes.unisimon.local')
     ? `Doc: ${profile.doc_id || ''}`
     : profile.email;
@@ -960,7 +982,10 @@ export default function NotificationBellBar({
                 <div className="text-xs font-semibold text-fg truncate">
                   {profile.full_name || 'Usuario Institucional'}
                 </div>
-                <div className="text-[11px] text-fg-muted truncate">
+                <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-primary truncate mt-0.5">
+                  {roleLabel}
+                </div>
+                <div className="text-[11px] text-fg-muted truncate mt-0.5">
                   {secondaryIdentity}
                 </div>
               </div>
@@ -974,6 +999,16 @@ export default function NotificationBellBar({
               <Camera className="size-4 text-primary shrink-0" aria-hidden="true" />
               <span>Mi Perfil y Subir Foto</span>
             </Link>
+          </DropdownMenuItem>
+
+          <DropdownMenuItem
+            onSelect={() => {
+              window.dispatchEvent(new CustomEvent('siged-open-password-modal'));
+            }}
+            className="cursor-pointer flex items-center gap-2.5"
+          >
+            <KeyRound className="size-4 text-fg-muted shrink-0" aria-hidden="true" />
+            <span>Cambiar contraseña</span>
           </DropdownMenuItem>
 
           {hasAccess('mi-panel') ? (

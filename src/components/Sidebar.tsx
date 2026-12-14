@@ -199,8 +199,7 @@ const DOCENTE_NAV_ITEMS: NavEntry[] = [
   { key: 'doc-revista', label: 'Verificador de Revistas', icon: 'ShieldCheck', href: '/verificar-revista' },
   { key: 'doc-certificado', label: 'Certificados y Avales', icon: 'Award', href: '/solicitar-certificado' },
 
-  { section: 'Cuenta y Soporte' },
-  { key: 'doc-perfil', label: 'Mi Perfil y Foto', icon: 'User', href: '/perfil' },
+  { section: 'Soporte y Metodología' },
   { key: 'doc-ayuda', label: 'Ayuda, Metodología y FAQ', icon: 'HelpCircle', href: '/ayuda' },
 ];
 
@@ -246,7 +245,6 @@ const NAV_ITEMS: NavEntry[] = [
   { key: 'docentes', label: 'Docentes 360° (Gastos)', icon: 'Users', href: '/docentes', module: 'docentes', badge: '360°' },
   { key: 'reports', label: 'Informes', icon: 'BarChart3', href: '/reports', module: 'reports' },
   { key: 'settings', label: 'Configuración', icon: 'Settings', href: '/settings', module: 'settings' },
-  { key: 'perfil', label: 'Mi Perfil y Foto', icon: 'User', href: '/perfil', alwaysVisible: true },
   { key: 'ayuda', label: 'Ayuda y Metodología', icon: 'HelpCircle', href: '/ayuda', alwaysVisible: true },
 ];
 
@@ -372,14 +370,32 @@ export default function Sidebar({
   const [pwdError, setPwdError] = useState('');
   const [pwdSuccess, setPwdSuccess] = useState(false);
 
+  useEffect(() => {
+    const handleOpenPasswordModal = () => {
+      setPwdError('');
+      setPwdSuccess(false);
+      setNewPassword('');
+      setConfirmPassword('');
+      setShowPwdModal(true);
+    };
+    window.addEventListener('siged-open-password-modal', handleOpenPasswordModal);
+    return () => {
+      window.removeEventListener('siged-open-password-modal', handleOpenPasswordModal);
+    };
+  }, []);
+
   const filteredItems = useMemo<NavEntry[]>(() => {
     const isMarioAuditor = isMarioBonfanteScopusAuditor(
       profile?.email,
       profile?.doc_id,
     );
+    const supportSectionIdx = DOCENTE_NAV_ITEMS.findIndex(
+      (entry) => isSectionHeader(entry) && entry.section.startsWith('Soporte'),
+    );
+    const splitIdx = supportSectionIdx >= 0 ? supportSectionIdx : DOCENTE_NAV_ITEMS.length;
     const docenteItemsForCaller: NavEntry[] = isMarioAuditor
       ? [
-          ...DOCENTE_NAV_ITEMS.slice(0, -3),
+          ...DOCENTE_NAV_ITEMS.slice(0, splitIdx),
           { section: 'Auditoría y Retorno' },
           {
             key: 'mario-afid',
@@ -393,7 +409,7 @@ export default function Sidebar({
             icon: 'ShieldCheck',
             href: '/auditoria-retorno?tab=apc-watchlist',
           },
-          ...DOCENTE_NAV_ITEMS.slice(-3),
+          ...DOCENTE_NAV_ITEMS.slice(splitIdx),
         ]
       : DOCENTE_NAV_ITEMS;
 
@@ -805,8 +821,8 @@ export default function Sidebar({
           })}
         </nav>
 
-        {/* Pie de usuario con DropdownMenu Metri-K */}
-        <div className="border-t border-border p-2.5">
+        {/* Pie de usuario exclusivo para el cajón móvil (< 768px, zona ergonómica del pulgar); en escritorio el perfil único vive arriba a la derecha */}
+        <div className="md:hidden border-t border-border p-2.5">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button

@@ -287,7 +287,7 @@ function ProtectedLayout({ children }: { children: ReactNode }) {
                           ? 'Ir a Producción Scopus'
                           : hasAccess('articulos')
                             ? 'Ir a Expedientes Artículos'
-                            : 'Ir a Evaluador de Revistas'}
+                            : 'Ir a Verificador de Revistas'}
                   </Link>
                 </Button>
               </CardContent>
