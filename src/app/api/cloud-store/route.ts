@@ -47,10 +47,13 @@ export async function GET(req: NextRequest) {
     }
     if (
       caller.role === 'director' &&
-      (moduleName === 'apc' || moduleName === 'traducciones' || moduleName === 'finances-datawave') &&
+      (moduleName === 'apc' ||
+        moduleName === 'traducciones' ||
+        moduleName === 'compilatio' ||
+        moduleName === 'finances-datawave') &&
       !canViewProfessorFinancialInvestment(caller.role, caller.email)
     ) {
-      return NextResponse.json({ error: 'Acceso reservado a Dirección autorizada para inversión por artículo.' }, { status: 403 });
+      return NextResponse.json({ error: 'Acceso no habilitado para este perfil.' }, { status: 403 });
     }
 
     if (moduleName === 'apc') {

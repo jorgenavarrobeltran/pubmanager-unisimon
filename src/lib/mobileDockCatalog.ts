@@ -347,7 +347,7 @@ export function getDefaultMobileDockKeys(
       if (cleanMail === 'nataly.galan@unisimon.edu.co') {
         return ['aprobaciones', 'auditoria-retorno', 'scopus', 'mi-panel'];
       }
-      return ['planner', 'scopus', 'dashboard', 'mi-panel'];
+      return ['mi-panel', 'planner', 'scopus', 'verificar-revista'];
     case 'gestor_firmas':
       return ['aprobaciones', 'certificates', 'books', 'articulos'];
     case 'editor_libros':

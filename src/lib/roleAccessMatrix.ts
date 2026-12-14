@@ -182,7 +182,10 @@ export function roleHasModuleAccess(
   }
   if (
     role === 'director' &&
-    (moduleKey === 'auditoria-retorno' ||
+    (moduleKey === 'dashboard' ||
+      moduleKey === 'docentes' ||
+      moduleKey === 'similitud' ||
+      moduleKey === 'auditoria-retorno' ||
       moduleKey === 'apc' ||
       moduleKey === 'traducciones' ||
       moduleKey === 'finances') &&

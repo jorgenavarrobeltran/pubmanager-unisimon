@@ -343,8 +343,8 @@ export async function GET(req: NextRequest) {
     /* ========================================================================
      * MODO B: CENTRO DE COMANDO MATUTINO EN VIVO (DASHBOARD PRINCIPAL `/`)
      * ======================================================================== */
-    if (!isStaff) {
-      return NextResponse.json({ error: 'Solo personal editorial' }, { status: 403 });
+    if (!isStaff || !roleHasModuleAccess(callerRole, 'dashboard', callerEmail)) {
+      return NextResponse.json({ error: 'Dashboard no habilitado para este perfil' }, { status: 403 });
     }
 
     const forceRefresh = url.searchParams.get('refresh') === '1';
