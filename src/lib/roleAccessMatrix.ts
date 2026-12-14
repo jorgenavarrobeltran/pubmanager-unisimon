@@ -91,10 +91,11 @@ export const ACCESS_MATRIX: Record<Role, Record<string, 'full' | 'read' | false>
     aprobaciones: false, certificates: false, 'solicitar-certificado': false, policies: false, 'editors-school': false, jornadas: false,
     reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false, 'auditoria-retorno': false,
   },
+  // Mario Alfonso Bonfante Aldana — Director del Sistema de Bibliotecas (Líder institucional de normalización de filiación AF-ID en Scopus + consulta Bonga/Libros/Revistas/Scopus)
   apoyo_biblioteca: {
     'mi-panel': 'full', solicitar: false, dashboard: 'read', scopus: 'read', articulos: false, similitud: false, planner: 'full', journals: 'read', books: 'read', finances: false,
     aprobaciones: false, certificates: false, 'solicitar-certificado': 'read', policies: 'read', 'editors-school': false, jornadas: 'read',
-    reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false, 'auditoria-retorno': false,
+    reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false, 'auditoria-retorno': 'read',
   },
   apoyo_aliado: {
     'mi-panel': 'full', solicitar: false, dashboard: 'read', scopus: 'read', articulos: false, similitud: false, planner: 'full', journals: 'read', books: 'read', finances: false,

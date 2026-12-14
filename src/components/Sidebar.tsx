@@ -252,7 +252,7 @@ const ROLE_LABELS: Record<string, string> = {
   mentor: 'Mentor(a)',
   asistente: 'Apoyo Editorial',
   apoyo_metrik: 'Gestor Metri-K',
-  apoyo_biblioteca: 'Apoyo Biblioteca',
+  apoyo_biblioteca: 'Dir. Biblioteca · Scopus',
   apoyo_aliado: 'Equipo Aliado',
   investigador: 'Docente Investigador',
 };
@@ -434,14 +434,23 @@ export default function Sidebar({
         groups.push(currentGroup);
       }
 
-      currentGroup.items.push({ ...entry, isActive });
+      currentGroup.items.push(
+        entry.key === 'auditoria-retorno' && profile?.role === 'apoyo_biblioteca'
+          ? {
+              ...entry,
+              label: 'Normalización AF-ID',
+              href: '/auditoria-retorno?tab=afid',
+              isActive,
+            }
+          : { ...entry, isActive },
+      );
       if (isActive) {
         currentGroup.hasActiveItem = true;
       }
     }
 
     return groups.filter((g) => g.items.length > 0);
-  }, [filteredItems, pathname, activeServicio]);
+  }, [filteredItems, pathname, activeServicio, profile?.role]);
 
   const handlePasswordChange = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();

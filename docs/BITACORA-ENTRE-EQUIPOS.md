@@ -437,3 +437,27 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
      - Botón superior derecho en la pantalla de ingreso (`src/app/login/page.tsx`) y botón rápido en el pie de `Ctrl + K` (`src/components/GlobalCommandPalette.tsx`).
      - Tarjeta interactiva **"Tema visual de la plataforma (`Tema Claro` predeterminado / `Tema Oscuro`)"** en `Mi Perfil` (`src/app/perfil/page.tsx`, pestaña `3. Contraseña y Accesos`).
 
+### 5. Pendiente Abierto para Retomar Mañana (`2026-12-11`) — Auditoría de Permisos de Registro (`APC`, `Traducción` y `Similitud`) en Danilo y Todo el Equipo
+- **Requerimiento reportado por Jorge:** *"Revisé el perfil de Danilo y no le aparece la opción de registrar pago APC, ni traducción ni similitud; revisa si también ocurre en los otros perfiles del grupo"* (pospuesto por Jorge: *"lo miramos mañana"*).
+- **Hallazgos forenses exactos ya diagnosticados (listos para corregir apenas Jorge confirme alcance):**
+  1. **Ventanilla de Solicitudes (`/solicitar`: Similitud, Traducción, Pago APC) oculta en `Sidebar` y `Mi Panel 360°` para TODO el equipo operativo:**
+     - Aunque `src/lib/roleAccessMatrix.ts` asigna `solicitar: 'full'` a `editor_revista` (**Danilo Valenzuela, Alejandro Corrales, Heidy Borja, Jair Padilla, Wendy Almendrales, Sede Cúcuta**), `editor_libros` (**Yessica Muñoz**), `admin_ojs` (**Sharon Benítez**) y `asistente` (**Juan Fernando Piñerez**), en `src/components/Sidebar.tsx` (`líneas 206 y 368–377`) el ítem `Ventanilla Docente (/solicitar)` tiene `dualDocenteOnly: true` restringido solo a `editor_jefe | director | vicerrector`, ocultándoles por completo los accesos rápidos para radicar Similitud, Traducción o Pago APC (y en `src/app/mi-panel/page.tsx` la vista `mode === 'team'` tampoco muestra accesos rápidos de radicación).
+  2. **Bloqueos `HTTP 403` ocultos en Backend para el equipo:**
+     - En `src/app/api/cloud-store/route.ts` (`líneas 17–18`) y `src/app/api/articles/route.ts` (`línea 79`), `READ_ROLES_BY_MODULE.apc` y `READ_ROLES_BY_MODULE.traducciones` solo incluían `['admin', 'vicerrector', 'director', 'coord_proyectos']`, devolviendo `403` a `editor_revista` (Danilo, Alejandro, Heidy, Jair, Wendy) y `editor_libros` (Yessica) al abrir `/apc` y `/traducciones`.
+     - En `src/app/api/articles/route.ts` (`línea 35`) y `src/app/articulos/page.tsx` (`línea 2742`), `ARTICLES_STAFF_ROLES` y `canPublicationsEdit` omitían `'admin_ojs'` (Sharon Benítez) pese a tener `articulos: 'full'`.
+  3. **Definición pendiente con Jorge mañana al iniciar:**
+     - Confirmar si para **Danilo y los gestores de facultad (`Yessica, Alejandro, Heidy, Jair, Wendy, Sede Cúcuta`)** —y para **Sharon / Juan Fernando**— desea:
+       - **(A)** Habilitarles la radicación de solicitudes por Ventanilla/Expedientes (con flujo de VoBo) + creación directa en Similitud y lectura real en `/apc` y `/traducciones` (manteniendo giros contables finales en Jorge y Fernando Peñaranda), **o**
+       - **(B)** Habilitarles también `+ Registrar Pago APC` directo en `/apc` y `+ Nuevo Encargo` directo en `/traducciones` (reservando `Ajustar Bolsa` / `Registrar Depósito` exclusivamente a Jorge y Fernando).
+
+### 6. Cuenta Oficial y Liderazgo de Normalización `AF-ID` Scopus para Dirección de Biblioteca — **Mario Alfonso Bonfante Aldana** (`2026-12-14`)
+- **Cuenta aprovisionada en vivo en Supabase (`auth.users`, `public.user_profiles` y `public.researchers`) y registrada en `PUBLICACIONES_TEAM_MASTER` (`src/lib/unisimonTeamMaster.ts`):**
+  - **Titular:** `Mario Alfonso Bonfante Aldana` (*Director del Sistema de Bibliotecas · Administrador Institucional ante Scopus — IPW*).
+  - **Credenciales de acceso (pestaña `Equipo Pub.` o `Docente`):**
+    - **Usuario / Correo / Cédula:** `mario.bonfante@unisimon.edu.co`, `mario.bonfante` o `73193163`
+    - **Contraseña inicial:** `73193163`
+    - **Rol:** `apoyo_biblioteca` (aterriza directamente en `/auditoria-retorno?tab=afid`).
+- **Alcance especializado habilitado para `apoyo_biblioteca` (`src/lib/roleAccessMatrix.ts`, `src/app/api/auditoria-retorno/route.ts`, `src/app/auditoria-retorno/page.tsx`, `src/components/Sidebar.tsx`, `src/lib/mobileDockCatalog.ts`):**
+  - En `/auditoria-retorno` opera en modo especializado **`Normalización Institucional de Filiación Scopus (AF-ID)`** (`afidOnlyMode: true`, `canEditAfid: true`), ocultando y redactando en servidor las bolsas contables de Pagos APC y Traducciones ENAGO (`paid_cop: 0` conforme a la regla de reserva financiera docente).
+  - Puede descargar el **Paquete Masivo Institucional Elsevier (`.xlsx` + Carta EN)**, copiar plantillas de reclamación por artículo o autor consolidado, ejecutar **Cazar Fugas Planta Docente** (`hunt_global_afid_leaks`), **Verificar `AF-ID` en vivo contra Elsevier API** (`verify_live_afid`) y **registrar estados, códigos de ticket Elsevier/IPW y notas de seguimiento** (`update_afid_recovery`), además de consultar **Producción Scopus**, **Libros (Bonga)**, **Revistas OJS** y gestionar tareas en **Planificador**.
+

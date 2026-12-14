@@ -37,6 +37,7 @@ import {
   YAxis,
 } from 'recharts';
 import { OFFICIAL_UNISIMON_FACULTIES } from '@/lib/unisimonFaculties';
+import { useAuth } from '@/contexts/AuthContext';
 import { logExportDownload } from '@/lib/exportAuditClient';
 import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 import {
@@ -342,6 +343,8 @@ interface LastVigiaRunInfo {
 
 interface AuditoriaRetornoApiResponse {
   canEdit: boolean;
+  canEditAfid?: boolean;
+  afidOnlyMode?: boolean;
   updatedAt: string;
   globalSummary: GlobalSummary;
   byFaculty: FacultyAuditRow[];
@@ -1168,6 +1171,7 @@ function ElsevierWatchlistAdmissibilityGuide({
 /* ─── Page Component ─────────────────────────────────────────────────────── */
 
 export default function AuditoriaRetornoPage() {
+  const { profile } = useAuth();
   const [activeTab, setActiveTab] = useState<AuditTabKey>(() =>
     readInitialUrlParam<AuditTabKey>('tab', 'resumen', ALLOWED_TABS),
   );
@@ -1224,11 +1228,13 @@ export default function AuditoriaRetornoPage() {
     string | null
   >(null);
 
+  const scopedCacheKey = `${CACHE_KEY}:${profile?.role || 'staff'}`;
+
   const loadAuditData = useCallback(async (forceRefresh = false) => {
     if (forceRefresh) {
       setRefreshing(true);
     } else {
-      const cached = readInstantClientCache<AuditoriaRetornoApiResponse>(CACHE_KEY);
+      const cached = readInstantClientCache<AuditoriaRetornoApiResponse>(scopedCacheKey);
       if (cached && cached.globalSummary) {
         setData(cached);
         setLoading(false);
@@ -1253,7 +1259,7 @@ export default function AuditoriaRetornoPage() {
       }
 
       const json = (await res.json()) as AuditoriaRetornoApiResponse;
-      writeInstantClientCache(CACHE_KEY, json);
+      writeInstantClientCache(scopedCacheKey, json);
       setData(json);
       setLoadError(null);
     } catch {
@@ -1264,7 +1270,7 @@ export default function AuditoriaRetornoPage() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [scopedCacheKey]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -1492,6 +1498,15 @@ export default function AuditoriaRetornoPage() {
   /* ─── Derived Datasets & Single-Pass Aggregations ──────────────────────── */
 
   const canEdit = Boolean(data?.canEdit);
+  const canEditAfid = Boolean(data?.canEditAfid ?? data?.canEdit);
+  const isAfidOnlyRole =
+    profile?.role === 'apoyo_biblioteca' || Boolean(data?.afidOnlyMode);
+  const effectiveTab: AuditTabKey =
+    isAfidOnlyRole &&
+    activeTab !== 'afid' &&
+    activeTab !== 'historico-descontinuadas'
+      ? 'afid'
+      : activeTab;
   const vigenciaResetToken = serializeVigenciaYears(selectedYears, 'ALL');
 
   const vigenciaItems = useMemo(() => {
@@ -3290,7 +3305,7 @@ export default function AuditoriaRetornoPage() {
   /* ─── Tab 2 Columns & KPIs: Recuperación AF-ID ─────────────────────────── */
 
   const afidKpiItems = useMemo<MetrikKpiItem[]>(() => {
-    const isGeneralOnly = afidScopeFilter === 'PRODUCCION_SIN_APC';
+    const isGeneralOnly = afidScopeFilter === 'PRODUCCION_SIN_APC' || isAfidOnlyRole;
     return [
       {
         id: 'afid-activos',
@@ -3360,7 +3375,7 @@ export default function AuditoriaRetornoPage() {
         onClick: () => setAfidFilter('RECUPERADO_VERIFICADO'),
       },
     ];
-  }, [afidStats, afidFilter, afidScopeFilter]);
+  }, [afidStats, afidFilter, afidScopeFilter, isAfidOnlyRole]);
 
   const afidChipItems = useMemo<MetrikChipFilterItem<AfidFilterKey>[]>(
     () => [
@@ -3503,8 +3518,8 @@ export default function AuditoriaRetornoPage() {
       },
       {
         id: 'inversion_impacto',
-        header: 'Alcance, APC y Citas',
-        accessorFn: (r) => r.paid_cop,
+        header: isAfidOnlyRole ? 'Alcance y Citas Scopus' : 'Alcance, APC y Citas',
+        accessorFn: (r) => (isAfidOnlyRole ? r.citations : r.paid_cop),
         cell: ({ row }) => {
           const item = row.original;
           const isGeneral = isNonApcGeneralScope(item);
@@ -3514,6 +3529,12 @@ export default function AuditoriaRetornoPage() {
                 <div>
                   <Badge tone="info" size="sm">
                     Sin APC · General
+                  </Badge>
+                </div>
+              ) : isAfidOnlyRole ? (
+                <div>
+                  <Badge tone="primary" size="sm">
+                    Prioridad Institucional
                   </Badge>
                 </div>
               ) : (
@@ -3589,7 +3610,7 @@ export default function AuditoriaRetornoPage() {
         },
       },
     ],
-    [copyTextToClipboard, openAfidSheet],
+    [copyTextToClipboard, openAfidSheet, isAfidOnlyRole],
   );
 
   /* ─── Tab 3 Columns & KPIs: Watchlist APC ──────────────────────────────── */
@@ -4071,11 +4092,29 @@ export default function AuditoriaRetornoPage() {
     <MetrikPageShell>
       {/* 1. Cabecera Ejecutiva */}
       <MetrikPageHeader
-        eyebrow="GOBERNANZA Y RETORNO DE INVERSIÓN CIENTÍFICA · UNISIMÓN"
-        badgeText={canEdit ? 'Modo Gestión Activa' : 'Vista Ejecutiva'}
-        badgeTone={canEdit ? 'primary' : 'info'}
-        title="Auditoría y Retorno (APC + Traducciones)"
-        description="Trazabilidad patrimonial sobre pagos APC y traducciones ENAGO: recuperación de filiación institucional AF-ID en Scopus, seguimiento de artículos pendientes, revistas descontinuadas y conciliación bilingüe Español ↔ Inglés."
+        eyebrow={
+          isAfidOnlyRole
+            ? 'DIRECCIÓN DE BIBLIOTECA · ADMINISTRACIÓN SCOPUS (IPW)'
+            : 'GOBERNANZA Y RETORNO DE INVERSIÓN CIENTÍFICA · UNISIMÓN'
+        }
+        badgeText={
+          isAfidOnlyRole
+            ? 'Liderazgo AF-ID Scopus'
+            : canEdit
+              ? 'Modo Gestión Activa'
+              : 'Vista Ejecutiva'
+        }
+        badgeTone={canEditAfid ? 'primary' : 'info'}
+        title={
+          isAfidOnlyRole
+            ? 'Normalización Institucional de Filiación Scopus (AF-ID)'
+            : 'Auditoría y Retorno (APC + Traducciones)'
+        }
+        description={
+          isAfidOnlyRole
+            ? 'Gestión centralizada de solicitudes de normalización y cambio de filiación institucional (AF-ID 60106970 Barranquilla · 60112687 Cúcuta) ante Elsevier Scopus Support e Institution Profile Wizard (IPW).'
+            : 'Trazabilidad patrimonial sobre pagos APC y traducciones ENAGO: recuperación de filiación institucional AF-ID en Scopus, seguimiento de artículos pendientes, revistas descontinuadas y conciliación bilingüe Español ↔ Inglés.'
+        }
         actions={
           <>
             <Button
@@ -4112,19 +4151,29 @@ export default function AuditoriaRetornoPage() {
                 Cruzar con Dimensions AI
               </Button>
             ) : null}
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              loading={exportingIntegral}
-              leftIcon={<FileSpreadsheet aria-hidden="true" />}
-              onClick={() => void handleExportIntegralExcel()}
-            >
-              Exportar Excel Integral
-            </Button>
+            {!isAfidOnlyRole ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={exportingIntegral}
+                leftIcon={<FileSpreadsheet aria-hidden="true" />}
+                onClick={() => void handleExportIntegralExcel()}
+              >
+                Exportar Excel Integral
+              </Button>
+            ) : null}
             <MetrikShareViewButton
-              title="Auditoría y Retorno (APC + Traducciones) — SIGED Unisimón"
-              summaryText={`${selectedYears.length > 0 ? `Vigencia ${formatVigenciaSelectionLabel(selectedYears)} · ` : ''}Portafolio auditado: ${formatCompactCOP(gs.totalPortfolioCOP)} · Capital recuperable en gestión: ${formatCompactCOP(gs.recoverableTotalCOP)} · ${gs.missingAfidCount} casos AF-ID · ${gs.apcWatchlistTotalCount} casos APC no indexados.`}
+              title={
+                isAfidOnlyRole
+                  ? 'Normalización AF-ID Scopus — SIGED Unisimón'
+                  : 'Auditoría y Retorno (APC + Traducciones) — SIGED Unisimón'
+              }
+              summaryText={
+                isAfidOnlyRole
+                  ? `${gs.totalInstitutionalMissingAfidCount ?? gs.missingAfidCount} publicaciones institucionales en gestión de normalización AF-ID (60106970 / 60112687) ante Elsevier Scopus.`
+                  : `${selectedYears.length > 0 ? `Vigencia ${formatVigenciaSelectionLabel(selectedYears)} · ` : ''}Portafolio auditado: ${formatCompactCOP(gs.totalPortfolioCOP)} · Capital recuperable en gestión: ${formatCompactCOP(gs.recoverableTotalCOP)} · ${gs.missingAfidCount} casos AF-ID · ${gs.apcWatchlistTotalCount} casos APC no indexados.`
+              }
             />
           </>
         }
@@ -4141,35 +4190,39 @@ export default function AuditoriaRetornoPage() {
       />
 
       {/* 3. Tira Ejecutiva Superior + Barra Patrimonial Proporcional */}
-      <MetrikKpiStrip columns={4} items={topKpiItems} />
+      {!isAfidOnlyRole ? (
+        <>
+          <MetrikKpiStrip columns={4} items={topKpiItems} />
 
-      <Card className="w-full max-w-full min-w-0 rounded-xl bg-surface shadow-xs">
-        <CardContent className="px-4 py-3.5 sm:px-5 sm:py-4 space-y-2.5">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
-            <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <span className="font-mono text-[10.5px] uppercase tracking-widest text-fg-subtle">
-                ESTRUCTURA PATRIMONIAL DEL PORTAFOLIO (APC + ENAGO)
-              </span>
-              <Badge tone="neutral" size="sm" className="tabular-nums">
-                {formatCOP(gs.totalPortfolioCOP)}
-              </Badge>
-              {data.lastVigiaRun?.started_at ? (
-                <Badge tone="info" size="sm" className="font-mono tabular-nums">
-                  {`Último Vigía: ${String(data.lastVigiaRun.started_at).slice(0, 10)}`}
-                </Badge>
-              ) : null}
-            </div>
-            <span className="text-xs text-fg-muted tabular-nums">
-              {formatInt(gs.consolidatedApcCitations)} citas Scopus acumuladas en APC
-              consolidados
-            </span>
-          </div>
-          <MetrikSegmentedBar
-            segments={globalPortfolioSegments}
-            ariaLabel="Composición patrimonial de pagos APC y traducciones ENAGO"
-          />
-        </CardContent>
-      </Card>
+          <Card className="w-full max-w-full min-w-0 rounded-xl bg-surface shadow-xs">
+            <CardContent className="px-4 py-3.5 sm:px-5 sm:py-4 space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <span className="font-mono text-[10.5px] uppercase tracking-widest text-fg-subtle">
+                    ESTRUCTURA PATRIMONIAL DEL PORTAFOLIO (APC + ENAGO)
+                  </span>
+                  <Badge tone="neutral" size="sm" className="tabular-nums">
+                    {formatCOP(gs.totalPortfolioCOP)}
+                  </Badge>
+                  {data.lastVigiaRun?.started_at ? (
+                    <Badge tone="info" size="sm" className="font-mono tabular-nums">
+                      {`Último Vigía: ${String(data.lastVigiaRun.started_at).slice(0, 10)}`}
+                    </Badge>
+                  ) : null}
+                </div>
+                <span className="text-xs text-fg-muted tabular-nums">
+                  {formatInt(gs.consolidatedApcCitations)} citas Scopus acumuladas en APC
+                  consolidados
+                </span>
+              </div>
+              <MetrikSegmentedBar
+                segments={globalPortfolioSegments}
+                ariaLabel="Composición patrimonial de pagos APC y traducciones ENAGO"
+              />
+            </CardContent>
+          </Card>
+        </>
+      ) : null}
 
       <MetrikActiveFilterBar
         visible={facultyFilter !== 'all' || selectedYears.length > 0}
@@ -4198,27 +4251,33 @@ export default function AuditoriaRetornoPage() {
 
       {/* 4. Navegación Principal en 5 Pestañas */}
       <Tabs
-        value={activeTab}
+        value={effectiveTab}
         onValueChange={(val) => setActiveTab(val as AuditTabKey)}
         className="w-full max-w-full min-w-0 space-y-4"
       >
         <MetrikScrollableTabsList>
-          <TabsTrigger value="resumen">Balance Global</TabsTrigger>
+          {!isAfidOnlyRole ? (
+            <TabsTrigger value="resumen">Balance Global</TabsTrigger>
+          ) : null}
           <TabsTrigger value="afid" className="tabular-nums">
             {`Recuperación AF-ID (${formatInt(
               gs.totalInstitutionalMissingAfidCount ?? gs.missingAfidCount,
             )})`}
           </TabsTrigger>
-          <TabsTrigger value="apc-watchlist" className="tabular-nums">
-            {`APC No Indexados (${formatInt(gs.apcWatchlistTotalCount)})`}
-          </TabsTrigger>
-          <TabsTrigger value="traducciones" className="tabular-nums">
-            {`Traducciones ENAGO (${formatInt(
-              gs.translationsNominal2024_2026Count > 0
-                ? gs.translationsNominal2024_2026Count
-                : gs.translationsTotalCount,
-            )})`}
-          </TabsTrigger>
+          {!isAfidOnlyRole ? (
+            <>
+              <TabsTrigger value="apc-watchlist" className="tabular-nums">
+                {`APC No Indexados (${formatInt(gs.apcWatchlistTotalCount)})`}
+              </TabsTrigger>
+              <TabsTrigger value="traducciones" className="tabular-nums">
+                {`Traducciones ENAGO (${formatInt(
+                  gs.translationsNominal2024_2026Count > 0
+                    ? gs.translationsNominal2024_2026Count
+                    : gs.translationsTotalCount,
+                )})`}
+              </TabsTrigger>
+            </>
+          ) : null}
           <TabsTrigger
             value="historico-descontinuadas"
             className="inline-flex items-center gap-1.5 tabular-nums"
@@ -4594,7 +4653,7 @@ export default function AuditoriaRetornoPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {canEdit ? (
+                {canEditAfid ? (
                   <Button
                     type="button"
                     size="sm"
@@ -4650,9 +4709,11 @@ export default function AuditoriaRetornoPage() {
               >
                 {`Con Pago APC (${formatInt(
                   afidStats.apcScopeActiveCount,
-                )} · ${formatCompactCOP(
-                  afidStats.apcScopeActiveCOP,
-                )} · ${formatInt(afidStats.apcScopeActiveCites)} citas)`}
+                )}${
+                  isAfidOnlyRole
+                    ? ''
+                    : ` · ${formatCompactCOP(afidStats.apcScopeActiveCOP)}`
+                } · ${formatInt(afidStats.apcScopeActiveCites)} citas)`}
               </Button>
               <Button
                 type="button"
@@ -4974,7 +5035,9 @@ export default function AuditoriaRetornoPage() {
             ? `${selectedAfid.faculty_name} · ${
                 isNonApcGeneralScope(selectedAfid)
                   ? 'Producción General sin APC'
-                  : `APC ${formatCOP(selectedAfid.paid_cop)}`
+                  : isAfidOnlyRole
+                    ? 'Prioridad Institucional'
+                    : `APC ${formatCOP(selectedAfid.paid_cop)}`
               } · ${selectedAfid.citations} citas Scopus`
             : undefined
         }
@@ -4996,7 +5059,7 @@ export default function AuditoriaRetornoPage() {
                 >
                   Cerrar
                 </Button>
-                {canEdit ? (
+                {canEditAfid ? (
                   <Button
                     type="button"
                     variant="primary"
@@ -5274,7 +5337,7 @@ export default function AuditoriaRetornoPage() {
                 <span className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle break-words">
                   Kit de Guía al Autor y Plantillas Oficiales (elsevier.support/scopus/contact)
                 </span>
-                {canEdit ? (
+                {canEditAfid ? (
                   <Button
                     type="button"
                     size="sm"
@@ -5394,7 +5457,7 @@ export default function AuditoriaRetornoPage() {
             </div>
 
             {/* Formulario de estado y ticket */}
-            {canEdit ? (
+            {canEditAfid ? (
               <div className="rounded-xl border border-border bg-surface p-3.5 space-y-3.5">
                 <div className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
                   Registro de Ticket y Estado de Recuperación

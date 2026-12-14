@@ -200,7 +200,9 @@ export async function POST(req: NextRequest) {
                   ? '/articulos'
                   : matchedTeam.appRole === 'apoyo_metrik'
                     ? '/scopus'
-                    : '/mi-panel';
+                    : matchedTeam.appRole === 'apoyo_biblioteca'
+                      ? '/auditoria-retorno?tab=afid'
+                      : '/mi-panel';
           return NextResponse.json({
             ok: true,
             resolvedEmail: matchedTeam.email,
@@ -275,7 +277,9 @@ export async function POST(req: NextRequest) {
                     ? '/articulos'
                     : matchedTeam.appRole === 'apoyo_metrik'
                       ? '/scopus'
-                      : '/mi-panel',
+                      : matchedTeam.appRole === 'apoyo_biblioteca'
+                        ? '/auditoria-retorno?tab=afid'
+                        : '/mi-panel',
             accountKind: 'equipo',
             displayName: matchedTeam.canonicalName,
           });

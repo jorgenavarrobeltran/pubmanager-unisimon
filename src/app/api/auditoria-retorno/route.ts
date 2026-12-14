@@ -36,8 +36,22 @@ import {
   sendReturnFollowupReminder,
 } from '@/lib/vigiaRetornoEngine';
 
-const READ_ROLES = new Set(['admin', 'vicerrector', 'coord_proyectos', 'director']);
+const READ_ROLES = new Set([
+  'admin',
+  'vicerrector',
+  'coord_proyectos',
+  'director',
+  'apoyo_biblioteca',
+]);
 const EDIT_ROLES = new Set(['admin', 'coord_proyectos']);
+const AFID_EDIT_ROLES = new Set(['admin', 'coord_proyectos', 'apoyo_biblioteca']);
+const AFID_ALLOWED_POST_ACTIONS = new Set([
+  'update_afid_recovery',
+  'update_recovery',
+  'verify_live_afid',
+  'verify_live_scopus',
+  'hunt_global_afid_leaks',
+]);
 
 const AUDIT_CACHE_NAMESPACES = [
   'auditoria-retorno-v5',
@@ -2250,8 +2264,30 @@ export async function GET(req: NextRequest) {
       { forceRefresh }
     );
 
+    if (caller.role === 'apoyo_biblioteca') {
+      const sanitizedAfid = cachedData.afidRecoveries.map((item) => ({
+        ...item,
+        paid_cop: 0,
+      }));
+      return NextResponse.json({
+        canEdit: false,
+        canEditAfid: true,
+        afidOnlyMode: true,
+        ...cachedData,
+        afidRecoveries: sanitizedAfid,
+        byFaculty: [],
+        apcAnnualSummary: [],
+        doubleInvestedItems: [],
+        apcWatchlist: [],
+        apcJournalSummary: [],
+        translationAuditItems: [],
+      });
+    }
+
     return NextResponse.json({
       canEdit: EDIT_ROLES.has(caller.role),
+      canEditAfid: AFID_EDIT_ROLES.has(caller.role),
+      afidOnlyMode: false,
       ...cachedData,
     });
   } catch (err: unknown) {
@@ -2277,17 +2313,22 @@ export async function POST(req: NextRequest) {
     if (!caller.active) {
       return NextResponse.json({ error: 'Cuenta inactiva' }, { status: 403 });
     }
-    if (!EDIT_ROLES.has(caller.role)) {
-      return NextResponse.json(
-        { error: 'Permisos insuficientes. Rol de solo lectura ejecutiva.' },
-        { status: 403 }
-      );
-    }
 
     const admin = getRelationalAdminClient();
     const actorEmail = caller.email || 'staff';
     const body = (await req.json()) as PostRequestBody;
     const action = String(body?.action || '').trim();
+    const canPerformAction =
+      EDIT_ROLES.has(caller.role) ||
+      (AFID_EDIT_ROLES.has(caller.role) && AFID_ALLOWED_POST_ACTIONS.has(action));
+
+    if (!canPerformAction) {
+      return NextResponse.json(
+        { error: 'Permisos insuficientes para ejecutar esta operación.' },
+        { status: 403 }
+      );
+    }
+
     const nowIso = new Date().toISOString();
 
     /* ─── 1. Actualizar caso de recuperación AF-ID ────────────────────────── */

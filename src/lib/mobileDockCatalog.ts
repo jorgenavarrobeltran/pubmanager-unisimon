@@ -357,6 +357,7 @@ export function getDefaultMobileDockKeys(
     case 'apoyo_metrik':
       return ['scopus', 'verificar-revista', 'planner', 'perfil'];
     case 'apoyo_biblioteca':
+      return ['auditoria-retorno', 'scopus', 'books', 'journals'];
     case 'apoyo_aliado':
       return ['books', 'journals', 'scopus', 'planner'];
     case 'mentor':
