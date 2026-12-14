@@ -27,6 +27,8 @@ import {
   OFFICIAL_UNISIMON_FACULTIES,
   normalizeUnisimonFaculty,
 } from '@/lib/unisimonFaculties';
+import { useAuth } from '@/contexts/AuthContext';
+import { canViewPredictiveJournalRadar } from '@/lib/roleAccessMatrix';
 import {
   PREDATORY_QUESTIONS,
   RESPONSIBILITY_CLAUSE_POINTS,
@@ -219,6 +221,8 @@ export default function JournalPredatoryChecker({
   onSaveResult,
   compact = false,
 }: Props) {
+  const { profile } = useAuth();
+  const canSeePredictiveRadar = canViewPredictiveJournalRadar(profile?.role);
   const [journalName, setJournalName] = useState(initialJournalName);
   const [publisher, setPublisher] = useState(initialPublisher);
   const [issn, setIssn] = useState(initialIssn);
@@ -537,9 +541,10 @@ export default function JournalPredatoryChecker({
       ...evaluation.criticalFailures.map((f) => `- [CRÍTICO] ${f}`),
       ...evaluation.warnings.map((w) => `- [ALERTA] ${w}`),
     ];
-    const predictiveSummaryLine = liveJournalInfo?.predictiveRisk
-      ? `Riesgo Predictivo CSAB: ${liveJournalInfo.predictiveRisk.score}/100 (${liveJournalInfo.predictiveRisk.tierLabel})`
-      : null;
+    const predictiveSummaryLine =
+      canSeePredictiveRadar && liveJournalInfo?.predictiveRisk
+        ? `Riesgo Predictivo CSAB: ${liveJournalInfo.predictiveRisk.score}/100 (${liveJournalInfo.predictiveRisk.tierLabel})`
+        : null;
     return [
       'Dictamen Institucional de Idoneidad de Revista — Unisimón',
       `Revista: ${journalName || 'Por especificar'}${issn ? ` (ISSN ${issn})` : ''}`,
@@ -552,6 +557,7 @@ export default function JournalPredatoryChecker({
     ].join('\n');
   }, [
     answeredCount,
+    canSeePredictiveRadar,
     evaluation.criticalFailures,
     evaluation.favorableCount,
     evaluation.warnings,
@@ -600,7 +606,11 @@ export default function JournalPredatoryChecker({
       <MetrikSectionCard
         eyebrow="CONSULTA AUTOMÁTICA EN TIEMPO REAL"
         title="Autoverificación en Elsevier Scopus, SCImago y DOAJ"
-        description="Ingrese el ISSN (ej. 0959-6526) o el nombre exacto de la revista y seleccione opcionalmente la facultad del manuscrito para verificar cobertura activa, cuartil oficial, riesgo predictivo CSAB y coherencia temática ASJC."
+        description={
+          canSeePredictiveRadar
+            ? 'Ingrese el ISSN (ej. 0959-6526) o el nombre exacto de la revista y seleccione opcionalmente la facultad del manuscrito para verificar cobertura activa, cuartil oficial, riesgo predictivo CSAB y coherencia temática ASJC.'
+            : 'Ingrese el ISSN (ej. 0959-6526) o el nombre exacto de la revista y seleccione opcionalmente la facultad del manuscrito para verificar cobertura activa en Scopus, cuartil oficial SCImago, registro DOAJ y coherencia temática ASJC.'
+        }
       >
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5 min-w-0">
           <div className="flex-1 min-w-0">
@@ -870,7 +880,7 @@ export default function JournalPredatoryChecker({
               </Alert>
             ) : null}
 
-            {predictiveRisk && predictiveTierMeta ? (
+            {canSeePredictiveRadar && predictiveRisk && predictiveTierMeta ? (
               <div
                 className={cn(
                   'rounded-xl border p-4 space-y-3.5 min-w-0',

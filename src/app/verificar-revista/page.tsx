@@ -25,6 +25,8 @@ import {
 } from '@/lib/clientFastCache';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
 import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
+import { useAuth } from '@/contexts/AuthContext';
+import { canViewPredictiveJournalRadar } from '@/lib/roleAccessMatrix';
 import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
 import {
   Alert,
@@ -322,11 +324,15 @@ function matchesDiscontinuedFilter(
 /* ─── Página Principal del Módulo de 3 Pestañas ──────────────────────────── */
 
 export default function VerificarRevistaPublicPage() {
+  const { profile } = useAuth();
+  const canSeePredictiveRadar = canViewPredictiveJournalRadar(profile?.role);
   const seedSeqRef = useRef(0);
 
   const [activeTab, setActiveTab] = useState<VerificarTab>(() =>
     readInitialUrlParam<VerificarTab>('tab', 'evaluador', VERIFICAR_TABS),
   );
+  const effectiveActiveTab: VerificarTab =
+    !canSeePredictiveRadar && activeTab === 'radar-activas' ? 'evaluador' : activeTab;
   const [radarFilter, setRadarFilter] = useState<RadarFilter>(() =>
     readInitialUrlParam<RadarFilter>('seg', 'TODAS', RADAR_FILTERS),
   );
@@ -368,8 +374,8 @@ export default function VerificarRevistaPublicPage() {
   useEffect(() => {
     syncParamsToUrl(
       {
-        tab: activeTab,
-        seg: radarFilter,
+        tab: effectiveActiveTab,
+        seg: canSeePredictiveRadar ? radarFilter : 'TODAS',
         cat: catalogFilter,
       },
       {
@@ -378,7 +384,7 @@ export default function VerificarRevistaPublicPage() {
         cat: 'TODAS',
       },
     );
-  }, [activeTab, radarFilter, catalogFilter]);
+  }, [effectiveActiveTab, canSeePredictiveRadar, radarFilter, catalogFilter]);
 
   // Carga SWR en segundo plano (0 ms si existe en caché cliente; cero setState síncrono)
   useEffect(() => {
@@ -550,27 +556,6 @@ export default function VerificarRevistaPublicPage() {
         }),
       );
 
-      const wsActive = XLSX.utils.json_to_sheet(activeSheetRows);
-      wsActive['!cols'] = [
-        { wch: 6 },
-        { wch: 42 },
-        { wch: 28 },
-        { wch: 14 },
-        { wch: 12 },
-        { wch: 18 },
-        { wch: 26 },
-        { wch: 26 },
-        { wch: 18 },
-        { wch: 16 },
-        { wch: 14 },
-        { wch: 20 },
-        { wch: 18 },
-        { wch: 16 },
-        { wch: 16 },
-        { wch: 34 },
-        { wch: 56 },
-      ];
-
       const wsDiscontinued = XLSX.utils.json_to_sheet(discontinuedSheetRows);
       wsDiscontinued['!cols'] = [
         { wch: 6 },
@@ -588,33 +573,77 @@ export default function VerificarRevistaPublicPage() {
         { wch: 16 },
       ];
 
-      XLSX.utils.book_append_sheet(wb, wsActive, '1_Radar_Revistas_Activas');
-      XLSX.utils.book_append_sheet(
-        wb,
-        wsDiscontinued,
-        '2_52_Revistas_Descontinuadas',
-      );
-
       const dateStamp = new Date().toISOString().slice(0, 10);
-      await downloadStyledInstitutionalWorkbook(
-        wb,
-        `Radar_Predictivo_y_Catalogo_Descontinuadas_Unisimon_${dateStamp}.xlsx`,
-        {
-          reportTitle:
-            'Radar Predictivo CSAB de Revistas Activas y Catálogo de Fuentes Excluidas',
-          subtitle: `Portafolio activo auditado: ${payload.activeRadarJournals.length} revistas · Catálogo excluido: ${payload.discontinuedCatalog.length} fuentes`,
-          includeBanner: true,
-        },
-      );
-      toast.success(
-        'Libro Excel exportado con las 2 hojas institucionales del radar y catálogo.',
-      );
+
+      if (canSeePredictiveRadar) {
+        const wsActive = XLSX.utils.json_to_sheet(activeSheetRows);
+        wsActive['!cols'] = [
+          { wch: 6 },
+          { wch: 42 },
+          { wch: 28 },
+          { wch: 14 },
+          { wch: 12 },
+          { wch: 18 },
+          { wch: 26 },
+          { wch: 26 },
+          { wch: 18 },
+          { wch: 16 },
+          { wch: 14 },
+          { wch: 20 },
+          { wch: 18 },
+          { wch: 16 },
+          { wch: 16 },
+          { wch: 34 },
+          { wch: 56 },
+        ];
+
+        XLSX.utils.book_append_sheet(wb, wsActive, '1_Radar_Revistas_Activas');
+        XLSX.utils.book_append_sheet(
+          wb,
+          wsDiscontinued,
+          '2_52_Revistas_Descontinuadas',
+        );
+
+        await downloadStyledInstitutionalWorkbook(
+          wb,
+          `Radar_Predictivo_y_Catalogo_Descontinuadas_Unisimon_${dateStamp}.xlsx`,
+          {
+            reportTitle:
+              'Radar Predictivo CSAB de Revistas Activas y Catálogo de Fuentes Excluidas',
+            subtitle: `Portafolio activo auditado: ${payload.activeRadarJournals.length} revistas · Catálogo excluido: ${payload.discontinuedCatalog.length} fuentes`,
+            includeBanner: true,
+          },
+        );
+        toast.success(
+          'Libro Excel exportado con las 2 hojas institucionales del radar y catálogo.',
+        );
+      } else {
+        XLSX.utils.book_append_sheet(
+          wb,
+          wsDiscontinued,
+          'Revistas_Descontinuadas_Scopus',
+        );
+
+        await downloadStyledInstitutionalWorkbook(
+          wb,
+          `Catalogo_Revistas_Descontinuadas_Scopus_Unisimon_${dateStamp}.xlsx`,
+          {
+            reportTitle:
+              'Catálogo Institucional de Fuentes Descontinuadas o Excluidas de Scopus',
+            subtitle: `Fuentes excluidas registradas para verificación docente: ${payload.discontinuedCatalog.length} revistas`,
+            includeBanner: true,
+          },
+        );
+        toast.success(
+          'Catálogo Excel de revistas descontinuadas exportado exitosamente.',
+        );
+      }
     } catch {
       toast.error('Ocurrió un error al generar el archivo Excel.');
     } finally {
       setExportingExcel(false);
     }
-  }, [radarData]);
+  }, [canSeePredictiveRadar, radarData]);
 
   const isRadarLoading =
     !initialFetchDone && radarData === null && radarError === null;
@@ -1265,15 +1294,27 @@ export default function VerificarRevistaPublicPage() {
       <div className="mx-auto w-full max-w-6xl min-w-0 space-y-4 sm:space-y-6">
         <MetrikPageHeader
           eyebrow="LISTA DE VERIFICACIÓN · IDONEIDAD EDITORIAL UNISIMÓN"
-          badgeText="Reputación · Vigencia Scopus · CSAB"
+          badgeText={
+            canSeePredictiveRadar
+              ? 'Reputación · Vigencia Scopus · CSAB'
+              : 'Reputación · Vigencia Scopus · DOAJ'
+          }
           badgeTone="primary"
           title="Verificador de Revistas Científicas"
-          description="Protocolo institucional para la verificación de reputación e idoneidad editorial de revistas científicas, vigencia activa en Scopus / DOAJ, Índice Predictivo de Riesgo de Descontinuación CSAB (0–100) y detección de malas prácticas editoriales antes de postular o solicitar APC."
+          description={
+            canSeePredictiveRadar
+              ? 'Protocolo institucional para la verificación de reputación e idoneidad editorial de revistas científicas, vigencia activa en Scopus / DOAJ, Índice Predictivo de Riesgo de Descontinuación CSAB (0–100) y detección de malas prácticas editoriales antes de postular o solicitar APC.'
+              : 'Protocolo institucional para la verificación de reputación e idoneidad editorial de revistas científicas, vigencia activa en Scopus / DOAJ, catálogo oficial de fuentes descontinuadas y detección de malas prácticas editoriales antes de postular o solicitar APC.'
+          }
           actions={
             <>
               <MetrikShareViewButton
                 title="Verificador de Revistas Científicas — SIGED Unisimón"
-                summaryText="Protocolo institucional de reputación e idoneidad editorial de revistas científicas, vigencia Scopus/DOAJ, Índice Predictivo CSAB (0–100) y catálogo de fuentes descontinuadas."
+                summaryText={
+                  canSeePredictiveRadar
+                    ? 'Protocolo institucional de reputación e idoneidad editorial de revistas científicas, vigencia Scopus/DOAJ, Índice Predictivo CSAB (0–100) y catálogo de fuentes descontinuadas.'
+                    : 'Protocolo institucional de reputación e idoneidad editorial de revistas científicas, vigencia Scopus/DOAJ y catálogo de fuentes descontinuadas.'
+                }
                 label="Compartir vista"
               />
               <Button
@@ -1284,7 +1325,9 @@ export default function VerificarRevistaPublicPage() {
                 leftIcon={<Download aria-hidden="true" />}
                 onClick={() => void handleExportExcel()}
               >
-                Exportar Radar y Catálogo Excel
+                {canSeePredictiveRadar
+                  ? 'Exportar Radar y Catálogo Excel'
+                  : 'Exportar Catálogo Excel'}
               </Button>
               <Button
                 asChild
@@ -1299,7 +1342,7 @@ export default function VerificarRevistaPublicPage() {
         />
 
         <Tabs
-          value={activeTab}
+          value={effectiveActiveTab}
           onValueChange={(next) => setActiveTab(next as VerificarTab)}
           className="w-full min-w-0 space-y-4 sm:space-y-5"
         >
@@ -1309,15 +1352,17 @@ export default function VerificarRevistaPublicPage() {
               <span>Verificador de Idoneidad en Vivo</span>
             </TabsTrigger>
 
-            <TabsTrigger value="radar-activas">
-              <TrendingUp className="size-4 mr-1.5" aria-hidden="true" />
-              <span>Radar Portafolio Activo Unisimón</span>
-              {radarData?.summary.activeAuditedCount !== undefined ? (
-                <span className="ml-1.5 font-mono text-xs tabular-nums text-fg-subtle">
-                  ({radarData.summary.activeAuditedCount.toLocaleString('es-CO')})
-                </span>
-              ) : null}
-            </TabsTrigger>
+            {canSeePredictiveRadar ? (
+              <TabsTrigger value="radar-activas">
+                <TrendingUp className="size-4 mr-1.5" aria-hidden="true" />
+                <span>Radar Portafolio Activo Unisimón</span>
+                {radarData?.summary.activeAuditedCount !== undefined ? (
+                  <span className="ml-1.5 font-mono text-xs tabular-nums text-fg-subtle">
+                    ({radarData.summary.activeAuditedCount.toLocaleString('es-CO')})
+                  </span>
+                ) : null}
+              </TabsTrigger>
+            ) : null}
 
             <TabsTrigger value="descontinuadas">
               <ShieldAlert className="size-4 mr-1.5" aria-hidden="true" />
@@ -1367,7 +1412,9 @@ export default function VerificarRevistaPublicPage() {
 
           {/* =================================================================
            * PESTAÑA 2: RADAR PREVENTIVO PORTAFOLIO ACTIVO UNISIMÓN (2023–2026)
+           * (Visible únicamente para equipo interno, Dirección y Vicerrectoría)
            * ================================================================= */}
+          {canSeePredictiveRadar ? (
           <TabsContent value="radar-activas" className="space-y-4 sm:space-y-5 min-w-0">
             {isRadarLoading ? (
               <MetrikLoadingState kpiCount={4} rows={6} />
@@ -1499,6 +1546,7 @@ export default function VerificarRevistaPublicPage() {
               </>
             )}
           </TabsContent>
+          ) : null}
 
           {/* =================================================================
            * PESTAÑA 3: CATÁLOGO OFICIAL DE 52 REVISTAS DESCONTINUADAS / EXCLUIDAS

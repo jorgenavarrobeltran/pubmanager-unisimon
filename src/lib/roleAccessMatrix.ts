@@ -295,3 +295,30 @@ export function sanitizeScientificArticleFinancials<T extends object>(art: T): T
   }
   return clone as T;
 }
+
+const INTERNAL_PREDICTIVE_RADAR_ROLES = new Set<string>([
+  'admin',
+  'vicerrector',
+  'director',
+  'coord_proyectos',
+  'gestor_firmas',
+  'editor_libros',
+  'editor_revista',
+  'admin_ojs',
+  'coord_libros',
+  'asistente',
+  'apoyo_metrik',
+  'apoyo_biblioteca',
+  'apoyo_aliado',
+]);
+
+/**
+ * El Radar Predictivo del Portafolio Activo (`?tab=radar-activas` e Índice Predictivo 0–100)
+ * es una metodología interna aún no aprobada formalmente por Vicerrectoría de Investigación,
+ * por lo que permanece oculta para profesores (`investigador`, `mentor`, `editor_jefe`,
+ * `decano_facultad`) y consultas públicas sin sesión iniciada.
+ */
+export function canViewPredictiveJournalRadar(role?: string | null): boolean {
+  if (!role) return false;
+  return INTERNAL_PREDICTIVE_RADAR_ROLES.has(role);
+}
