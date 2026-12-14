@@ -343,14 +343,11 @@ function pickBestPrevManuscript(
 
 function buildSolicitarHref(nextSvc: ServiceKey, nextTab?: TramiteTabKey): string {
   const params = new URLSearchParams();
-  if (nextSvc !== 'similitud') {
-    params.set('servicio', nextSvc);
-  }
+  params.set('servicio', nextSvc);
   if (nextSvc === 'mis-tramites' && nextTab && nextTab !== 'articulos') {
     params.set('tramite', nextTab);
   }
-  const qs = params.toString();
-  return qs ? `/solicitar?${qs}` : '/solicitar';
+  return `/solicitar?${params.toString()}`;
 }
 
 function SolicitarServiciosContent() {
@@ -390,6 +387,10 @@ function SolicitarServiciosContent() {
   useEffect(() => {
     if (rawSvc === 'revista') {
       router.replace('/verificar-revista');
+      return;
+    }
+    if (!rawSvc || !(ALLOWED_SERVICES as readonly string[]).includes(rawSvc)) {
+      router.replace('/solicitar?servicio=similitud', { scroll: false });
     }
   }, [rawSvc, router]);
 
