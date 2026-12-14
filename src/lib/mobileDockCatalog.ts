@@ -299,9 +299,9 @@ function formatDockOptionForRole(
   ) {
     return {
       ...option,
-      href: '/auditoria-retorno?tab=afid',
-      label: 'AF-ID Scopus',
-      longLabel: 'Auditoría Scopus (AF-ID + APC)',
+      href: '/auditoria-retorno',
+      label: 'Auditoría',
+      longLabel: 'Auditoría y Retorno Scopus',
     };
   }
   return option;

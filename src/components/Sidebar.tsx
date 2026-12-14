@@ -396,18 +396,12 @@ export default function Sidebar({
     const docenteItemsForCaller: NavEntry[] = isMarioAuditor
       ? [
           ...DOCENTE_NAV_ITEMS.slice(0, splitIdx),
-          { section: 'Auditoría y Retorno' },
+          { section: 'Auditoría Scopus' },
           {
-            key: 'mario-afid',
-            label: 'Recuperación AF-ID',
-            icon: 'Globe',
-            href: '/auditoria-retorno?tab=afid',
-          },
-          {
-            key: 'mario-watchlist',
-            label: 'APC No Indexados',
+            key: 'mario-auditoria-retorno',
+            label: 'Auditoría y Retorno',
             icon: 'ShieldCheck',
-            href: '/auditoria-retorno?tab=apc-watchlist',
+            href: '/auditoria-retorno',
           },
           ...DOCENTE_NAV_ITEMS.slice(splitIdx),
         ]

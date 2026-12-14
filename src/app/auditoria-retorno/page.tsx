@@ -4193,7 +4193,11 @@ export default function AuditoriaRetornoPage() {
         </Suspense>
         <MetrikPageHeader
           eyebrow="GOBERNANZA Y RETORNO DE INVERSIÓN CIENTÍFICA · UNISIMÓN"
-          title="Auditoría y Retorno (APC + Traducciones)"
+          title={
+          isMarioTwoTab
+            ? 'Auditoría y Retorno Scopus'
+            : 'Auditoría y Retorno (APC + Traducciones)'
+        }
           description="Trazabilidad institucional de normalización AF-ID e indexación en Scopus."
         />
         <MetrikErrorState
@@ -4233,7 +4237,11 @@ export default function AuditoriaRetornoPage() {
                 : 'Vista Ejecutiva'
         }
         badgeTone={canEditAfid ? 'primary' : 'info'}
-        title="Auditoría y Retorno (APC + Traducciones)"
+        title={
+          isMarioTwoTab
+            ? 'Auditoría y Retorno Scopus'
+            : 'Auditoría y Retorno (APC + Traducciones)'
+        }
         description={
           isMarioTwoTab
             ? 'Gestión centralizada de solicitudes de normalización de filiación institucional (AF-ID 60106970 Barranquilla · 60112687 Cúcuta) y seguimiento de artículos pendientes de indexación en Elsevier Scopus.'
