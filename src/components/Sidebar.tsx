@@ -93,6 +93,20 @@ function ActiveServicioSync({
     }, 0);
     return () => window.clearTimeout(timer);
   }, [s, t, onSync]);
+
+  useEffect(() => {
+    const syncFromWindowLocation = () => {
+      const params = new URLSearchParams(window.location.search);
+      onSync(params.get('servicio') || '', params.get('tab') || '');
+    };
+    window.addEventListener('siged-url-params-synced', syncFromWindowLocation);
+    window.addEventListener('popstate', syncFromWindowLocation);
+    return () => {
+      window.removeEventListener('siged-url-params-synced', syncFromWindowLocation);
+      window.removeEventListener('popstate', syncFromWindowLocation);
+    };
+  }, [onSync]);
+
   return null;
 }
 
@@ -176,24 +190,17 @@ function isSectionHeader(entry: NavEntry): entry is NavSectionHeader {
   return 'section' in entry;
 }
 
-// Menú explícito exclusivo para Docentes Investigadores (muestra TODOS los 7 servicios posibles con 1 clic)
+// Menú limpio por destinos reales para Docentes Investigadores (Opción A: 1 URL = 1 Módulo, cero redundancia)
 const DOCENTE_NAV_ITEMS: NavEntry[] = [
   { section: 'Mi Espacio Docente' },
   { key: 'doc-panel', label: 'Mi Producción 360°', icon: 'UserCheck', href: '/mi-panel', badge: '360°' },
-  { key: 'doc-perfil', label: 'Mi Perfil y Foto', icon: 'User', href: '/perfil' },
   { key: 'doc-tramites', label: 'Mis Solicitudes en Curso', icon: 'ClipboardList', href: '/solicitar?servicio=mis-tramites' },
-
-  { section: 'Solicitar Servicios' },
-  { key: 'doc-similitud', label: 'Solicitar Similitud', icon: 'FileSearch', href: '/solicitar?servicio=similitud' },
-  { key: 'doc-traduccion', label: 'Solicitar Traducción', icon: 'Languages', href: '/solicitar?servicio=traduccion' },
-  { key: 'doc-apc', label: 'Solicitar Pago APC', icon: 'Receipt', href: '/solicitar?servicio=apc' },
-  { key: 'doc-publicacion', label: 'Notificar Publicación', icon: 'Megaphone', href: '/solicitar?servicio=publicacion' },
-  { key: 'doc-mentoria', label: 'Agendar Mentoría', icon: 'Handshake', href: '/solicitar?servicio=mentoria' },
+  { key: 'doc-ventanilla', label: 'Ventanilla de Servicios', icon: 'Sparkles', href: '/solicitar' },
   { key: 'doc-revista', label: 'Evaluador Anti-Depredadoras', icon: 'ShieldCheck', href: '/verificar-revista' },
-  { key: 'doc-libro', label: 'Postular Libro / Cap.', icon: 'Library', href: '/solicitar?servicio=libro' },
-  { key: 'doc-certificado', label: 'Solicitar Certificado', icon: 'Award', href: '/solicitar-certificado' },
+  { key: 'doc-certificado', label: 'Certificados y Avales', icon: 'Award', href: '/solicitar-certificado' },
 
-  { section: 'Soporte y Metodología' },
+  { section: 'Cuenta y Soporte' },
+  { key: 'doc-perfil', label: 'Mi Perfil y Foto', icon: 'User', href: '/perfil' },
   { key: 'doc-ayuda', label: 'Ayuda, Metodología y FAQ', icon: 'HelpCircle', href: '/ayuda' },
 ];
 
@@ -372,7 +379,7 @@ export default function Sidebar({
     );
     const docenteItemsForCaller: NavEntry[] = isMarioAuditor
       ? [
-          ...DOCENTE_NAV_ITEMS.slice(0, -2),
+          ...DOCENTE_NAV_ITEMS.slice(0, -3),
           { section: 'Auditoría y Retorno' },
           {
             key: 'mario-afid',
@@ -386,7 +393,7 @@ export default function Sidebar({
             icon: 'ShieldCheck',
             href: '/auditoria-retorno?tab=apc-watchlist',
           },
-          ...DOCENTE_NAV_ITEMS.slice(-2),
+          ...DOCENTE_NAV_ITEMS.slice(-3),
         ]
       : DOCENTE_NAV_ITEMS;
 
@@ -450,13 +457,15 @@ export default function Sidebar({
       const expectedServicio = parsedQuery ? parsedQuery.get('servicio') : null;
       const expectedTab = parsedQuery ? parsedQuery.get('tab') : null;
       const isActive = expectedServicio
-        ? pathname === hrefPath && (activeServicio || 'similitud') === expectedServicio
+        ? pathname === hrefPath && activeServicio === expectedServicio
         : expectedTab
           ? pathname === hrefPath && (activeTabParam || 'afid') === expectedTab
-          : entry.href === '/'
-            ? pathname === '/'
-            : pathname === hrefPath ||
-              (hrefPath !== '/solicitar' && pathname.startsWith(`${hrefPath}/`));
+          : hrefPath === '/solicitar'
+            ? pathname === '/solicitar' && activeServicio !== 'mis-tramites'
+            : entry.href === '/'
+              ? pathname === '/'
+              : pathname === hrefPath ||
+                pathname.startsWith(`${hrefPath}/`);
 
       if (!currentGroup) {
         currentGroup = {

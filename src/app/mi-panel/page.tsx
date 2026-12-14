@@ -433,7 +433,7 @@ const VENTANILLA_SERVICES = [
   {
     label: 'Evaluar Revista',
     sub: 'Test Anti-Depredadoras',
-    href: '/solicitar?servicio=revista',
+    href: '/verificar-revista',
     Icon: ShieldCheck,
     toneClass: 'text-warning bg-warning-soft',
   },

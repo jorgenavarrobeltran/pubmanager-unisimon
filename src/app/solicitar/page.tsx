@@ -1,7 +1,16 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, type FormEvent } from 'react';
+import {
+  Suspense,
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  useMemo,
+  type FormEvent,
+} from 'react';
 import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import {
   FileSearch,
@@ -10,7 +19,6 @@ import {
   Megaphone,
   Handshake,
   ShieldAlert,
-  ShieldCheck,
   Award,
   CheckCircle2,
   Sparkles,
@@ -75,16 +83,10 @@ import {
   type MetrikKpiItem,
 } from '@/components/ui/metrik-patterns';
 import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
-import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
 import JournalLossShieldBanner from '@/components/JournalLossShieldBanner';
 import type { JournalLossShieldVerdict } from '@/lib/journalLossShield';
 
 /* ─── Carga diferida de subcomponentes pesados (bundle-dynamic-imports) ──── */
-
-const JournalPredatoryChecker = dynamic(
-  () => import('@/components/JournalPredatoryChecker'),
-  { loading: () => <MetrikLoadingState kpiCount={2} rows={4} /> },
-);
 
 const ReadAndPublishAdvisor = dynamic(
   () => import('@/components/ReadAndPublishAdvisor'),
@@ -99,7 +101,6 @@ const ALLOWED_SERVICES = [
   'apc',
   'publicacion',
   'mentoria',
-  'revista',
   'libro',
   'mis-tramites',
 ] as const;
@@ -246,16 +247,8 @@ const SERVICE_CARDS: readonly ServiceCardDef[] = [
     Icon: Handshake,
   },
   {
-    key: 'revista',
-    step: '06',
-    title: 'Evaluar Revista',
-    subtitle: 'Verificador SCImago / Scopus / DOAJ',
-    badgeTone: 'warning',
-    Icon: ShieldCheck,
-  },
-  {
     key: 'libro',
-    step: '07',
+    step: '06',
     title: 'Postular Libro / Cap.',
     subtitle: 'Sello Editorial Unisimón (Flujo OMP)',
     badgeTone: 'success',
@@ -348,17 +341,57 @@ function pickBestPrevManuscript(
   return items[0];
 }
 
-export default function SolicitarServiciosPage() {
+function buildSolicitarHref(nextSvc: ServiceKey, nextTab?: TramiteTabKey): string {
+  const params = new URLSearchParams();
+  if (nextSvc !== 'similitud') {
+    params.set('servicio', nextSvc);
+  }
+  if (nextSvc === 'mis-tramites' && nextTab && nextTab !== 'articulos') {
+    params.set('tramite', nextTab);
+  }
+  const qs = params.toString();
+  return qs ? `/solicitar?${qs}` : '/solicitar';
+}
+
+function SolicitarServiciosContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const { profile, hasAccess } = useAuth();
   const canSeeMoney = canViewProfessorFinancialInvestment(profile?.role, profile?.email);
 
-  // Inicialización limpia desde URL sin setState síncrono en useEffect
-  const [activeService, setActiveService] = useState<ServiceKey>(() =>
-    readInitialUrlParam('servicio', 'similitud', ALLOWED_SERVICES),
-  );
-  const [tramitesTab, setTramitesTab] = useState<TramiteTabKey>(() =>
-    readInitialUrlParam('tramite', 'articulos', ALLOWED_TRAMITE_TABS),
-  );
+  const urlQueryKey = searchParams.toString();
+  const rawSvc = searchParams.get('servicio');
+  const urlService: ServiceKey =
+    rawSvc && (ALLOWED_SERVICES as readonly string[]).includes(rawSvc)
+      ? (rawSvc as ServiceKey)
+      : 'similitud';
+  const rawTramite = searchParams.get('tramite');
+  const urlTramiteTab: TramiteTabKey =
+    rawTramite && (ALLOWED_TRAMITE_TABS as readonly string[]).includes(rawTramite)
+      ? (rawTramite as TramiteTabKey)
+      : 'articulos';
+
+  const [overrideState, setOverrideState] = useState<{
+    queryKey: string;
+    service?: ServiceKey;
+    tramite?: TramiteTabKey;
+  } | null>(null);
+
+  const activeService: ServiceKey =
+    overrideState && overrideState.queryKey === urlQueryKey && overrideState.service
+      ? overrideState.service
+      : urlService;
+
+  const tramitesTab: TramiteTabKey =
+    overrideState && overrideState.queryKey === urlQueryKey && overrideState.tramite
+      ? overrideState.tramite
+      : urlTramiteTab;
+
+  useEffect(() => {
+    if (rawSvc === 'revista') {
+      router.replace('/verificar-revista');
+    }
+  }, [rawSvc, router]);
 
   const [loading, setLoading] = useState(true);
   const [docente, setDocente] = useState<DocenteProfile | null>(null);
@@ -440,20 +473,6 @@ export default function SolicitarServiciosPage() {
 
   // Sheet de detalle para expedientes de artículos en Mis Trámites
   const [detailArticle, setDetailArticle] = useState<ScientificArticle | null>(null);
-
-  // Sincronización limpia con URL (?servicio=...&tramite=...)
-  useEffect(() => {
-    syncParamsToUrl(
-      {
-        servicio: activeService,
-        tramite: activeService === 'mis-tramites' ? tramitesTab : null,
-      },
-      {
-        servicio: 'similitud',
-        tramite: 'articulos',
-      },
-    );
-  }, [activeService, tramitesTab]);
 
   const applyPrevManuscriptFields = useCallback(
     (
@@ -601,17 +620,23 @@ export default function SolicitarServiciosPage() {
   );
 
   // Carga inicial diferida asíncronamente (cumple react-hooks/set-state-in-effect)
+  const initialServiceRef = useRef<ServiceKey>(urlService);
   useEffect(() => {
-    const initialSvc = readInitialUrlParam('servicio', 'similitud', ALLOWED_SERVICES);
     const timer = window.setTimeout(() => {
-      void loadWorkspace({ targetService: initialSvc });
+      void loadWorkspace({ targetService: initialServiceRef.current });
     }, 0);
     return () => window.clearTimeout(timer);
   }, [loadWorkspace]);
 
   const selectService = useCallback(
-    (next: ServiceKey) => {
-      setActiveService(next);
+    (next: ServiceKey, nextTab?: TramiteTabKey) => {
+      const resolvedTab = nextTab ?? tramitesTab;
+      setOverrideState({
+        queryKey: urlQueryKey,
+        service: next,
+        tramite: next === 'mis-tramites' ? resolvedTab : undefined,
+      });
+      router.replace(buildSolicitarHref(next, resolvedTab), { scroll: false });
       setSuccessMsg(null);
       setLastRadicadoCode(null);
       setErrorMsg(null);
@@ -647,8 +672,23 @@ export default function SolicitarServiciosPage() {
       applyPrevManuscriptFields,
       articleMode,
       previousManuscripts,
+      router,
       selectedPrevKey,
+      tramitesTab,
+      urlQueryKey,
     ],
+  );
+
+  const selectTramitesTab = useCallback(
+    (nextTab: TramiteTabKey) => {
+      setOverrideState({
+        queryKey: urlQueryKey,
+        service: 'mis-tramites',
+        tramite: nextTab,
+      });
+      router.replace(buildSolicitarHref('mis-tramites', nextTab), { scroll: false });
+    },
+    [router, urlQueryKey],
   );
 
   const handleArticleModeChange = useCallback(
@@ -690,7 +730,8 @@ export default function SolicitarServiciosPage() {
               ? 'apc'
               : 'publicacion';
 
-      setActiveService(nextSvc);
+      setOverrideState({ queryKey: urlQueryKey, service: nextSvc });
+      router.replace(buildSolicitarHref(nextSvc), { scroll: false });
       setSuccessMsg(null);
       setLastRadicadoCode(null);
       setErrorMsg(null);
@@ -723,7 +764,7 @@ export default function SolicitarServiciosPage() {
         setLanguage(art.language || 'Inglés');
       }
     },
-    [applyPrevManuscriptFields, previousManuscripts],
+    [applyPrevManuscriptFields, previousManuscripts, router, urlQueryKey],
   );
 
   const handleLookupResearcherIdentity = async (e?: FormEvent) => {
@@ -1297,8 +1338,7 @@ export default function SolicitarServiciosPage() {
         icon: <FileText aria-hidden="true" />,
         active: activeService === 'mis-tramites' && tramitesTab === 'articulos',
         onClick: () => {
-          selectService('mis-tramites');
-          setTramitesTab('articulos');
+          selectService('mis-tramites', 'articulos');
         },
       },
       {
@@ -1309,8 +1349,7 @@ export default function SolicitarServiciosPage() {
         icon: <Handshake aria-hidden="true" />,
         active: activeService === 'mis-tramites' && tramitesTab === 'mentorias',
         onClick: () => {
-          selectService('mis-tramites');
-          setTramitesTab('mentorias');
+          selectService('mis-tramites', 'mentorias');
         },
       },
       {
@@ -1321,8 +1360,7 @@ export default function SolicitarServiciosPage() {
         icon: <BookOpen aria-hidden="true" />,
         active: activeService === 'mis-tramites' && tramitesTab === 'libros',
         onClick: () => {
-          selectService('mis-tramites');
-          setTramitesTab('libros');
+          selectService('mis-tramites', 'libros');
         },
       },
       {
@@ -1333,8 +1371,7 @@ export default function SolicitarServiciosPage() {
         icon: <Award aria-hidden="true" />,
         active: activeService === 'mis-tramites' && tramitesTab === 'certificados',
         onClick: () => {
-          selectService('mis-tramites');
-          setTramitesTab('certificados');
+          selectService('mis-tramites', 'certificados');
         },
       },
     ],
@@ -1671,51 +1708,75 @@ export default function SolicitarServiciosPage() {
     );
   }
 
+  const isMisTramitesView = activeService === 'mis-tramites';
+
   return (
     <MetrikPageShell>
-      {/* 1. Cabecera institucional Metri-K */}
+      {/* 1. Cabecera institucional Metri-K diferenciada (Ventanilla vs Mis Solicitudes) */}
       <MetrikPageHeader
-        eyebrow="VENTANILLA ÚNICA DEL INVESTIGADOR · UNISIMÓN"
-        badgeText="8 Servicios Editoriales"
+        eyebrow={
+          isMisTramitesView
+            ? 'SEGUIMIENTO DE TRÁMITES EDITORIALES · UNISIMÓN'
+            : 'VENTANILLA ÚNICA DEL INVESTIGADOR · UNISIMÓN'
+        }
+        badgeText={
+          isMisTramitesView
+            ? `${totalTramites} Solicitud${totalTramites === 1 ? '' : 'es'}`
+            : '6 Servicios en Línea'
+        }
         badgeTone="primary"
-        title="Solicitar Servicios Editoriales y Científicos"
-        description="Autogestión en línea con tus datos institucionales precargados: similitud Compilatio, traducción ENAGO, pago APC, reporte Metri-K, mentoría, evaluación de revista, libros OMP y certificados Minciencias."
+        title={
+          isMisTramitesView
+            ? 'Mis Solicitudes y Trámites en Curso'
+            : 'Ventanilla de Servicios Editoriales y Científicos'
+        }
+        description={
+          isMisTramitesView
+            ? 'Consulta en tiempo real el estado de tus expedientes de artículos (Similitud, ENAGO, APC y Metri-K), sesiones de mentoría, libros postulados al Sello OMP y certificados Minciencias.'
+            : 'Autogestión en línea con tus datos institucionales precargados: revisión de similitud Compilatio, traducción ENAGO, pago APC, notificación de publicación, mentoría y postulación de libros OMP.'
+        }
         actions={
           <>
-            <Button
-              type="button"
-              variant={activeService === 'mis-tramites' ? 'secondary' : 'outline'}
-              size="sm"
-              leftIcon={<FolderKanban aria-hidden="true" />}
-              onClick={() => selectService('mis-tramites')}
-              className={cn(
-                activeService === 'mis-tramites' && 'border-primary bg-primary-soft text-fg',
-              )}
-            >
-              <span>Mis solicitudes</span>
-              <span className="font-mono text-[11px] tabular-nums ml-1">
-                ({totalTramites})
-              </span>
-            </Button>
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              leftIcon={<Award aria-hidden="true" />}
-              rightIcon={<ArrowUpRight aria-hidden="true" />}
-            >
-              <Link href="/solicitar-certificado">Certificados Minciencias</Link>
-            </Button>
+            {isMisTramitesView ? (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                leftIcon={<Plus aria-hidden="true" />}
+                onClick={() => selectService('similitud')}
+              >
+                Nueva solicitud
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                leftIcon={<FolderKanban aria-hidden="true" />}
+                onClick={() => selectService('mis-tramites')}
+              >
+                <span>Mis solicitudes</span>
+                <span className="font-mono text-[11px] tabular-nums ml-1">
+                  ({totalTramites})
+                </span>
+              </Button>
+            )}
             <MetrikShareViewButton
-              title="Ventanilla Única de Servicios Editoriales — Unisimón"
+              title={
+                isMisTramitesView
+                  ? 'Mis Solicitudes en Curso — SIGED Unisimón'
+                  : 'Ventanilla de Servicios Editoriales — SIGED Unisimón'
+              }
               summaryText="Portal de autogestión docente del Departamento de Publicaciones — Universidad Simón Bolívar."
             />
           </>
         }
       />
 
-      {/* 2. Tira ejecutiva de trámites activos (clic filtra Mis Trámites) */}
-      <MetrikKpiStrip items={kpiItems} columns={4} />
+      {/* 2. Tira ejecutiva de conteos exclusivamente en la vista Mis Solicitudes en Curso */}
+      {isMisTramitesView ? (
+        <MetrikKpiStrip items={kpiItems} columns={4} />
+      ) : null}
 
       {/* 3. Franja de identidad verificada del investigador + autocompletado por cédula/correo */}
       <Card className="w-full max-w-full min-w-0 rounded-xl border border-border bg-surface">
@@ -1818,88 +1879,60 @@ export default function SolicitarServiciosPage() {
         </CardContent>
       </Card>
 
-      {/* 4. Selector compacto táctil de los 8 servicios */}
-      <section aria-label="Catálogo de servicios editoriales" className="space-y-2">
-        <div className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle px-0.5">
-          Selecciona el servicio requerido
-        </div>
-        <div className="grid grid-cols-1 min-[400px]:grid-cols-2 lg:grid-cols-4 gap-2.5">
-          {SERVICE_CARDS.map((card) => {
-            const Icon = card.Icon;
-            const selected = activeService === card.key;
-            return (
-              <button
-                key={card.key}
-                type="button"
-                aria-pressed={selected}
-                onClick={() => selectService(card.key)}
-                className={cn(
-                  'w-full min-w-0 rounded-xl border p-3 text-left transition-colors duration-fast flex items-start gap-3',
-                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  selected
-                    ? 'border-primary bg-primary-soft/35'
-                    : 'border-border bg-surface hover:bg-surface-muted/60',
-                )}
-              >
-                <span
-                  aria-hidden="true"
+      {/* 4. Selector compacto táctil de los 6 trámites radicables en Ventanilla */}
+      {!isMisTramitesView ? (
+        <section aria-label="Catálogo de servicios editoriales" className="space-y-2">
+          <div className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle px-0.5">
+            Selecciona el servicio requerido
+          </div>
+          <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {SERVICE_CARDS.map((card) => {
+              const Icon = card.Icon;
+              const selected = activeService === card.key;
+              return (
+                <button
+                  key={card.key}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => selectService(card.key)}
                   className={cn(
-                    'size-9 rounded-lg flex items-center justify-center shrink-0 border',
+                    'w-full min-w-0 rounded-xl border p-3 text-left transition-colors duration-fast flex items-start gap-3',
+                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     selected
-                      ? 'bg-primary text-white border-primary'
-                      : 'bg-surface-muted text-fg-muted border-border',
+                      ? 'border-primary bg-primary-soft/35'
+                      : 'border-border bg-surface hover:bg-surface-muted/60',
                   )}
                 >
-                  <Icon className="size-4" aria-hidden="true" />
-                </span>
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <div className="flex items-center justify-between gap-1.5">
-                    <span className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle tabular-nums">
-                      Servicio {card.step}
-                    </span>
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'size-9 rounded-lg flex items-center justify-center shrink-0 border',
+                      selected
+                        ? 'bg-primary text-white border-primary'
+                        : 'bg-surface-muted text-fg-muted border-border',
+                    )}
+                  >
+                    <Icon className="size-4" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle tabular-nums">
+                        Servicio {card.step}
+                      </span>
+                    </div>
+                    <div className="font-display text-xs sm:text-sm font-semibold text-fg leading-snug">
+                      {card.title}
+                    </div>
+                    <div className="text-[11px] text-fg-muted leading-snug line-clamp-2">
+                      {card.subtitle}
+                    </div>
                   </div>
-                  <div className="font-display text-xs sm:text-sm font-semibold text-fg leading-snug">
-                    {card.title}
-                  </div>
-                  <div className="text-[11px] text-fg-muted leading-snug line-clamp-2">
-                    {card.subtitle}
-                  </div>
-                </div>
-              </button>
-            );
-          })}
-
-          {/* 8.º Servicio: Certificados y Avales Minciencias */}
-          <Link
-            href="/solicitar-certificado"
-            className={cn(
-              'w-full min-w-0 rounded-xl border border-border bg-surface hover:bg-surface-muted/60 p-3 text-left transition-colors duration-fast flex items-start gap-3 no-underline',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            )}
-          >
-            <span
-              aria-hidden="true"
-              className="size-9 rounded-lg flex items-center justify-center shrink-0 border border-border bg-info-soft text-info"
-            >
-              <Award className="size-4" aria-hidden="true" />
-            </span>
-            <div className="min-w-0 flex-1 space-y-0.5">
-              <div className="flex items-center justify-between gap-1.5">
-                <span className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle tabular-nums">
-                  Servicio 08
-                </span>
-                <ArrowUpRight className="size-3.5 text-fg-subtle shrink-0" aria-hidden="true" />
-              </div>
-              <div className="font-display text-xs sm:text-sm font-semibold text-fg leading-snug">
-                Certificados y Avales
-              </div>
-              <div className="text-[11px] text-fg-muted leading-snug line-clamp-2">
-                Libros, Capítulos, Pares y Divulgación Minciencias
-              </div>
-            </div>
-          </Link>
-        </div>
-      </section>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
 
       {/* 5. Alertas de confirmación (con botón de compartir radicado) y error */}
       {successMsg ? (
@@ -2837,24 +2870,11 @@ export default function SolicitarServiciosPage() {
       ) : null}
 
       {/* ==================================================================== */}
-      {/* SERVICIO 6: VERIFICADOR DE REVISTAS                                  */}
-      {/* ==================================================================== */}
-      {activeService === 'revista' ? (
-        <MetrikSectionCard
-          eyebrow="SERVICIO 06 · INTEGRIDAD CIENTÍFICA (15 CRITERIOS)"
-          title="Evaluar Idoneidad de Revista Científica antes de Someter o Pagar APC"
-          description="Consulta en tiempo real la cobertura activa en Elsevier Scopus, cuartil SCImago, registro DOAJ y aplica los 15 criterios anti-depredadoras de la Universidad Simón Bolívar."
-        >
-          <JournalPredatoryChecker />
-        </MetrikSectionCard>
-      ) : null}
-
-      {/* ==================================================================== */}
-      {/* SERVICIO 7: POSTULAR LIBRO O CAPÍTULO (OMP)                          */}
+      {/* SERVICIO 6: POSTULAR LIBRO O CAPÍTULO (OMP)                          */}
       {/* ==================================================================== */}
       {activeService === 'libro' ? (
         <MetrikSectionCard
-          eyebrow="SERVICIO 07 · EDICIONES UNIVERSIDAD SIMÓN BOLÍVAR (FLUJO OMP)"
+          eyebrow="SERVICIO 06 · EDICIONES UNIVERSIDAD SIMÓN BOLÍVAR (FLUJO OMP)"
           title="Postular Libro o Capítulo al Sello Editorial"
           description="Radica tu manuscrito para revisión de similitud Compilatio (≤ 20%), Comité Editorial, evaluación doble ciego por mínimo 2 pares externos y publicación con ISBN, DOI Crossref y metadatos ONIX 3.0 / DOAB."
         >
@@ -3014,7 +3034,7 @@ export default function SolicitarServiciosPage() {
         >
           <Tabs
             value={tramitesTab}
-            onValueChange={(v) => setTramitesTab(v as TramiteTabKey)}
+            onValueChange={(v) => selectTramitesTab(v as TramiteTabKey)}
             className="space-y-4"
           >
             <MetrikScrollableTabsList>
@@ -3256,5 +3276,19 @@ export default function SolicitarServiciosPage() {
         ) : null}
       </MetrikResponsiveSheet>
     </MetrikPageShell>
+  );
+}
+
+export default function SolicitarServiciosPage() {
+  return (
+    <Suspense
+      fallback={
+        <MetrikPageShell>
+          <MetrikLoadingState kpiCount={4} rows={5} />
+        </MetrikPageShell>
+      }
+    >
+      <SolicitarServiciosContent />
+    </Suspense>
   );
 }

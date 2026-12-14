@@ -52,6 +52,7 @@ export function syncParamsToUrl(
     const currentHref = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     if (nextHref !== currentHref) {
       window.history.replaceState(window.history.state, '', nextHref);
+      window.dispatchEvent(new Event('siged-url-params-synced'));
     }
   } catch {
     // Ignore history security exceptions in restricted iframes
