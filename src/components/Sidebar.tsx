@@ -48,6 +48,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { isMarioBonfanteScopusAuditor } from '@/lib/roleAccessMatrix';
 import { useSigedTheme } from '@/lib/sigedTheme';
 import { createClient } from '@/lib/supabase/client';
 import SigedLogo from '@/components/SigedLogo';
@@ -78,15 +79,20 @@ import {
   toast,
 } from '@/components/ui/metrik-patterns';
 
-function ActiveServicioSync({ onSync }: { onSync: (val: string) => void }) {
+function ActiveServicioSync({
+  onSync,
+}: {
+  onSync: (servicio: string, tab: string) => void;
+}) {
   const sp = useSearchParams();
   const s = sp.get('servicio') || '';
+  const t = sp.get('tab') || '';
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      onSync(s);
+      onSync(s, t);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [s, onSync]);
+  }, [s, t, onSync]);
   return null;
 }
 
@@ -282,6 +288,7 @@ export default function Sidebar({
   const { user, profile, hasAccess, signOut, loading } = useAuth();
   const { isDark, toggleTheme } = useSigedTheme();
   const [activeServicio, setActiveServicio] = useState('');
+  const [activeTabParam, setActiveTabParam] = useState('');
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
   const [pendingApprovals, setPendingApprovals] = useState<number>(0);
 
@@ -359,9 +366,33 @@ export default function Sidebar({
   const [pwdSuccess, setPwdSuccess] = useState(false);
 
   const filteredItems = useMemo<NavEntry[]>(() => {
+    const isMarioAuditor = isMarioBonfanteScopusAuditor(
+      profile?.email,
+      profile?.doc_id,
+    );
+    const docenteItemsForCaller: NavEntry[] = isMarioAuditor
+      ? [
+          ...DOCENTE_NAV_ITEMS.slice(0, -2),
+          { section: 'Auditoría y Retorno' },
+          {
+            key: 'mario-afid',
+            label: 'Recuperación AF-ID',
+            icon: 'Globe',
+            href: '/auditoria-retorno?tab=afid',
+          },
+          {
+            key: 'mario-watchlist',
+            label: 'APC No Indexados',
+            icon: 'ShieldCheck',
+            href: '/auditoria-retorno?tab=apc-watchlist',
+          },
+          ...DOCENTE_NAV_ITEMS.slice(-2),
+        ]
+      : DOCENTE_NAV_ITEMS;
+
     const visibleItems: NavEntry[] =
       profile?.role === 'investigador'
-        ? DOCENTE_NAV_ITEMS
+        ? docenteItemsForCaller
         : NAV_ITEMS.filter((item) => {
             if (isSectionHeader(item)) return true;
             if (loading || !profile) return item.key === 'mi-panel';
@@ -415,15 +446,17 @@ export default function Sidebar({
       }
 
       const [hrefPath, hrefQuery] = entry.href.split('?');
-      const expectedServicio = hrefQuery
-        ? new URLSearchParams(hrefQuery).get('servicio')
-        : null;
+      const parsedQuery = hrefQuery ? new URLSearchParams(hrefQuery) : null;
+      const expectedServicio = parsedQuery ? parsedQuery.get('servicio') : null;
+      const expectedTab = parsedQuery ? parsedQuery.get('tab') : null;
       const isActive = expectedServicio
         ? pathname === hrefPath && (activeServicio || 'similitud') === expectedServicio
-        : entry.href === '/'
-          ? pathname === '/'
-          : pathname === hrefPath ||
-            (hrefPath !== '/solicitar' && pathname.startsWith(`${hrefPath}/`));
+        : expectedTab
+          ? pathname === hrefPath && (activeTabParam || 'afid') === expectedTab
+          : entry.href === '/'
+            ? pathname === '/'
+            : pathname === hrefPath ||
+              (hrefPath !== '/solicitar' && pathname.startsWith(`${hrefPath}/`));
 
       if (!currentGroup) {
         currentGroup = {
@@ -434,23 +467,14 @@ export default function Sidebar({
         groups.push(currentGroup);
       }
 
-      currentGroup.items.push(
-        entry.key === 'auditoria-retorno' && profile?.role === 'apoyo_biblioteca'
-          ? {
-              ...entry,
-              label: 'Normalización AF-ID',
-              href: '/auditoria-retorno?tab=afid',
-              isActive,
-            }
-          : { ...entry, isActive },
-      );
+      currentGroup.items.push({ ...entry, isActive });
       if (isActive) {
         currentGroup.hasActiveItem = true;
       }
     }
 
     return groups.filter((g) => g.items.length > 0);
-  }, [filteredItems, pathname, activeServicio, profile?.role]);
+  }, [filteredItems, pathname, activeServicio, activeTabParam]);
 
   const handlePasswordChange = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -506,7 +530,12 @@ export default function Sidebar({
   return (
     <TooltipProvider delayDuration={180}>
       <Suspense fallback={null}>
-        <ActiveServicioSync onSync={setActiveServicio} />
+        <ActiveServicioSync
+          onSync={(serv, tab) => {
+            setActiveServicio(serv);
+            setActiveTabParam(tab);
+          }}
+        />
       </Suspense>
 
       <aside

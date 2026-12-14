@@ -298,7 +298,7 @@ export async function POST(req: NextRequest) {
       faculty: string;
     } | null = null;
 
-    if (adminClient && (digitsOnly.length >= 4 || cleanLower.includes('@'))) {
+    if (adminClient && (digitsOnly.length >= 4 || cleanLower.includes('@') || cleanLower.includes('.'))) {
       let dbR: any = null;
       if (digitsOnly.length >= 4) {
         const { data: r1 } = await adminClient
@@ -308,11 +308,14 @@ export async function POST(req: NextRequest) {
           .limit(1)
           .maybeSingle();
         dbR = r1;
-      } else if (cleanLower.includes('@')) {
+      } else {
+        const candidateMail = cleanLower.includes('@')
+          ? cleanLower
+          : `${cleanLower}@unisimon.edu.co`;
         const { data: r2 } = await adminClient
           .from('researchers')
           .select('id, doc_id, doc_id_alt, name, email, faculty, program')
-          .ilike('email', cleanLower)
+          .ilike('email', candidateMail)
           .limit(1)
           .maybeSingle();
         dbR = r2;

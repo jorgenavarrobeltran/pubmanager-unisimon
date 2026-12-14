@@ -450,14 +450,21 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
        - **(A)** Habilitarles la radicación de solicitudes por Ventanilla/Expedientes (con flujo de VoBo) + creación directa en Similitud y lectura real en `/apc` y `/traducciones` (manteniendo giros contables finales en Jorge y Fernando Peñaranda), **o**
        - **(B)** Habilitarles también `+ Registrar Pago APC` directo en `/apc` y `+ Nuevo Encargo` directo en `/traducciones` (reservando `Ajustar Bolsa` / `Registrar Depósito` exclusivamente a Jorge y Fernando).
 
-### 6. Cuenta Oficial y Liderazgo de Normalización `AF-ID` Scopus para Dirección de Biblioteca — **Mario Alfonso Bonfante Aldana** (`2026-12-14`)
-- **Cuenta aprovisionada en vivo en Supabase (`auth.users`, `public.user_profiles` y `public.researchers`) y registrada en `PUBLICACIONES_TEAM_MASTER` (`src/lib/unisimonTeamMaster.ts`):**
-  - **Titular:** `Mario Alfonso Bonfante Aldana` (*Director del Sistema de Bibliotecas · Administrador Institucional ante Scopus — IPW*).
-  - **Credenciales de acceso (pestaña `Equipo Pub.` o `Docente`):**
-    - **Usuario / Correo / Cédula:** `mario.bonfante@unisimon.edu.co`, `mario.bonfante` o `73193163`
-    - **Contraseña inicial:** `73193163`
-    - **Rol:** `apoyo_biblioteca` (aterriza directamente en `/auditoria-retorno?tab=afid`).
-- **Alcance especializado habilitado para `apoyo_biblioteca` (`src/lib/roleAccessMatrix.ts`, `src/app/api/auditoria-retorno/route.ts`, `src/app/auditoria-retorno/page.tsx`, `src/components/Sidebar.tsx`, `src/lib/mobileDockCatalog.ts`):**
-  - En `/auditoria-retorno` opera en modo especializado **`Normalización Institucional de Filiación Scopus (AF-ID)`** (`afidOnlyMode: true`, `canEditAfid: true`), ocultando y redactando en servidor las bolsas contables de Pagos APC y Traducciones ENAGO (`paid_cop: 0` conforme a la regla de reserva financiera docente).
-  - Puede descargar el **Paquete Masivo Institucional Elsevier (`.xlsx` + Carta EN)**, copiar plantillas de reclamación por artículo o autor consolidado, ejecutar **Cazar Fugas Planta Docente** (`hunt_global_afid_leaks`), **Verificar `AF-ID` en vivo contra Elsevier API** (`verify_live_afid`) y **registrar estados, códigos de ticket Elsevier/IPW y notas de seguimiento** (`update_afid_recovery`), además de consultar **Producción Scopus**, **Libros (Bonga)**, **Revistas OJS** y gestionar tareas en **Planificador**.
+### 6. Perfil `investigador` + Acceso Exclusivo Sin Precios a 2 Pestañas de `/auditoria-retorno` para **Mario Alfonso Bonfante Aldana** y Blindaje Financiero por Artículo (`2026-12-14`)
+- **Cuenta activa en Supabase (`auth.users`, `public.user_profiles` y `public.researchers`):**
+  - **Titular:** `Mario Alfonso Bonfante Aldana` (*Director de Biblioteca · Líder de Normalización Institucional ante Scopus*).
+  - **Credenciales de acceso:** `73193163`, `mario.bonfante` o `mario.bonfante@unisimon.edu.co` · **Contraseña inicial:** `73193163`.
+  - **Perfil base:** `investigador` (`accountKind: "docente"`, aterriza en `/mi-panel` con las vistas estándar de investigador: *Mi Producción 360°*, *Mi Perfil y Foto*, *Mis Solicitudes en Curso*, *Solicitar Servicios* y *Ayuda*; **sin acceso** a *Dashboard*, *Planificador*, *Libros*, *Revistas*, *Producción Scopus*, *Políticas* ni *Jornadas*).
+- **Único módulo adicional habilitado para Mario Bonfante (`isMarioBonfanteScopusAuditor` en `src/lib/roleAccessMatrix.ts`, `src/components/Sidebar.tsx`, `src/lib/mobileDockCatalog.ts`, `src/app/api/auditoria-retorno/route.ts` y `src/app/auditoria-retorno/page.tsx`):**
+  - En su menú lateral de investigador aparece una sección dedicada **`Auditoría y Retorno`** con únicamente dos accesos sincronizados por URL (`?tab=`):
+    1. **`Recuperación AF-ID`** (`/auditoria-retorno?tab=afid`)
+    2. **`APC No Indexados`** (`/auditoria-retorno?tab=apc-watchlist`)
+  - Se ocultan y excluyen en servidor y cliente las demás pestañas (`resumen`, `traducciones`, `historico-descontinuadas`), la tira superior patrimonial y el botón `Exportar Excel Integral`.
+  - Puede gestionar estados y tickets Elsevier (`update_afid_recovery`), verificar `AF-ID` en vivo (`verify_live_afid`), ejecutar `Cazar Fugas Planta Docente` (`hunt_global_afid_leaks`), descargar el **Paquete Masivo Institucional Elsevier (`.xlsx` + Carta EN firmada a su nombre)**, cruzar con **Dimensions AI** (`sync_dimensions_audit`) y actualizar seguimiento/DOI en `apc-watchlist` (`update_apc_watchlist_case`).
+- **Blindaje estricto de confidencialidad financiera por artículo (`canViewProfessorFinancialInvestment` — solo 3 personas autorizadas):**
+  - La inversión financiera individual por artículo o docente (`$ COP` / `$ USD`) quedó restringida **exclusivamente** a:
+    1. `jorge.navarro@unisimon.edu.co` (Jorge Armando Navarro Beltrán)
+    2. `luis.ortizo@unisimon.edu.co` (Dr. Luis Eduardo Ortiz Ospino)
+    3. `nataly.galan@unisimon.edu.co` (Dra. Nataly Julieth Galán Freyle)
+  - Para Mario Bonfante y cualquier usuario fuera de esas 3 cuentas: `GET /api/auditoria-retorno` redacta en `0` todos los campos `*COP` / `*USD` y reordena por vigencia/citas/conteo (sin revelar ranking de pagos), la UI elimina columnas `Monto Pagado`, `Inversión Acumulada`, cajas `Desembolso APC` y cifras monetarias en KPIs, `GET /api/scopus-catalog` + `/scopus` ocultan `apc_paid_cop`, `metrikInteropEngine.ts` excluye montos unitarios por artículo, y `/docentes` + lectura financiera de `director` no autorizado quedan bloqueados.
 

@@ -13,6 +13,10 @@ import {
 } from '@/lib/unisimonFaculties';
 import { resolveServerCaller } from '@/lib/serverCallerAuth';
 import {
+  canViewProfessorFinancialInvestment,
+  isMarioBonfanteScopusAuditor,
+} from '@/lib/roleAccessMatrix';
+import {
   getOrComputeServerCache,
   invalidateServerCache,
 } from '@/lib/fastModuleCache';
@@ -41,16 +45,24 @@ const READ_ROLES = new Set([
   'vicerrector',
   'coord_proyectos',
   'director',
-  'apoyo_biblioteca',
 ]);
 const EDIT_ROLES = new Set(['admin', 'coord_proyectos']);
-const AFID_EDIT_ROLES = new Set(['admin', 'coord_proyectos', 'apoyo_biblioteca']);
+const AFID_EDIT_ROLES = new Set(['admin', 'coord_proyectos']);
 const AFID_ALLOWED_POST_ACTIONS = new Set([
   'update_afid_recovery',
   'update_recovery',
   'verify_live_afid',
   'verify_live_scopus',
   'hunt_global_afid_leaks',
+]);
+const MARIO_ALLOWED_POST_ACTIONS = new Set([
+  'update_afid_recovery',
+  'update_recovery',
+  'verify_live_afid',
+  'verify_live_scopus',
+  'hunt_global_afid_leaks',
+  'update_apc_watchlist_case',
+  'sync_dimensions_audit',
 ]);
 
 const AUDIT_CACHE_NAMESPACES = [
@@ -550,7 +562,23 @@ export async function GET(req: NextRequest) {
     if (!caller.active) {
       return NextResponse.json({ error: 'Cuenta inactiva' }, { status: 403 });
     }
-    if (!READ_ROLES.has(caller.role)) {
+    const isMarioAuditor = isMarioBonfanteScopusAuditor(
+      caller.email,
+      caller.docId
+    );
+    const canSeePrices = canViewProfessorFinancialInvestment(
+      caller.role,
+      caller.email
+    );
+
+    if (caller.role === 'director' && !canSeePrices) {
+      return NextResponse.json(
+        { error: 'Acceso reservado a Dirección autorizada para Auditoría y Retorno.' },
+        { status: 403 }
+      );
+    }
+
+    if (!READ_ROLES.has(caller.role) && !isMarioAuditor) {
       return NextResponse.json(
         { error: 'Acceso restringido a Dirección y Coordinación de Publicaciones.' },
         { status: 403 }
@@ -2264,31 +2292,183 @@ export async function GET(req: NextRequest) {
       { forceRefresh }
     );
 
-    if (caller.role === 'apoyo_biblioteca') {
-      const sanitizedAfid = cachedData.afidRecoveries.map((item) => ({
-        ...item,
-        paid_cop: 0,
+    const buildPriceSanitizedPayload = () => {
+      const sanitizedSummary = {
+        ...cachedData.globalSummary,
+        totalPortfolioCOP: 0,
+        apcExecutedCOP: 0,
+        translationsTotalUSD: 0,
+        translationsTotalCOP: 0,
+        consolidatedApcCOP: 0,
+        consolidatedTranslationsCOP: 0,
+        doubleInvestedCOP: 0,
+        exemptTranslationsCOP: 0,
+        historicPreNominalTranslationsCOP: 0,
+        recoverableTotalCOP: 0,
+        translationsRecoverableCOP: 0,
+        missingAfidCOP: 0,
+        recoveredVerifiedAfidCOP: 0,
+        apcWatchlistTotalCOP: 0,
+        apcWatchlistActiveCOP: 0,
+        apcDiscontinuedCOP: 0,
+        apcNonScopusCOP: 0,
+        translationsNominal2024_2026COP: 0,
+        translationsSuggestedMatchCOP: 0,
+        translationsInTransitCOP: 0,
+        translationsOverdueCOP: 0,
+      };
+
+      const sanitizedAfid = cachedData.afidRecoveries
+        .map((item) => ({
+          ...item,
+          paid_cop: 0,
+        }))
+        .sort(
+          (a, b) =>
+            (b.year || 0) - (a.year || 0) ||
+            (b.citations || 0) - (a.citations || 0) ||
+            a.title.localeCompare(b.title)
+        );
+
+      const sanitizedWatchlist = cachedData.apcWatchlist
+        .map((item) => ({
+          ...item,
+          paidCOP: 0,
+        }))
+        .sort(
+          (a, b) =>
+            (b.year || 0) - (a.year || 0) ||
+            a.title.localeCompare(b.title)
+        );
+
+      const journalStatusOrder: Record<string, number> = {
+        DESCONTINUADA_SCOPUS: 1,
+        VIGENTE_SCOPUS: 2,
+        NO_INDEXADA_SCOPUS: 3,
+        CAPITULO_LIBRO: 4,
+        SIN_VERIFICAR: 5,
+      };
+      const sanitizedJournals = cachedData.apcJournalSummary
+        .map((j) => ({
+          ...j,
+          totalCOP: 0,
+        }))
+        .sort((a, b) => {
+          if (a.status !== b.status) {
+            return (
+              (journalStatusOrder[a.status] || 9) -
+              (journalStatusOrder[b.status] || 9)
+            );
+          }
+          return (
+            b.articlesCount - a.articlesCount ||
+            a.officialTitle.localeCompare(b.officialTitle)
+          );
+        });
+
+      const sanitizedByFaculty = cachedData.byFaculty.map((f) => ({
+        ...f,
+        apcExecutedCOP: 0,
+        consolidatedApcCOP: 0,
+        missingAfidCOP: 0,
+        watchlistCOP: 0,
+        discontinuedCOP: 0,
+        translationsNominalCOP: 0,
+        translationsConfirmedCOP: 0,
       }));
+
+      const sanitizedAnnual = cachedData.apcAnnualSummary.map((row) => ({
+        ...row,
+        executedCOP: 0,
+        consolidatedCOP: 0,
+      }));
+
+      const sanitizedDoubleInvested = cachedData.doubleInvestedItems.map(
+        (item) => ({
+          ...item,
+          apcCOP: 0,
+          transCOP: 0,
+        })
+      );
+
+      const sanitizedTranslations = cachedData.translationAuditItems
+        .map((t) => ({
+          ...t,
+          feeUSD: 0,
+          feeCOP: 0,
+          apcPaidCOP: 0,
+        }))
+        .sort(
+          (a, b) =>
+            (b.year || 0) - (a.year || 0) ||
+            String(a.title || '').localeCompare(String(b.title || ''))
+        );
+
+      const sanitizedHistorical = cachedData.historicalDiscontinued
+        ? {
+            ...cachedData.historicalDiscontinued,
+            summary: {
+              ...cachedData.historicalDiscontinued.summary,
+              preCutoffApcCOP: 0,
+            },
+            byFaculty: cachedData.historicalDiscontinued.byFaculty.map((f) => ({
+              ...f,
+              apcCOP: 0,
+            })),
+            journals: cachedData.historicalDiscontinued.journals.map((j) => ({
+              ...j,
+              apcCOP: 0,
+            })),
+            articles: cachedData.historicalDiscontinued.articles.map((a) => ({
+              ...a,
+              apcCop: 0,
+            })),
+          }
+        : undefined;
+
+      return {
+        ...cachedData,
+        globalSummary: sanitizedSummary,
+        afidRecoveries: sanitizedAfid,
+        apcWatchlist: sanitizedWatchlist,
+        apcJournalSummary: sanitizedJournals,
+        byFaculty: sanitizedByFaculty,
+        apcAnnualSummary: sanitizedAnnual,
+        doubleInvestedItems: sanitizedDoubleInvested,
+        translationAuditItems: sanitizedTranslations,
+        historicalDiscontinued: sanitizedHistorical,
+      };
+    };
+
+    if (isMarioAuditor) {
+      const sanitized = buildPriceSanitizedPayload();
       return NextResponse.json({
         canEdit: false,
         canEditAfid: true,
-        afidOnlyMode: true,
-        ...cachedData,
-        afidRecoveries: sanitizedAfid,
+        canEditWatchlist: true,
+        hidePrices: true,
+        marioTwoTabMode: true,
+        restrictedTabs: ['afid', 'apc-watchlist'],
+        afidOnlyMode: false,
+        ...sanitized,
         byFaculty: [],
         apcAnnualSummary: [],
         doubleInvestedItems: [],
-        apcWatchlist: [],
-        apcJournalSummary: [],
         translationAuditItems: [],
+        historicalDiscontinued: undefined,
       });
     }
+
+    const finalPayload = canSeePrices ? cachedData : buildPriceSanitizedPayload();
 
     return NextResponse.json({
       canEdit: EDIT_ROLES.has(caller.role),
       canEditAfid: AFID_EDIT_ROLES.has(caller.role),
+      canEditWatchlist: EDIT_ROLES.has(caller.role),
+      hidePrices: !canSeePrices,
+      marioTwoTabMode: false,
       afidOnlyMode: false,
-      ...cachedData,
+      ...finalPayload,
     });
   } catch (err: unknown) {
     console.error('[GET /api/auditoria-retorno] Error:', err);
@@ -2318,9 +2498,14 @@ export async function POST(req: NextRequest) {
     const actorEmail = caller.email || 'staff';
     const body = (await req.json()) as PostRequestBody;
     const action = String(body?.action || '').trim();
+    const isMarioAuditor = isMarioBonfanteScopusAuditor(
+      caller.email,
+      caller.docId
+    );
     const canPerformAction =
       EDIT_ROLES.has(caller.role) ||
-      (AFID_EDIT_ROLES.has(caller.role) && AFID_ALLOWED_POST_ACTIONS.has(action));
+      (AFID_EDIT_ROLES.has(caller.role) && AFID_ALLOWED_POST_ACTIONS.has(action)) ||
+      (isMarioAuditor && MARIO_ALLOWED_POST_ACTIONS.has(action));
 
     if (!canPerformAction) {
       return NextResponse.json(

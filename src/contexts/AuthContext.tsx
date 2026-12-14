@@ -197,7 +197,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const hasAccess = useCallback((module: string): boolean => {
     if (!profile || profile.active === false) return false;
-    return roleHasModuleAccess(profile.role, module, profile.email);
+    return roleHasModuleAccess(profile.role, module, profile.email, profile.doc_id);
   }, [profile]);
 
   const isReadOnly = useCallback((module: string): boolean => {

@@ -605,37 +605,6 @@ export const PUBLICACIONES_TEAM_MASTER: CanonicalTeamMember[] = [
     active: true,
   },
 
-  // ─── DIRECCIÓN DE BIBLIOTECA (LIDERAZGO DE NORMALIZACIÓN DE FILIACIÓN AF-ID ANTE SCOPUS / IPW + BONGA) ───
-  {
-    id: 'biblio-mario-bonfante',
-    canonicalName: 'Mario Alfonso Bonfante Aldana',
-    shortName: 'Mario Bonfante Aldana',
-    email: 'mario.bonfante@unisimon.edu.co',
-    username: 'mario.bonfante',
-    cedula: '73193163',
-    appRole: 'apoyo_biblioteca',
-    positionTitle: 'Director del Sistema de Bibliotecas · Administrador Institucional ante Scopus (IPW)',
-    groupKind: 'apoyo_aliado',
-    benchmarkCohort: 'ninguno',
-    assignedFaculty: null,
-    campus: 'Barranquilla',
-    journalName: null,
-    journalRole: null,
-    responsibilities: [
-      'Liderazgo institucional de solicitudes de normalización y cambio de filiación AF-ID (60106970 / 60112687) ante Elsevier Scopus (IPW y Scopus Support)',
-      'Articulación del Repositorio Institucional Bonga con el catálogo de Libros y Revistas Científicas de Ediciones Unisimón',
-      'Seguimiento colaborativo de tareas en el Planificador Editorial',
-    ],
-    aliases: [
-      'mario alfonso bonfante aldana',
-      'mario bonfante aldana',
-      'mario bonfante',
-      'mario bonfante-aldana',
-      'mbonfante@unisimon.edu.co',
-    ],
-    active: true,
-  },
-
   // ─── HISTÓRICO AUDITABLE (EX-INTEGRANTES EN REGISTROS ENAGO 2021-2025) ───
   {
     id: 'hist-melissa-teheran',

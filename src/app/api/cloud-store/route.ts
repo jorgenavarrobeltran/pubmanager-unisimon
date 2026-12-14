@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveServerCaller, type ServerRole } from '@/lib/serverCallerAuth';
+import { canViewProfessorFinancialInvestment } from '@/lib/roleAccessMatrix';
 import {
   loadApcCloudStore,
   saveApcCloudStore,
@@ -43,6 +44,13 @@ export async function GET(req: NextRequest) {
     }
     if (!allowedRead.has(caller.role)) {
       return NextResponse.json({ error: 'No tienes permisos para consultar este módulo.' }, { status: 403 });
+    }
+    if (
+      caller.role === 'director' &&
+      (moduleName === 'apc' || moduleName === 'traducciones' || moduleName === 'finances-datawave') &&
+      !canViewProfessorFinancialInvestment(caller.role, caller.email)
+    ) {
+      return NextResponse.json({ error: 'Acceso reservado a Dirección autorizada para inversión por artículo.' }, { status: 403 });
     }
 
     if (moduleName === 'apc') {

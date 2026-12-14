@@ -5,6 +5,7 @@ import { OFFICIAL_UNISIMON_FACULTIES, normalizeUnisimonFaculty } from '@/lib/uni
 import { classifyTextIntoSdgs, OFFICIAL_17_SDGS } from '@/lib/sdgAndCnaEngine';
 import { lookupJournalInScimago } from '@/lib/scimagoEngine';
 import { resolveServerCaller } from '@/lib/serverCallerAuth';
+import { canViewProfessorFinancialInvestment } from '@/lib/roleAccessMatrix';
 import { getOrComputeServerCache, invalidateServerCache } from '@/lib/fastModuleCache';
 
 const ALLOWED_ROLES = new Set([
@@ -316,6 +317,7 @@ export async function GET(req: NextRequest) {
     }
 
     const effectiveRole = caller.role;
+    const canSeePrices = canViewProfessorFinancialInvestment(caller.role, caller.email);
 
     if (!ALLOWED_ROLES.has(effectiveRole)) {
       return NextResponse.json({ error: 'Acceso restringido al equipo directivo, decanaturas y editorial.' }, { status: 403 });
@@ -339,7 +341,12 @@ export async function GET(req: NextRequest) {
       const enrichedPublication = row
         ? enrichRowWithDiscontinuedAudit(row as ScopusCatalogDbRow, auditIndex)
         : null;
-      return NextResponse.json({ publication: enrichedPublication });
+      return NextResponse.json({
+        publication:
+          enrichedPublication && !canSeePrices
+            ? { ...enrichedPublication, apc_paid_cop: null }
+            : enrichedPublication,
+      });
     }
 
     const facultyScope = effectiveRole === 'decano_facultad' ? caller.canonicalFaculty : null;
@@ -436,7 +443,11 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       canSync: effectiveRole === 'admin' || effectiveRole === 'coord_proyectos',
+      canSeePrices,
       ...payload,
+      publications: canSeePrices
+        ? payload.publications
+        : payload.publications.map((pub) => ({ ...pub, apc_paid_cop: null })),
     });
   } catch (err: unknown) {
     console.error('[GET /api/scopus-catalog] Error:', err);

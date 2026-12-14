@@ -596,14 +596,14 @@ export async function queryMetrikEditorialSupports(
       ? fetchAllPgRows<Record<string, unknown>>(
           admin,
           'apc_payments',
-          'id, year, cedula, investigador, facultad, programa_academico, articulo, revista, cuartil, valor_pagado_pesos, es_proyectado, estado_final, en_scopus, en_scopus_afid_unisimon, scopus_eid, scopus_doi, scopus_cited_by'
+          'id, year, cedula, investigador, facultad, programa_academico, articulo, revista, cuartil, es_proyectado, estado_final, en_scopus, en_scopus_afid_unisimon, scopus_eid, scopus_doi, scopus_cited_by'
         )
       : Promise.resolve([]),
     kind === 'all' || kind === 'translations'
       ? fetchAllPgRows<Record<string, unknown>>(
           admin,
           'translation_orders',
-          'id, assignment_number, year, cedula, investigador_estandarizado, faculty, service, manuscript_title, journal, quartile, word_count, fee_usd, fee_cop_estimado, status'
+          'id, assignment_number, year, cedula, investigador_estandarizado, faculty, service, manuscript_title, journal, quartile, word_count, status'
         )
       : Promise.resolve([]),
     kind === 'all' || kind === 'similarity'
@@ -614,7 +614,11 @@ export async function queryMetrikEditorialSupports(
         )
       : Promise.resolve([]),
     kind === 'all' || kind === 'afid_recovery'
-      ? fetchAllPgRows<Record<string, unknown>>(admin, 'scopus_afid_recoveries', '*').catch(() => [])
+      ? fetchAllPgRows<Record<string, unknown>>(
+          admin,
+          'scopus_afid_recoveries',
+          'id, year, title, journal, quartile, scopus_eid, scopus_doi, author_name, cedula, faculty_name, campus, target_afid, citations, recovery_status, origin_scope, issue_category, detected_afid, scopus_author_id'
+        ).catch(() => [])
       : Promise.resolve([]),
   ]);
 
@@ -646,9 +650,7 @@ export async function queryMetrikEditorialSupports(
     filters: { kind, year: params.year || null, doc_id: targetDoc, eid: targetEid, limit, offset },
     summary: {
       apc_count: filterApc.length,
-      apc_total_cop: filterApc.reduce((s, x) => s + Number(x.valor_pagado_pesos || 0), 0),
       translations_count: filterTrans.length,
-      translations_total_usd: Math.round(filterTrans.reduce((s, x) => s + Number(x.fee_usd || 0), 0) * 100) / 100,
       similarity_reviews_count: filterSim.length,
       afid_recoveries_count: filterAfid.length,
     },
@@ -1116,7 +1118,7 @@ export async function queryMetrikPublicationsCatalog(
       ? fetchAllPgRows<Record<string, unknown>>(
           admin,
           'scopus_institutional_publications',
-          'eid, doi, title, journal_name, issn, e_issn, cover_date, pub_year, subtype, subtype_description, cited_by_count, open_access, creator, authors_summary, unisimon_author_ids, unisimon_author_names, campuses, faculty_name, scimago_quartile, has_apc_support, apc_paid_cop, has_enago_support, sdg_goals, sdg_source, sdg_details, sdg_updated_at, updated_at',
+          'eid, doi, title, journal_name, issn, e_issn, cover_date, pub_year, subtype, subtype_description, cited_by_count, open_access, creator, authors_summary, unisimon_author_ids, unisimon_author_names, campuses, faculty_name, scimago_quartile, has_apc_support, has_enago_support, sdg_goals, sdg_source, sdg_details, sdg_updated_at, updated_at',
           { column: 'pub_year', ascending: false }
         )
       : Promise.resolve([]),

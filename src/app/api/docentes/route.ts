@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { loadDocentes360FromPg, loadDocentesCompactFromPg } from '@/lib/docentesRelationalEngine';
+import { canViewProfessorFinancialInvestment } from '@/lib/roleAccessMatrix';
 import { resolveServerCaller } from '@/lib/serverCallerAuth';
 
 const COMPACT_ALLOWED_ROLES = new Set([
@@ -43,9 +44,12 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    if (!FULL_360_ALLOWED_ROLES.has(caller.role)) {
+    if (
+      !FULL_360_ALLOWED_ROLES.has(caller.role) ||
+      !canViewProfessorFinancialInvestment(caller.role, caller.email)
+    ) {
       return NextResponse.json(
-        { error: 'Acceso a Docentes 360° (Gastos) restringido a Dirección, Proyectos y Administración.' },
+        { error: 'Acceso a Docentes 360° (Gastos) restringido exclusivamente a Vicerrectoría, Dirección de Investigación y Jefatura de Publicaciones.' },
         { status: 403 }
       );
     }

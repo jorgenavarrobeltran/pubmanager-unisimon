@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
+import { canViewProfessorFinancialInvestment } from '@/lib/roleAccessMatrix';
 import { readInstantClientCache, writeInstantClientCache } from '@/lib/clientFastCache';
 import { logExportDownload } from '@/lib/exportAuditClient';
 import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
@@ -240,7 +241,11 @@ function toNumericTooltipValue(v: RechartsTooltipValue): number {
 
 export default function ScopusInstitutionalCatalogPage() {
   const router = useRouter();
-  const { hasAccess } = useAuth();
+  const { profile, hasAccess } = useAuth();
+  const canSeeArticlePrices = canViewProfessorFinancialInvestment(
+    profile?.role,
+    profile?.email,
+  );
   const [data, setData] = useState<ScopusCatalogPayload | null>(() =>
     readInstantClientCache<ScopusCatalogPayload>('scopus-catalog'),
   );
@@ -1214,7 +1219,9 @@ export default function ScopusInstitutionalCatalogPage() {
         Financiado_APC_Unisimon: p.has_apc_support
           ? 'SÍ (APC)'
           : 'NO (Orgánico / Convenio)',
-        Valor_APC_COP: Number(p.apc_paid_cop || 0),
+        ...(canSeeArticlePrices
+          ? { Valor_APC_COP: Number(p.apc_paid_cop || 0) }
+          : {}),
         ODS_Agenda_2030: (p.sdg_goals ?? [])
           .map((g) => `ODS ${g}`)
           .join(', '),
@@ -2639,7 +2646,9 @@ export default function ScopusInstitutionalCatalogPage() {
                 </div>
                 <div className="font-sans text-xs font-semibold tabular-nums text-fg mt-1">
                   {selectedPub.has_apc_support
-                    ? `Bolsa APC (${formatCOP(Number(selectedPub.apc_paid_cop || 0))})`
+                    ? canSeeArticlePrices
+                      ? `Bolsa APC (${formatCOP(Number(selectedPub.apc_paid_cop || 0))})`
+                      : 'Con apoyo Bolsa APC'
                     : 'Sin desembolso APC'}
                 </div>
               </div>

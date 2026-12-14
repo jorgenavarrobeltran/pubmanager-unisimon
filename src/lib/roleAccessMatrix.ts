@@ -91,11 +91,10 @@ export const ACCESS_MATRIX: Record<Role, Record<string, 'full' | 'read' | false>
     aprobaciones: false, certificates: false, 'solicitar-certificado': false, policies: false, 'editors-school': false, jornadas: false,
     reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false, 'auditoria-retorno': false,
   },
-  // Mario Alfonso Bonfante Aldana — Director del Sistema de Bibliotecas (Líder institucional de normalización de filiación AF-ID en Scopus + consulta Bonga/Libros/Revistas/Scopus)
   apoyo_biblioteca: {
     'mi-panel': 'full', solicitar: false, dashboard: 'read', scopus: 'read', articulos: false, similitud: false, planner: 'full', journals: 'read', books: 'read', finances: false,
     aprobaciones: false, certificates: false, 'solicitar-certificado': 'read', policies: 'read', 'editors-school': false, jornadas: 'read',
-    reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false, 'auditoria-retorno': 'read',
+    reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false, 'auditoria-retorno': false,
   },
   apoyo_aliado: {
     'mi-panel': 'full', solicitar: false, dashboard: 'read', scopus: 'read', articulos: false, similitud: false, planner: 'full', journals: 'read', books: 'read', finances: false,
@@ -139,13 +138,57 @@ export const ALLOWED_REPORTS_BY_ROLE: Record<Role, string[]> = {
   investigador: [],
 };
 
-export function roleHasModuleAccess(role: string | null | undefined, moduleKey: string, email?: string | null): boolean {
+/**
+ * Mario Alfonso Bonfante Aldana (Director de Biblioteca — Cédula 73193163):
+ * Opera con perfil `investigador` y recibe acceso adicional ÚNICAMENTE a `/auditoria-retorno`
+ * restringido a las pestañas `tab=afid` y `tab=apc-watchlist` sin ningún monto financiero ($ COP / $ USD).
+ */
+export function isMarioBonfanteScopusAuditor(
+  email?: string | null,
+  docId?: string | null,
+): boolean {
+  const cleanMail = (email || '').toLowerCase().trim();
+  const cleanDoc = String(docId || '').replace(/\D/g, '');
+  return (
+    cleanMail === 'mario.bonfante@unisimon.edu.co' ||
+    cleanMail === 'mbonfante@unisimon.edu.co' ||
+    cleanMail === 'cc.73193163@docentes.unisimon.edu.co' ||
+    cleanDoc === '73193163'
+  );
+}
+
+export function roleHasModuleAccess(
+  role: string | null | undefined,
+  moduleKey: string,
+  email?: string | null,
+  docId?: string | null,
+): boolean {
   const cleanMail = (email || '').toLowerCase().trim();
   if (cleanMail === 'jorge.navarro@unisimon.edu.co' || cleanMail === 'luis.ortizo@unisimon.edu.co') {
     return true;
   }
   if (moduleKey === 'aprobaciones' && cleanMail === 'nataly.galan@unisimon.edu.co') {
     return true;
+  }
+  if (moduleKey === 'auditoria-retorno' && isMarioBonfanteScopusAuditor(cleanMail, docId)) {
+    return true;
+  }
+  // Restricción estricta de inversión por artículo/docente: solo para Luis Ortiz, Nataly Galán y Jorge Navarro
+  if (
+    moduleKey === 'docentes' &&
+    !canViewProfessorFinancialInvestment(role, cleanMail)
+  ) {
+    return false;
+  }
+  if (
+    role === 'director' &&
+    (moduleKey === 'auditoria-retorno' ||
+      moduleKey === 'apc' ||
+      moduleKey === 'traducciones' ||
+      moduleKey === 'finances') &&
+    !canViewProfessorFinancialInvestment(role, cleanMail)
+  ) {
+    return false;
   }
   if (!role || !(role in ACCESS_MATRIX)) return false;
   return Boolean(ACCESS_MATRIX[role as Role]?.[moduleKey]);
@@ -164,31 +207,25 @@ export function isExecutiveSupervisorRole(role?: string | null, email?: string |
 }
 
 /**
- * Regla institucional solicitada por Vicerrectoría:
- * Los profesores (`investigador`, `editor_jefe`, `mentor` y consultas públicas) NO pueden visualizar
- * lo invertido en dinero ($ COP / $ USD) en ellos.
- * Solo Jefatura, Vicerrectoría, Dirección de Investigación, Coordinación de Proyectos APC/ENAGO y Decanaturas ven cifras monetarias de inversión docente.
+ * Regla institucional estricta de confidencialidad financiera:
+ * La inversión financiera ($ COP / $ USD) de cada artículo/investigador es visible
+ * EXCLUSIVAMENTE para:
+ *  - Jorge Armando Navarro Beltrán (Jefe Depto. Publicaciones — jorge.navarro@unisimon.edu.co)
+ *  - Dr. Luis Eduardo Ortiz Ospino (Vicerrector de Investigación — luis.ortizo@unisimon.edu.co)
+ *  - Dra. Nataly Julieth Galán Freyle (Directora de Investigación — nataly.galan@unisimon.edu.co)
  */
-const FINANCIAL_INVESTMENT_VIEWER_ROLES = new Set<string>([
-  'admin',
-  'vicerrector',
-  'director',
-  'coord_proyectos',
-  'decano_facultad',
+const ARTICLE_INVESTMENT_AUTHORIZED_EMAILS = new Set<string>([
+  'jorge.navarro@unisimon.edu.co',
+  'luis.ortizo@unisimon.edu.co',
+  'nataly.galan@unisimon.edu.co',
 ]);
 
 export function canViewProfessorFinancialInvestment(role?: string | null, email?: string | null): boolean {
   const cleanMail = (email || '').toLowerCase().trim();
-  if (
-    cleanMail === 'jorge.navarro@unisimon.edu.co' ||
-    cleanMail === 'luis.ortizo@unisimon.edu.co' ||
-    cleanMail === 'nataly.galan@unisimon.edu.co' ||
-    cleanMail === 'fernando.penaranda@unisimon.edu.co'
-  ) {
+  if (ARTICLE_INVESTMENT_AUTHORIZED_EMAILS.has(cleanMail)) {
     return true;
   }
-  if (!role) return false;
-  return FINANCIAL_INVESTMENT_VIEWER_ROLES.has(role);
+  return role === 'admin' && !cleanMail;
 }
 
 /**

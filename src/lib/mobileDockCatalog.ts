@@ -1,4 +1,7 @@
-import { roleHasModuleAccess } from '@/lib/roleAccessMatrix';
+import {
+  isMarioBonfanteScopusAuditor,
+  roleHasModuleAccess,
+} from '@/lib/roleAccessMatrix';
 import { resolveCanonicalTeamMember } from '@/lib/unisimonTeamMaster';
 
 export const MAX_MOBILE_DOCK_ITEMS = 4;
@@ -281,11 +284,23 @@ export const MOBILE_DOCK_CATALOG: Record<string, MobileDockOption> = Object.from
 function formatDockOptionForRole(
   option: MobileDockOption,
   role: string | null | undefined,
+  email?: string | null,
 ): MobileDockOption {
   if (option.key === 'mi-panel' && role === 'decano_facultad') {
     return {
       ...option,
       label: 'Facultad',
+    };
+  }
+  if (
+    option.key === 'auditoria-retorno' &&
+    isMarioBonfanteScopusAuditor(email)
+  ) {
+    return {
+      ...option,
+      href: '/auditoria-retorno?tab=afid',
+      label: 'AF-ID Scopus',
+      longLabel: 'Auditoría Scopus (AF-ID + APC)',
     };
   }
   return option;
@@ -332,7 +347,7 @@ export function getDefaultMobileDockKeys(
       if (cleanMail === 'nataly.galan@unisimon.edu.co') {
         return ['aprobaciones', 'auditoria-retorno', 'scopus', 'mi-panel'];
       }
-      return ['auditoria-retorno', 'scopus', 'docentes', 'mi-panel'];
+      return ['planner', 'scopus', 'dashboard', 'mi-panel'];
     case 'gestor_firmas':
       return ['aprobaciones', 'certificates', 'books', 'articulos'];
     case 'editor_libros':
@@ -357,13 +372,15 @@ export function getDefaultMobileDockKeys(
     case 'apoyo_metrik':
       return ['scopus', 'verificar-revista', 'planner', 'perfil'];
     case 'apoyo_biblioteca':
-      return ['auditoria-retorno', 'scopus', 'books', 'journals'];
     case 'apoyo_aliado':
       return ['books', 'journals', 'scopus', 'planner'];
     case 'mentor':
       return ['mentorias', 'articulos', 'mi-panel', 'ayuda'];
     case 'investigador':
     default:
+      if (isMarioBonfanteScopusAuditor(cleanMail)) {
+        return ['mi-panel', 'auditoria-retorno', 'solicitar', 'solicitar-certificado'];
+      }
       return ['mi-panel', 'solicitar', 'mis-tramites', 'solicitar-certificado'];
   }
 }
@@ -376,7 +393,7 @@ export function getAllowedMobileDockOptions(
   if (!role) return [];
   return MOBILE_DOCK_OPTIONS.filter((option) =>
     isDockOptionAllowed(option, role, email, hasAccess),
-  ).map((option) => formatDockOptionForRole(option, role));
+  ).map((option) => formatDockOptionForRole(option, role, email));
 }
 
 export interface ResolveMobileDockParams {
@@ -404,7 +421,7 @@ export function resolveEffectiveMobileDockOptions({
       const option = MOBILE_DOCK_CATALOG[key];
       if (option && isDockOptionAllowed(option, role, email, hasAccess)) {
         seen.add(key);
-        resolvedCustom.push(formatDockOptionForRole(option, role));
+        resolvedCustom.push(formatDockOptionForRole(option, role, email));
         if (resolvedCustom.length >= MAX_MOBILE_DOCK_ITEMS) break;
       }
     }
@@ -421,7 +438,7 @@ export function resolveEffectiveMobileDockOptions({
     const option = MOBILE_DOCK_CATALOG[key];
     if (option && isDockOptionAllowed(option, role, email, hasAccess)) {
       seenDefaults.add(key);
-      resolvedDefaults.push(formatDockOptionForRole(option, role));
+      resolvedDefaults.push(formatDockOptionForRole(option, role, email));
       if (resolvedDefaults.length >= MAX_MOBILE_DOCK_ITEMS) break;
     }
   }
