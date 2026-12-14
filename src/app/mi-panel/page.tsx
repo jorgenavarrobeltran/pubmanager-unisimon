@@ -431,8 +431,8 @@ const VENTANILLA_SERVICES = [
     toneClass: 'text-primary bg-primary-soft',
   },
   {
-    label: 'Evaluar Revista',
-    sub: 'Test Anti-Depredadoras',
+    label: 'Verificador de Revistas',
+    sub: 'Idoneidad Editorial y Vigencia Scopus',
     href: '/verificar-revista',
     Icon: ShieldCheck,
     toneClass: 'text-warning bg-warning-soft',

@@ -1241,7 +1241,7 @@ export default function VerificarRevistaPublicPage() {
                   })
                 }
               >
-                Probar en evaluador
+                Probar en verificador
               </Button>
               <Button
                 type="button"
@@ -1264,16 +1264,16 @@ export default function VerificarRevistaPublicPage() {
     <MetrikPageShell>
       <div className="mx-auto w-full max-w-6xl min-w-0 space-y-4 sm:space-y-6">
         <MetrikPageHeader
-          eyebrow="INTELIGENCIA EDITORIAL Y PREVENCIÓN CSAB · UNISIMÓN"
-          badgeText="Elsevier Radar · Nivel X · 15 Criterios"
+          eyebrow="LISTA DE VERIFICACIÓN · IDONEIDAD EDITORIAL UNISIMÓN"
+          badgeText="Reputación · Vigencia Scopus · CSAB"
           badgeTone="primary"
-          title="Evaluador Anti-Depredadoras y Radar Predictivo de Revistas"
-          description="Evalúa en tiempo real cualquier revista antes de someter o solicitar APC combinando el protocolo institucional de 15 criterios con el Índice Predictivo de Riesgo de Descontinuación CSAB (0–100), el radar sobre revistas activas del portafolio Unisimón y el catálogo oficial de fuentes excluidas."
+          title="Verificador de Revistas Científicas"
+          description="Protocolo institucional para la verificación de reputación e idoneidad editorial de revistas científicas, vigencia activa en Scopus / DOAJ, Índice Predictivo de Riesgo de Descontinuación CSAB (0–100) y detección de malas prácticas editoriales antes de postular o solicitar APC."
           actions={
             <>
               <MetrikShareViewButton
-                title="Evaluador Anti-Depredadoras y Radar Predictivo CSAB — SIGED Unisimón"
-                summaryText="Verificación en vivo de revistas científicas, Índice Predictivo de Riesgo CSAB (0–100), radar del portafolio activo Unisimón y catálogo de 52 fuentes descontinuadas."
+                title="Verificador de Revistas Científicas — SIGED Unisimón"
+                summaryText="Protocolo institucional de reputación e idoneidad editorial de revistas científicas, vigencia Scopus/DOAJ, Índice Predictivo CSAB (0–100) y catálogo de fuentes descontinuadas."
                 label="Compartir vista"
               />
               <Button
@@ -1306,7 +1306,7 @@ export default function VerificarRevistaPublicPage() {
           <MetrikScrollableTabsList>
             <TabsTrigger value="evaluador">
               <ShieldCheck className="size-4 mr-1.5" aria-hidden="true" />
-              <span>Evaluador y Predictor en Vivo</span>
+              <span>Verificador de Idoneidad en Vivo</span>
             </TabsTrigger>
 
             <TabsTrigger value="radar-activas">
@@ -1783,7 +1783,7 @@ export default function VerificarRevistaPublicPage() {
                   })
                 }
               >
-                Probar bloqueo en evaluador
+                Probar bloqueo en verificador
               </Button>
             </div>
           ) : null

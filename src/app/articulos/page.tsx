@@ -1132,7 +1132,7 @@ function ExpedienteDrawerContent({
                   </div>
 
                   <div className="space-y-1">
-                    <Label>Protocolo Anti-Depredadoras</Label>
+                    <Label>Idoneidad Editorial de Revista</Label>
                     <Select
                       value={currentPredatoryVerdict}
                       onValueChange={(v) =>
@@ -1384,7 +1384,7 @@ function ExpedienteDrawerContent({
                     </strong>
                   </div>
                   <div>
-                    <span className="text-fg-muted">Anti-Depredadoras: </span>
+                    <span className="text-fg-muted">Idoneidad revista: </span>
                     <strong>
                       {article.translationService.mentorSheet.predatoryVerdict}
                     </strong>
@@ -3797,7 +3797,7 @@ export default function ArticulosTraceabilityPage() {
               size="sm"
               leftIcon={<ShieldCheck aria-hidden="true" />}
             >
-              <Link href="/verificar-revista">Evaluador Anti-Depredadoras</Link>
+              <Link href="/verificar-revista">Verificador de Revistas</Link>
             </Button>
           }
         />
@@ -3844,7 +3844,7 @@ export default function ArticulosTraceabilityPage() {
               size="sm"
               leftIcon={<ShieldCheck aria-hidden="true" />}
             >
-              <Link href="/verificar-revista">Evaluador Anti-Depredadoras</Link>
+              <Link href="/verificar-revista">Verificador de Revistas</Link>
             </Button>
             {hasAccess('solicitar') ? (
               <Button

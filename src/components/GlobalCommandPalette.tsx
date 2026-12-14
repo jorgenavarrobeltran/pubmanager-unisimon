@@ -82,13 +82,13 @@ const UNIVERSAL_COMMAND_ROUTES: UniversalCommandRoute[] = [
   {
     id: 'nav_verificar_revista',
     category: 'Módulo Habilitado',
-    title: 'Evaluador Anti-Depredadoras y Radar CSAB',
+    title: 'Verificador de Revistas Científicas',
     subtitle:
-      'Cobertura Scopus, cuartil CiteScore/SCImago, DOAJ, protocolo de 15 criterios y radar de revistas activas',
+      'Protocolo institucional de reputación e idoneidad editorial, cobertura Scopus/DOAJ, cuartil CiteScore/SCImago y radar CSAB',
     href: '/verificar-revista',
     badge: 'Ir a Módulo',
     keywords:
-      'revista depredadora scopus radar descontinuada citescore cuartil verificar csab doaj scimago idoneidad',
+      'verificador revistas cientificas idoneidad editorial reputacion depredadora scopus radar descontinuada citescore cuartil verificar csab doaj scimago malas practicas',
   },
   {
     id: 'nav_metrik_api',
@@ -117,7 +117,7 @@ const MODULE_QUICK_CATALOG: QuickModuleLink[] = [
   { mod: 'aprobaciones', label: 'Aprobaciones y VoBo', href: '/aprobaciones', icon: ShieldCheck },
   { mod: 'articulos', label: 'Expedientes Artículos', href: '/articulos', icon: GitBranch },
   {
-    label: 'Evaluador Anti-Depredadoras y Radar CSAB',
+    label: 'Verificador de Revistas Científicas',
     href: '/verificar-revista',
     icon: ShieldCheck,
   },
@@ -216,7 +216,7 @@ export default function GlobalCommandPalette() {
     if (canModule('scopus')) enabledHints.push('publicación Scopus');
     if (canModule('certificates')) enabledHints.push('certificado');
     if (canModule('finances')) enabledHints.push('OC DataWave');
-    enabledHints.push('evaluador anti-depredadoras');
+    enabledHints.push('verificador de revistas');
 
     return enabledHints.length > 0
       ? `Buscar por ${enabledHints.slice(0, 4).join(', ')}...`

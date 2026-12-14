@@ -248,7 +248,7 @@ const MODULE_GUIDES: ModuleGuideCard[] = [
       'Punto único digital para radicar solicitudes y encadenar el ciclo continuo Similitud → Traducción → APC → Publicación sobre un mismo expediente maestro sin duplicados.',
     uses: [
       'Amarrar etapas sucesivas sobre un único expediente ART-YYYY-XXXX, permitiendo editar y actualizar el título en inglés al pasar a ENAGO, APC o publicación final.',
-      'Solicitar revisión de Similitud Compilatio Magister+ (meta ≤ 20 %, máx. 3 intentos) y validar revistas con el test anti-depredadoras (18 criterios).',
+      'Solicitar revisión de Similitud Compilatio Magister+ (meta ≤ 20 %, máx. 3 intentos) y validar revistas en el Verificador de Revistas Científicas (Lista de Verificación: Idoneidad Editorial de Revistas).',
       'Agendar Mentoría científica, postular Libro/Capítulo editorial o notificar artículo publicado en Scopus.',
     ],
     dataSource: 'Tabla manuscript_dossiers + notificaciones en tiempo real',
@@ -516,7 +516,7 @@ const WORKFLOW_GUIDES: WorkflowGuide[] = [
         stepNumber: 2,
         stepLabel: 'Paso 2',
         name: 'Amarre a Traducción ENAGO y título en inglés',
-        desc: 'Al solicitar Traducción/Edición se selecciona el mismo expediente previo sin duplicarlo, validando los 18 criterios anti-depredadoras y actualizando el título traducido al inglés (UNISIL-*).',
+        desc: 'Al solicitar Traducción/Edición se selecciona el mismo expediente previo sin duplicarlo, validando el protocolo institucional de Idoneidad Editorial de Revistas y actualizando el título traducido al inglés (UNISIL-*).',
       },
       {
         stepNumber: 3,
@@ -2795,7 +2795,7 @@ export default function AyudaPage() {
                   <div className="rounded-xl border border-border bg-bg/60 p-4 space-y-2 min-w-0">
                     <div className="flex items-center gap-2 text-fg font-display text-sm font-semibold tabular-nums">
                       <ShieldCheck className="size-4 text-info shrink-0" aria-hidden="true" />
-                      <span>Test Anti-Depredadoras (18 Criterios)</span>
+                      <span>Idoneidad Editorial de Revistas</span>
                     </div>
                     <p className="text-xs sm:text-sm text-fg-muted leading-relaxed">
                       Audita cobertura vigente en Scopus/WoS, correspondencia ISSN ↔ editorial,

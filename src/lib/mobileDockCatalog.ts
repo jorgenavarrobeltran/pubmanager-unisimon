@@ -257,8 +257,8 @@ export const MOBILE_DOCK_OPTIONS: MobileDockOption[] = [
   },
   {
     key: 'verificar-revista',
-    label: 'Evaluar Rev.',
-    longLabel: 'Evaluador de Revistas',
+    label: 'Verificador',
+    longLabel: 'Verificador de Revistas',
     href: '/verificar-revista',
     iconName: 'ShieldCheck',
   },

@@ -196,7 +196,7 @@ const DOCENTE_NAV_ITEMS: NavEntry[] = [
   { key: 'doc-panel', label: 'Mi Producción 360°', icon: 'UserCheck', href: '/mi-panel', badge: '360°' },
   { key: 'doc-tramites', label: 'Mis Solicitudes en Curso', icon: 'ClipboardList', href: '/solicitar?servicio=mis-tramites' },
   { key: 'doc-ventanilla', label: 'Ventanilla de Servicios', icon: 'Sparkles', href: '/solicitar' },
-  { key: 'doc-revista', label: 'Evaluador Anti-Depredadoras', icon: 'ShieldCheck', href: '/verificar-revista' },
+  { key: 'doc-revista', label: 'Verificador de Revistas', icon: 'ShieldCheck', href: '/verificar-revista' },
   { key: 'doc-certificado', label: 'Certificados y Avales', icon: 'Award', href: '/solicitar-certificado' },
 
   { section: 'Cuenta y Soporte' },
@@ -222,7 +222,7 @@ const NAV_ITEMS: NavEntry[] = [
   { section: 'Artículos y Apoyos' },
   { key: 'aprobaciones-nataly', label: 'Aprobar APC y Traducciones', icon: 'ShieldCheck', href: '/aprobaciones', badge: 'VoBo', natalyOnly: true },
   { key: 'articulos', label: 'Expedientes Artículos', icon: 'GitBranch', href: '/articulos', module: 'articulos' },
-  { key: 'verificar-revista', label: 'Evaluador Anti-Depredadoras', icon: 'ShieldCheck', href: '/verificar-revista', alwaysVisible: true },
+  { key: 'verificar-revista', label: 'Verificador de Revistas', icon: 'ShieldCheck', href: '/verificar-revista', alwaysVisible: true },
   { key: 'similitud', label: 'Similitud Compilatio', icon: 'FileSearch', href: '/similitud', module: 'similitud' },
   { key: 'traducciones', label: 'Traducciones', icon: 'Languages', href: '/traducciones', module: 'traducciones' },
   { key: 'apc', label: 'Pagos APC', icon: 'Receipt', href: '/apc', module: 'apc' },

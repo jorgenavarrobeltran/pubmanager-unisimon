@@ -1129,7 +1129,7 @@ export default function JournalPredatoryChecker({
       <Card className="w-full max-w-full min-w-0 rounded-xl bg-surface px-4 py-3 sm:px-5">
         <div className="flex items-center justify-between gap-2 text-xs mb-2 tabular-nums">
           <span className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
-            AVANCE DEL PROTOCOLO ANTI-DEPREDADORAS
+            LISTA DE VERIFICACIÓN · IDONEIDAD EDITORIAL DE REVISTAS
           </span>
           <span className="font-mono font-semibold text-fg">
             {answeredCount} / {totalQuestions} ({completionPct}%)

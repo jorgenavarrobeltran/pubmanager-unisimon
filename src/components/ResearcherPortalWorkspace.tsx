@@ -1380,10 +1380,10 @@ export default function ResearcherPortalWorkspace({
                 </span>
                 <span className="min-w-0">
                   <span className="block text-xs font-semibold text-fg leading-snug">
-                    Evaluar Revista
+                    Verificador de Revistas
                   </span>
                   <span className="block text-[11px] text-fg-muted mt-0.5 leading-tight tabular-nums">
-                    Test Anti-Depredadoras (15 p.)
+                    Idoneidad Editorial (15 criterios)
                   </span>
                 </span>
               </button>
@@ -1929,8 +1929,8 @@ export default function ResearcherPortalWorkspace({
       <MetrikResponsiveSheet
         open={showQuickJournalChecker}
         onOpenChange={setShowQuickJournalChecker}
-        eyebrow="PROTOCOLO ANTI-DEPREDADORAS · 15 CRITERIOS"
-        title="Evaluador de Idoneidad de Revista Científica"
+        eyebrow="LISTA DE VERIFICACIÓN · IDONEIDAD EDITORIAL (15 CRITERIOS)"
+        title="Verificador de Revistas Científicas"
         description="Consulta cobertura activa en Scopus, SCImago y DOAJ antes de postular su manuscrito o solicitar APC."
         desktopClassName="sm:max-w-4xl"
       >

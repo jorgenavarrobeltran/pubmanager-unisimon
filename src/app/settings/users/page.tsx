@@ -137,7 +137,7 @@ const ROLE_OPTIONS: RoleOptionItem[] = [
   {
     value: 'apoyo_metrik',
     label: 'Equipo Metri-K',
-    desc: 'Vista exclusiva de Producción Scopus y Evaluador Anti-Depredadoras / Radar CSAB',
+    desc: 'Vista exclusiva de Producción Scopus y Verificador de Revistas Científicas / Radar CSAB',
     tone: 'info',
   },
   {
