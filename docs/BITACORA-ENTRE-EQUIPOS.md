@@ -461,10 +461,11 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
     2. **`APC No Indexados`** (`/auditoria-retorno?tab=apc-watchlist`)
   - Se ocultan y excluyen en servidor y cliente las demás pestañas (`resumen`, `traducciones`, `historico-descontinuadas`), la tira superior patrimonial y el botón `Exportar Excel Integral`.
   - Puede gestionar estados y tickets Elsevier (`update_afid_recovery`), verificar `AF-ID` en vivo (`verify_live_afid`), ejecutar `Cazar Fugas Planta Docente` (`hunt_global_afid_leaks`), descargar el **Paquete Masivo Institucional Elsevier (`.xlsx` + Carta EN firmada a su nombre)**, cruzar con **Dimensions AI** (`sync_dimensions_audit`) y actualizar seguimiento/DOI en `apc-watchlist` (`update_apc_watchlist_case`).
-- **Blindaje estricto de confidencialidad financiera por artículo (`canViewProfessorFinancialInvestment` — solo 3 personas autorizadas):**
+- **Blindaje estricto de confidencialidad financiera por artículo (`canViewProfessorFinancialInvestment` — solo 4 cuentas autorizadas):**
   - La inversión financiera individual por artículo o docente (`$ COP` / `$ USD`) quedó restringida **exclusivamente** a:
-    1. `jorge.navarro@unisimon.edu.co` (Jorge Armando Navarro Beltrán)
-    2. `luis.ortizo@unisimon.edu.co` (Dr. Luis Eduardo Ortiz Ospino)
-    3. `nataly.galan@unisimon.edu.co` (Dra. Nataly Julieth Galán Freyle)
-  - Para Mario Bonfante y cualquier usuario fuera de esas 3 cuentas: `GET /api/auditoria-retorno` redacta en `0` todos los campos `*COP` / `*USD` y reordena por vigencia/citas/conteo (sin revelar ranking de pagos), la UI elimina columnas `Monto Pagado`, `Inversión Acumulada`, cajas `Desembolso APC` y cifras monetarias en KPIs, `GET /api/scopus-catalog` + `/scopus` ocultan `apc_paid_cop`, `metrikInteropEngine.ts` excluye montos unitarios por artículo, y `/docentes` + lectura financiera de `director` no autorizado quedan bloqueados.
+    1. `jorge.navarro@unisimon.edu.co` (Jorge Armando Navarro Beltrán — Jefe Depto. Publicaciones)
+    2. `luis.ortizo@unisimon.edu.co` (Dr. Luis Eduardo Ortiz Ospino — Vicerrector de Investigación)
+    3. `nataly.galan@unisimon.edu.co` (Dra. Nataly Julieth Galán Freyle — Directora de Investigación)
+    4. `fernando.penaranda@unisimon.edu.co` (Fernando Alberto Peñaranda — Coordinador de Proyectos APC y Traducciones ENAGO)
+  - Para Mario Bonfante (cuyo perfil Scopus `AU-ID 57192267481` + ORCID `0000-0001-5852-5051` + OpenAlex `A5052118856` también quedó sincronizado en vivo en Supabase) y cualquier usuario fuera de esas 4 cuentas: `GET /api/auditoria-retorno` redacta en `0` todos los campos `*COP` / `*USD` y reordena por vigencia/citas/conteo (sin revelar ranking de pagos), la UI elimina columnas `Monto Pagado`, `Inversión Acumulada`, cajas `Desembolso APC` y cifras monetarias en KPIs, `GET /api/scopus-catalog` + `/scopus` ocultan `apc_paid_cop`, `metrikInteropEngine.ts` excluye montos unitarios por artículo, y `/docentes` + lectura financiera de `director` no autorizado quedan bloqueados.
 

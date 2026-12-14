@@ -213,11 +213,13 @@ export function isExecutiveSupervisorRole(role?: string | null, email?: string |
  *  - Jorge Armando Navarro Beltrán (Jefe Depto. Publicaciones — jorge.navarro@unisimon.edu.co)
  *  - Dr. Luis Eduardo Ortiz Ospino (Vicerrector de Investigación — luis.ortizo@unisimon.edu.co)
  *  - Dra. Nataly Julieth Galán Freyle (Directora de Investigación — nataly.galan@unisimon.edu.co)
+ *  - Fernando Alberto Peñaranda (Coordinador de Proyectos APC/ENAGO — fernando.penaranda@unisimon.edu.co)
  */
 const ARTICLE_INVESTMENT_AUTHORIZED_EMAILS = new Set<string>([
   'jorge.navarro@unisimon.edu.co',
   'luis.ortizo@unisimon.edu.co',
   'nataly.galan@unisimon.edu.co',
+  'fernando.penaranda@unisimon.edu.co',
 ]);
 
 export function canViewProfessorFinancialInvestment(role?: string | null, email?: string | null): boolean {
@@ -225,7 +227,7 @@ export function canViewProfessorFinancialInvestment(role?: string | null, email?
   if (ARTICLE_INVESTMENT_AUTHORIZED_EMAILS.has(cleanMail)) {
     return true;
   }
-  return role === 'admin' && !cleanMail;
+  return (role === 'admin' || role === 'coord_proyectos') && !cleanMail;
 }
 
 /**
