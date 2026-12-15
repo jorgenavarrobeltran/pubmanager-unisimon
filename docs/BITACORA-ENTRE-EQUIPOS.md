@@ -681,6 +681,18 @@ Se auditó el Excel actualizado de traducciones ENAGO (`114` filas `2024–2026`
 3. **Saldo actualizado de la bolsa prepagada ENAGO:**
    - Total depositado (4 bolsas): **\$209.317,68 USD** · Total consumido (`257` registros históricos, `33` en vigencia 2026): **\$190.684,40 USD** · **Saldo disponible en bolsa: \$18.633,28 USD**.
 
-### 4. Pendientes Abiertos
+### 4. Barrido Completo en Vivo contra APIs Externas (Elsevier Scopus 2026 + Dimensions AI + Vigía de Retorno + 17 ODS)
+
+Tras cargar los cierres de APC y Traducciones ENAGO, se ejecutaron en vivo sin límite de tiempo serverless los tres motores externos de enriquecimiento sobre Supabase PostgreSQL:
+
+1. **Catálogo Nominal Elsevier Scopus 2026 (`scopus_institutional_publications`):**
+   - Descargadas **`317` publicaciones de 2026** (`14` páginas cursor `COMPLETE`), incorporando **`20` nuevos EIDs recién indexados por Elsevier** (el catálogo nominal institucional sube de `2.412` a **`2.432` publicaciones**).
+2. **Dimensions AI + Vigía de Retorno Elsevier (`dimensionsEngine.ts` + `vigiaRetornoEngine.ts`):**
+   - Cruzadas **`1.309` publicaciones institucionales en Dimensions AI** (`grid.441873.d` / `grid.1081854.31`) sin recorte de `25 s`, enriqueciendo `28` casos en Watchlist APC y `5` en Traducciones ENAGO con métricas Dimensions/Altmetric/FCR.
+   - Verificados **`33` DOIs en vivo ante Elsevier Scopus** y consolidados automáticamente **`2` pagos APC adicionales** que ya aparecieron indexados con `AF-ID` Unisimón (en 2026 quedan **`74` de `87` artículos APC ya en Scopus** — `72` con `AF-ID` Unisimón confirmado y solo `13` giros recientes en ventana normal de ingesta editorial).
+3. **Clasificación Multi-Fuente de los 17 ODS (`sdgAndCnaEngine.ts` + `publicationsSdgEnricher.ts`):**
+   - Cruzados `1.652` registros con **Dimensions AI SDG** y `327` nuevos DOIs con **OpenAlex Aurora ML** + resúmenes Elsevier: **`2.344` de `2.432` artículos Scopus** (`950` Dimensions + `752` Aurora + `642` Elsevier Abstract), **`81` de `87` pagos APC 2026** y **`1.517` de `1.517` artículos OJS (`100 %`)** quedaron con ODS actualizados.
+
+### 5. Pendientes Abiertos
 - Cuando Jefatura informe la contratación del reemplazo de **Wendy Almendrales** (`Ciencias de la Salud` / Coedición *Justicia*), crear su cuenta oficial y pasar a Wendy a `historico_inactivo`.
 - Seguimiento de Tesorería al único giro APC pendiente de cierre 2026 (`apc-2026-078`, `2.400 CHF`, *Brain Sciences*), definición final de `apc-2026-081` (`REVISAR`), y confirmación en bolsa ENAGO de las cotizaciones `INQ-9152808826` e `INQ-8154903526`.
