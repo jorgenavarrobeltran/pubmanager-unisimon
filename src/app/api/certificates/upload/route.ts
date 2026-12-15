@@ -3,6 +3,8 @@ import { createClient } from '@supabase/supabase-js';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { emitInstitutionalNotification } from '@/lib/notificationsEngine';
 import { invalidateServerCache } from '@/lib/fastModuleCache';
+import { appendCertificateWorkflowEvent } from '@/lib/certificateHistory';
+import { resolveCanonicalTeamMember } from '@/lib/unisimonTeamMaster';
 
 const ALLOWED_CERT_UPLOAD_ROLES = new Set([
   'admin',
@@ -30,7 +32,7 @@ export async function POST(request: NextRequest) {
     const adminSupabase = getServiceClient();
     const { data: profile } = await adminSupabase
       .from('user_profiles')
-      .select('role, email, active')
+      .select('role, email, full_name, active')
       .eq('id', user.id)
       .single();
 
@@ -85,14 +87,29 @@ export async function POST(request: NextRequest) {
         .single();
 
       const currentGd = existing?.generated_data || {};
+      const nowIso = new Date().toISOString();
+      const actorDisplay =
+        profile.full_name ||
+        resolveCanonicalTeamMember(user.email)?.shortName ||
+        user.email ||
+        'Departamento de Publicaciones';
 
       if (uploadKind === 'signed') {
         const updatedGd = {
           ...currentGd,
           workflow_status: 'firmado',
           signed_by_user: user.email,
-          signed_at: new Date().toISOString(),
+          signed_by_name: actorDisplay,
+          signed_at: nowIso,
           signed_file_name: file.name,
+          workflow_history: appendCertificateWorkflowEvent(currentGd.workflow_history, {
+            at: nowIso,
+            stage: 'EXPEDIDO',
+            actorName: actorDisplay,
+            actorRole: effectiveRole,
+            action: 'PDF firmado cargado y publicado',
+            detail: `Archivo: ${file.name}`,
+          }),
         };
         const { error: updErr } = await adminSupabase
           .from('certificates')
@@ -100,7 +117,7 @@ export async function POST(request: NextRequest) {
             file_url: publicUrl,
             storage_path: storagePath,
             status: 'expedido',
-            issue_date: new Date().toISOString().slice(0, 10),
+            issue_date: nowIso.slice(0, 10),
             generated_data: updatedGd,
           })
           .eq('id', certId);
@@ -117,7 +134,7 @@ export async function POST(request: NextRequest) {
           message: `El certificado de "${existing?.title_reference || existing?.recipient_name || 'Obra Unisimón'}" fue firmado por Vicerrectoría y ya puede descargarse con código QR.`,
           actionUrl: '/solicitar-certificado',
           entityCode: `CERT-${existing?.consecutive_number || certId.slice(0, 6)}`,
-          actorName: user.email || 'Vicerrectoría de Investigación',
+          actorName: actorDisplay,
           actorEmail: user.email || null,
         });
       } else if (uploadKind === 'projected') {
@@ -127,20 +144,35 @@ export async function POST(request: NextRequest) {
           projected_docx_path: storagePath,
           projected_docx_name: file.name,
           projected_by_user: user.email,
-          projected_at: new Date().toISOString(),
+          projected_at: nowIso,
         };
         await adminSupabase
           .from('certificates')
           .update({ generated_data: updatedGd })
           .eq('id', certId);
+        invalidateServerCache();
       } else if (uploadKind === 'support') {
         const label = String(form.get('label') || file.name);
         const supports = Array.isArray(currentGd.support_files) ? [...currentGd.support_files] : [];
         supports.push({ label, url: publicUrl, path: storagePath });
         await adminSupabase
           .from('certificates')
-          .update({ generated_data: { ...currentGd, support_files: supports } })
+          .update({
+            generated_data: {
+              ...currentGd,
+              support_files: supports,
+              workflow_history: appendCertificateWorkflowEvent(currentGd.workflow_history, {
+                at: nowIso,
+                stage: 'ESTADO',
+                actorName: actorDisplay,
+                actorRole: effectiveRole,
+                action: `Soporte documental adjuntado: ${label}`,
+                detail: file.name !== label ? `Archivo: ${file.name}` : null,
+              }),
+            },
+          })
           .eq('id', certId);
+        invalidateServerCache();
       }
     }
 
@@ -149,8 +181,11 @@ export async function POST(request: NextRequest) {
       url: publicUrl,
       storagePath,
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('Upload certificate route error:', err);
-    return Response.json({ error: err.message || 'Error interno al subir archivo.' }, { status: 500 });
+    return Response.json(
+      { error: err instanceof Error ? err.message : 'Error interno al subir archivo.' },
+      { status: 500 },
+    );
   }
 }

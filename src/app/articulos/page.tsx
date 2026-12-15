@@ -17,6 +17,7 @@ import {
   Clock,
   Plus,
   RefreshCw,
+  RotateCcw,
   Award,
   FileText,
   Building2,
@@ -93,12 +94,16 @@ import {
   CANONICAL_FACULTIES,
   INSTITUTIONAL_LINEAMIENTOS,
   OFFICIAL_FACULTY_ASSIGNMENTS,
+  extractArticleServiceActionRequired,
   normalizeCanonicalFaculty,
+  type ApcStatus,
   type ArticleStage,
   type ComplianceValue,
   type MentorEnrichmentSheet,
   type QuartileType,
   type ScientificArticle,
+  type SimilarityStatus,
+  type TranslationStatus,
 } from '@/lib/articlesTypesAndConstants';
 
 /* ─── Carga diferida de subcomponentes pesados (Vercel Best Practices) ───── */
@@ -156,7 +161,11 @@ interface RejectionDialogState {
   articleId: string;
   articleCode: string;
   title: string;
-  kind: 'TRADUCCION_DIRECCION' | 'APC_DIRECCION';
+  kind:
+    | 'TRADUCCION_DIRECCION'
+    | 'APC_PROYECTOS'
+    | 'APC_DIRECCION'
+    | 'APC_VICERRECTORIA';
 }
 
 interface FacultyConsolidadoRow {
@@ -270,8 +279,153 @@ function normSearch(s?: string | null): string {
     .trim();
 }
 
+const SIMILARITY_STATUS_META: Record<
+  SimilarityStatus,
+  { label: string; shortLabel: string; tone: MetrikBadgeTone }
+> = {
+  NO_SOLICITADO: { label: 'No solicitado', shortLabel: '—', tone: 'neutral' },
+  SOLICITADO: { label: 'Solicitado (Pendiente)', shortLabel: 'Solicitado', tone: 'info' },
+  EN_REVISION: {
+    label: 'En revisión Compilatio',
+    shortLabel: 'En revisión',
+    tone: 'info',
+  },
+  DEVUELTO_FORMAL: {
+    label: 'Devuelto (Ajuste Formal · Sin gastar intento)',
+    shortLabel: 'Devuelto formal',
+    tone: 'warning',
+  },
+  REQUIERE_AJUSTES: {
+    label: 'Requiere ajustes (> 20%)',
+    shortLabel: 'Ajustes >20%',
+    tone: 'warning',
+  },
+  APROBADO: {
+    label: 'Aprobado (≤ 20%)',
+    shortLabel: 'Aprobado ≤20%',
+    tone: 'success',
+  },
+  RECHAZADO_MAX_INTENTOS: {
+    label: 'Cerrado (Tope 3 intentos)',
+    shortLabel: 'Tope 3 int.',
+    tone: 'danger',
+  },
+  RECHAZADO_PUBLICACIONES: {
+    label: 'Rechazado en Publicaciones',
+    shortLabel: 'Rechazado Pub.',
+    tone: 'danger',
+  },
+};
+
+const TRANSLATION_STATUS_META: Record<
+  TranslationStatus,
+  { label: string; shortLabel: string; tone: MetrikBadgeTone }
+> = {
+  NO_SOLICITADO: { label: 'No solicitado', shortLabel: '—', tone: 'neutral' },
+  SOLICITADO: {
+    label: 'Solicitado (En revisión Publicaciones)',
+    shortLabel: 'Solicitado',
+    tone: 'info',
+  },
+  COTIZANDO_ENAGO: {
+    label: 'Cotizando en ENAGO',
+    shortLabel: 'Cotizando',
+    tone: 'info',
+  },
+  PENDIENTE_VOBO_DIRECCION: {
+    label: 'Pendiente VoBo Dirección',
+    shortLabel: 'Pend. VoBo Dir.',
+    tone: 'warning',
+  },
+  DEVUELTA_CORRECCION: {
+    label: 'Devuelta para subsanación',
+    shortLabel: 'Devuelta subsanar',
+    tone: 'warning',
+  },
+  APROBADA_DIRECCION: {
+    label: 'Aprobada por Dirección (Pendiente UNISIL)',
+    shortLabel: 'Aprobada Dir.',
+    tone: 'success',
+  },
+  RECHAZADA_PUBLICACIONES: {
+    label: 'Rechazada en Publicaciones',
+    shortLabel: 'Rechazada Pub.',
+    tone: 'danger',
+  },
+  RECHAZADA_DIRECCION: {
+    label: 'Rechazada por Dirección',
+    shortLabel: 'Rechazada Dir.',
+    tone: 'danger',
+  },
+  EN_TRADUCCION_PROVEEDOR: {
+    label: 'En traducción ENAGO',
+    shortLabel: 'En ENAGO',
+    tone: 'info',
+  },
+  ENTREGADA_AUTOR: {
+    label: 'Entregada al autor',
+    shortLabel: 'Entregada',
+    tone: 'primary',
+  },
+  REQUIERE_AJUSTE_PROVEEDOR: {
+    label: 'En ajuste de calidad ENAGO',
+    shortLabel: 'Ajuste ENAGO',
+    tone: 'warning',
+  },
+  FINALIZADA: { label: 'Finalizada', shortLabel: 'Finalizada', tone: 'success' },
+};
+
+const APC_STATUS_META: Record<
+  ApcStatus,
+  { label: string; shortLabel: string; tone: MetrikBadgeTone }
+> = {
+  NO_SOLICITADO: { label: 'No solicitado', shortLabel: '—', tone: 'neutral' },
+  SOLICITADO: { label: 'Solicitado', shortLabel: 'Solicitado', tone: 'info' },
+  EN_REVISION_PUBLICACIONES: {
+    label: 'En revisión Publicaciones',
+    shortLabel: 'Rev. Publicaciones',
+    tone: 'info',
+  },
+  EN_REVISION_PROYECTOS: {
+    label: 'En revisión bancaria Proyectos',
+    shortLabel: 'Rev. Proyectos',
+    tone: 'warning',
+  },
+  PENDIENTE_VOBO_DIRECCION: {
+    label: 'Pendiente VoBo Dirección',
+    shortLabel: 'Pend. VoBo Dir.',
+    tone: 'warning',
+  },
+  PENDIENTE_AUTORIZACION_VICERRECTORIA: {
+    label: 'Pendiente Autorización Vicerrectoría',
+    shortLabel: 'Pend. Vicerrectoría',
+    tone: 'warning',
+  },
+  EN_GESTION_PAGO_TESORERIA: {
+    label: 'En gestión de pago Tesorería',
+    shortLabel: 'Tesorería',
+    tone: 'primary',
+  },
+  PAGADO: { label: 'Pagado', shortLabel: 'Pagado', tone: 'success' },
+  DEVUELTO_CORRECCION: {
+    label: 'Devuelto para subsanación',
+    shortLabel: 'Devuelto subsanar',
+    tone: 'warning',
+  },
+  RECHAZADO: { label: 'Rechazado', shortLabel: 'Rechazado', tone: 'danger' },
+};
+
 function formatStatusCode(raw?: string | null): string {
   if (!raw) return '—';
+  if (raw in TRANSLATION_STATUS_META) {
+    return TRANSLATION_STATUS_META[raw as TranslationStatus].label;
+  }
+  if (raw in APC_STATUS_META) {
+    return APC_STATUS_META[raw as ApcStatus].label;
+  }
+  if (raw in SIMILARITY_STATUS_META) {
+    return SIMILARITY_STATUS_META[raw as SimilarityStatus].label;
+  }
   return raw.replace(/_/g, ' ');
 }
 
@@ -300,7 +454,8 @@ function buildInitialMentorSheet(
   const prevTrans = sameAuthor.filter(
     (o) =>
       o.translationService?.active &&
-      o.translationService.status !== 'RECHAZADA_DIRECCION',
+      o.translationService.status !== 'RECHAZADA_DIRECCION' &&
+      o.translationService.status !== 'RECHAZADA_PUBLICACIONES',
   ).length;
   const prevApc = sameAuthor.filter(
     (o) => o.apcService?.active && o.apcService.status !== 'RECHAZADO',
@@ -445,7 +600,12 @@ function ExpedienteDrawerContent({
     fileName: string;
   } | null>(null);
 
-  const [decisionComments, setDecisionComments] = useState('');
+  const [simFormalComments, setSimFormalComments] = useState('');
+  const [transPubReviewComments, setTransPubReviewComments] = useState('');
+  const [transDirectorComments, setTransDirectorComments] = useState('');
+  const [apcProjectsComments, setApcProjectsComments] = useState('');
+  const [apcDirectorComments, setApcDirectorComments] = useState('');
+  const [apcViceComments, setApcViceComments] = useState('');
   const [apcPaidCOPInput, setApcPaidCOPInput] = useState<string>(() =>
     article.apcService?.paidAmountCOP ? String(article.apcService.paidAmountCOP) : '',
   );
@@ -500,6 +660,19 @@ function ExpedienteDrawerContent({
 
   const canExecutePostVoBo =
     Boolean(article.translationService.directorDecision?.approved) || role === 'admin';
+
+  const serviceDiagnostics = useMemo(
+    () => extractArticleServiceActionRequired(article),
+    [article],
+  );
+  const transDiagnostic = useMemo(
+    () => serviceDiagnostics.items.find((i) => i.service === 'TRADUCCION') || null,
+    [serviceDiagnostics],
+  );
+  const apcDiagnostic = useMemo(
+    () => serviceDiagnostics.items.find((i) => i.service === 'APC') || null,
+    [serviceDiagnostics],
+  );
 
   const handleScopusVerify = async () => {
     const q = (repEidInput || repDoiInput).trim();
@@ -733,6 +906,22 @@ function ExpedienteDrawerContent({
 
       {/* SUB-TAB 2: SERVICIO 1 — REVISIÓN DE SIMILITUD */}
       <TabsContent value="similitud" className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface-muted/40 px-3.5 py-2.5">
+          <span className="text-xs sm:text-sm font-semibold text-fg">
+            Estado actual Similitud:
+          </span>
+          <Badge
+            size="sm"
+            dot
+            tone={
+              SIMILARITY_STATUS_META[article.similarityService.status]?.tone ?? 'info'
+            }
+          >
+            {SIMILARITY_STATUS_META[article.similarityService.status]?.label ??
+              formatStatusCode(article.similarityService.status)}
+          </Badge>
+        </div>
+
         <Alert tone="info">
           <AlertTitle>Regla Lineamiento 2026 y Procedimiento Compilatio Magister+</AlertTitle>
           <AlertDescription>
@@ -741,6 +930,33 @@ function ExpedienteDrawerContent({
             acumulado: $0.
           </AlertDescription>
         </Alert>
+
+        {article.similarityService.formalReturn ? (
+          <Alert
+            tone={
+              article.similarityService.status === 'RECHAZADO_PUBLICACIONES' ||
+              article.similarityService.formalReturn.disposition ===
+                'RECHAZADO_PUBLICACIONES'
+                ? 'danger'
+                : 'warning'
+            }
+          >
+            <AlertTitle>
+              {article.similarityService.status === 'RECHAZADO_PUBLICACIONES' ||
+              article.similarityService.formalReturn.disposition ===
+                'RECHAZADO_PUBLICACIONES'
+                ? 'Solicitud rechazada en Departamento de Publicaciones'
+                : 'Devolución formal registrada (sin consumir intento)'}{' '}
+              · {article.similarityService.formalReturn.returnedBy}
+              {article.similarityService.formalReturn.returnedAt
+                ? ` (${article.similarityService.formalReturn.returnedAt.slice(0, 10)})`
+                : ''}
+            </AlertTitle>
+            <AlertDescription>
+              {article.similarityService.formalReturn.comments}
+            </AlertDescription>
+          </Alert>
+        ) : null}
 
         {article.similarityService.attempts.length > 0 ? (
           <div className="space-y-2.5">
@@ -810,98 +1026,246 @@ function ExpedienteDrawerContent({
         )}
 
         {canPublicationsEdit ? (
-          <Card className="rounded-xl border border-border bg-surface">
-            <CardContent className="p-4 space-y-3">
-              <h4 className="font-display text-sm font-semibold text-fg">
-                Registrar Resultado de Revisión en Compilatio Magister+
-              </h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="sim-pct-input" required>
-                    Porcentaje Arrojado por Software (%)
-                  </Label>
-                  <Input
-                    id="sim-pct-input"
-                    type="number"
-                    min={0}
-                    max={100}
-                    step="0.1"
-                    value={simPctInput}
-                    onChange={(e) => setSimPctInput(e.target.value)}
-                    placeholder="Ej: 14"
-                    className="tabular-nums"
-                  />
+          <>
+            <Card className="rounded-xl border border-border bg-surface">
+              <CardContent className="p-4 space-y-3">
+                <h4 className="font-display text-sm font-semibold text-fg">
+                  Registrar Resultado de Revisión en Compilatio Magister+
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor="sim-pct-input" required>
+                      Porcentaje Arrojado por Software (%)
+                    </Label>
+                    <Input
+                      id="sim-pct-input"
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.1"
+                      value={simPctInput}
+                      onChange={(e) => setSimPctInput(e.target.value)}
+                      placeholder="Ej: 14"
+                      className="tabular-nums"
+                    />
+                  </div>
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor="sim-pdf-input">
+                      Subir Reporte PDF Compilatio Magister+
+                    </Label>
+                    <Input
+                      id="sim-pdf-input"
+                      type="file"
+                      accept=".pdf"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) {
+                          void onUploadSupport(
+                            article.articleCode,
+                            'ithenticate_report',
+                            f,
+                            setSimReportFile,
+                          );
+                        }
+                      }}
+                      className="cursor-pointer file:mr-2.5 file:rounded-md file:border-0 file:bg-primary-soft file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-fg"
+                    />
+                    {simReportFile ? (
+                      <div className="text-xs text-primary font-semibold truncate">
+                        Archivo cargado: {simReportFile.fileName}
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="sim-pdf-input">
-                    Subir Reporte PDF Compilatio Magister+
+                <div className="space-y-1.5 min-w-0">
+                  <Label
+                    htmlFor="sim-obs-input"
+                    required={
+                      simPctInput.trim() !== '' &&
+                      !Number.isNaN(Number(simPctInput)) &&
+                      Number(simPctInput) > 20
+                    }
+                  >
+                    Observaciones técnicas para el investigador
                   </Label>
-                  <Input
-                    id="sim-pdf-input"
-                    type="file"
-                    accept=".pdf"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) {
-                        void onUploadSupport(
-                          article.articleCode,
-                          'ithenticate_report',
-                          f,
-                          setSimReportFile,
-                        );
-                      }
-                    }}
-                    className="cursor-pointer file:mr-2.5 file:rounded-md file:border-0 file:bg-primary-soft file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-fg"
+                  <Textarea
+                    id="sim-obs-input"
+                    rows={2}
+                    invalid={
+                      simPctInput.trim() !== '' &&
+                      !Number.isNaN(Number(simPctInput)) &&
+                      Number(simPctInput) > 20 &&
+                      simObsInput.trim().length < 4
+                    }
+                    value={simObsInput}
+                    onChange={(e) => setSimObsInput(e.target.value)}
+                    placeholder="Observaciones técnicas o ajustes requeridos para el investigador..."
                   />
-                  {simReportFile ? (
-                    <div className="text-xs text-primary font-semibold truncate">
-                      Archivo cargado: {simReportFile.fileName}
-                    </div>
+                  {simPctInput.trim() !== '' &&
+                  !Number.isNaN(Number(simPctInput)) &&
+                  Number(simPctInput) > 20 ? (
+                    <p
+                      className={
+                        simObsInput.trim().length < 4
+                          ? 'text-xs font-medium text-danger'
+                          : 'text-xs text-fg-muted'
+                      }
+                    >
+                      Cuando el porcentaje supera el 20%, es obligatorio indicar las
+                      observaciones o secciones a corregir para el autor (mínimo 4
+                      caracteres).
+                    </p>
                   ) : null}
                 </div>
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="sim-obs-input">
-                  Observaciones técnicas para el investigador
-                </Label>
-                <Textarea
-                  id="sim-obs-input"
-                  rows={2}
-                  value={simObsInput}
-                  onChange={(e) => setSimObsInput(e.target.value)}
-                  placeholder="Observaciones técnicas para el investigador..."
-                />
-              </div>
-              <div>
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  loading={busyAction || uploadingKind === 'ithenticate_report'}
-                  disabled={Boolean(uploadingKind)}
-                  onClick={async () => {
-                    const ok = await onRunAction(
-                      {
-                        articleId: article.id,
-                        action: 'review_similarity',
-                        similarityPct: simPctInput,
-                        reportPdfUrl: simReportFile?.url,
-                        reportPdfName: simReportFile?.fileName,
-                        observations: simObsInput,
-                      },
-                      'Resultado de similitud registrado',
-                    );
-                    if (ok) {
-                      setSimObsInput('');
-                      setSimReportFile(null);
+                <div>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    loading={busyAction || uploadingKind === 'ithenticate_report'}
+                    disabled={
+                      Boolean(uploadingKind) ||
+                      busyAction ||
+                      (simPctInput.trim() !== '' &&
+                        !Number.isNaN(Number(simPctInput)) &&
+                        Number(simPctInput) > 20 &&
+                        simObsInput.trim().length < 4)
                     }
-                  }}
-                >
-                  Guardar Dictamen de Similitud
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
+                    onClick={async () => {
+                      const pctNum = Number(simPctInput);
+                      if (
+                        simPctInput.trim() === '' ||
+                        Number.isNaN(pctNum) ||
+                        pctNum < 0 ||
+                        pctNum > 100
+                      ) {
+                        toast.warning(
+                          'Ingrese un porcentaje de similitud válido entre 0 y 100.',
+                        );
+                        return;
+                      }
+                      if (pctNum > 20 && simObsInput.trim().length < 4) {
+                        toast.warning(
+                          'Cuando el porcentaje supera el 20%, es obligatorio registrar observaciones para el autor (mínimo 4 caracteres).',
+                        );
+                        return;
+                      }
+                      const ok = await onRunAction(
+                        {
+                          articleId: article.id,
+                          action: 'review_similarity',
+                          similarityPct: pctNum,
+                          reportPdfUrl: simReportFile?.url,
+                          reportPdfName: simReportFile?.fileName,
+                          observations: simObsInput.trim(),
+                        },
+                        'Resultado de similitud registrado',
+                      );
+                      if (ok) {
+                        setSimObsInput('');
+                        setSimReportFile(null);
+                      }
+                    }}
+                  >
+                    Guardar Dictamen de Similitud
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="rounded-xl border border-border bg-surface-muted/35">
+              <CardContent className="p-4 space-y-3">
+                <div className="space-y-0.5">
+                  <h4 className="font-display text-sm font-semibold text-fg">
+                    ¿El archivo no es evaluable aún? Devolver sin gastar intento / Rechazar
+                  </h4>
+                  <p className="text-xs text-fg-muted">
+                    Use esta opción si el manuscrito llegó escaneado como imagen, es un
+                    archivo equivocado, incluye anexos que alteran el conteo o la solicitud
+                    es inelegible.
+                  </p>
+                </div>
+                <div className="space-y-1.5 min-w-0">
+                  <Label htmlFor="drawer-sim-formal-comments" required>
+                    Motivo de devolución formal o rechazo (mínimo 4 caracteres)
+                  </Label>
+                  <Textarea
+                    id="drawer-sim-formal-comments"
+                    rows={2}
+                    value={simFormalComments}
+                    onChange={(e) => setSimFormalComments(e.target.value)}
+                    placeholder="Ej: El PDF está escaneado como imagen y Compilatio no extrae texto; por favor cargue el archivo editable en Word (.docx)..."
+                  />
+                  {simFormalComments.trim().length > 0 &&
+                  simFormalComments.trim().length < 4 ? (
+                    <p className="text-xs font-medium text-danger">
+                      Escriba al menos 4 caracteres detallando el motivo para el docente.
+                    </p>
+                  ) : null}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={<RotateCcw aria-hidden="true" />}
+                    loading={busyAction}
+                    disabled={busyAction || simFormalComments.trim().length < 4}
+                    onClick={async () => {
+                      const reason = simFormalComments.trim();
+                      if (reason.length < 4) {
+                        toast.warning(
+                          'Ingrese el motivo de la devolución formal (mínimo 4 caracteres).',
+                        );
+                        return;
+                      }
+                      const ok = await onRunAction(
+                        {
+                          articleId: article.id,
+                          action: 'return_or_reject_similarity',
+                          disposition: 'DEVOLVER',
+                          comments: reason,
+                        },
+                        'Manuscrito devuelto por requisito formal sin gastar intento',
+                      );
+                      if (ok) setSimFormalComments('');
+                    }}
+                  >
+                    Devolver por requisito formal sin gastar intento
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="danger"
+                    size="sm"
+                    leftIcon={<XCircle aria-hidden="true" />}
+                    loading={busyAction}
+                    disabled={busyAction || simFormalComments.trim().length < 4}
+                    onClick={async () => {
+                      const reason = simFormalComments.trim();
+                      if (reason.length < 4) {
+                        toast.warning(
+                          'Ingrese el motivo del rechazo de la solicitud (mínimo 4 caracteres).',
+                        );
+                        return;
+                      }
+                      const ok = await onRunAction(
+                        {
+                          articleId: article.id,
+                          action: 'return_or_reject_similarity',
+                          disposition: 'RECHAZAR',
+                          comments: reason,
+                        },
+                        'Solicitud de similitud rechazada en Publicaciones',
+                      );
+                      if (ok) setSimFormalComments('');
+                    }}
+                  >
+                    Rechazar solicitud
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </>
         ) : null}
       </TabsContent>
 
@@ -925,6 +1289,28 @@ function ExpedienteDrawerContent({
             </AlertDescription>
           ) : null}
         </Alert>
+
+        {(article.translationService.status === 'DEVUELTA_CORRECCION' ||
+          article.translationService.status === 'RECHAZADA_PUBLICACIONES' ||
+          article.translationService.status === 'RECHAZADA_DIRECCION') &&
+        transDiagnostic ? (
+          <Alert
+            tone={
+              article.translationService.status === 'DEVUELTA_CORRECCION'
+                ? 'warning'
+                : 'danger'
+            }
+          >
+            <AlertTitle>
+              {article.translationService.status === 'DEVUELTA_CORRECCION'
+                ? 'Solicitud devuelta al docente para subsanación'
+                : 'Solicitud de traducción rechazada'}{' '}
+              · {transDiagnostic.stageLabel} ({transDiagnostic.actorName}
+              {transDiagnostic.at ? ` · ${transDiagnostic.at.slice(0, 10)}` : ''})
+            </AlertTitle>
+            <AlertDescription>{transDiagnostic.reason}</AlertDescription>
+          </Alert>
+        ) : null}
 
         {(canPublicationsEdit || canProjectsEdit) ? (
           <Card className="rounded-xl border border-border bg-surface">
@@ -1328,6 +1714,95 @@ function ExpedienteDrawerContent({
                   Enviar Ficha del Mentor + Cotización INQ a VoBo Dirección
                 </Button>
               </div>
+
+              <div className="rounded-lg border border-warning/40 bg-warning-soft/25 p-3.5 space-y-2.5">
+                <div className="font-mono text-[11px] uppercase tracking-widest text-fg font-semibold">
+                  C. Devolver al docente para subsanación / Rechazar solicitud
+                </div>
+                <p className="text-xs text-fg-muted">
+                  Si el manuscrito no cumple requisitos editoriales o falta documentación
+                  previa antes de cotizar en ENAGO, devuélvalo para corrección o rechace
+                  motivadamente.
+                </p>
+                <div className="space-y-1 min-w-0">
+                  <Label htmlFor="trans-pub-review-comments" required>
+                    Motivo de devolución o rechazo en Publicaciones (mínimo 4 caracteres)
+                  </Label>
+                  <Textarea
+                    id="trans-pub-review-comments"
+                    rows={2}
+                    value={transPubReviewComments}
+                    onChange={(e) => setTransPubReviewComments(e.target.value)}
+                    placeholder="Ej: Adjuntar versión final editable en Word sin control de cambios, o verificar cobertura vigente de la revista..."
+                  />
+                  {transPubReviewComments.trim().length > 0 &&
+                  transPubReviewComments.trim().length < 4 ? (
+                    <p className="text-xs font-medium text-danger">
+                      Ingrese al menos 4 caracteres con el motivo para el docente.
+                    </p>
+                  ) : null}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={<RotateCcw aria-hidden="true" />}
+                    loading={busyAction}
+                    disabled={busyAction || transPubReviewComments.trim().length < 4}
+                    onClick={async () => {
+                      const reason = transPubReviewComments.trim();
+                      if (reason.length < 4) {
+                        toast.warning(
+                          'Ingrese el motivo de devolución para el docente (mínimo 4 caracteres).',
+                        );
+                        return;
+                      }
+                      const ok = await onRunAction(
+                        {
+                          articleId: article.id,
+                          action: 'translation_publications_review',
+                          disposition: 'DEVOLVER',
+                          comments: reason,
+                        },
+                        'Solicitud de traducción devuelta al docente para subsanación',
+                      );
+                      if (ok) setTransPubReviewComments('');
+                    }}
+                  >
+                    Devolver al docente para subsanación
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="danger"
+                    size="sm"
+                    leftIcon={<XCircle aria-hidden="true" />}
+                    loading={busyAction}
+                    disabled={busyAction || transPubReviewComments.trim().length < 4}
+                    onClick={async () => {
+                      const reason = transPubReviewComments.trim();
+                      if (reason.length < 4) {
+                        toast.warning(
+                          'Ingrese el motivo del rechazo de la solicitud (mínimo 4 caracteres).',
+                        );
+                        return;
+                      }
+                      const ok = await onRunAction(
+                        {
+                          articleId: article.id,
+                          action: 'translation_publications_review',
+                          disposition: 'RECHAZAR',
+                          comments: reason,
+                        },
+                        'Solicitud de traducción rechazada en Publicaciones',
+                      );
+                      if (ok) setTransPubReviewComments('');
+                    }}
+                  >
+                    Rechazar solicitud
+                  </Button>
+                </div>
+              </div>
             </CardContent>
           </Card>
         ) : null}
@@ -1419,13 +1894,21 @@ function ExpedienteDrawerContent({
                   tone={
                     article.translationService.directorDecision.approved
                       ? 'success'
-                      : 'danger'
+                      : article.translationService.directorDecision.disposition ===
+                            'DEVUELTA_CORRECCION' ||
+                          article.translationService.status === 'DEVUELTA_CORRECCION'
+                        ? 'warning'
+                        : 'danger'
                   }
                 >
                   <AlertTitle>
                     {article.translationService.directorDecision.approved
                       ? 'Cotización INQ APROBADA'
-                      : 'Cotización INQ NO APROBADA'}{' '}
+                      : article.translationService.directorDecision.disposition ===
+                            'DEVUELTA_CORRECCION' ||
+                          article.translationService.status === 'DEVUELTA_CORRECCION'
+                        ? 'Cotización INQ DEVUELTA PARA SUBSANAR'
+                        : 'Cotización INQ RECHAZADA'}{' '}
                     por {article.translationService.directorDecision.decidedBy}
                   </AlertTitle>
                   {article.translationService.directorDecision.comments ? (
@@ -1438,11 +1921,18 @@ function ExpedienteDrawerContent({
 
               {canDirectorApprove ? (
                 <div className="space-y-2.5 pt-1">
-                  <Input
-                    value={decisionComments}
-                    onChange={(e) => setDecisionComments(e.target.value)}
-                    placeholder="Observaciones de Dirección de Investigación..."
-                  />
+                  <div className="space-y-1 min-w-0">
+                    <Label htmlFor="trans-director-comments">
+                      Observaciones de Dirección de Investigación (obligatorio mín. 4
+                      caracteres al devolver o rechazar)
+                    </Label>
+                    <Input
+                      id="trans-director-comments"
+                      value={transDirectorComments}
+                      onChange={(e) => setTransDirectorComments(e.target.value)}
+                      placeholder="Observaciones o motivo de devolución/rechazo..."
+                    />
+                  </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Button
                       type="button"
@@ -1456,14 +1946,43 @@ function ExpedienteDrawerContent({
                             articleId: article.id,
                             action: 'director_translation_vobo',
                             approved: true,
-                            comments: decisionComments,
+                            comments: transDirectorComments.trim(),
                           },
                           'Cotización ENAGO (INQ) aprobada — habilitado para generar UNISIL',
                         );
-                        if (ok) setDecisionComments('');
+                        if (ok) setTransDirectorComments('');
                       }}
                     >
                       Aprobar Cotización INQ
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      leftIcon={<RotateCcw aria-hidden="true" />}
+                      disabled={busyAction}
+                      onClick={async () => {
+                        const reason = transDirectorComments.trim();
+                        if (reason.length < 4) {
+                          toast.warning(
+                            'Ingrese las observaciones para que el docente o mentor subsane (mínimo 4 caracteres).',
+                          );
+                          return;
+                        }
+                        const ok = await onRunAction(
+                          {
+                            articleId: article.id,
+                            action: 'director_translation_vobo',
+                            approved: false,
+                            disposition: 'DEVOLVER',
+                            comments: reason,
+                          },
+                          'Solicitud de traducción devuelta para subsanar',
+                        );
+                        if (ok) setTransDirectorComments('');
+                      }}
+                    >
+                      Devolver para subsanar
                     </Button>
                     <Button
                       type="button"
@@ -1472,19 +1991,27 @@ function ExpedienteDrawerContent({
                       leftIcon={<XCircle aria-hidden="true" />}
                       disabled={busyAction}
                       onClick={async () => {
+                        const reason = transDirectorComments.trim();
+                        if (reason.length < 4) {
+                          toast.warning(
+                            'Ingrese el motivo del rechazo definitivo en Dirección (mínimo 4 caracteres).',
+                          );
+                          return;
+                        }
                         const ok = await onRunAction(
                           {
                             articleId: article.id,
                             action: 'director_translation_vobo',
                             approved: false,
-                            comments: decisionComments || 'No aprobada',
+                            disposition: 'RECHAZAR',
+                            comments: reason,
                           },
-                          'Cotización ENAGO rechazada',
+                          'Cotización ENAGO rechazada definitivamente',
                         );
-                        if (ok) setDecisionComments('');
+                        if (ok) setTransDirectorComments('');
                       }}
                     >
-                      No Aprobar
+                      Rechazar definitivamente
                     </Button>
                   </div>
                 </div>
@@ -1616,7 +2143,10 @@ function ExpedienteDrawerContent({
           <CardContent className="p-4 space-y-2 text-xs sm:text-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-semibold text-fg">Estado Flujo APC:</span>
-              <Badge tone="primary" size="sm">
+              <Badge
+                tone={APC_STATUS_META[article.apcService.status]?.tone ?? 'primary'}
+                size="sm"
+              >
                 {formatStatusCode(article.apcService.status)}
               </Badge>
             </div>
@@ -1668,6 +2198,19 @@ function ExpedienteDrawerContent({
             </div>
           </CardContent>
         </Card>
+
+        {apcDiagnostic ? (
+          <Alert tone={apcDiagnostic.kind === 'RECHAZADO' ? 'danger' : 'warning'}>
+            <AlertTitle>
+              {apcDiagnostic.kind === 'RECHAZADO'
+                ? 'Solicitud APC rechazada'
+                : 'Solicitud APC devuelta para subsanación'}{' '}
+              · {apcDiagnostic.stageLabel} ({apcDiagnostic.actorName}
+              {apcDiagnostic.at ? ` · ${apcDiagnostic.at.slice(0, 10)}` : ''})
+            </AlertTitle>
+            <AlertDescription>{apcDiagnostic.reason}</AlertDescription>
+          </Alert>
+        ) : null}
 
         {article.apcService.policyAlerts && article.apcService.policyAlerts.length > 0 ? (
           <Alert tone="warning">
@@ -1767,10 +2310,12 @@ function ExpedienteDrawerContent({
                   </Select>
                 </div>
                 <div className="sm:col-span-2 space-y-1">
-                  <Label>
-                    Concepto / Observaciones del Mentor para Proyectos y Dirección
+                  <Label htmlFor="apc-mentor-notes-input">
+                    Concepto / Observaciones del Mentor (obligatorio mín. 4 caracteres
+                    para devolver o rechazar)
                   </Label>
                   <Input
+                    id="apc-mentor-notes-input"
                     value={mentorSheetForm.mentorNotesForDirector || ''}
                     onChange={(e) =>
                       setMentorSheetForm((p) => ({
@@ -1778,7 +2323,7 @@ function ExpedienteDrawerContent({
                         mentorNotesForDirector: e.target.value,
                       }))
                     }
-                    placeholder={`Apoyos previos: ${mentorSheetForm.priorSupportsSummary || '0'} · Observaciones técnicas...`}
+                    placeholder={`Apoyos previos: ${mentorSheetForm.priorSupportsSummary || '0'} · Observaciones técnicas o motivo...`}
                   />
                 </div>
               </div>
@@ -1796,7 +2341,7 @@ function ExpedienteDrawerContent({
                         action: 'apc_publications_review',
                         approved: true,
                         comments:
-                          mentorSheetForm.mentorNotesForDirector ||
+                          (mentorSheetForm.mentorNotesForDirector || '').trim() ||
                           'Cumple revisión documental en Publicaciones.',
                         mentorSheet: mentorSheetForm,
                       },
@@ -1808,25 +2353,61 @@ function ExpedienteDrawerContent({
                 </Button>
                 <Button
                   type="button"
-                  variant="danger"
+                  variant="secondary"
                   size="sm"
+                  leftIcon={<RotateCcw aria-hidden="true" />}
                   disabled={busyAction}
                   onClick={() => {
+                    const reason = (mentorSheetForm.mentorNotesForDirector || '').trim();
+                    if (reason.length < 4) {
+                      toast.warning(
+                        'Indique en Concepto / Observaciones los ajustes o soportes requeridos para subsanar (mínimo 4 caracteres).',
+                      );
+                      return;
+                    }
                     void onRunAction(
                       {
                         articleId: article.id,
                         action: 'apc_publications_review',
                         approved: false,
-                        comments:
-                          mentorSheetForm.mentorNotesForDirector ||
-                          'Faltan soportes o subsanación.',
+                        disposition: 'DEVOLVER',
+                        comments: reason,
                         mentorSheet: mentorSheetForm,
                       },
-                      'Devuelto al autor para corrección',
+                      'Solicitud APC devuelta al autor para subsanación',
                     );
                   }}
                 >
                   Devolver para Subsanación
+                </Button>
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="sm"
+                  leftIcon={<XCircle aria-hidden="true" />}
+                  disabled={busyAction}
+                  onClick={() => {
+                    const reason = (mentorSheetForm.mentorNotesForDirector || '').trim();
+                    if (reason.length < 4) {
+                      toast.warning(
+                        'Indique en Concepto / Observaciones el motivo del rechazo por inelegibilidad (mínimo 4 caracteres).',
+                      );
+                      return;
+                    }
+                    void onRunAction(
+                      {
+                        articleId: article.id,
+                        action: 'apc_publications_review',
+                        approved: false,
+                        disposition: 'RECHAZAR',
+                        comments: reason,
+                        mentorSheet: mentorSheetForm,
+                      },
+                      'Solicitud APC rechazada por inelegibilidad en Publicaciones',
+                    );
+                  }}
+                >
+                  Rechazar por Inelegibilidad
                 </Button>
               </div>
             </CardContent>
@@ -1839,26 +2420,101 @@ function ExpedienteDrawerContent({
               <h4 className="font-display text-sm font-semibold text-fg">
                 2. Revisión Bancaria Coordinación de Proyectos (Fernando Peñaranda)
               </h4>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                leftIcon={<CheckCircle2 aria-hidden="true" />}
-                loading={busyAction}
-                onClick={() => {
-                  void onRunAction(
-                    {
-                      articleId: article.id,
-                      action: 'apc_projects_review',
-                      bankVerified: true,
-                      comments: 'Datos bancarios e invoice verificados.',
-                    },
-                    'Enviado a Visto Bueno de Dirección de Investigación',
-                  );
-                }}
-              >
-                Confirmar Datos Bancarios y Enviar a Dirección (Dra. Nataly)
-              </Button>
+              <div className="space-y-1 min-w-0">
+                <Label htmlFor="apc-projects-comments">
+                  Observaciones sobre factura / datos bancarios (obligatorio mín. 4
+                  caracteres al devolver o rechazar)
+                </Label>
+                <Input
+                  id="apc-projects-comments"
+                  value={apcProjectsComments}
+                  onChange={(e) => setApcProjectsComments(e.target.value)}
+                  placeholder="Ej: El invoice no incluye SWIFT/IBAN o requiere actualizar formato PG01..."
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<CheckCircle2 aria-hidden="true" />}
+                  loading={busyAction}
+                  onClick={async () => {
+                    const ok = await onRunAction(
+                      {
+                        articleId: article.id,
+                        action: 'apc_projects_review',
+                        bankVerified: true,
+                        comments:
+                          apcProjectsComments.trim() ||
+                          'Datos bancarios e invoice verificados.',
+                      },
+                      'Enviado a Visto Bueno de Dirección de Investigación',
+                    );
+                    if (ok) setApcProjectsComments('');
+                  }}
+                >
+                  Confirmar Datos Bancarios y Enviar a Dirección (Dra. Nataly)
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<RotateCcw aria-hidden="true" />}
+                  disabled={busyAction}
+                  onClick={async () => {
+                    const reason = apcProjectsComments.trim();
+                    if (reason.length < 4) {
+                      toast.warning(
+                        'Indique la observación sobre la factura o datos bancarios para el docente (mínimo 4 caracteres).',
+                      );
+                      return;
+                    }
+                    const ok = await onRunAction(
+                      {
+                        articleId: article.id,
+                        action: 'apc_projects_review',
+                        bankVerified: false,
+                        disposition: 'DEVOLVER',
+                        comments: reason,
+                      },
+                      'Solicitud APC devuelta por observación en factura / datos bancarios',
+                    );
+                    if (ok) setApcProjectsComments('');
+                  }}
+                >
+                  Devolver / Observar Factura
+                </Button>
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="sm"
+                  leftIcon={<XCircle aria-hidden="true" />}
+                  disabled={busyAction}
+                  onClick={async () => {
+                    const reason = apcProjectsComments.trim();
+                    if (reason.length < 4) {
+                      toast.warning(
+                        'Indique el motivo del rechazo definitivo en Proyectos (mínimo 4 caracteres).',
+                      );
+                      return;
+                    }
+                    const ok = await onRunAction(
+                      {
+                        articleId: article.id,
+                        action: 'apc_projects_review',
+                        bankVerified: false,
+                        disposition: 'RECHAZAR',
+                        comments: reason,
+                      },
+                      'Solicitud APC rechazada en revisión de Proyectos',
+                    );
+                    if (ok) setApcProjectsComments('');
+                  }}
+                >
+                  Rechazar definitivamente
+                </Button>
+              </div>
             </CardContent>
           </Card>
         ) : null}
@@ -1915,11 +2571,18 @@ function ExpedienteDrawerContent({
                   </div>
                 </div>
               ) : null}
-              <Input
-                value={decisionComments}
-                onChange={(e) => setDecisionComments(e.target.value)}
-                placeholder="Observaciones de Dirección de Investigación para APC..."
-              />
+              <div className="space-y-1 min-w-0">
+                <Label htmlFor="apc-director-comments">
+                  Observaciones de Dirección de Investigación (obligatorio mín. 4
+                  caracteres al devolver o rechazar)
+                </Label>
+                <Input
+                  id="apc-director-comments"
+                  value={apcDirectorComments}
+                  onChange={(e) => setApcDirectorComments(e.target.value)}
+                  placeholder="Observaciones de Dirección de Investigación para APC..."
+                />
+              </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   type="button"
@@ -1933,14 +2596,43 @@ function ExpedienteDrawerContent({
                         articleId: article.id,
                         action: 'director_apc_vobo',
                         approved: true,
-                        comments: decisionComments || 'VoBo Dirección otorgado.',
+                        comments: apcDirectorComments.trim() || 'VoBo Dirección otorgado.',
                       },
                       'Enviado a Autorización Final de Vicerrectoría',
                     );
-                    if (ok) setDecisionComments('');
+                    if (ok) setApcDirectorComments('');
                   }}
                 >
                   Otorgar Visto Bueno Dirección
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<RotateCcw aria-hidden="true" />}
+                  disabled={busyAction}
+                  onClick={async () => {
+                    const reason = apcDirectorComments.trim();
+                    if (reason.length < 4) {
+                      toast.warning(
+                        'Ingrese las observaciones para subsanar la solicitud APC (mínimo 4 caracteres).',
+                      );
+                      return;
+                    }
+                    const ok = await onRunAction(
+                      {
+                        articleId: article.id,
+                        action: 'director_apc_vobo',
+                        approved: false,
+                        disposition: 'DEVOLVER',
+                        comments: reason,
+                      },
+                      'Solicitud APC devuelta para subsanación en Dirección',
+                    );
+                    if (ok) setApcDirectorComments('');
+                  }}
+                >
+                  Devolver para subsanar
                 </Button>
                 <Button
                   type="button"
@@ -1949,21 +2641,27 @@ function ExpedienteDrawerContent({
                   leftIcon={<XCircle aria-hidden="true" />}
                   disabled={busyAction}
                   onClick={async () => {
+                    const reason = apcDirectorComments.trim();
+                    if (reason.length < 4) {
+                      toast.warning(
+                        'Ingrese el motivo del rechazo definitivo en Dirección (mínimo 4 caracteres).',
+                      );
+                      return;
+                    }
                     const ok = await onRunAction(
                       {
                         articleId: article.id,
                         action: 'director_apc_vobo',
                         approved: false,
-                        comments:
-                          decisionComments ||
-                          'No aprobado en Dirección de Investigación.',
+                        disposition: 'RECHAZAR',
+                        comments: reason,
                       },
-                      'Solicitud APC rechazada en Dirección',
+                      'Solicitud APC rechazada definitivamente en Dirección',
                     );
-                    if (ok) setDecisionComments('');
+                    if (ok) setApcDirectorComments('');
                   }}
                 >
-                  No Aprobar APC
+                  Rechazar definitivamente
                 </Button>
               </div>
             </CardContent>
@@ -1976,26 +2674,100 @@ function ExpedienteDrawerContent({
               <h4 className="font-display text-sm font-semibold text-fg">
                 4. Autorización de Pago Vicerrectoría (Dr. Luis Ortiz / Lizyany Coronado)
               </h4>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                leftIcon={<CheckCircle2 aria-hidden="true" />}
-                loading={busyAction}
-                onClick={() => {
-                  void onRunAction(
-                    {
-                      articleId: article.id,
-                      action: 'vicerrectoria_apc_authorize',
-                      authorized: true,
-                      comments: 'Pago autorizado para Tesorería.',
-                    },
-                    'Pago APC autorizado por Vicerrectoría',
-                  );
-                }}
-              >
-                Autorizar Desembolso a Compras / Tesorería
-              </Button>
+              <div className="space-y-1 min-w-0">
+                <Label htmlFor="apc-vice-comments">
+                  Observaciones de Vicerrectoría (obligatorio mín. 4 caracteres para
+                  devolver o no autorizar)
+                </Label>
+                <Input
+                  id="apc-vice-comments"
+                  value={apcViceComments}
+                  onChange={(e) => setApcViceComments(e.target.value)}
+                  placeholder="Observaciones de autorización o motivo de devolución / no autorización..."
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<CheckCircle2 aria-hidden="true" />}
+                  loading={busyAction}
+                  onClick={async () => {
+                    const ok = await onRunAction(
+                      {
+                        articleId: article.id,
+                        action: 'vicerrectoria_apc_authorize',
+                        authorized: true,
+                        comments:
+                          apcViceComments.trim() || 'Pago autorizado para Tesorería.',
+                      },
+                      'Pago APC autorizado por Vicerrectoría',
+                    );
+                    if (ok) setApcViceComments('');
+                  }}
+                >
+                  Autorizar Desembolso a Compras / Tesorería
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<RotateCcw aria-hidden="true" />}
+                  disabled={busyAction}
+                  onClick={async () => {
+                    const reason = apcViceComments.trim();
+                    if (reason.length < 4) {
+                      toast.warning(
+                        'Ingrese el motivo para devolver la solicitud APC a subsanación (mínimo 4 caracteres).',
+                      );
+                      return;
+                    }
+                    const ok = await onRunAction(
+                      {
+                        articleId: article.id,
+                        action: 'vicerrectoria_apc_authorize',
+                        authorized: false,
+                        disposition: 'DEVOLVER',
+                        comments: reason,
+                      },
+                      'Solicitud APC devuelta para subsanación en Vicerrectoría',
+                    );
+                    if (ok) setApcViceComments('');
+                  }}
+                >
+                  Devolver para subsanar
+                </Button>
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="sm"
+                  leftIcon={<XCircle aria-hidden="true" />}
+                  disabled={busyAction}
+                  onClick={async () => {
+                    const reason = apcViceComments.trim();
+                    if (reason.length < 4) {
+                      toast.warning(
+                        'Ingrese el motivo para rechazar definitivamente la autorización APC (mínimo 4 caracteres).',
+                      );
+                      return;
+                    }
+                    const ok = await onRunAction(
+                      {
+                        articleId: article.id,
+                        action: 'vicerrectoria_apc_authorize',
+                        authorized: false,
+                        disposition: 'RECHAZAR',
+                        comments: reason,
+                      },
+                      'Pago APC rechazado definitivamente en Vicerrectoría',
+                    );
+                    if (ok) setApcViceComments('');
+                  }}
+                >
+                  Rechazar definitivamente
+                </Button>
+              </div>
             </CardContent>
           </Card>
         ) : null}
@@ -3342,29 +4114,71 @@ export default function ArticulosTraceabilityPage() {
     [],
   );
 
-  const handleConfirmRejection = async () => {
+  const handleConfirmRejection = async (disposition: 'DEVOLVER' | 'RECHAZAR') => {
     if (!rejectionTarget) return;
-    const reason = rejectionReason.trim() || 'Devuelto con observación en revisión directiva.';
-    const ok =
-      rejectionTarget.kind === 'TRADUCCION_DIRECCION'
-        ? await runArticleAction(
-            {
-              articleId: rejectionTarget.articleId,
-              action: 'director_translation_vobo',
-              approved: false,
-              comments: reason,
-            },
-            'Cotización ENAGO devuelta / rechazada con observación',
-          )
-        : await runArticleAction(
-            {
-              articleId: rejectionTarget.articleId,
-              action: 'director_apc_vobo',
-              approved: false,
-              comments: reason,
-            },
-            'Solicitud APC devuelta / rechazada en Dirección',
-          );
+    const reason = rejectionReason.trim();
+    if (reason.length < 4) {
+      toast.warning(
+        'Ingrese la observación técnica o motivo de la decisión (mínimo 4 caracteres).',
+      );
+      return;
+    }
+
+    let ok = false;
+    if (rejectionTarget.kind === 'TRADUCCION_DIRECCION') {
+      ok = await runArticleAction(
+        {
+          articleId: rejectionTarget.articleId,
+          action: 'director_translation_vobo',
+          approved: false,
+          disposition,
+          comments: reason,
+        },
+        disposition === 'DEVOLVER'
+          ? 'Solicitud de traducción ENAGO devuelta para subsanación'
+          : 'Cotización ENAGO rechazada definitivamente en Dirección',
+      );
+    } else if (rejectionTarget.kind === 'APC_PROYECTOS') {
+      ok = await runArticleAction(
+        {
+          articleId: rejectionTarget.articleId,
+          action: 'apc_projects_review',
+          bankVerified: false,
+          disposition,
+          comments: reason,
+        },
+        disposition === 'DEVOLVER'
+          ? 'Solicitud APC devuelta por observación en factura / banco'
+          : 'Solicitud APC rechazada en revisión de Proyectos',
+      );
+    } else if (rejectionTarget.kind === 'APC_DIRECCION') {
+      ok = await runArticleAction(
+        {
+          articleId: rejectionTarget.articleId,
+          action: 'director_apc_vobo',
+          approved: false,
+          disposition,
+          comments: reason,
+        },
+        disposition === 'DEVOLVER'
+          ? 'Solicitud APC devuelta para subsanación en Dirección'
+          : 'Solicitud APC rechazada definitivamente en Dirección',
+      );
+    } else if (rejectionTarget.kind === 'APC_VICERRECTORIA') {
+      ok = await runArticleAction(
+        {
+          articleId: rejectionTarget.articleId,
+          action: 'vicerrectoria_apc_authorize',
+          authorized: false,
+          disposition,
+          comments: reason,
+        },
+        disposition === 'DEVOLVER'
+          ? 'Solicitud APC devuelta para subsanación en Vicerrectoría'
+          : 'Pago APC rechazado definitivamente en Vicerrectoría',
+      );
+    }
+
     if (ok) {
       setRejectionTarget(null);
       setRejectionReason('');
@@ -3586,40 +4400,53 @@ export default function ArticulosTraceabilityPage() {
               <Badge
                 size="sm"
                 tone={
-                  a.similarityService.status === 'APROBADO'
-                    ? 'success'
-                    : a.similarityService.active
-                      ? 'info'
-                      : 'neutral'
+                  a.similarityService.active
+                    ? (SIMILARITY_STATUS_META[a.similarityService.status]?.tone ?? 'info')
+                    : 'neutral'
                 }
               >
                 Sim:{' '}
                 {a.similarityService.active
-                  ? `${a.similarityService.latestPercentage ?? '...'}% (${a.similarityService.currentAttempt}/3)`
-                  : '—'}
-              </Badge>
-              <Badge
-                size="sm"
-                tone={a.translationService.active ? 'info' : 'neutral'}
-              >
-                Trad:{' '}
-                {a.translationService.active
-                  ? a.translationService.unisilCode ||
-                    a.translationService.inquiryCode ||
-                    formatStatusCode(a.translationService.status)
+                  ? a.similarityService.status === 'DEVUELTO_FORMAL' ||
+                    a.similarityService.status === 'RECHAZADO_PUBLICACIONES'
+                    ? SIMILARITY_STATUS_META[a.similarityService.status].shortLabel
+                    : `${a.similarityService.latestPercentage ?? '...'}% (${a.similarityService.currentAttempt}/3)`
                   : '—'}
               </Badge>
               <Badge
                 size="sm"
                 tone={
-                  a.apcService.status === 'PAGADO'
-                    ? 'success'
-                    : a.apcService.active
-                      ? 'warning'
-                      : 'neutral'
+                  a.translationService.active
+                    ? (TRANSLATION_STATUS_META[a.translationService.status]?.tone ??
+                      'info')
+                    : 'neutral'
                 }
               >
-                APC: {a.apcService.active ? formatStatusCode(a.apcService.status) : '—'}
+                Trad:{' '}
+                {a.translationService.active
+                  ? a.translationService.status === 'DEVUELTA_CORRECCION' ||
+                    a.translationService.status === 'RECHAZADA_PUBLICACIONES' ||
+                    a.translationService.status === 'RECHAZADA_DIRECCION'
+                    ? TRANSLATION_STATUS_META[a.translationService.status].shortLabel
+                    : a.translationService.unisilCode ||
+                      a.translationService.inquiryCode ||
+                      (TRANSLATION_STATUS_META[a.translationService.status]?.shortLabel ??
+                        formatStatusCode(a.translationService.status))
+                  : '—'}
+              </Badge>
+              <Badge
+                size="sm"
+                tone={
+                  a.apcService.active
+                    ? (APC_STATUS_META[a.apcService.status]?.tone ?? 'warning')
+                    : 'neutral'
+                }
+              >
+                APC:{' '}
+                {a.apcService.active
+                  ? (APC_STATUS_META[a.apcService.status]?.shortLabel ??
+                    formatStatusCode(a.apcService.status))
+                  : '—'}
               </Badge>
               <Badge
                 size="sm"
@@ -4337,51 +5164,91 @@ export default function ArticulosTraceabilityPage() {
                           ) : null}
 
                           {item.kind === 'APC_VICERRECTORIA' && canVicerrectoriaAuth ? (
-                            <Button
-                              type="button"
-                              variant="primary"
-                              size="sm"
-                              leftIcon={<CheckCircle2 aria-hidden="true" />}
-                              loading={busyAction}
-                              onClick={() => {
-                                void runArticleAction(
-                                  {
+                            <>
+                              <Button
+                                type="button"
+                                variant="primary"
+                                size="sm"
+                                leftIcon={<CheckCircle2 aria-hidden="true" />}
+                                loading={busyAction}
+                                onClick={() => {
+                                  void runArticleAction(
+                                    {
+                                      articleId: item.article.id,
+                                      action: 'vicerrectoria_apc_authorize',
+                                      authorized: true,
+                                      comments:
+                                        'Desembolso APC autorizado por Vicerrectoría.',
+                                    },
+                                    `Pago APC autorizado por Vicerrectoría (${item.article.articleCode})`,
+                                  );
+                                }}
+                              >
+                                Autorizar Pago APC
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="danger"
+                                size="sm"
+                                leftIcon={<XCircle aria-hidden="true" />}
+                                disabled={busyAction}
+                                onClick={() => {
+                                  setRejectionReason('');
+                                  setRejectionTarget({
                                     articleId: item.article.id,
-                                    action: 'vicerrectoria_apc_authorize',
-                                    authorized: true,
-                                    comments:
-                                      'Desembolso APC autorizado por Vicerrectoría.',
-                                  },
-                                  `Pago APC autorizado por Vicerrectoría (${item.article.articleCode})`,
-                                );
-                              }}
-                            >
-                              Autorizar Pago APC
-                            </Button>
+                                    articleCode: item.article.articleCode,
+                                    title: item.article.title,
+                                    kind: 'APC_VICERRECTORIA',
+                                  });
+                                }}
+                              >
+                                Devolver / No Autorizar
+                              </Button>
+                            </>
                           ) : null}
 
                           {item.kind === 'APC_PROYECTOS' && canProjectsEdit ? (
-                            <Button
-                              type="button"
-                              variant="primary"
-                              size="sm"
-                              leftIcon={<CheckCircle2 aria-hidden="true" />}
-                              loading={busyAction}
-                              onClick={() => {
-                                void runArticleAction(
-                                  {
+                            <>
+                              <Button
+                                type="button"
+                                variant="primary"
+                                size="sm"
+                                leftIcon={<CheckCircle2 aria-hidden="true" />}
+                                loading={busyAction}
+                                onClick={() => {
+                                  void runArticleAction(
+                                    {
+                                      articleId: item.article.id,
+                                      action: 'apc_projects_review',
+                                      bankVerified: true,
+                                      comments:
+                                        'Datos bancarios e invoice verificados en bandeja.',
+                                    },
+                                    `Revisión bancaria APC confirmada (${item.article.articleCode})`,
+                                  );
+                                }}
+                              >
+                                Confirmar Banco
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                leftIcon={<RotateCcw aria-hidden="true" />}
+                                disabled={busyAction}
+                                onClick={() => {
+                                  setRejectionReason('');
+                                  setRejectionTarget({
                                     articleId: item.article.id,
-                                    action: 'apc_projects_review',
-                                    bankVerified: true,
-                                    comments:
-                                      'Datos bancarios e invoice verificados en bandeja.',
-                                  },
-                                  `Revisión bancaria APC confirmada (${item.article.articleCode})`,
-                                );
-                              }}
-                            >
-                              Confirmar Banco
-                            </Button>
+                                    articleCode: item.article.articleCode,
+                                    title: item.article.title,
+                                    kind: 'APC_PROYECTOS',
+                                  });
+                                }}
+                              >
+                                Devolver / Observar Factura
+                              </Button>
+                            </>
                           ) : null}
 
                           <Button
@@ -4630,30 +5497,45 @@ export default function ArticulosTraceabilityPage() {
           }
         }}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>
-              Devolver Solicitud ({rejectionTarget?.articleCode || ''})
+              Devolver o Rechazar Solicitud ({rejectionTarget?.articleCode || ''})
             </DialogTitle>
             <DialogDescription>
-              Registre la observación técnica o motivo de devolución para el expediente{' '}
-              <strong className="text-fg">{rejectionTarget?.title || ''}</strong>. Este
-              concepto quedará en la bitácora de auditoría.
+              Registre la observación técnica o el motivo motivado para el expediente{' '}
+              <strong className="text-fg">{rejectionTarget?.title || ''}</strong>. Elija
+              si devuelve para subsanación del docente o rechaza definitivamente el
+              servicio.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2 py-2">
             <Label htmlFor="rejection-reason-textarea" required>
-              Observación o motivo de devolución
+              Observación o motivo obligatorio (mínimo 4 caracteres)
             </Label>
             <Textarea
               id="rejection-reason-textarea"
               rows={4}
+              invalid={
+                rejectionReason.trim().length > 0 && rejectionReason.trim().length < 4
+              }
               value={rejectionReason}
               onChange={(e) => setRejectionReason(e.target.value)}
-              placeholder="Indique los ajustes requeridos o el motivo de no aprobación..."
+              placeholder="Indique con claridad los ajustes requeridos para subsanar o el motivo del rechazo definitivo..."
             />
+            <p
+              className={
+                rejectionReason.trim().length > 0 && rejectionReason.trim().length < 4
+                  ? 'text-xs font-medium text-danger'
+                  : 'text-xs text-fg-muted'
+              }
+            >
+              {rejectionReason.trim().length < 4
+                ? 'Escriba al menos 4 caracteres para habilitar la devolución o el rechazo.'
+                : 'Este concepto será visible para el investigador en su Ventanilla Docente y quedará en la bitácora.'}
+            </p>
           </div>
-          <DialogFooter className="gap-2">
+          <DialogFooter className="flex flex-wrap items-center justify-end gap-2">
             <Button
               type="button"
               variant="outline"
@@ -4667,12 +5549,25 @@ export default function ArticulosTraceabilityPage() {
             </Button>
             <Button
               type="button"
+              variant="secondary"
+              size="sm"
+              leftIcon={<RotateCcw aria-hidden="true" />}
+              loading={busyAction}
+              disabled={busyAction || rejectionReason.trim().length < 4}
+              onClick={() => void handleConfirmRejection('DEVOLVER')}
+            >
+              Devolver para subsanar
+            </Button>
+            <Button
+              type="button"
               variant="danger"
               size="sm"
+              leftIcon={<XCircle aria-hidden="true" />}
               loading={busyAction}
-              onClick={() => void handleConfirmRejection()}
+              disabled={busyAction || rejectionReason.trim().length < 4}
+              onClick={() => void handleConfirmRejection('RECHAZAR')}
             >
-              Confirmar Devolución
+              Rechazar definitivamente
             </Button>
           </DialogFooter>
         </DialogContent>

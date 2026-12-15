@@ -10,16 +10,20 @@ export type SimilarityStatus =
   | 'NO_SOLICITADO'
   | 'SOLICITADO'
   | 'EN_REVISION'
+  | 'DEVUELTO_FORMAL'
   | 'REQUIERE_AJUSTES'
   | 'APROBADO'
-  | 'RECHAZADO_MAX_INTENTOS';
+  | 'RECHAZADO_MAX_INTENTOS'
+  | 'RECHAZADO_PUBLICACIONES';
 
 export type TranslationStatus =
   | 'NO_SOLICITADO'
   | 'SOLICITADO'
   | 'COTIZANDO_ENAGO'
   | 'PENDIENTE_VOBO_DIRECCION'
+  | 'DEVUELTA_CORRECCION'
   | 'APROBADA_DIRECCION'
+  | 'RECHAZADA_PUBLICACIONES'
   | 'RECHAZADA_DIRECCION'
   | 'EN_TRADUCCION_PROVEEDOR'
   | 'ENTREGADA_AUTOR'
@@ -90,6 +94,15 @@ export interface SimilarityAttempt {
   passed?: boolean;
 }
 
+export interface ServiceDecisionHistoryEntry {
+  stage: string;
+  decidedBy: string;
+  decidedByEmail: string;
+  decidedAt: string;
+  disposition: string;
+  comments?: string;
+}
+
 export interface SimilarityServiceRecord {
   active: boolean;
   status: SimilarityStatus;
@@ -97,6 +110,14 @@ export interface SimilarityServiceRecord {
   currentAttempt: number; // max 3 per Procedimientos_14marzo24
   latestPercentage: number | null;
   attempts: SimilarityAttempt[];
+  formalReturn?: {
+    returnedBy: string;
+    returnedByEmail: string;
+    returnedAt: string;
+    disposition: 'DEVUELTO_FORMAL' | 'RECHAZADO_PUBLICACIONES';
+    comments: string;
+  };
+  decisionHistory?: ServiceDecisionHistoryEntry[];
 }
 
 export interface MentorEnrichmentSheet {
@@ -143,11 +164,20 @@ export interface TranslationServiceRecord {
   quotedBy?: string;
   quotedAt?: string;
   mentorSheet?: MentorEnrichmentSheet;
+  publicationsReview?: {
+    reviewedBy: string;
+    reviewedByEmail: string;
+    reviewedAt: string;
+    approved: boolean;
+    disposition?: 'APROBADO' | 'DEVUELTA_CORRECCION' | 'RECHAZADA_PUBLICACIONES';
+    comments?: string;
+  };
   directorDecision?: {
     decidedBy: string;
     decidedByEmail: string;
     decidedAt: string;
     approved: boolean;
+    disposition?: 'APROBADA' | 'DEVUELTA_CORRECCION' | 'RECHAZADA_DIRECCION';
     comments?: string;
   };
   unisilCode?: string; // Etapa 2 (post-aprobación cotización INQ): Código UNISIL-XXX generado por ENAGO
@@ -158,6 +188,7 @@ export interface TranslationServiceRecord {
   adjustmentNotes?: string;
   policyAlerts: string[];
   syncedToTranslationsModule?: boolean;
+  decisionHistory?: ServiceDecisionHistoryEntry[];
 }
 
 export interface ApcServiceRecord {
@@ -186,6 +217,7 @@ export interface ApcServiceRecord {
     reviewedByEmail: string;
     reviewedAt: string;
     approved: boolean;
+    disposition?: 'APROBADO' | 'DEVUELTO_CORRECCION' | 'RECHAZADO';
     comments?: string;
   };
   projectsReview?: {
@@ -193,6 +225,7 @@ export interface ApcServiceRecord {
     reviewedByEmail: string;
     reviewedAt: string;
     bankVerified: boolean;
+    disposition?: 'APROBADO' | 'DEVUELTO_CORRECCION' | 'RECHAZADO';
     comments?: string;
   };
   directorVoBo?: {
@@ -200,6 +233,7 @@ export interface ApcServiceRecord {
     decidedByEmail: string;
     decidedAt: string;
     approved: boolean;
+    disposition?: 'APROBADO' | 'DEVUELTO_CORRECCION' | 'RECHAZADO';
     comments?: string;
   };
   vicerrectoriaAuth?: {
@@ -207,11 +241,13 @@ export interface ApcServiceRecord {
     decidedByEmail: string;
     decidedAt: string;
     authorized: boolean;
+    disposition?: 'APROBADO' | 'DEVUELTO_CORRECCION' | 'RECHAZADO';
     comments?: string;
   };
   paidAt?: string;
   policyAlerts: string[];
   syncedToApcModule?: boolean;
+  decisionHistory?: ServiceDecisionHistoryEntry[];
 }
 
 export interface PublicationReportRecord {
@@ -236,6 +272,7 @@ export interface PublicationReportRecord {
   validatedAt?: string;
   metrikReportedAt?: string;
   metrikCutoff?: string;
+  decisionHistory?: ServiceDecisionHistoryEntry[];
 }
 
 export interface ArticleAuditEntry {
@@ -920,5 +957,375 @@ export function recomputeArticleCosts(article: ScientificArticle): ScientificArt
     ...article,
     translationCostUSD,
     apcCostCOP,
+  };
+}
+
+/* ============================================================================
+ * 4. DIAGNÓSTICO CANÓNICO DE SUBSANACIÓN Y RECHAZO MOTIVADO POR SERVICIO
+ * ============================================================================ */
+export interface ArticleServiceDiagnosticItem {
+  service: 'SIMILITUD' | 'TRADUCCION' | 'APC' | 'REPORTE_METRIK';
+  serviceKey: 'similitud' | 'traduccion' | 'apc' | 'publicacion';
+  serviceLabel: string;
+  status: string;
+  kind: 'SUBSANAR' | 'RECHAZADO';
+  stageLabel: string;
+  actorName: string;
+  at?: string;
+  reason: string;
+  reportPdfUrl?: string;
+  attemptInfo?: string;
+}
+
+export interface ArticleActionRequiredSummary {
+  hasSubsanacionPending: boolean;
+  hasTerminalRejection: boolean;
+  primarySubsanarServiceKey: 'similitud' | 'traduccion' | 'apc' | 'publicacion' | null;
+  items: ArticleServiceDiagnosticItem[];
+}
+
+export function isTerminalRejectedServiceStatus(
+  service: 'SIMILITUD' | 'TRADUCCION' | 'APC',
+  status?: string | null
+): boolean {
+  if (!status) return false;
+  switch (service) {
+    case 'SIMILITUD':
+      return status === 'RECHAZADO_MAX_INTENTOS' || status === 'RECHAZADO_PUBLICACIONES';
+    case 'TRADUCCION':
+      return status === 'RECHAZADA_DIRECCION' || status === 'RECHAZADA_PUBLICACIONES';
+    case 'APC':
+      return status === 'RECHAZADO';
+    default:
+      return false;
+  }
+}
+
+function findLatestServiceAuditEntry(
+  auditTrail: ArticleAuditEntry[] | undefined,
+  service: ArticleAuditEntry['service']
+): ArticleAuditEntry | undefined {
+  if (!Array.isArray(auditTrail) || auditTrail.length === 0) return undefined;
+  let best: ArticleAuditEntry | undefined;
+  let bestTs = -Infinity;
+  for (const entry of auditTrail) {
+    if (entry?.service !== service) continue;
+    const ts = entry.at ? Date.parse(entry.at) : NaN;
+    if (!best) {
+      best = entry;
+      bestTs = Number.isNaN(ts) ? -Infinity : ts;
+    } else if (!Number.isNaN(ts) && ts > bestTs) {
+      best = entry;
+      bestTs = ts;
+    }
+  }
+  return best;
+}
+
+export function extractArticleServiceActionRequired(
+  article: ScientificArticle
+): ArticleActionRequiredSummary {
+  const items: ArticleServiceDiagnosticItem[] = [];
+  const defaultProfessional = article.assignedProfessionalName?.trim() || 'Departamento de Publicaciones';
+
+  // 1. SIMILITUD
+  const ss = article.similarityService;
+  if (ss && ss.active !== false) {
+    const attempts = Array.isArray(ss.attempts) ? ss.attempts : [];
+    const lastAttempt = attempts.length > 0 ? attempts[attempts.length - 1] : undefined;
+    const lastSimAudit = findLatestServiceAuditEntry(article.auditTrail, 'SIMILITUD');
+
+    if (ss.status === 'DEVUELTO_FORMAL') {
+      const reason =
+        ss.formalReturn?.comments?.trim() ||
+        lastSimAudit?.detail?.trim() ||
+        lastSimAudit?.action?.trim() ||
+        'Ajustar formato o archivo adjunto del manuscrito.';
+      items.push({
+        service: 'SIMILITUD',
+        serviceKey: 'similitud',
+        serviceLabel: 'Revisión de Similitud (Compilatio)',
+        status: ss.status,
+        kind: 'SUBSANAR',
+        stageLabel: 'Revisión Formal Publicaciones (sin consumir intento)',
+        actorName:
+          ss.formalReturn?.returnedBy?.trim() ||
+          lastSimAudit?.actorName?.trim() ||
+          defaultProfessional,
+        at: ss.formalReturn?.returnedAt || lastSimAudit?.at || article.updatedAt,
+        reason,
+      });
+    } else if (ss.status === 'REQUIERE_AJUSTES') {
+      const attemptNum = lastAttempt?.attemptNumber ?? (ss.currentAttempt > 0 ? ss.currentAttempt : 1);
+      const pct = lastAttempt?.similarityPct ?? ss.latestPercentage;
+      const fallbackPctText =
+        pct != null
+          ? `${pct}% > 20% — reducir similitud y cargar nueva versión.`
+          : 'Porcentaje > 20% — reducir similitud y cargar nueva versión.';
+      items.push({
+        service: 'SIMILITUD',
+        serviceKey: 'similitud',
+        serviceLabel: 'Revisión de Similitud (Compilatio)',
+        status: ss.status,
+        kind: 'SUBSANAR',
+        stageLabel: 'Evaluación Compilatio',
+        actorName:
+          lastAttempt?.reviewedBy?.trim() ||
+          lastSimAudit?.actorName?.trim() ||
+          defaultProfessional,
+        at: lastAttempt?.reviewedAt || lastSimAudit?.at || article.updatedAt,
+        reason: lastAttempt?.observations?.trim() || fallbackPctText,
+        reportPdfUrl: lastAttempt?.reportPdfUrl || undefined,
+        attemptInfo: `Intento ${attemptNum} de 3`,
+      });
+    } else if (ss.status === 'RECHAZADO_MAX_INTENTOS' || ss.status === 'RECHAZADO_PUBLICACIONES') {
+      const isPubReject = ss.status === 'RECHAZADO_PUBLICACIONES';
+      const attemptNum = lastAttempt?.attemptNumber ?? (ss.currentAttempt > 0 ? ss.currentAttempt : 3);
+      const reason = isPubReject
+        ? ss.formalReturn?.comments?.trim() ||
+          lastAttempt?.observations?.trim() ||
+          lastSimAudit?.detail?.trim() ||
+          'Solicitud de similitud rechazada definitivamente por el Departamento de Publicaciones.'
+        : lastAttempt?.observations?.trim() ||
+          ss.formalReturn?.comments?.trim() ||
+          lastSimAudit?.detail?.trim() ||
+          'Se alcanzó el tope máximo de 3 intentos en Compilatio con similitud superior al 20%.';
+      items.push({
+        service: 'SIMILITUD',
+        serviceKey: 'similitud',
+        serviceLabel: 'Revisión de Similitud (Compilatio)',
+        status: ss.status,
+        kind: 'RECHAZADO',
+        stageLabel: isPubReject
+          ? 'Departamento de Publicaciones'
+          : 'Evaluación Compilatio',
+        actorName: isPubReject
+          ? ss.formalReturn?.returnedBy?.trim() ||
+            lastSimAudit?.actorName?.trim() ||
+            defaultProfessional
+          : lastAttempt?.reviewedBy?.trim() ||
+            ss.formalReturn?.returnedBy?.trim() ||
+            lastSimAudit?.actorName?.trim() ||
+            defaultProfessional,
+        at: isPubReject
+          ? ss.formalReturn?.returnedAt || lastSimAudit?.at || lastAttempt?.reviewedAt || article.updatedAt
+          : lastAttempt?.reviewedAt || ss.formalReturn?.returnedAt || lastSimAudit?.at || article.updatedAt,
+        reason,
+        reportPdfUrl: lastAttempt?.reportPdfUrl || undefined,
+        attemptInfo: isPubReject ? undefined : `Intento ${attemptNum} de 3`,
+      });
+    }
+  }
+
+  // 2. TRADUCCION
+  const ts = article.translationService;
+  if (ts && ts.active !== false) {
+    const lastTransAudit = findLatestServiceAuditEntry(article.auditTrail, 'TRADUCCION');
+    if (ts.status === 'DEVUELTA_CORRECCION') {
+      const dirNeg = Boolean(ts.directorDecision && ts.directorDecision.approved === false);
+      const pubNeg = Boolean(ts.publicationsReview && ts.publicationsReview.approved === false);
+      const useDirector =
+        dirNeg &&
+        (!pubNeg ||
+          !ts.publicationsReview?.reviewedAt ||
+          !ts.directorDecision?.decidedAt ||
+          Date.parse(ts.directorDecision.decidedAt) >= Date.parse(ts.publicationsReview.reviewedAt));
+
+      if (useDirector) {
+        items.push({
+          service: 'TRADUCCION',
+          serviceKey: 'traduccion',
+          serviceLabel: 'Traducción / Edición ENAGO',
+          status: ts.status,
+          kind: 'SUBSANAR',
+          stageLabel: 'Dirección de Investigación',
+          actorName:
+            ts.directorDecision?.decidedBy?.trim() ||
+            lastTransAudit?.actorName?.trim() ||
+            'Dirección de Investigación',
+          at: ts.directorDecision?.decidedAt || lastTransAudit?.at || article.updatedAt,
+          reason:
+            ts.directorDecision?.comments?.trim() ||
+            ts.publicationsReview?.comments?.trim() ||
+            lastTransAudit?.detail?.trim() ||
+            'Subsanar observaciones de la solicitud de traducción ENAGO.',
+        });
+      } else {
+        items.push({
+          service: 'TRADUCCION',
+          serviceKey: 'traduccion',
+          serviceLabel: 'Traducción / Edición ENAGO',
+          status: ts.status,
+          kind: 'SUBSANAR',
+          stageLabel: 'Departamento de Publicaciones',
+          actorName:
+            ts.publicationsReview?.reviewedBy?.trim() ||
+            lastTransAudit?.actorName?.trim() ||
+            defaultProfessional,
+          at: ts.publicationsReview?.reviewedAt || lastTransAudit?.at || article.updatedAt,
+          reason:
+            ts.publicationsReview?.comments?.trim() ||
+            lastTransAudit?.detail?.trim() ||
+            'Subsanar observaciones de la solicitud de traducción ENAGO.',
+        });
+      }
+    } else if (ts.status === 'RECHAZADA_DIRECCION' || ts.status === 'RECHAZADA_PUBLICACIONES') {
+      const isDirReject = ts.status === 'RECHAZADA_DIRECCION';
+      items.push({
+        service: 'TRADUCCION',
+        serviceKey: 'traduccion',
+        serviceLabel: 'Traducción / Edición ENAGO',
+        status: ts.status,
+        kind: 'RECHAZADO',
+        stageLabel: isDirReject ? 'Dirección de Investigación' : 'Departamento de Publicaciones',
+        actorName: isDirReject
+          ? ts.directorDecision?.decidedBy?.trim() ||
+            lastTransAudit?.actorName?.trim() ||
+            'Dirección de Investigación'
+          : ts.publicationsReview?.reviewedBy?.trim() ||
+            lastTransAudit?.actorName?.trim() ||
+            defaultProfessional,
+        at: isDirReject
+          ? ts.directorDecision?.decidedAt || lastTransAudit?.at || article.updatedAt
+          : ts.publicationsReview?.reviewedAt || lastTransAudit?.at || article.updatedAt,
+        reason: isDirReject
+          ? ts.directorDecision?.comments?.trim() ||
+            ts.publicationsReview?.comments?.trim() ||
+            lastTransAudit?.detail?.trim() ||
+            'Solicitud de traducción no aprobada por Dirección de Investigación.'
+          : ts.publicationsReview?.comments?.trim() ||
+            ts.directorDecision?.comments?.trim() ||
+            lastTransAudit?.detail?.trim() ||
+            'Solicitud de traducción rechazada por el Departamento de Publicaciones.',
+      });
+    }
+  }
+
+  // 3. APC
+  const as = article.apcService;
+  if (as && as.active !== false && (as.status === 'DEVUELTO_CORRECCION' || as.status === 'RECHAZADO')) {
+    const lastApcAudit = findLatestServiceAuditEntry(article.auditTrail, 'APC');
+    interface ApcNegativeCandidate {
+      stageLabel: string;
+      actorName: string;
+      at?: string;
+      comments?: string;
+    }
+    const candidates: ApcNegativeCandidate[] = [];
+    if (
+      as.vicerrectoriaAuth &&
+      (!as.vicerrectoriaAuth.authorized ||
+        as.vicerrectoriaAuth.disposition === 'DEVUELTO_CORRECCION' ||
+        as.vicerrectoriaAuth.disposition === 'RECHAZADO')
+    ) {
+      candidates.push({
+        stageLabel: 'Vicerrectoría de Investigación',
+        actorName: as.vicerrectoriaAuth.decidedBy,
+        at: as.vicerrectoriaAuth.decidedAt,
+        comments: as.vicerrectoriaAuth.comments,
+      });
+    }
+    if (
+      as.directorVoBo &&
+      (!as.directorVoBo.approved ||
+        as.directorVoBo.disposition === 'DEVUELTO_CORRECCION' ||
+        as.directorVoBo.disposition === 'RECHAZADO')
+    ) {
+      candidates.push({
+        stageLabel: 'Dirección de Investigación',
+        actorName: as.directorVoBo.decidedBy,
+        at: as.directorVoBo.decidedAt,
+        comments: as.directorVoBo.comments,
+      });
+    }
+    if (
+      as.projectsReview &&
+      (!as.projectsReview.bankVerified ||
+        as.projectsReview.disposition === 'DEVUELTO_CORRECCION' ||
+        as.projectsReview.disposition === 'RECHAZADO')
+    ) {
+      candidates.push({
+        stageLabel: 'Coordinación de Proyectos',
+        actorName: as.projectsReview.reviewedBy,
+        at: as.projectsReview.reviewedAt,
+        comments: as.projectsReview.comments,
+      });
+    }
+    if (
+      as.publicationsReview &&
+      (!as.publicationsReview.approved ||
+        as.publicationsReview.disposition === 'DEVUELTO_CORRECCION' ||
+        as.publicationsReview.disposition === 'RECHAZADO')
+    ) {
+      candidates.push({
+        stageLabel: 'Departamento de Publicaciones',
+        actorName: as.publicationsReview.reviewedBy,
+        at: as.publicationsReview.reviewedAt,
+        comments: as.publicationsReview.comments,
+      });
+    }
+
+    let chosen: ApcNegativeCandidate | undefined;
+    let chosenTs = -Infinity;
+    for (const c of candidates) {
+      const tsNum = c.at ? Date.parse(c.at) : NaN;
+      if (!chosen) {
+        chosen = c;
+        chosenTs = Number.isNaN(tsNum) ? -Infinity : tsNum;
+      } else if (!Number.isNaN(tsNum) && tsNum > chosenTs) {
+        chosen = c;
+        chosenTs = tsNum;
+      }
+    }
+
+    const isReject = as.status === 'RECHAZADO';
+    items.push({
+      service: 'APC',
+      serviceKey: 'apc',
+      serviceLabel: 'Apoyo Pago APC',
+      status: as.status,
+      kind: isReject ? 'RECHAZADO' : 'SUBSANAR',
+      stageLabel: chosen?.stageLabel || 'Departamento de Publicaciones',
+      actorName:
+        chosen?.actorName?.trim() ||
+        lastApcAudit?.actorName?.trim() ||
+        defaultProfessional,
+      at: chosen?.at || lastApcAudit?.at || article.updatedAt,
+      reason:
+        chosen?.comments?.trim() ||
+        lastApcAudit?.detail?.trim() ||
+        (isReject
+          ? 'Solicitud de apoyo APC no aprobada.'
+          : 'Subsanar documentación o datos de la solicitud de apoyo APC.'),
+    });
+  }
+
+  // 4. REPORTE_METRIK
+  const pr = article.publicationReport;
+  if (pr?.active && pr.status === 'OBSERVADA') {
+    const lastRepAudit = findLatestServiceAuditEntry(article.auditTrail, 'REPORTE_METRIK');
+    items.push({
+      service: 'REPORTE_METRIK',
+      serviceKey: 'publicacion',
+      serviceLabel: 'Reporte de Publicación (Metri-K)',
+      status: pr.status,
+      kind: 'SUBSANAR',
+      stageLabel: 'Validación Bibliométrica Publicaciones',
+      actorName:
+        pr.validatedBy?.trim() ||
+        lastRepAudit?.actorName?.trim() ||
+        defaultProfessional,
+      at: pr.validatedAt || lastRepAudit?.at || article.updatedAt,
+      reason: pr.observations?.trim() || 'Verificar metadatos o soporte de publicación.',
+    });
+  }
+
+  const primarySubsanarServiceKey = items.find((i) => i.kind === 'SUBSANAR')?.serviceKey ?? null;
+
+  return {
+    hasSubsanacionPending: primarySubsanarServiceKey !== null,
+    hasTerminalRejection: items.some((i) => i.kind === 'RECHAZADO'),
+    primarySubsanarServiceKey,
+    items,
   };
 }

@@ -34,13 +34,23 @@ import {
   UserCheck,
   Eye,
   FileText,
+  RotateCcw,
+  History,
+  Ban,
+  ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { canViewProfessorFinancialInvestment } from '@/lib/roleAccessMatrix';
-import type {
-  PreviousManuscriptItem,
-  QuartileType,
-  ScientificArticle,
+import {
+  canViewProfessorFinancialInvestment,
+  scrubMonetaryMentions,
+} from '@/lib/roleAccessMatrix';
+import {
+  extractArticleServiceActionRequired,
+  isTerminalRejectedServiceStatus,
+  type ArticleServiceDiagnosticItem,
+  type PreviousManuscriptItem,
+  type QuartileType,
+  type ScientificArticle,
 } from '@/lib/articlesTypesAndConstants';
 import {
   Alert,
@@ -106,6 +116,7 @@ const ALLOWED_SERVICES = [
 ] as const;
 
 type ServiceKey = (typeof ALLOWED_SERVICES)[number];
+type ArticleOperativeServiceKey = 'similitud' | 'traduccion' | 'apc' | 'publicacion';
 
 const ALLOWED_TRAMITE_TABS = [
   'articulos',
@@ -115,6 +126,23 @@ const ALLOWED_TRAMITE_TABS = [
 ] as const;
 
 type TramiteTabKey = (typeof ALLOWED_TRAMITE_TABS)[number];
+
+type ArticleAuditStageFilter =
+  | 'TODOS'
+  | 'SIMILITUD'
+  | 'TRADUCCION'
+  | 'APC'
+  | 'REPORTE_METRIK'
+  | 'EXPEDIENTE';
+
+const ARTICLE_AUDIT_FILTER_CHIPS: MetrikChipFilterItem<ArticleAuditStageFilter>[] = [
+  { value: 'TODOS', label: 'Todos' },
+  { value: 'SIMILITUD', label: 'Similitud' },
+  { value: 'TRADUCCION', label: 'ENAGO' },
+  { value: 'APC', label: 'APC' },
+  { value: 'REPORTE_METRIK', label: 'Publicación' },
+  { value: 'EXPEDIENTE', label: 'Expediente' },
+];
 
 interface DocenteProfile {
   docId: string;
@@ -151,14 +179,45 @@ interface BookSubmissionItem {
   created_at?: string | null;
 }
 
+interface CertificateObservationHistoryItem {
+  at: string;
+  by: string;
+  kind: string;
+  note: string;
+  previousReviewNote?: string | null;
+}
+
+interface CertificateWorkflowHistoryItem {
+  at: string;
+  stage: string;
+  actorName: string;
+  action: string;
+  detail?: string | null;
+}
+
 interface CertificateSummaryItem {
   id: string;
-  consecutive_number?: string | null;
+  consecutive_number?: string | number | null;
   certificate_type: string;
   title_reference?: string | null;
   status: string;
   issue_date?: string | null;
+  created_at?: string | null;
   file_url?: string | null;
+  review_notes?: string | null;
+  generated_data?: {
+    workflow_status?: string | null;
+    observation_notes?: string | null;
+    review_notes?: string | null;
+    verification_code?: string | null;
+    resolution_note?: string | null;
+    projected_at?: string | null;
+    observed_at?: string | null;
+    resubmitted_at?: string | null;
+    signed_at?: string | null;
+    observation_history?: CertificateObservationHistoryItem[] | null;
+    workflow_history?: CertificateWorkflowHistoryItem[] | null;
+  } | null;
 }
 
 interface UploadedFileInfo {
@@ -259,27 +318,88 @@ const SERVICE_CARDS: readonly ServiceCardDef[] = [
 const FILE_INPUT_CLASSES =
   'w-full max-w-full min-w-0 text-xs cursor-pointer file:mr-2.5 file:rounded-md file:border-0 file:bg-primary-soft file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-fg';
 
+const CLEAN_STATUS_LABELS: Record<string, string> = {
+  NO_SOLICITADO: 'No solicitado',
+  NO_REPORTADO: 'Sin reportar',
+  SOLICITADO: 'Solicitado',
+  EN_REVISION: 'En revisión',
+  DEVUELTO_FORMAL: 'Devuelto (ajuste formal · sin gastar intento)',
+  REQUIERE_AJUSTES: 'Requiere ajustes (>20%)',
+  APROBADO: 'Aprobado (≤20%)',
+  RECHAZADO_MAX_INTENTOS: 'Rechazado (máx. 3 intentos)',
+  RECHAZADO_PUBLICACIONES: 'Rechazado por Publicaciones',
+  COTIZANDO_ENAGO: 'Cotizando en ENAGO',
+  PENDIENTE_VOBO_DIRECCION: 'Pendiente VoBo Dirección',
+  DEVUELTA_CORRECCION: 'Devuelta para subsanar',
+  APROBADA_DIRECCION: 'Aprobada por Dirección',
+  RECHAZADA_PUBLICACIONES: 'Rechazada por Publicaciones',
+  RECHAZADA_DIRECCION: 'Rechazada por Dirección',
+  EN_TRADUCCION_PROVEEDOR: 'En traducción (ENAGO)',
+  ENTREGADA_AUTOR: 'Entregada al autor',
+  REQUIERE_AJUSTE_PROVEEDOR: 'En ajuste con proveedor',
+  FINALIZADA: 'Finalizada',
+  EN_REVISION_PUBLICACIONES: 'En revisión Publicaciones',
+  EN_REVISION_PROYECTOS: 'En revisión Proyectos',
+  PENDIENTE_AUTORIZACION_VICERRECTORIA: 'Pendiente Vicerrectoría',
+  EN_GESTION_PAGO_TESORERIA: 'En gestión Tesorería',
+  PAGADO: 'Pagado',
+  DEVUELTO_CORRECCION: 'Devuelto para subsanar',
+  RECHAZADO: 'Rechazado',
+  RECIBIDA: 'Recibida',
+  OBSERVADA: 'Observada (por subsanar)',
+  OBSERVADO: 'Con observación',
+  VALIDADA: 'Validada',
+  REPORTADA_METRIK: 'Reportada en Metri-K',
+};
+
 function resolveStatusTone(raw?: string | null): MetrikBadgeTone {
-  const s = (raw || '').toUpperCase();
+  const s = (raw || '').toUpperCase().trim();
+  if (
+    s === 'DEVUELTO_FORMAL' ||
+    s === 'REQUIERE_AJUSTES' ||
+    s === 'DEVUELTA_CORRECCION' ||
+    s === 'DEVUELTO_CORRECCION' ||
+    s === 'OBSERVADA' ||
+    s === 'OBSERVADO' ||
+    s === 'REQUIERE_AJUSTE_PROVEEDOR'
+  ) {
+    return 'warning';
+  }
+  if (
+    s === 'RECHAZADO_PUBLICACIONES' ||
+    s === 'RECHAZADA_PUBLICACIONES' ||
+    s === 'RECHAZADA_DIRECCION' ||
+    s === 'RECHAZADO' ||
+    s === 'RECHAZADO_MAX_INTENTOS' ||
+    s.includes('RECHAZ') ||
+    s.includes('NO_IDONEA')
+  ) {
+    return 'danger';
+  }
   if (
     s.includes('APROB') ||
     s.includes('PAGAD') ||
     s.includes('VALIDAD') ||
+    s.includes('REPORTADA_METRIK') ||
+    s.includes('FINALIZAD') ||
     s.includes('CUMPLID') ||
     s.includes('FIRMADO') ||
-    s.includes('ENTREGADO') ||
+    s.includes('ENTREGAD') ||
     s.includes('EXPEDIDO') ||
     s.includes('PUBLICAD')
   ) {
     return 'success';
   }
-  if (s.includes('RECHAZ') || s.includes('OBSERV') || s.includes('NO_IDONEA')) {
-    return 'danger';
-  }
   if (s.includes('NO_APLICA') || s.includes('NO_SOLICITAD') || s.includes('NO_REPORTAD')) {
     return 'neutral';
   }
-  if (s.includes('PENDIENTE') || s.includes('RADICAD') || s.includes('SOLICITAD') || s.includes('FIRMA')) {
+  if (
+    s.includes('PENDIENTE') ||
+    s.includes('RADICAD') ||
+    s.includes('SOLICITAD') ||
+    s.includes('FIRMA') ||
+    s.includes('DEVUELT')
+  ) {
     return 'warning';
   }
   return 'info';
@@ -287,7 +407,293 @@ function resolveStatusTone(raw?: string | null): MetrikBadgeTone {
 
 function formatCleanStatus(raw?: string | null): string {
   if (!raw) return 'Sin iniciar';
+  const key = raw.trim().toUpperCase();
+  if (CLEAN_STATUS_LABELS[key]) return CLEAN_STATUS_LABELS[key];
   return raw.replace(/_/g, ' ');
+}
+
+function formatShortDate(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('es-CO', {
+    year: 'numeric',
+    month: 'short',
+    day: '2-digit',
+  });
+}
+
+function formatDateTimeTabular(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('es-CO', {
+    year: 'numeric',
+    month: 'short',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function classifyAuditEventBadge(
+  actionText: string,
+  detailText?: string | null,
+): { label: string; tone: MetrikBadgeTone } {
+  const combined = `${actionText} ${detailText || ''}`.toUpperCase();
+  if (
+    combined.includes('RECHAZ') ||
+    combined.includes('NO APROBAD') ||
+    combined.includes('NO_IDONEA') ||
+    combined.includes('NO IDÓNEA') ||
+    combined.includes('MAX_INTENTOS') ||
+    combined.includes('CERRAD')
+  ) {
+    return { label: 'Rechazo', tone: 'danger' };
+  }
+  if (
+    combined.includes('DEVUELT') ||
+    combined.includes('OBSERVA') ||
+    combined.includes('REQUIERE AJUSTE') ||
+    combined.includes('REQUIERE_AJUSTE') ||
+    combined.includes('AJUSTE FORMAL') ||
+    combined.includes('> 20%') ||
+    combined.includes('>20%')
+  ) {
+    return { label: 'Devolución / Observación', tone: 'warning' };
+  }
+  if (
+    combined.includes('APROBAD') ||
+    combined.includes('VALIDAD') ||
+    combined.includes('PAGAD') ||
+    combined.includes('FINALIZAD') ||
+    combined.includes('AUTORIZAD') ||
+    combined.includes('EXPEDID') ||
+    combined.includes('FIRMAD') ||
+    combined.includes('ENTREGAD') ||
+    combined.includes('REPORTADA_METRIK') ||
+    combined.includes('≤ 20%') ||
+    combined.includes('<= 20%')
+  ) {
+    return { label: 'Aprobación', tone: 'success' };
+  }
+  if (
+    combined.includes('SUBSANA') ||
+    combined.includes('REENVI') ||
+    combined.includes('CORREGID') ||
+    combined.includes('REANUDA')
+  ) {
+    return { label: 'Subsanación', tone: 'info' };
+  }
+  return { label: 'Envío / Trámite', tone: 'info' };
+}
+
+interface CertificateTimelineEvent {
+  id: string;
+  at: string;
+  sortTs: number;
+  stageLabel: string;
+  actorName: string;
+  title: string;
+  detail: string | null;
+  secondaryDetail?: string | null;
+  badgeLabel: string;
+  badgeTone: MetrikBadgeTone;
+}
+
+function synthesizeCertificateTimeline(
+  cert: CertificateSummaryItem,
+): CertificateTimelineEvent[] {
+  const gd = cert.generated_data;
+  const wfHistory = Array.isArray(gd?.workflow_history) ? gd.workflow_history : [];
+  const obsHistory = Array.isArray(gd?.observation_history)
+    ? gd.observation_history
+    : [];
+  const events: CertificateTimelineEvent[] = [];
+
+  wfHistory.forEach((wf, idx) => {
+    const evBadge = classifyAuditEventBadge(wf.action, wf.detail);
+    const parsedTs = wf.at ? Date.parse(wf.at) : NaN;
+    events.push({
+      id: `wf-${idx}`,
+      at: wf.at || '',
+      sortTs: Number.isNaN(parsedTs) ? 100 + idx : parsedTs,
+      stageLabel: wf.stage || 'Trámite Editorial',
+      actorName: wf.actorName || 'Equipo Editorial',
+      title: wf.action || 'Actuación registrada',
+      detail: wf.detail || null,
+      badgeLabel: evBadge.label,
+      badgeTone: evBadge.tone,
+    });
+  });
+
+  obsHistory.forEach((obs, idx) => {
+    const isSub = (obs.kind || '').toUpperCase() === 'SUBSANADO';
+    const parsedTs = obs.at ? Date.parse(obs.at) : NaN;
+    events.push({
+      id: `obs-${idx}`,
+      at: obs.at || '',
+      sortTs: Number.isNaN(parsedTs) ? 200 + idx : parsedTs,
+      stageLabel: isSub ? 'Subsanación y Reenvío' : 'Revisión de Soportes / Firma',
+      actorName: obs.by || 'Revisión Institucional',
+      title: isSub
+        ? 'Observación subsanada y certificado reenviado'
+        : 'Certificado devuelto con observación',
+      detail: obs.note || null,
+      secondaryDetail:
+        isSub && obs.previousReviewNote
+          ? `Observación atendida: ${obs.previousReviewNote}`
+          : null,
+      badgeLabel: isSub ? 'Subsanación' : 'Devolución / Observación',
+      badgeTone: isSub ? 'info' : 'warning',
+    });
+  });
+
+  if (
+    cert.created_at &&
+    !wfHistory.some(
+      (w) =>
+        w.at === cert.created_at ||
+        (w.stage || '').toUpperCase().includes('RADICA') ||
+        (w.stage || '').toUpperCase().includes('SOLICIT'),
+    )
+  ) {
+    const ts = Date.parse(cert.created_at);
+    events.push({
+      id: 'milestone-created',
+      at: cert.created_at,
+      sortTs: Number.isNaN(ts) ? 1 : ts,
+      stageLabel: 'Radicación Inicial',
+      actorName: 'Investigador Solicitante',
+      title: 'Solicitud de certificado / aval radicada en línea',
+      detail: `Tipología: ${cert.certificate_type}`,
+      badgeLabel: 'Envío / Trámite',
+      badgeTone: 'info',
+    });
+  }
+
+  if (
+    gd?.projected_at &&
+    !wfHistory.some(
+      (w) =>
+        w.at === gd.projected_at ||
+        (w.stage || '').toUpperCase().includes('PROYEC'),
+    )
+  ) {
+    const ts = Date.parse(gd.projected_at);
+    events.push({
+      id: 'milestone-projected',
+      at: gd.projected_at,
+      sortTs: Number.isNaN(ts) ? 2 : ts,
+      stageLabel: 'Proyección Editorial',
+      actorName: 'Departamento de Publicaciones',
+      title: 'Documento proyectado y enviado a revisión / firma',
+      detail: null,
+      badgeLabel: 'Envío / Trámite',
+      badgeTone: 'info',
+    });
+  }
+
+  const activeReviewNote = (
+    cert.review_notes ||
+    gd?.review_notes ||
+    gd?.observation_notes ||
+    ''
+  ).trim();
+  const hasObsInHistory = obsHistory.some(
+    (o) => (o.kind || '').toUpperCase() !== 'SUBSANADO',
+  );
+  const statusLower = (cert.status || '').toLowerCase().trim();
+  const wfStatusLower = (gd?.workflow_status || '').toLowerCase().trim();
+  const isRejectedCert = statusLower === 'rechazado' || wfStatusLower === 'rechazado';
+  const isObservedCert = statusLower === 'observado' || wfStatusLower === 'observado';
+
+  if (
+    !hasObsInHistory &&
+    (gd?.observed_at || activeReviewNote || isObservedCert || isRejectedCert)
+  ) {
+    const obsAt = gd?.observed_at || cert.created_at || '';
+    const ts = obsAt ? Date.parse(obsAt) : NaN;
+    events.push({
+      id: 'milestone-observed',
+      at: obsAt,
+      sortTs: Number.isNaN(ts) ? 3 : ts,
+      stageLabel: 'Revisión Institucional',
+      actorName: 'Revisión de Soportes / Firma',
+      title: isRejectedCert
+        ? 'Solicitud de certificado rechazada'
+        : 'Observación registrada sobre la solicitud',
+      detail: activeReviewNote || null,
+      badgeLabel: isRejectedCert ? 'Rechazo' : 'Devolución / Observación',
+      badgeTone: isRejectedCert ? 'danger' : 'warning',
+    });
+  }
+
+  const hasSubInHistory = obsHistory.some(
+    (o) => (o.kind || '').toUpperCase() === 'SUBSANADO',
+  );
+  if (!hasSubInHistory && (gd?.resubmitted_at || gd?.resolution_note)) {
+    const resubAt = gd?.resubmitted_at || '';
+    const ts = resubAt ? Date.parse(resubAt) : NaN;
+    events.push({
+      id: 'milestone-resubmitted',
+      at: resubAt,
+      sortTs: Number.isNaN(ts) ? 4 : ts,
+      stageLabel: 'Subsanación y Reenvío',
+      actorName: 'Departamento de Publicaciones',
+      title: 'Ajustes aplicados y certificado reenviado a firma',
+      detail: gd?.resolution_note || null,
+      badgeLabel: 'Subsanación',
+      badgeTone: 'info',
+    });
+  }
+
+  const isIssued =
+    statusLower === 'expedido' ||
+    statusLower === 'atendido' ||
+    Boolean(gd?.signed_at) ||
+    Boolean(cert.file_url);
+  const signedIso = gd?.signed_at || (isIssued ? cert.issue_date || '' : '');
+  if (
+    isIssued &&
+    !wfHistory.some(
+      (w) =>
+        (signedIso && w.at === signedIso) ||
+        (w.stage || '').toUpperCase().includes('EXPED') ||
+        (w.stage || '').toUpperCase().includes('FIRMA'),
+    )
+  ) {
+    const ts = signedIso ? Date.parse(signedIso) : NaN;
+    events.push({
+      id: 'milestone-signed',
+      at: signedIso,
+      sortTs: Number.isNaN(ts) ? Number.MAX_SAFE_INTEGER - 1 : ts,
+      stageLabel: 'Firma Digital y Expedición',
+      actorName: 'Autoridad Firmante Unisimón',
+      title: 'Certificado firmado digitalmente y expedido',
+      detail: gd?.verification_code
+        ? `Código QR de verificación: ${gd.verification_code}`
+        : null,
+      badgeLabel: 'Aprobación',
+      badgeTone: 'success',
+    });
+  }
+
+  if (events.length === 0) {
+    events.push({
+      id: 'milestone-current',
+      at: cert.issue_date || cert.created_at || '',
+      sortTs: 1,
+      stageLabel: 'Estado Actual',
+      actorName: 'Departamento de Publicaciones',
+      title: `Estado del certificado: ${formatCleanStatus(cert.status)}`,
+      detail: cert.certificate_type,
+      badgeLabel: formatCleanStatus(cert.status),
+      badgeTone: resolveStatusTone(cert.status),
+    });
+  }
+
+  return events.sort((a, b) => b.sortTs - a.sortTs);
 }
 
 function formatBookSubType(raw?: string | null): string {
@@ -473,7 +879,70 @@ function SolicitarServiciosContent() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Sheet de detalle para expedientes de artículos en Mis Trámites
-  const [detailArticle, setDetailArticle] = useState<ScientificArticle | null>(null);
+  const effectivePreviousManuscripts = useMemo<PreviousManuscriptItem[]>(() => {
+    const existingOpIds = new Set<string>();
+    for (const pm of previousManuscripts) {
+      if (pm.operationalArticleId) existingOpIds.add(pm.operationalArticleId);
+    }
+    const missingOps: PreviousManuscriptItem[] = [];
+    for (const a of articles) {
+      if (existingOpIds.has(a.id)) continue;
+      missingOps.push({
+        key: `op:${a.id}`,
+        sourceKind: 'operativo',
+        operationalArticleId: a.id,
+        sourceRecordId: a.id,
+        code: a.articleCode,
+        title: a.title,
+        originalTitle: a.originalTitle || null,
+        journalName: a.journalName || null,
+        publisher: a.publisher || null,
+        issn: a.issn || null,
+        quartile: a.quartile || null,
+        language: a.language || 'Inglés',
+        year: a.year,
+        serviceSummary: {
+          hasSimilarity: Boolean(a.similarityService?.active),
+          similarityPct: a.similarityService?.latestPercentage ?? null,
+          similarityStatus: a.similarityService?.status || null,
+          hasTranslation: Boolean(a.translationService?.active),
+          unisilCode: a.translationService?.unisilCode || null,
+          translationStatus: a.translationService?.status || null,
+          translationFeeUsd: null,
+          translationWordCount: a.translationService?.wordCount ?? null,
+          hasApc: Boolean(a.apcService?.active),
+          apcStatus: a.apcService?.status || null,
+          inScopus: Boolean(a.publicationReport?.eidScopus),
+          publicationStatus: a.publicationReport?.status || null,
+          doi: a.publicationReport?.doi || null,
+        },
+        linkRefs: {
+          simId: a.simId || null,
+          transId: a.transId || null,
+          historicoDossierId: a.historicoDossierId || null,
+        },
+      });
+    }
+    return missingOps.length > 0
+      ? [...missingOps, ...previousManuscripts]
+      : previousManuscripts;
+  }, [articles, previousManuscripts]);
+
+  const articleDiagnosticsMap = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof extractArticleServiceActionRequired>>();
+    for (const a of articles) {
+      map.set(a.id, extractArticleServiceActionRequired(a));
+    }
+    return map;
+  }, [articles]);
+
+  const articlesWithSubsanacion = useMemo(
+    () =>
+      articles.filter(
+        (a) => articleDiagnosticsMap.get(a.id)?.hasSubsanacionPending === true,
+      ),
+    [articleDiagnosticsMap, articles],
+  );
 
   const applyPrevManuscriptFields = useCallback(
     (
@@ -515,8 +984,43 @@ function SolicitarServiciosContent() {
       if (item.serviceSummary.doi) {
         setDoi((prev) => (prev ? prev : item.serviceSummary.doi || ''));
       }
+      if (matchedOpArticle) {
+        setCorrespondingIsUSB(matchedOpArticle.correspondingAuthorIsUSB ?? true);
+        setHasStudents(Boolean(matchedOpArticle.hasStudentCoauthors));
+        setStudentNames(matchedOpArticle.studentNames || '');
+        if (matchedOpArticle.translationService?.serviceType) {
+          setTransType(matchedOpArticle.translationService.serviceType);
+        }
+        if (matchedOpArticle.apcService?.invoiceNumber) {
+          setInvoiceNumber(matchedOpArticle.apcService.invoiceNumber);
+        }
+        if (matchedOpArticle.apcService?.currency) {
+          setCurrency(matchedOpArticle.apcService.currency);
+        }
+        if (canSeeMoney && matchedOpArticle.apcService?.invoiceAmountOriginal != null) {
+          setInvoiceAmount(String(matchedOpArticle.apcService.invoiceAmountOriginal));
+        }
+        if (matchedOpArticle.publicationReport?.doi) {
+          setDoi(matchedOpArticle.publicationReport.doi);
+        }
+        if (matchedOpArticle.publicationReport?.eidScopus) {
+          setEidScopus(matchedOpArticle.publicationReport.eidScopus);
+        }
+        if (matchedOpArticle.publicationReport?.publicUrl) {
+          setPublicUrl(matchedOpArticle.publicationReport.publicUrl);
+        }
+        if (matchedOpArticle.publicationReport?.publicationYear) {
+          setPubYear(String(matchedOpArticle.publicationReport.publicationYear));
+        }
+        if (
+          matchedOpArticle.publicationReport?.articleStage &&
+          matchedOpArticle.publicationReport.articleStage !== 'EN_PREPARACION'
+        ) {
+          setPubStage(matchedOpArticle.publicationReport.articleStage);
+        }
+      }
     },
-    [articles],
+    [articles, canSeeMoney],
   );
 
   const syncServiceDefaultsWithManuscripts = useCallback(
@@ -629,6 +1133,13 @@ function SolicitarServiciosContent() {
     return () => window.clearTimeout(timer);
   }, [loadWorkspace]);
 
+  // Sheets de detalle para expedientes de artículos y certificados en Mis Trámites
+  const [detailArticle, setDetailArticle] = useState<ScientificArticle | null>(null);
+  const [auditStageFilter, setAuditStageFilter] =
+    useState<ArticleAuditStageFilter>('TODOS');
+  const [detailCertificate, setDetailCertificate] =
+    useState<CertificateSummaryItem | null>(null);
+
   const selectService = useCallback(
     (next: ServiceKey, nextTab?: TramiteTabKey) => {
       const resolvedTab = nextTab ?? tramitesTab;
@@ -647,10 +1158,18 @@ function SolicitarServiciosContent() {
 
       if (
         (next === 'traduccion' || next === 'apc' || next === 'publicacion') &&
-        previousManuscripts.length > 0
+        effectivePreviousManuscripts.length > 0
       ) {
         setArticleMode('existing');
-        const candidate = pickBestPrevManuscript(previousManuscripts, next);
+        const subsanarOp = effectivePreviousManuscripts.find(
+          (m) =>
+            m.operationalArticleId !== null &&
+            articleDiagnosticsMap
+              .get(m.operationalArticleId)
+              ?.items.some((it) => it.kind === 'SUBSANAR' && it.serviceKey === next),
+        );
+        const candidate =
+          subsanarOp ?? pickBestPrevManuscript(effectivePreviousManuscripts, next);
         if (candidate) {
           applyPrevManuscriptFields(candidate, next);
         }
@@ -671,8 +1190,9 @@ function SolicitarServiciosContent() {
     },
     [
       applyPrevManuscriptFields,
+      articleDiagnosticsMap,
       articleMode,
-      previousManuscripts,
+      effectivePreviousManuscripts,
       router,
       selectedPrevKey,
       tramitesTab,
@@ -699,9 +1219,17 @@ function SolicitarServiciosContent() {
       setShieldVerdict(null);
       setTranslationRiskAccepted(false);
       if (nextMode === 'existing') {
+        const subsanarOp = effectivePreviousManuscripts.find(
+          (m) =>
+            m.operationalArticleId !== null &&
+            articleDiagnosticsMap
+              .get(m.operationalArticleId)
+              ?.items.some((it) => it.kind === 'SUBSANAR' && it.serviceKey === activeService),
+        );
         const candidate =
-          previousManuscripts.find((m) => m.key === selectedPrevKey) ??
-          pickBestPrevManuscript(previousManuscripts, activeService);
+          effectivePreviousManuscripts.find((m) => m.key === selectedPrevKey) ??
+          subsanarOp ??
+          pickBestPrevManuscript(effectivePreviousManuscripts, activeService);
         if (candidate) {
           applyPrevManuscriptFields(candidate, activeService);
         }
@@ -717,19 +1245,29 @@ function SolicitarServiciosContent() {
         setLanguage('Inglés');
       }
     },
-    [activeService, applyPrevManuscriptFields, previousManuscripts, selectedPrevKey],
+    [
+      activeService,
+      applyPrevManuscriptFields,
+      articleDiagnosticsMap,
+      effectivePreviousManuscripts,
+      selectedPrevKey,
+    ],
   );
 
   const activateServiceForOperativeArticle = useCallback(
-    (art: ScientificArticle) => {
-      const nextSvc: ServiceKey =
-        !art.similarityService.active || art.similarityService.status === 'REQUIERE_AJUSTES'
+    (art: ScientificArticle, explicitServiceKey?: ArticleOperativeServiceKey) => {
+      const actionReq =
+        articleDiagnosticsMap.get(art.id) ?? extractArticleServiceActionRequired(art);
+      const nextSvc: ArticleOperativeServiceKey =
+        explicitServiceKey ??
+        actionReq.primarySubsanarServiceKey ??
+        (!art.similarityService.active
           ? 'similitud'
           : !art.translationService.active
             ? 'traduccion'
             : !art.apcService.active
               ? 'apc'
-              : 'publicacion';
+              : 'publicacion');
 
       setOverrideState({ queryKey: urlQueryKey, service: nextSvc });
       router.replace(buildSolicitarHref(nextSvc), { scroll: false });
@@ -739,33 +1277,73 @@ function SolicitarServiciosContent() {
       setJournalDiscontinuedWarning(null);
       setShieldVerdict(null);
       setTranslationRiskAccepted(false);
+      setPrevSearchQuery('');
+      setUploadedFiles({});
       setArticleMode('existing');
 
-      const matchingPrev = previousManuscripts.find((m) => m.operationalArticleId === art.id);
+      const matchingPrev = effectivePreviousManuscripts.find(
+        (m) => m.operationalArticleId === art.id || m.key === `op:${art.id}`,
+      );
       if (matchingPrev) {
         applyPrevManuscriptFields(matchingPrev, nextSvc);
-        if (art.journalUrl) {
-          setJournalUrl(art.journalUrl);
-        }
-      } else {
-        setSelectedPrevKey(`op:${art.id}`);
-        setSelectedArticleId(art.id);
-        setTitle(art.title || '');
-        setJournalName(
-          art.journalName &&
-            art.journalName !== 'Por definir' &&
-            art.journalName !== 'Por definir / En selección'
-            ? art.journalName
-            : '',
-        );
-        setPublisher(art.publisher || '');
-        setIssn(art.issn || '');
-        setJournalUrl(art.journalUrl || '');
-        setQuartile(art.quartile || 'Q1');
-        setLanguage(art.language || 'Inglés');
+      }
+      setSelectedPrevKey(matchingPrev ? matchingPrev.key : `op:${art.id}`);
+      setSelectedArticleId(art.id);
+      setTitle(art.title || '');
+      setJournalName(
+        art.journalName &&
+          art.journalName !== 'Por definir' &&
+          art.journalName !== 'Por definir / En selección'
+          ? art.journalName
+          : '',
+      );
+      setPublisher(art.publisher || art.apcService?.beneficiaryPublisher || '');
+      setIssn(art.issn || '');
+      setJournalUrl(art.journalUrl || '');
+      setQuartile(art.quartile || 'Q1');
+      setLanguage(art.language || 'Inglés');
+      setCorrespondingIsUSB(art.correspondingAuthorIsUSB ?? true);
+      setHasStudents(Boolean(art.hasStudentCoauthors));
+      setStudentNames(art.studentNames || '');
+      if (art.translationService?.serviceType) {
+        setTransType(art.translationService.serviceType);
+      }
+      if (art.apcService?.invoiceNumber) {
+        setInvoiceNumber(art.apcService.invoiceNumber);
+      }
+      if (art.apcService?.currency) {
+        setCurrency(art.apcService.currency);
+      }
+      if (canSeeMoney && art.apcService?.invoiceAmountOriginal != null) {
+        setInvoiceAmount(String(art.apcService.invoiceAmountOriginal));
+      }
+      if (art.publicationReport?.doi) {
+        setDoi(art.publicationReport.doi);
+      }
+      if (art.publicationReport?.eidScopus) {
+        setEidScopus(art.publicationReport.eidScopus);
+      }
+      if (art.publicationReport?.publicUrl) {
+        setPublicUrl(art.publicationReport.publicUrl);
+      }
+      if (art.publicationReport?.publicationYear) {
+        setPubYear(String(art.publicationReport.publicationYear));
+      }
+      if (
+        art.publicationReport?.articleStage &&
+        art.publicationReport.articleStage !== 'EN_PREPARACION'
+      ) {
+        setPubStage(art.publicationReport.articleStage);
       }
     },
-    [applyPrevManuscriptFields, previousManuscripts, router, urlQueryKey],
+    [
+      applyPrevManuscriptFields,
+      articleDiagnosticsMap,
+      canSeeMoney,
+      effectivePreviousManuscripts,
+      router,
+      urlQueryKey,
+    ],
   );
 
   const handleLookupResearcherIdentity = async (e?: FormEvent) => {
@@ -936,18 +1514,69 @@ function SolicitarServiciosContent() {
 
   const selectedPrevItem = useMemo<PreviousManuscriptItem | null>(
     () =>
-      previousManuscripts.find((item) => item.key === selectedPrevKey) ??
+      effectivePreviousManuscripts.find((item) => item.key === selectedPrevKey) ??
       (selectedArticleId
-        ? previousManuscripts.find((item) => item.operationalArticleId === selectedArticleId)
+        ? effectivePreviousManuscripts.find(
+            (item) => item.operationalArticleId === selectedArticleId,
+          )
         : undefined) ??
-      (previousManuscripts.length > 0 ? previousManuscripts[0] : null),
-    [previousManuscripts, selectedArticleId, selectedPrevKey],
+      (effectivePreviousManuscripts.length > 0 ? effectivePreviousManuscripts[0] : null),
+    [effectivePreviousManuscripts, selectedArticleId, selectedPrevKey],
   );
+
+  const selectedOperativeArticle = useMemo<ScientificArticle | null>(() => {
+    if (articleMode !== 'existing') return null;
+    const opId =
+      selectedPrevItem?.operationalArticleId ||
+      (selectedPrevKey.startsWith('op:') ? selectedPrevKey.slice(3) : '') ||
+      selectedArticleId;
+    if (!opId) return null;
+    return articles.find((a) => a.id === opId) ?? null;
+  }, [articleMode, articles, selectedArticleId, selectedPrevItem, selectedPrevKey]);
+
+  const activeServiceDiagnostic = useMemo<ArticleServiceDiagnosticItem | null>(() => {
+    if (!selectedOperativeArticle) return null;
+    if (
+      activeService !== 'similitud' &&
+      activeService !== 'traduccion' &&
+      activeService !== 'apc' &&
+      activeService !== 'publicacion'
+    ) {
+      return null;
+    }
+    const diag =
+      articleDiagnosticsMap.get(selectedOperativeArticle.id) ??
+      extractArticleServiceActionRequired(selectedOperativeArticle);
+    return diag.items.find((it) => it.serviceKey === activeService) ?? null;
+  }, [activeService, articleDiagnosticsMap, selectedOperativeArticle]);
+
+  const isActiveServiceTerminallyRejected = useMemo<boolean>(() => {
+    if (!selectedOperativeArticle) return false;
+    if (activeService === 'similitud') {
+      return isTerminalRejectedServiceStatus(
+        'SIMILITUD',
+        selectedOperativeArticle.similarityService?.status,
+      );
+    }
+    if (activeService === 'traduccion') {
+      return isTerminalRejectedServiceStatus(
+        'TRADUCCION',
+        selectedOperativeArticle.translationService?.status,
+      );
+    }
+    if (activeService === 'apc') {
+      return isTerminalRejectedServiceStatus(
+        'APC',
+        selectedOperativeArticle.apcService?.status,
+      );
+    }
+    return false;
+  }, [activeService, selectedOperativeArticle]);
 
   const filteredPrevManuscripts = useMemo(() => {
     const q = normalizeSearchText(prevSearchQuery);
-    if (!q) return previousManuscripts;
-    return previousManuscripts.filter(
+    if (!q) return effectivePreviousManuscripts;
+    return effectivePreviousManuscripts.filter(
       (item) =>
         normalizeSearchText(item.title).includes(q) ||
         normalizeSearchText(item.originalTitle).includes(q) ||
@@ -955,7 +1584,7 @@ function SolicitarServiciosContent() {
         normalizeSearchText(item.journalName).includes(q) ||
         normalizeSearchText(item.serviceSummary.unisilCode).includes(q),
     );
-  }, [previousManuscripts, prevSearchQuery]);
+  }, [effectivePreviousManuscripts, prevSearchQuery]);
 
   const handleSubmitArticleService = async (e: FormEvent) => {
     e.preventDefault();
@@ -968,6 +1597,15 @@ function SolicitarServiciosContent() {
     }
     if (!title.trim()) {
       setErrorMsg('Ingresa el título del artículo o manuscrito.');
+      return;
+    }
+    if (
+      isActiveServiceTerminallyRejected ||
+      activeServiceDiagnostic?.kind === 'RECHAZADO'
+    ) {
+      setErrorMsg(
+        `Esta solicitud fue cerrada definitivamente sobre el expediente ${selectedOperativeArticle?.articleCode || ''}. Contacta a tu profesional asignado(a) para recibir orientación.`,
+      );
       return;
     }
     if (
@@ -1009,14 +1647,14 @@ function SolicitarServiciosContent() {
 
     try {
       // Caso A: Antecedente con expediente operativo existente -> activate_or_update_service
-      if (
-        articleMode === 'existing' &&
-        selectedPrevItem &&
-        selectedPrevItem.operationalArticleId !== null
-      ) {
+      const resolvedOperationalArticleId =
+        articleMode === 'existing'
+          ? selectedPrevItem?.operationalArticleId || selectedOperativeArticle?.id || null
+          : null;
+      if (articleMode === 'existing' && resolvedOperationalArticleId !== null) {
         const body: Record<string, unknown> = {
           action: 'activate_or_update_service',
-          articleId: selectedPrevItem.operationalArticleId,
+          articleId: resolvedOperationalArticleId,
           service: svcEnum,
           title: title.trim(),
           language,
@@ -1086,7 +1724,7 @@ function SolicitarServiciosContent() {
         setJournalDiscontinuedWarning(null);
         setTranslationRiskAccepted(false);
         void loadWorkspace({
-          preferredArticleId: data.article.id || selectedPrevItem.operationalArticleId,
+          preferredArticleId: data.article.id || resolvedOperationalArticleId,
           fallbackIdentity: { docId: docente.docId, email: docente.email },
         });
       } else {
@@ -1391,7 +2029,7 @@ function SolicitarServiciosContent() {
     () => [
       {
         value: 'existing',
-        label: `Vincular a manuscrito previo (${previousManuscripts.length})`,
+        label: `Vincular a manuscrito previo (${effectivePreviousManuscripts.length})`,
         icon: <FolderOpen aria-hidden="true" />,
       },
       {
@@ -1400,7 +2038,7 @@ function SolicitarServiciosContent() {
         icon: <Plus aria-hidden="true" />,
       },
     ],
-    [previousManuscripts.length],
+    [effectivePreviousManuscripts.length],
   );
 
   /* ─── ColumnDefs para MetrikDataTable en Mis Trámites ──────────────────── */
@@ -1444,20 +2082,63 @@ function SolicitarServiciosContent() {
           `${row.similarityService.status} ${row.translationService.status} ${row.apcService.status} ${row.publicationReport.status}`,
         cell: ({ row }) => {
           const a = row.original;
+          const actionReq =
+            articleDiagnosticsMap.get(a.id) ?? extractArticleServiceActionRequired(a);
           return (
-            <div className="flex flex-wrap gap-1.5 min-w-0">
-              <Badge tone={resolveStatusTone(a.similarityService.status)} size="sm">
-                Sim: {formatCleanStatus(a.similarityService.status)}
-              </Badge>
-              <Badge tone={resolveStatusTone(a.translationService.status)} size="sm">
-                ENAGO: {formatCleanStatus(a.translationService.status)}
-              </Badge>
-              <Badge tone={resolveStatusTone(a.apcService.status)} size="sm">
-                APC: {formatCleanStatus(a.apcService.status)}
-              </Badge>
-              <Badge tone={resolveStatusTone(a.publicationReport.status)} size="sm">
-                Metri-K: {formatCleanStatus(a.publicationReport.status)}
-              </Badge>
+            <div className="space-y-2 min-w-0 max-w-lg">
+              <div className="flex flex-wrap gap-1.5 min-w-0">
+                <Badge tone={resolveStatusTone(a.similarityService.status)} size="sm">
+                  Sim: {formatCleanStatus(a.similarityService.status)}
+                </Badge>
+                <Badge tone={resolveStatusTone(a.translationService.status)} size="sm">
+                  ENAGO: {formatCleanStatus(a.translationService.status)}
+                </Badge>
+                <Badge tone={resolveStatusTone(a.apcService.status)} size="sm">
+                  APC: {formatCleanStatus(a.apcService.status)}
+                </Badge>
+                <Badge tone={resolveStatusTone(a.publicationReport.status)} size="sm">
+                  Metri-K: {formatCleanStatus(a.publicationReport.status)}
+                </Badge>
+              </div>
+              {actionReq.items.length > 0 ? (
+                <div className="space-y-1.5 min-w-0">
+                  {actionReq.items.map((item) => {
+                    const cleanReason = canSeeMoney
+                      ? item.reason
+                      : scrubMonetaryMentions(item.reason);
+                    return (
+                      <div
+                        key={`${item.service}-${item.status}`}
+                        className={cn(
+                          'rounded-lg border px-2.5 py-1.5 text-xs text-left space-y-1 min-w-0',
+                          item.kind === 'RECHAZADO'
+                            ? 'border-danger/40 bg-danger-soft/35 text-fg'
+                            : 'border-warning/45 bg-warning-soft/50 text-fg',
+                        )}
+                      >
+                        <div className="break-words leading-snug">
+                          <strong className="font-semibold text-fg">
+                            {item.stageLabel}
+                            {item.attemptInfo ? ` (${item.attemptInfo})` : ''}:
+                          </strong>{' '}
+                          <span>{cleanReason}</span>
+                        </div>
+                        {item.reportPdfUrl ? (
+                          <a
+                            href={item.reportPdfUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-info hover:underline"
+                          >
+                            <span>Ver reporte Compilatio (PDF)</span>
+                            <ExternalLink className="size-3 shrink-0" aria-hidden="true" />
+                          </a>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
             </div>
           );
         },
@@ -1467,6 +2148,9 @@ function SolicitarServiciosContent() {
         header: 'Acciones',
         cell: ({ row }) => {
           const a = row.original;
+          const actionReq =
+            articleDiagnosticsMap.get(a.id) ?? extractArticleServiceActionRequired(a);
+          const primarySubsanarKey = actionReq.primarySubsanarServiceKey;
           return (
             <div
               data-stack-full="true"
@@ -1477,10 +2161,26 @@ function SolicitarServiciosContent() {
                 variant="outline"
                 size="sm"
                 leftIcon={<Eye aria-hidden="true" />}
-                onClick={() => setDetailArticle(a)}
+                onClick={() => {
+                  setAuditStageFilter('TODOS');
+                  setDetailArticle(a);
+                }}
               >
                 Ficha
               </Button>
+              {primarySubsanarKey !== null ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<RotateCcw aria-hidden="true" />}
+                  onClick={() => {
+                    activateServiceForOperativeArticle(a, primarySubsanarKey);
+                  }}
+                >
+                  Subsanar y reenviar
+                </Button>
+              ) : null}
               {hasAccess('articulos') ? (
                 <Button
                   asChild
@@ -1492,7 +2192,7 @@ function SolicitarServiciosContent() {
                     Abrir módulo
                   </Link>
                 </Button>
-              ) : (
+              ) : primarySubsanarKey === null ? (
                 <Button
                   type="button"
                   variant="secondary"
@@ -1503,7 +2203,7 @@ function SolicitarServiciosContent() {
                 >
                   Radicar servicio
                 </Button>
-              )}
+              ) : null}
               <MetrikNativeShareButton
                 title={`Expediente ${a.articleCode} — Unisimón`}
                 text={`Expediente editorial ${a.articleCode}: "${a.title}" (${a.journalName || 'Revista en selección'}).\nSimilitud: ${formatCleanStatus(a.similarityService.status)} | ENAGO: ${formatCleanStatus(a.translationService.status)} | APC: ${formatCleanStatus(a.apcService.status)}`}
@@ -1514,7 +2214,7 @@ function SolicitarServiciosContent() {
         },
       },
     ],
-    [activateServiceForOperativeArticle, hasAccess],
+    [activateServiceForOperativeArticle, articleDiagnosticsMap, canSeeMoney, hasAccess],
   );
 
   const mentoringColumns = useMemo<ColumnDef<MentoringSessionItem>[]>(
@@ -1665,17 +2365,57 @@ function SolicitarServiciosContent() {
         id: 'estado',
         header: 'Estado',
         accessorFn: (row) => row.status,
-        cell: ({ row }) => (
-          <Badge tone={resolveStatusTone(row.original.status)} size="sm">
-            {formatCleanStatus(row.original.status)}
-          </Badge>
-        ),
+        cell: ({ row }) => {
+          const c = row.original;
+          const statusLower = (c.status || '').toLowerCase().trim();
+          const workflowLower = (c.generated_data?.workflow_status || '')
+            .toLowerCase()
+            .trim();
+          const isObservado =
+            statusLower === 'observado' ||
+            workflowLower === 'observado';
+          const noteText = (
+            c.review_notes ||
+            c.generated_data?.review_notes ||
+            c.generated_data?.observation_notes ||
+            ''
+          ).trim();
+
+          return (
+            <div className="space-y-1.5 min-w-0 max-w-md">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge tone={resolveStatusTone(c.status)} size="sm">
+                  {formatCleanStatus(c.status)}
+                </Badge>
+                {isObservado ? (
+                  <Badge tone="warning" size="sm">
+                    Con observación
+                  </Badge>
+                ) : null}
+              </div>
+              {noteText ? (
+                <div className="rounded-lg border border-warning/45 bg-warning-soft/50 px-2.5 py-1.5 text-xs text-fg text-left break-words">
+                  {noteText}
+                </div>
+              ) : null}
+            </div>
+          );
+        },
       },
       {
         id: 'acciones',
         header: 'Acciones',
         cell: ({ row }) => (
           <div data-stack-full="true" className="w-full flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              leftIcon={<History aria-hidden="true" />}
+              onClick={() => setDetailCertificate(row.original)}
+            >
+              Bitácora
+            </Button>
             {row.original.file_url ? (
               <Button
                 asChild
@@ -2005,7 +2745,7 @@ function SolicitarServiciosContent() {
           }
         >
           <div className="space-y-4">
-            {previousManuscripts.length > 0 ? (
+            {effectivePreviousManuscripts.length > 0 ? (
               <div className="rounded-xl border border-border bg-surface-muted/40 p-3 space-y-2 min-w-0">
                 <span className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle block">
                   Modalidad de radicación
@@ -2019,13 +2759,102 @@ function SolicitarServiciosContent() {
               </div>
             ) : null}
 
+            {selectedOperativeArticle && activeServiceDiagnostic?.kind === 'SUBSANAR' ? (
+              <Alert tone="warning">
+                <div className="space-y-1.5 min-w-0">
+                  <AlertTitle>
+                    Subsanación requerida en {selectedOperativeArticle.articleCode} (
+                    {activeServiceDiagnostic.stageLabel}
+                    {activeServiceDiagnostic.attemptInfo
+                      ? ` · ${activeServiceDiagnostic.attemptInfo}`
+                      : ''}
+                    )
+                  </AlertTitle>
+                  <AlertDescription className="space-y-1.5 text-xs leading-relaxed">
+                    <p className="font-medium text-fg break-words">
+                      {canSeeMoney
+                        ? activeServiceDiagnostic.reason
+                        : scrubMonetaryMentions(activeServiceDiagnostic.reason)}
+                    </p>
+                    <p className="text-fg-muted">
+                      Adjunta el archivo corregido o ajusta los campos solicitados y describe
+                      brevemente la corrección en <strong>Observaciones o comentarios adicionales</strong>{' '}
+                      para reanudar el trámite con{' '}
+                      <strong>{selectedOperativeArticle.assignedProfessionalName}</strong>.
+                    </p>
+                    {activeServiceDiagnostic.reportPdfUrl ? (
+                      <a
+                        href={activeServiceDiagnostic.reportPdfUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-semibold text-info hover:underline"
+                      >
+                        <span>Consultar reporte Compilatio (PDF)</span>
+                        <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
+                      </a>
+                    ) : null}
+                  </AlertDescription>
+                </div>
+              </Alert>
+            ) : null}
+
+            {selectedOperativeArticle &&
+            (isActiveServiceTerminallyRejected ||
+              activeServiceDiagnostic?.kind === 'RECHAZADO') ? (
+              <Alert
+                tone="danger"
+                icon={<Ban className="size-5 text-danger" aria-hidden="true" />}
+              >
+                <div className="space-y-1.5 min-w-0">
+                  <AlertTitle>
+                    Solicitud cerrada / No aprobada en {selectedOperativeArticle.articleCode}
+                    {activeServiceDiagnostic?.stageLabel
+                      ? ` (${activeServiceDiagnostic.stageLabel})`
+                      : ''}
+                  </AlertTitle>
+                  <AlertDescription className="space-y-1.5 text-xs leading-relaxed">
+                    <p className="font-medium text-fg break-words">
+                      {activeServiceDiagnostic?.reason
+                        ? canSeeMoney
+                          ? activeServiceDiagnostic.reason
+                          : scrubMonetaryMentions(activeServiceDiagnostic.reason)
+                        : 'Este servicio registra decisión definitiva de cierre / no aprobación.'}
+                    </p>
+                    <p className="text-fg-muted">
+                      El reenvío sobre este mismo servicio y expediente se encuentra deshabilitado.
+                      Si requieres orientación académica o editorial, contacta a tu profesional
+                      asignado(a):{' '}
+                      <strong className="text-fg">
+                        {selectedOperativeArticle.assignedProfessionalName}
+                      </strong>
+                      {selectedOperativeArticle.assignedProfessionalEmail
+                        ? ` (${selectedOperativeArticle.assignedProfessionalEmail})`
+                        : ''}
+                      .
+                    </p>
+                    {activeServiceDiagnostic?.reportPdfUrl ? (
+                      <a
+                        href={activeServiceDiagnostic.reportPdfUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-semibold text-info hover:underline"
+                      >
+                        <span>Consultar último reporte Compilatio (PDF)</span>
+                        <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
+                      </a>
+                    ) : null}
+                  </AlertDescription>
+                </div>
+              </Alert>
+            ) : null}
+
             <form
               onSubmit={(e) => {
                 void handleSubmitArticleService(e);
               }}
               className="space-y-4"
             >
-              {articleMode === 'existing' && previousManuscripts.length > 0 ? (
+              {articleMode === 'existing' && effectivePreviousManuscripts.length > 0 ? (
                 <div className="rounded-xl border border-border bg-surface-muted/30 p-3.5 sm:p-4 space-y-3 min-w-0">
                   <Label
                     htmlFor="prev-manuscript-search"
@@ -2063,6 +2892,10 @@ function SolicitarServiciosContent() {
                           inScopus,
                         } = item.serviceSummary;
 
+                        const itemOpDiag = item.operationalArticleId
+                          ? articleDiagnosticsMap.get(item.operationalArticleId)
+                          : undefined;
+
                         return (
                           <button
                             key={item.key}
@@ -2084,6 +2917,11 @@ function SolicitarServiciosContent() {
                               <span className="font-mono text-[11px] text-fg-muted tabular-nums">
                                 · {item.year}
                               </span>
+                              {itemOpDiag?.hasSubsanacionPending ? (
+                                <Badge size="sm" tone="warning">
+                                  Subsanación pendiente
+                                </Badge>
+                              ) : null}
                               {hasSimilarity ? (
                                 <Badge
                                   size="sm"
@@ -2139,7 +2977,7 @@ function SolicitarServiciosContent() {
               ) : null}
 
               <div className="rounded-xl border border-border bg-surface-muted/30 p-3.5 sm:p-4 space-y-3.5 min-w-0">
-                {articleMode === 'existing' && previousManuscripts.length > 0 ? (
+                {articleMode === 'existing' && effectivePreviousManuscripts.length > 0 ? (
                   <div className="text-xs sm:text-sm font-semibold text-fg">
                     2. Confirma o actualiza el título actual (ej. traducido al inglés o ajustado por pares) y la revista definitiva
                   </div>
@@ -2745,6 +3583,8 @@ function SolicitarServiciosContent() {
                   loading={submitting}
                   disabled={
                     Boolean(uploadingKey) ||
+                    isActiveServiceTerminallyRejected ||
+                    activeServiceDiagnostic?.kind === 'RECHAZADO' ||
                     (activeService === 'apc' &&
                       (Boolean(journalDiscontinuedWarning) ||
                         shieldVerdict?.shieldTier === 'ROJO_BLOQUEO')) ||
@@ -2752,10 +3592,20 @@ function SolicitarServiciosContent() {
                       shieldVerdict?.shieldTier === 'ROJO_BLOQUEO' &&
                       !translationRiskAccepted)
                   }
-                  rightIcon={<ArrowRight aria-hidden="true" />}
+                  rightIcon={
+                    isActiveServiceTerminallyRejected ||
+                    activeServiceDiagnostic?.kind === 'RECHAZADO' ? undefined : (
+                      <ArrowRight aria-hidden="true" />
+                    )
+                  }
                   className="w-full sm:w-auto"
                 >
-                  Enviar solicitud a Publicaciones
+                  {isActiveServiceTerminallyRejected ||
+                  activeServiceDiagnostic?.kind === 'RECHAZADO'
+                    ? 'Solicitud cerrada / No aprobada'
+                    : activeServiceDiagnostic?.kind === 'SUBSANAR'
+                      ? 'Enviar subsanación y reanudar trámite'
+                      : 'Enviar solicitud a Publicaciones'}
                 </Button>
               </div>
             </form>
@@ -3033,11 +3883,75 @@ function SolicitarServiciosContent() {
           title="Mis Solicitudes y Trámites en Curso"
           description="Consulta el estado de tus expedientes de artículos, sesiones de mentoría, postulaciones OMP y certificados Minciencias, o comparte cada radicado."
         >
-          <Tabs
-            value={tramitesTab}
-            onValueChange={(v) => selectTramitesTab(v as TramiteTabKey)}
-            className="space-y-4"
-          >
+          <div className="space-y-4 min-w-0">
+            {articlesWithSubsanacion.length > 0 ? (
+              <Alert tone="warning">
+                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 w-full min-w-0">
+                  <div className="space-y-2 min-w-0 flex-1">
+                    <AlertTitle>
+                      {articlesWithSubsanacion.length === 1
+                        ? 'Tienes 1 solicitud con subsanación pendiente'
+                        : `Tienes ${articlesWithSubsanacion.length} solicitudes con subsanación pendiente`}
+                    </AlertTitle>
+                    <AlertDescription className="space-y-1.5 text-xs">
+                      {articlesWithSubsanacion.map((artItem) => {
+                        const diag =
+                          articleDiagnosticsMap.get(artItem.id) ??
+                          extractArticleServiceActionRequired(artItem);
+                        const firstSub = diag.items.find((i) => i.kind === 'SUBSANAR');
+                        const summaryReason = firstSub
+                          ? canSeeMoney
+                            ? firstSub.reason
+                            : scrubMonetaryMentions(firstSub.reason)
+                          : '';
+                        return (
+                          <div
+                            key={artItem.id}
+                            className="flex flex-wrap items-baseline gap-1.5 leading-snug break-words"
+                          >
+                            <span className="font-mono font-semibold text-fg tabular-nums">
+                              {artItem.articleCode}
+                            </span>
+                            {firstSub ? (
+                              <span className="text-fg-muted">
+                                ({firstSub.serviceLabel} · {firstSub.stageLabel}):
+                              </span>
+                            ) : null}
+                            <span className="text-fg line-clamp-2">{summaryReason}</span>
+                          </div>
+                        );
+                      })}
+                    </AlertDescription>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={<RotateCcw aria-hidden="true" />}
+                    onClick={() => {
+                      const firstArt = articlesWithSubsanacion[0];
+                      if (!firstArt) return;
+                      const firstDiag =
+                        articleDiagnosticsMap.get(firstArt.id) ??
+                        extractArticleServiceActionRequired(firstArt);
+                      activateServiceForOperativeArticle(
+                        firstArt,
+                        firstDiag.primarySubsanarServiceKey ?? undefined,
+                      );
+                    }}
+                    className="shrink-0 self-start"
+                  >
+                    Subsanar ahora
+                  </Button>
+                </div>
+              </Alert>
+            ) : null}
+
+            <Tabs
+              value={tramitesTab}
+              onValueChange={(v) => selectTramitesTab(v as TramiteTabKey)}
+              className="space-y-4"
+            >
             <MetrikScrollableTabsList>
               <TabsTrigger value="articulos">
                 <FileText className="size-3.5 mr-1.5" aria-hidden="true" />
@@ -3126,7 +4040,7 @@ function SolicitarServiciosContent() {
                 columns={certificateColumns}
                 data={certificatesList}
                 searchFn={(row, q) =>
-                  (row.consecutive_number || '').toLowerCase().includes(q) ||
+                  String(row.consecutive_number || '').toLowerCase().includes(q) ||
                   (row.title_reference || '').toLowerCase().includes(q) ||
                   row.certificate_type.toLowerCase().includes(q)
                 }
@@ -3146,7 +4060,8 @@ function SolicitarServiciosContent() {
                 emptyDescription="Acude al portal de Certificados y Avales Minciencias para solicitar soportes bibliográficos."
               />
             </TabsContent>
-          </Tabs>
+            </Tabs>
+          </div>
         </MetrikSectionCard>
       ) : null}
 
@@ -3154,7 +4069,10 @@ function SolicitarServiciosContent() {
       <MetrikResponsiveSheet
         open={detailArticle !== null}
         onOpenChange={(open) => {
-          if (!open) setDetailArticle(null);
+          if (!open) {
+            setDetailArticle(null);
+            setAuditStageFilter('TODOS');
+          }
         }}
         eyebrow={detailArticle ? `EXPEDIENTE ${detailArticle.articleCode}` : undefined}
         title={detailArticle?.title || 'Detalle del expediente'}
@@ -3164,117 +4082,629 @@ function SolicitarServiciosContent() {
             : undefined
         }
         footer={
-          detailArticle ? (
+          detailArticle
+            ? (() => {
+                const detailDiag =
+                  articleDiagnosticsMap.get(detailArticle.id) ??
+                  extractArticleServiceActionRequired(detailArticle);
+                const subsanarKey = detailDiag.primarySubsanarServiceKey;
+                return (
+                  <div className="w-full flex flex-wrap items-center justify-between gap-2">
+                    <MetrikNativeShareButton
+                      title={`Expediente ${detailArticle.articleCode} — Unisimón`}
+                      text={`Expediente ${detailArticle.articleCode}: "${detailArticle.title}" (${detailArticle.journalName || 'Revista en selección'}).`}
+                      label="Compartir ficha"
+                    />
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      leftIcon={
+                        subsanarKey !== null ? (
+                          <RotateCcw aria-hidden="true" />
+                        ) : undefined
+                      }
+                      onClick={() => {
+                        const target = detailArticle;
+                        setDetailArticle(null);
+                        activateServiceForOperativeArticle(
+                          target,
+                          subsanarKey ?? undefined,
+                        );
+                      }}
+                    >
+                      {subsanarKey !== null
+                        ? 'Subsanar y reenviar'
+                        : 'Activar otro servicio en este artículo'}
+                    </Button>
+                  </div>
+                );
+              })()
+            : undefined
+        }
+      >
+        {detailArticle
+          ? (() => {
+              const detailDiag =
+                articleDiagnosticsMap.get(detailArticle.id) ??
+                extractArticleServiceActionRequired(detailArticle);
+              const fullAuditEntries = Array.isArray(detailArticle.auditTrail)
+                ? detailArticle.auditTrail
+                : [];
+              const filteredAuditEntries =
+                auditStageFilter === 'TODOS'
+                  ? fullAuditEntries
+                  : auditStageFilter === 'EXPEDIENTE'
+                    ? fullAuditEntries.filter(
+                        (e) => e.service === 'EXPEDIENTE' || e.service === 'REVISTA',
+                      )
+                    : fullAuditEntries.filter((e) => e.service === auditStageFilter);
+              const titleHistoryEntries = Array.isArray(detailArticle.titleHistory)
+                ? detailArticle.titleHistory
+                : [];
+
+              return (
+                <div className="space-y-3.5 text-xs min-w-0">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="rounded-lg border border-border bg-surface-muted/40 p-3 space-y-1 min-w-0">
+                      <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                        1. Similitud Compilatio
+                      </div>
+                      <Badge
+                        tone={resolveStatusTone(detailArticle.similarityService.status)}
+                        size="sm"
+                      >
+                        {formatCleanStatus(detailArticle.similarityService.status)}
+                      </Badge>
+                      {detailArticle.similarityService.latestPercentage !== null &&
+                      detailArticle.similarityService.latestPercentage !== undefined ? (
+                        <div className="text-fg-muted tabular-nums">
+                          Último reporte: {detailArticle.similarityService.latestPercentage}%
+                        </div>
+                      ) : null}
+                    </div>
+
+                    <div className="rounded-lg border border-border bg-surface-muted/40 p-3 space-y-1 min-w-0">
+                      <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                        2. Traducción / Estilo ENAGO
+                      </div>
+                      <Badge
+                        tone={resolveStatusTone(detailArticle.translationService.status)}
+                        size="sm"
+                      >
+                        {formatCleanStatus(detailArticle.translationService.status)}
+                      </Badge>
+                      {detailArticle.translationService.serviceType ? (
+                        <div className="text-fg-muted">
+                          {detailArticle.translationService.serviceType}
+                        </div>
+                      ) : null}
+                    </div>
+
+                    <div className="rounded-lg border border-border bg-surface-muted/40 p-3 space-y-1 min-w-0">
+                      <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                        3. Financiación APC
+                      </div>
+                      <Badge
+                        tone={resolveStatusTone(detailArticle.apcService.status)}
+                        size="sm"
+                      >
+                        {formatCleanStatus(detailArticle.apcService.status)}
+                      </Badge>
+                      {canSeeMoney && detailArticle.apcService.invoiceAmountOriginal ? (
+                        <div className="text-fg-muted font-mono tabular-nums">
+                          {detailArticle.apcService.currency}{' '}
+                          {detailArticle.apcService.invoiceAmountOriginal}
+                        </div>
+                      ) : null}
+                    </div>
+
+                    <div className="rounded-lg border border-border bg-surface-muted/40 p-3 space-y-1 min-w-0">
+                      <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                        4. Reporte Metri-K
+                      </div>
+                      <Badge
+                        tone={resolveStatusTone(detailArticle.publicationReport.status)}
+                        size="sm"
+                      >
+                        {formatCleanStatus(detailArticle.publicationReport.status)}
+                      </Badge>
+                      {detailArticle.publicationReport.doi ? (
+                        <div className="text-fg-muted font-mono truncate">
+                          DOI: {detailArticle.publicationReport.doi}
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  {detailDiag.items.length > 0 ||
+                  fullAuditEntries.length > 0 ||
+                  titleHistoryEntries.length > 1 ? (
+                    <>
+                      <Separator />
+                      <div className="space-y-3 min-w-0">
+                        <div className="flex items-center gap-1.5 font-display text-sm font-semibold text-fg">
+                          <History className="size-4 text-primary shrink-0" aria-hidden="true" />
+                          <span>Observaciones y decisiones editoriales</span>
+                        </div>
+
+                        {detailDiag.items.length > 0 ? (
+                          <div className="space-y-2 min-w-0">
+                            {detailDiag.items.map((item) => {
+                              const cleanReason = canSeeMoney
+                                ? item.reason
+                                : scrubMonetaryMentions(item.reason);
+                              const formattedDate = formatShortDate(item.at);
+                              return (
+                                <div
+                                  key={`${item.service}-${item.status}`}
+                                  className={cn(
+                                    'rounded-lg border p-3 space-y-2 min-w-0',
+                                    item.kind === 'RECHAZADO'
+                                      ? 'border-danger/40 bg-danger-soft/35'
+                                      : 'border-warning/45 bg-warning-soft/45',
+                                  )}
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <Badge
+                                        size="sm"
+                                        tone={
+                                          item.kind === 'RECHAZADO' ? 'danger' : 'warning'
+                                        }
+                                      >
+                                        {item.kind === 'RECHAZADO'
+                                          ? 'Rechazo definitivo'
+                                          : 'Requiere subsanación'}
+                                      </Badge>
+                                      <span className="font-semibold text-fg">
+                                        {item.serviceLabel}
+                                      </span>
+                                      {item.attemptInfo ? (
+                                        <span className="font-mono text-[11px] text-fg-muted tabular-nums">
+                                          ({item.attemptInfo})
+                                        </span>
+                                      ) : null}
+                                    </div>
+                                    {formattedDate ? (
+                                      <span className="font-mono text-[11px] text-fg-muted tabular-nums">
+                                        {formattedDate}
+                                      </span>
+                                    ) : null}
+                                  </div>
+
+                                  <div className="text-[11px] text-fg-muted">
+                                    <strong className="text-fg">Etapa:</strong> {item.stageLabel}{' '}
+                                    · <strong className="text-fg">Responsable:</strong>{' '}
+                                    {item.actorName}
+                                  </div>
+
+                                  <p className="text-xs text-fg leading-relaxed break-words">
+                                    {cleanReason}
+                                  </p>
+
+                                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                                    {item.reportPdfUrl ? (
+                                      <a
+                                        href={item.reportPdfUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 text-xs font-semibold text-info hover:underline"
+                                      >
+                                        <span>Ver reporte Compilatio (PDF)</span>
+                                        <ExternalLink
+                                          className="size-3.5 shrink-0"
+                                          aria-hidden="true"
+                                        />
+                                      </a>
+                                    ) : (
+                                      <span />
+                                    )}
+
+                                    {item.kind === 'SUBSANAR' ? (
+                                      <Button
+                                        type="button"
+                                        variant="secondary"
+                                        size="sm"
+                                        leftIcon={<RotateCcw aria-hidden="true" />}
+                                        onClick={() => {
+                                          const target = detailArticle;
+                                          setDetailArticle(null);
+                                          activateServiceForOperativeArticle(
+                                            target,
+                                            item.serviceKey,
+                                          );
+                                        }}
+                                      >
+                                        Subsanar y reenviar
+                                      </Button>
+                                    ) : null}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : null}
+
+                        {titleHistoryEntries.length > 1 ? (
+                          <div className="rounded-lg border border-border bg-surface-muted/30 p-3 space-y-2 min-w-0">
+                            <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                              Historial de títulos del manuscrito ({titleHistoryEntries.length})
+                            </div>
+                            <div className="space-y-1.5">
+                              {titleHistoryEntries.map((th, idx) => {
+                                const thDate = formatDateTimeTabular(th.changedAt);
+                                return (
+                                  <div
+                                    key={`${th.changedAt}-${idx}`}
+                                    className="border-b border-border/60 last:border-b-0 pb-1.5 last:pb-0 space-y-0.5"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                                      <Badge size="sm" tone="neutral">
+                                        {th.service || 'EXPEDIENTE'}
+                                        {th.language ? ` · ${th.language}` : ''}
+                                      </Badge>
+                                      {thDate ? (
+                                        <span className="font-mono text-fg-subtle tabular-nums">
+                                          {thDate}
+                                        </span>
+                                      ) : null}
+                                    </div>
+                                    <div className="text-fg break-words leading-snug">
+                                      {th.title}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ) : null}
+
+                        {fullAuditEntries.length > 0 ? (
+                          <div className="rounded-lg border border-border bg-surface-muted/30 p-3 space-y-2.5 min-w-0">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle tabular-nums">
+                                Bitácora completa del expediente ({fullAuditEntries.length})
+                              </div>
+                              {auditStageFilter !== 'TODOS' ? (
+                                <span className="font-mono text-[10px] text-fg-muted tabular-nums">
+                                  Mostrando {filteredAuditEntries.length} de {fullAuditEntries.length}
+                                </span>
+                              ) : null}
+                            </div>
+
+                            {fullAuditEntries.length > 4 ? (
+                              <MetrikChipFilterBar
+                                items={ARTICLE_AUDIT_FILTER_CHIPS}
+                                value={auditStageFilter}
+                                onChange={setAuditStageFilter}
+                                ariaLabel="Filtrar bitácora del expediente por etapa"
+                              />
+                            ) : null}
+
+                            {filteredAuditEntries.length > 0 ? (
+                              <div className="space-y-2">
+                                {filteredAuditEntries.map((entry) => {
+                                  const actionText = canSeeMoney
+                                    ? entry.action
+                                    : scrubMonetaryMentions(entry.action);
+                                  const detailText = entry.detail
+                                    ? canSeeMoney
+                                      ? entry.detail
+                                      : scrubMonetaryMentions(entry.detail)
+                                    : '';
+                                  const entryDateTime = formatDateTimeTabular(entry.at);
+                                  const evBadge = classifyAuditEventBadge(
+                                    actionText,
+                                    detailText,
+                                  );
+                                  return (
+                                    <div
+                                      key={entry.id}
+                                      className="border-b border-border/60 last:border-b-0 pb-2 last:pb-0 space-y-1"
+                                    >
+                                      <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          <span className="font-mono font-semibold text-primary">
+                                            {entry.service}
+                                          </span>
+                                          <Badge size="sm" tone={evBadge.tone}>
+                                            {evBadge.label}
+                                          </Badge>
+                                        </div>
+                                        <span className="font-mono text-fg-subtle tabular-nums">
+                                          {entry.actorName}
+                                          {entryDateTime ? ` · ${entryDateTime}` : ''}
+                                        </span>
+                                      </div>
+                                      <div className="text-fg break-words leading-snug">
+                                        {actionText}
+                                      </div>
+                                      {detailText ? (
+                                        <div className="text-fg-muted break-words leading-snug">
+                                          {detailText}
+                                        </div>
+                                      ) : null}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <div className="rounded-md border border-dashed border-border bg-surface px-3 py-3 text-center text-xs text-fg-muted">
+                                Sin registros en bitácora para la etapa seleccionada.
+                              </div>
+                            )}
+                          </div>
+                        ) : null}
+                      </div>
+                    </>
+                  ) : null}
+
+                  <Separator />
+
+                  <div className="space-y-1 text-fg-muted">
+                    {detailArticle.originalTitle &&
+                    detailArticle.originalTitle !== detailArticle.title ? (
+                      <div>
+                        <strong className="text-fg">Título antecedente:</strong>{' '}
+                        {detailArticle.originalTitle}
+                      </div>
+                    ) : null}
+                    <div>
+                      <strong className="text-fg">Facultad:</strong> {detailArticle.faculty} (
+                      {detailArticle.campus})
+                    </div>
+                    <div>
+                      <strong className="text-fg">Cuartil / Indexación:</strong>{' '}
+                      {detailArticle.quartile || '—'} ·{' '}
+                      {detailArticle.indexing || 'Scopus'}
+                    </div>
+                    {detailArticle.issn ? (
+                      <div className="font-mono">
+                        <strong className="font-sans text-fg">ISSN:</strong>{' '}
+                        {detailArticle.issn}
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })()
+          : null}
+      </MetrikResponsiveSheet>
+
+      {/* Sheet maestro-detalle para consultar la Bitácora 100% completa de un Certificado / Aval */}
+      <MetrikResponsiveSheet
+        open={detailCertificate !== null}
+        onOpenChange={(open) => {
+          if (!open) setDetailCertificate(null);
+        }}
+        eyebrow={
+          detailCertificate
+            ? `CERTIFICADO ${
+                detailCertificate.consecutive_number
+                  ? `#${detailCertificate.consecutive_number}`
+                  : 'EN TRÁMITE'
+              }`
+            : undefined
+        }
+        title={
+          detailCertificate?.title_reference ||
+          detailCertificate?.certificate_type ||
+          'Bitácora del certificado'
+        }
+        description={
+          detailCertificate ? detailCertificate.certificate_type : undefined
+        }
+        footer={
+          detailCertificate ? (
             <div className="w-full flex flex-wrap items-center justify-between gap-2">
               <MetrikNativeShareButton
-                title={`Expediente ${detailArticle.articleCode} — Unisimón`}
-                text={`Expediente ${detailArticle.articleCode}: "${detailArticle.title}" (${detailArticle.journalName || 'Revista en selección'}).`}
-                label="Compartir ficha"
+                title={`Certificado ${detailCertificate.consecutive_number || 'en trámite'} — Unisimón`}
+                text={`Certificado / Aval Minciencias: "${detailCertificate.title_reference || detailCertificate.certificate_type}". Consecutivo: ${detailCertificate.consecutive_number || 'En trámite'} · Estado: ${formatCleanStatus(detailCertificate.status)}.`}
+                url={detailCertificate.file_url || undefined}
+                label="Compartir"
               />
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                onClick={() => {
-                  const target = detailArticle;
-                  setDetailArticle(null);
-                  activateServiceForOperativeArticle(target);
-                }}
-              >
-                Activar otro servicio en este artículo
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                {detailCertificate.generated_data?.verification_code ? (
+                  <Button
+                    asChild
+                    variant="outline"
+                    size="sm"
+                    leftIcon={<ShieldCheck aria-hidden="true" />}
+                    rightIcon={<ExternalLink aria-hidden="true" />}
+                  >
+                    <Link
+                      href={`/verificar/${encodeURIComponent(
+                        detailCertificate.generated_data.verification_code,
+                      )}`}
+                      target="_blank"
+                    >
+                      Verificar QR
+                    </Link>
+                  </Button>
+                ) : null}
+                {detailCertificate.file_url ? (
+                  <Button
+                    asChild
+                    variant="primary"
+                    size="sm"
+                    rightIcon={<ExternalLink aria-hidden="true" />}
+                  >
+                    <a
+                      href={detailCertificate.file_url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Descargar PDF
+                    </a>
+                  </Button>
+                ) : null}
+              </div>
             </div>
           ) : undefined
         }
       >
-        {detailArticle ? (
-          <div className="space-y-3 text-xs">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div className="rounded-lg border border-border bg-surface-muted/40 p-3 space-y-1">
-                <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
-                  1. Similitud Compilatio
-                </div>
-                <Badge tone={resolveStatusTone(detailArticle.similarityService.status)} size="sm">
-                  {formatCleanStatus(detailArticle.similarityService.status)}
-                </Badge>
-                {detailArticle.similarityService.latestPercentage !== null &&
-                detailArticle.similarityService.latestPercentage !== undefined ? (
-                  <div className="text-fg-muted tabular-nums">
-                    Último reporte: {detailArticle.similarityService.latestPercentage}%
+        {detailCertificate
+          ? (() => {
+              const certTimeline = synthesizeCertificateTimeline(detailCertificate);
+              const certStatusLow = (detailCertificate.status || '')
+                .toLowerCase()
+                .trim();
+              const certWfLow = (
+                detailCertificate.generated_data?.workflow_status || ''
+              )
+                .toLowerCase()
+                .trim();
+              const certIsObservado =
+                certStatusLow === 'observado' || certWfLow === 'observado';
+              const verificationCode =
+                detailCertificate.generated_data?.verification_code || null;
+
+              return (
+                <div className="space-y-3.5 text-xs min-w-0">
+                  <div className="rounded-lg border border-border bg-surface-muted/40 p-3 space-y-2 min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
+                        Estado actual del trámite
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge
+                          size="sm"
+                          tone={resolveStatusTone(detailCertificate.status)}
+                        >
+                          {formatCleanStatus(detailCertificate.status)}
+                        </Badge>
+                        {certIsObservado ? (
+                          <Badge size="sm" tone="warning">
+                            Con observación
+                          </Badge>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-fg-muted">
+                      <div className="tabular-nums">
+                        <strong className="text-fg">Consecutivo:</strong>{' '}
+                        <span className="font-mono">
+                          {detailCertificate.consecutive_number
+                            ? `#${detailCertificate.consecutive_number}`
+                            : 'En asignación'}
+                        </span>
+                      </div>
+                      {detailCertificate.issue_date ? (
+                        <div className="tabular-nums">
+                          <strong className="text-fg">Fecha expedición:</strong>{' '}
+                          <span className="font-mono">
+                            {formatShortDate(detailCertificate.issue_date)}
+                          </span>
+                        </div>
+                      ) : null}
+                      {verificationCode ? (
+                        <div className="sm:col-span-2 tabular-nums">
+                          <strong className="text-fg">Código QR verificable:</strong>{' '}
+                          <Link
+                            href={`/verificar/${encodeURIComponent(verificationCode)}`}
+                            target="_blank"
+                            className="font-mono font-semibold text-info hover:underline inline-flex items-center gap-1"
+                          >
+                            <span>{verificationCode}</span>
+                            <ExternalLink
+                              className="size-3 shrink-0"
+                              aria-hidden="true"
+                            />
+                          </Link>
+                        </div>
+                      ) : null}
+                    </div>
                   </div>
-                ) : null}
-              </div>
 
-              <div className="rounded-lg border border-border bg-surface-muted/40 p-3 space-y-1">
-                <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
-                  2. Traducción / Estilo ENAGO
-                </div>
-                <Badge tone={resolveStatusTone(detailArticle.translationService.status)} size="sm">
-                  {formatCleanStatus(detailArticle.translationService.status)}
-                </Badge>
-                {detailArticle.translationService.serviceType ? (
-                  <div className="text-fg-muted">
-                    {detailArticle.translationService.serviceType}
+                  <Separator />
+
+                  <div className="space-y-2.5 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 font-display text-sm font-semibold text-fg">
+                        <History
+                          className="size-4 text-primary shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span>Línea de tiempo del certificado</span>
+                      </div>
+                      <span className="font-mono text-[11px] text-fg-subtle tabular-nums">
+                        {certTimeline.length}{' '}
+                        {certTimeline.length === 1 ? 'hito' : 'hitos'}
+                      </span>
+                    </div>
+
+                    <div className="space-y-2 min-w-0">
+                      {certTimeline.map((ev) => {
+                        const formattedDt = formatDateTimeTabular(ev.at);
+                        const cleanDetail = ev.detail
+                          ? canSeeMoney
+                            ? ev.detail
+                            : scrubMonetaryMentions(ev.detail)
+                          : null;
+                        const cleanSecondary = ev.secondaryDetail
+                          ? canSeeMoney
+                            ? ev.secondaryDetail
+                            : scrubMonetaryMentions(ev.secondaryDetail)
+                          : null;
+
+                        return (
+                          <div
+                            key={ev.id}
+                            className={cn(
+                              'rounded-lg border p-3 space-y-1.5 min-w-0',
+                              ev.badgeTone === 'danger'
+                                ? 'border-danger/40 bg-danger-soft/35'
+                                : ev.badgeTone === 'warning'
+                                  ? 'border-warning/45 bg-warning-soft/45'
+                                  : 'border-border bg-surface-muted/30',
+                            )}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <Badge size="sm" tone={ev.badgeTone}>
+                                  {ev.badgeLabel}
+                                </Badge>
+                                <span className="font-semibold text-fg">
+                                  {ev.stageLabel}
+                                </span>
+                              </div>
+                              {formattedDt ? (
+                                <span className="font-mono text-fg-subtle tabular-nums">
+                                  {formattedDt}
+                                </span>
+                              ) : null}
+                            </div>
+
+                            <div className="text-xs font-medium text-fg break-words leading-snug">
+                              {ev.title}
+                            </div>
+
+                            {cleanDetail ? (
+                              <div className="text-xs text-fg-muted break-words leading-relaxed">
+                                {cleanDetail}
+                              </div>
+                            ) : null}
+
+                            {cleanSecondary ? (
+                              <div className="text-[11px] text-fg-subtle break-words leading-snug">
+                                {cleanSecondary}
+                              </div>
+                            ) : null}
+
+                            <div className="font-mono text-[10px] text-fg-subtle">
+                              Responsable: {ev.actorName}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                ) : null}
-              </div>
-
-              <div className="rounded-lg border border-border bg-surface-muted/40 p-3 space-y-1">
-                <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
-                  3. Financiación APC
                 </div>
-                <Badge tone={resolveStatusTone(detailArticle.apcService.status)} size="sm">
-                  {formatCleanStatus(detailArticle.apcService.status)}
-                </Badge>
-                {canSeeMoney && detailArticle.apcService.invoiceAmountOriginal ? (
-                  <div className="text-fg-muted font-mono tabular-nums">
-                    {detailArticle.apcService.currency}{' '}
-                    {detailArticle.apcService.invoiceAmountOriginal}
-                  </div>
-                ) : null}
-              </div>
-
-              <div className="rounded-lg border border-border bg-surface-muted/40 p-3 space-y-1">
-                <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
-                  4. Reporte Metri-K
-                </div>
-                <Badge tone={resolveStatusTone(detailArticle.publicationReport.status)} size="sm">
-                  {formatCleanStatus(detailArticle.publicationReport.status)}
-                </Badge>
-                {detailArticle.publicationReport.doi ? (
-                  <div className="text-fg-muted font-mono truncate">
-                    DOI: {detailArticle.publicationReport.doi}
-                  </div>
-                ) : null}
-              </div>
-            </div>
-
-            <Separator />
-
-            <div className="space-y-1 text-fg-muted">
-              {detailArticle.originalTitle &&
-              detailArticle.originalTitle !== detailArticle.title ? (
-                <div>
-                  <strong className="text-fg">Título antecedente:</strong>{' '}
-                  {detailArticle.originalTitle}
-                </div>
-              ) : null}
-              <div>
-                <strong className="text-fg">Facultad:</strong> {detailArticle.faculty} (
-                {detailArticle.campus})
-              </div>
-              <div>
-                <strong className="text-fg">Cuartil / Indexación:</strong>{' '}
-                {detailArticle.quartile || '—'} · {detailArticle.indexing || 'Scopus'}
-              </div>
-              {detailArticle.issn ? (
-                <div className="font-mono">
-                  <strong className="font-sans text-fg">ISSN:</strong> {detailArticle.issn}
-                </div>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
+              );
+            })()
+          : null}
       </MetrikResponsiveSheet>
     </MetrikPageShell>
   );

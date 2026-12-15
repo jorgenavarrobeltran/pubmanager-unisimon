@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type ReactNode,
 } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
@@ -23,6 +24,7 @@ import {
   FileSpreadsheet,
   FileText,
   Globe2,
+  History,
   Inbox,
   Layers,
   MessageSquareWarning,
@@ -34,6 +36,7 @@ import {
   ShieldCheck,
   Trash2,
   Upload,
+  XCircle,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
@@ -50,6 +53,13 @@ import {
 } from '@/lib/certificateTemplateMap';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
 import {
+  buildCompleteCertificateTimeline,
+  type CertificateWorkflowEvent,
+  type CertificateWorkflowStage,
+} from '@/lib/certificateHistory';
+import {
+  Alert,
+  AlertDescription,
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -58,6 +68,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  AlertTitle,
   Badge,
   Button,
   Card,
@@ -78,6 +89,7 @@ import {
   MetrikNativeShareButton,
   MetrikPageHeader,
   MetrikPageShell,
+  MetrikResponsiveSheet,
   MetrikScrollableTabsList,
   MetrikSectionCard,
   MetrikSegmentedBar,
@@ -205,6 +217,255 @@ const CATEGORY_TONES: Record<CertificateCategory, MetrikSegmentTone> = {
 
 const ALL_CATEGORIES = Object.keys(CATEGORY_LABELS) as CertificateCategory[];
 
+const WORKFLOW_STAGE_META: Record<
+  CertificateWorkflowStage,
+  { label: string; tone: MetrikBadgeTone }
+> = {
+  SOLICITADO: { label: 'Solicitado', tone: 'neutral' },
+  PROYECTADO: { label: 'Proyectado', tone: 'primary' },
+  EN_FIRMA: { label: 'En Firma Vicerrectoría', tone: 'primary' },
+  OBSERVADO: { label: 'Observado', tone: 'warning' },
+  SUBSANADO: { label: 'Subsanado', tone: 'info' },
+  EXPEDIDO: { label: 'Expedido con QR', tone: 'success' },
+  ENTREGADO: { label: 'Entregado', tone: 'success' },
+  RECHAZADO: { label: 'Rechazado', tone: 'danger' },
+  ESTADO: { label: 'Actualización', tone: 'neutral' },
+};
+
+function getWorkflowStageIcon(stage: CertificateWorkflowStage): ReactNode {
+  switch (stage) {
+    case 'SOLICITADO':
+      return <Inbox className="size-3.5 shrink-0" aria-hidden="true" />;
+    case 'PROYECTADO':
+      return <FileText className="size-3.5 shrink-0" aria-hidden="true" />;
+    case 'EN_FIRMA':
+      return <PenTool className="size-3.5 shrink-0" aria-hidden="true" />;
+    case 'OBSERVADO':
+      return <MessageSquareWarning className="size-3.5 shrink-0" aria-hidden="true" />;
+    case 'SUBSANADO':
+      return <RefreshCw className="size-3.5 shrink-0" aria-hidden="true" />;
+    case 'EXPEDIDO':
+      return <ShieldCheck className="size-3.5 shrink-0" aria-hidden="true" />;
+    case 'ENTREGADO':
+      return <CheckCircle2 className="size-3.5 shrink-0" aria-hidden="true" />;
+    case 'RECHAZADO':
+      return <XCircle className="size-3.5 shrink-0" aria-hidden="true" />;
+    case 'ESTADO':
+      return <History className="size-3.5 shrink-0" aria-hidden="true" />;
+  }
+}
+
+function formatTimelineDateTime(iso: string): string {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return iso;
+  return new Date(ms).toLocaleString('es-CO', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+}
+
+function CertificateHistorySheet({
+  cert,
+  canProject,
+  onClose,
+  onEditObserved,
+}: {
+  cert: Certificate;
+  canProject: boolean;
+  onClose: () => void;
+  onEditObserved: (target: Certificate) => void;
+}) {
+  const gd = cert.generated_data || {};
+  const dispStatus = getDisplayStatus(cert);
+  const statusMeta = STATUS_META[dispStatus] || { label: dispStatus, tone: 'neutral' as const };
+  const timeline = useMemo<CertificateWorkflowEvent[]>(
+    () => buildCompleteCertificateTimeline(cert),
+    [cert],
+  );
+
+  const summary = useMemo(() => {
+    let devoluciones = 0;
+    let subsanaciones = 0;
+    for (const ev of timeline) {
+      if (ev.stage === 'OBSERVADO' || ev.stage === 'RECHAZADO') devoluciones += 1;
+      if (ev.stage === 'SUBSANADO') subsanaciones += 1;
+    }
+    return { devoluciones, subsanaciones };
+  }, [timeline]);
+
+  const qrCode =
+    typeof gd.verification_code === 'string' && gd.verification_code.trim()
+      ? gd.verification_code.trim()
+      : null;
+  const workTitle = cert.title_reference || gd.libro_titulo || 'Publicación Académica';
+
+  return (
+    <MetrikResponsiveSheet
+      open
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose();
+      }}
+      eyebrow={`BITÁCORA INMUTABLE · CONSECUTIVO #${cert.consecutive_number}`}
+      title={cert.recipient_name || 'Investigador Unisimón'}
+      description={
+        <div className="min-w-0 space-y-1.5 pt-1">
+          <div className="text-xs sm:text-sm font-medium text-fg break-words">
+            {workTitle}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone={statusMeta.tone} size="sm" dot>
+              {statusMeta.label}
+            </Badge>
+            {qrCode ? (
+              <Link
+                href={`/verificar/${encodeURIComponent(qrCode)}`}
+                target="_blank"
+                className="inline-flex items-center gap-1 rounded-md border border-border bg-surface-muted/70 px-2 py-0.5 font-mono text-[11px] font-semibold text-primary hover:underline tabular-nums"
+              >
+                <ShieldCheck className="size-3 shrink-0" aria-hidden="true" />
+                <span>{qrCode}</span>
+                <ExternalLink className="size-2.5 shrink-0" aria-hidden="true" />
+              </Link>
+            ) : null}
+          </div>
+        </div>
+      }
+      desktopClassName="sm:max-w-xl"
+      footer={
+        <div className="w-full flex flex-wrap items-center justify-between gap-2">
+          <span className="font-mono text-[11px] text-fg-subtle tabular-nums">
+            {timeline.length} {timeline.length === 1 ? 'hito registrado' : 'hitos registrados'}
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {canProject && dispStatus === 'observado' ? (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                leftIcon={<Send aria-hidden="true" />}
+                onClick={() => onEditObserved(cert)}
+              >
+                Corregir y Reenviar
+              </Button>
+            ) : null}
+            <Button type="button" variant="outline" size="sm" onClick={onClose}>
+              Cerrar
+            </Button>
+          </div>
+        </div>
+      }
+    >
+      <div className="space-y-4 min-w-0">
+        {summary.devoluciones > 0 || summary.subsanaciones > 0 ? (
+          <Alert tone="warning" icon={<MessageSquareWarning aria-hidden="true" />}>
+            <AlertTitle>Resumen de Revisiones y Subsanaciones</AlertTitle>
+            <AlertDescription>
+              <span className="tabular-nums">
+                Este expediente registra{' '}
+                <strong>
+                  {summary.devoluciones}{' '}
+                  {summary.devoluciones === 1
+                    ? 'devolución con observación'
+                    : 'devoluciones con observación'}
+                </strong>{' '}
+                y{' '}
+                <strong>
+                  {summary.subsanaciones}{' '}
+                  {summary.subsanaciones === 1 ? 'subsanación' : 'subsanaciones'}
+                </strong>
+                .
+              </span>
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
+        <div className="flex items-center justify-between gap-2">
+          <div className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+            Línea de tiempo (más reciente primero)
+          </div>
+        </div>
+
+        <ol className="relative border-l border-border ml-2.5 pl-4 space-y-3 min-w-0">
+          {timeline.map((ev, idx) => {
+            const stageMeta = WORKFLOW_STAGE_META[ev.stage] || WORKFLOW_STAGE_META.ESTADO;
+            const chronologicalStep = timeline.length - idx;
+            const detailBoxTone =
+              ev.stage === 'OBSERVADO'
+                ? 'border-warning/35 bg-warning-soft/35 text-fg'
+                : ev.stage === 'SUBSANADO'
+                  ? 'border-info/35 bg-info-soft/35 text-fg'
+                  : ev.stage === 'RECHAZADO'
+                    ? 'border-danger/35 bg-danger-soft/30 text-danger'
+                    : 'border-border bg-surface-muted/50 text-fg-muted';
+
+            return (
+              <li key={ev.id || `${ev.stage}-${ev.at}-${idx}`} className="relative min-w-0">
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'absolute -left-[21px] top-3 size-2.5 rounded-full ring-4 ring-surface',
+                    ev.stage === 'OBSERVADO'
+                      ? 'bg-warning'
+                      : ev.stage === 'SUBSANADO'
+                        ? 'bg-info'
+                        : ev.stage === 'EXPEDIDO' || ev.stage === 'ENTREGADO'
+                          ? 'bg-success'
+                          : ev.stage === 'RECHAZADO'
+                            ? 'bg-danger'
+                            : 'bg-primary',
+                  )}
+                />
+                <Card className="rounded-xl bg-surface min-w-0">
+                  <CardContent className="p-3.5 space-y-2 min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone={stageMeta.tone} size="sm">
+                          <span className="inline-flex items-center gap-1">
+                            {getWorkflowStageIcon(ev.stage)}
+                            <span>{stageMeta.label}</span>
+                          </span>
+                        </Badge>
+                        <span className="font-mono text-[11px] text-fg-subtle tabular-nums">
+                          #{chronologicalStep}
+                        </span>
+                      </div>
+                      <time
+                        dateTime={ev.at}
+                        className="font-mono text-[11px] text-fg-muted tabular-nums"
+                      >
+                        {formatTimelineDateTime(ev.at)}
+                      </time>
+                    </div>
+
+                    <div className="text-xs sm:text-sm font-semibold text-fg break-words">
+                      {ev.action}
+                    </div>
+
+                    <div className="text-xs text-fg-muted break-words">
+                      Responsable: <strong className="text-fg">{ev.actorName}</strong>
+                    </div>
+
+                    {ev.detail ? (
+                      <div
+                        className={cn(
+                          'rounded-lg border px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap break-words',
+                          detailBoxTone,
+                        )}
+                      >
+                        {ev.detail}
+                      </div>
+                    ) : null}
+                  </CardContent>
+                </Card>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    </MetrikResponsiveSheet>
+  );
+}
+
 function getDisplayStatus(c: Certificate): string {
   if (c.status === 'solicitado' && c.generated_data?.workflow_status === 'observado') {
     return 'observado';
@@ -287,6 +548,8 @@ export default function CertificatesPage() {
   const [deleteTarget, setDeleteTarget] = useState<Certificate | null>(null);
   const [observeTarget, setObserveTarget] = useState<Certificate | null>(null);
   const [observeNote, setObserveNote] = useState('');
+  const [submittingObservation, setSubmittingObservation] = useState(false);
+  const [historyTarget, setHistoryTarget] = useState<Certificate | null>(null);
   const [viewerQueue, setViewerQueue] = useState<{
     list: Certificate[];
     index: number;
@@ -455,6 +718,13 @@ export default function CertificatesPage() {
   const handleStatusChange = async (certId: string, requestedStatus: string) => {
     const target = certificates.find((c) => c.id === certId);
     const currentGd = target?.generated_data || {};
+
+    if (requestedStatus === 'observado' && target) {
+      setObserveTarget(target);
+      setObserveNote(currentGd.review_notes || '');
+      return;
+    }
+
     const dbStatus =
       requestedStatus === 'firmado'
         ? 'expedido'
@@ -463,23 +733,77 @@ export default function CertificatesPage() {
           : requestedStatus === 'observado'
             ? 'solicitado'
             : requestedStatus;
-    const nextGd = {
-      ...currentGd,
-      workflow_status: requestedStatus === 'observado' ? 'observado' : dbStatus,
-    };
-    const { error } = await supabase
-      .from('certificates')
-      .update({ status: dbStatus, generated_data: nextGd })
-      .eq('id', certId);
-    if (!error) {
-      setCertificates((prev) =>
-        prev.map((c) =>
-          c.id === certId ? { ...c, status: dbStatus, generated_data: nextGd } : c,
-        ),
+
+    if (
+      currentGd.workflow_status === 'observado' &&
+      (dbStatus === 'en_firma' || dbStatus === 'generado')
+    ) {
+      try {
+        const res = await fetch('/api/certificates/observe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'resubmit_to_sign',
+            certificateId: certId,
+            targetStatus: dbStatus,
+          }),
+        });
+        const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+        if (!res.ok || !json.ok) {
+          toast.error(json.error || 'No se pudo reenviar el expediente.');
+          return;
+        }
+        toast.success(
+          dbStatus === 'en_firma'
+            ? 'Expediente subsanado y reenviado a Firma Vicerrectoría.'
+            : 'Estado del expediente actualizado.',
+        );
+        await fetchCertificates();
+      } catch {
+        toast.error('Error de conexión al reenviar el expediente.');
+      }
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/certificates/observe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'log_status_change',
+          certificateId: certId,
+          targetStatus: dbStatus,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        status?: string;
+        generated_data?: CertificateGeneratedData;
+      };
+      if (!res.ok || !json.ok) {
+        toast.error(json.error || 'No se pudo actualizar el estado del expediente.');
+        return;
+      }
+      if (json.generated_data) {
+        const updatedGd = json.generated_data;
+        setCertificates((prev) =>
+          prev.map((c) =>
+            c.id === certId
+              ? { ...c, status: json.status || dbStatus, generated_data: updatedGd }
+              : c,
+          ),
+        );
+      } else {
+        await fetchCertificates();
+      }
+      toast.success(
+        dbStatus === 'atendido'
+          ? 'Certificado marcado como entregado en la bitácora.'
+          : 'Estado del expediente actualizado.',
       );
-      toast.success('Estado del expediente actualizado.');
-    } else {
-      toast.error('No se pudo actualizar el estado del expediente.');
+    } catch {
+      toast.error('Error de conexión al actualizar el estado del expediente.');
     }
   };
 
@@ -554,26 +878,51 @@ export default function CertificatesPage() {
     }
   };
 
-  const handleSubmitObservation = async () => {
-    if (!observeTarget || !observeNote.trim()) return;
-    const nextGd = {
-      ...(observeTarget.generated_data || {}),
-      workflow_status: 'observado',
-      review_notes: observeNote.trim(),
-      observed_at: new Date().toISOString(),
-    };
-    const { error } = await supabase
-      .from('certificates')
-      .update({ status: 'solicitado', generated_data: nextGd })
-      .eq('id', observeTarget.id);
-    if (!error) {
-      toast.success('Observación enviada al Departamento de Publicaciones.');
-    } else {
-      toast.error('No se pudo registrar la observación.');
+  const submitObservationRequest = async (
+    certificateId: string,
+    note: string,
+  ): Promise<boolean> => {
+    const cleanNote = note.trim();
+    if (cleanNote.length < 4) {
+      toast.error('Indica un motivo de observación de al menos 4 caracteres.');
+      return false;
     }
-    setObserveTarget(null);
-    setObserveNote('');
-    void fetchCertificates();
+    try {
+      const res = await fetch('/api/certificates/observe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'observe',
+          certificateId,
+          note: cleanNote,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || !json.ok) {
+        toast.error(json.error || 'No se pudo registrar la observación.');
+        return false;
+      }
+      toast.success('Observación enviada y notificada al Departamento de Publicaciones.');
+      return true;
+    } catch {
+      toast.error('Error de conexión al registrar la observación.');
+      return false;
+    }
+  };
+
+  const handleSubmitObservation = async () => {
+    if (!observeTarget || observeNote.trim().length < 4) return;
+    setSubmittingObservation(true);
+    try {
+      const ok = await submitObservationRequest(observeTarget.id, observeNote);
+      if (ok) {
+        setObserveTarget(null);
+        setObserveNote('');
+        void fetchCertificates();
+      }
+    } finally {
+      setSubmittingObservation(false);
+    }
   };
 
   const handleDelete = async () => {
@@ -603,7 +952,7 @@ export default function CertificatesPage() {
       documentCategory: cert.document_category || undefined,
       requesterName: cert.requester_name || '',
       requesterEmail: cert.requester_email || '',
-      requestChannel: cert.request_channel || 'portal_web',
+      requestChannel: cert.request_channel || 'formulario',
       generatedData: cert.generated_data || undefined,
     });
     setShowForm(true);
@@ -619,7 +968,7 @@ export default function CertificatesPage() {
       publicationType: code === 'CAP_LIB' ? 'capitulo' : 'libro',
       requesterName: '',
       requesterEmail: '',
-      requestChannel: 'interno',
+      requestChannel: 'formulario',
       generatedData: {
         origin_type: origin,
         product_code: code as MincienciasProductCode,
@@ -1125,6 +1474,11 @@ export default function CertificatesPage() {
                   <span className="font-semibold">Nota Vicerrectoría:</span> {gd.review_notes}
                 </div>
               ) : null}
+              {cert.status === 'en_firma' && gd.resolution_note ? (
+                <div className="rounded-md border border-info/30 bg-info-soft/35 px-2 py-1 text-[11px] text-info">
+                  <span className="font-semibold">Subsanado:</span> {gd.resolution_note}
+                </div>
+              ) : null}
             </div>
           );
         },
@@ -1183,6 +1537,11 @@ export default function CertificatesPage() {
           const isUploading = uploadingCertId === cert.id;
           const isDownloading = downloadingCertId === cert.id;
           const verifyUrl = getPublicVerifyUrl(cert);
+          const timelineEvents = buildCompleteCertificateTimeline(cert);
+          let obsCount = 0;
+          for (const ev of timelineEvents) {
+            if (ev.stage === 'OBSERVADO' || ev.stage === 'RECHAZADO') obsCount += 1;
+          }
 
           return (
             <div
@@ -1197,7 +1556,7 @@ export default function CertificatesPage() {
                   leftIcon={<Send aria-hidden="true" />}
                   onClick={() => openAuditWizard(cert)}
                 >
-                  Auditar y Proyectar
+                  {dispStatus === 'observado' ? 'Corregir y Reenviar' : 'Auditar y Proyectar'}
                 </Button>
               ) : null}
 
@@ -1269,6 +1628,28 @@ export default function CertificatesPage() {
                   Subir Firmado
                 </Button>
               ) : null}
+
+              <Button
+                type="button"
+                size="sm"
+                variant={obsCount > 0 ? 'outline' : 'ghost'}
+                leftIcon={<History aria-hidden="true" />}
+                onClick={() => setHistoryTarget(cert)}
+              >
+                <span>Bitácora</span>
+                {timelineEvents.length > 0 ? (
+                  <span
+                    className={cn(
+                      'ml-1 rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums',
+                      obsCount > 0
+                        ? 'bg-warning-soft text-fg'
+                        : 'bg-surface-muted text-fg-muted',
+                    )}
+                  >
+                    {timelineEvents.length}
+                  </span>
+                ) : null}
+              </Button>
 
               {verifyUrl ? (
                 <MetrikNativeShareButton
@@ -1851,6 +2232,11 @@ export default function CertificatesPage() {
                       : [];
                     const bongaHref = gd.url_bonga || gd.enlace_repositorio;
                     const verifyUrl = getPublicVerifyUrl(cert);
+                    const timelineEvents = buildCompleteCertificateTimeline(cert);
+                    let obsCount = 0;
+                    for (const ev of timelineEvents) {
+                      if (ev.stage === 'OBSERVADO' || ev.stage === 'RECHAZADO') obsCount += 1;
+                    }
 
                     return (
                       <Card
@@ -1914,6 +2300,13 @@ export default function CertificatesPage() {
                               {cert.recipient_name} · <strong className="text-fg">Tipo:</strong>{' '}
                               {gd.bundle_role_label || cert.description || cert.certificate_type}
                             </div>
+
+                            {cert.status === 'en_firma' && gd.resolution_note ? (
+                              <div className="rounded-md border border-info/30 bg-info-soft/35 px-2.5 py-1 text-xs text-info">
+                                <span className="font-semibold">Subsanado:</span>{' '}
+                                {gd.resolution_note}
+                              </div>
+                            ) : null}
 
                             {bongaHref || supports.length > 0 ? (
                               <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -1987,6 +2380,28 @@ export default function CertificatesPage() {
                                 </a>
                               </Button>
                             ) : null}
+
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={obsCount > 0 ? 'outline' : 'ghost'}
+                              leftIcon={<History aria-hidden="true" />}
+                              onClick={() => setHistoryTarget(cert)}
+                            >
+                              <span>Bitácora</span>
+                              {timelineEvents.length > 0 ? (
+                                <span
+                                  className={cn(
+                                    'ml-1 rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums',
+                                    obsCount > 0
+                                      ? 'bg-warning-soft text-fg'
+                                      : 'bg-surface-muted text-fg-muted',
+                                  )}
+                                >
+                                  {timelineEvents.length}
+                                </span>
+                              ) : null}
+                            </Button>
 
                             {verifyUrl ? (
                               <MetrikNativeShareButton
@@ -2151,7 +2566,8 @@ export default function CertificatesPage() {
               type="button"
               variant="danger"
               size="sm"
-              disabled={!observeNote.trim()}
+              loading={submittingObservation}
+              disabled={observeNote.trim().length < 4 || submittingObservation}
               onClick={() => {
                 void handleSubmitObservation();
               }}
@@ -2178,18 +2594,24 @@ export default function CertificatesPage() {
             await fetchCertificates();
           }}
           onObserved={async (certId, note) => {
-            const target = certificates.find((c) => c.id === certId);
-            const nextGd = {
-              ...(target?.generated_data || {}),
-              workflow_status: 'observado',
-              review_notes: note,
-              observed_at: new Date().toISOString(),
-            };
-            await supabase
-              .from('certificates')
-              .update({ status: 'solicitado', generated_data: nextGd })
-              .eq('id', certId);
+            const ok = await submitObservationRequest(certId, note);
+            if (!ok) {
+              throw new Error('No se pudo registrar la observación.');
+            }
             await fetchCertificates();
+          }}
+        />
+      ) : null}
+
+      {/* Immutable Complete Workflow Timeline Sheet */}
+      {historyTarget ? (
+        <CertificateHistorySheet
+          cert={certificates.find((c) => c.id === historyTarget.id) || historyTarget}
+          canProject={canProject}
+          onClose={() => setHistoryTarget(null)}
+          onEditObserved={(cert) => {
+            setHistoryTarget(null);
+            openAuditWizard(cert);
           }}
         />
       ) : null}

@@ -490,6 +490,74 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
      - Nuevo extractor canónico `extractScopusAuthorIds` que separa códigos múltiples por coma/espacio o extrae `authorId=...` desde URLs completas de Scopus (`scopus.com/authid/detail.uri?authorId=...`), evitando cualquier concatenación accidental de dígitos.
      - En `/perfil?tab=redes`, reemplazado el campo simple por un gestor interactivo de múltiples **`Scopus Author ID(s)`** con píldoras individuales, designación de `Principal`, enlaces directos de verificación en Scopus, enlace al *Scopus Author Feedback Wizard* cuando hay `> 1` ID, y sincronización bidireccional tanto con `user_profiles.scopus_author_id` como con `researchers.scopus_author_id` + `researchers.scopus_author_ids` (`text[]`).
 
+---
 
+## Sesión: 2026-12-14 (Noche) — Equipo: Portátil Mac (`joarnabe`)
 
+### 1. Circuito Cerrado de Devolución Subsanable, Rechazo Motivado y Reenvío en Certificados, Aprobaciones, Artículos, Similitud y Portal Docente
 
+Se auditaron y cerraron de extremo a extremo (`tsc --noEmit` = `0`, `eslint` = `0`) los **3 escenarios de devolución/observación, rechazo y subsanación** conversados en la jornada:
+
+#### A. Escenario 1 — Certificados Minciencias (`Lizyany Coronado ↔ Jefatura / Edición de Libros` — `/certificates`, `CertificateForm` y `/api/certificates/observe`)
+- **Nuevo endpoint `POST /api/certificates/observe` (`src/app/api/certificates/observe/route.ts`):**
+  - `action: 'observe'`: exige motivo obligatorio (`>= 4` caracteres), respeta estrictamente el CHECK constraint PostgreSQL `certificates_status_check` (`status = 'solicitado'` + `generated_data.workflow_status = 'observado'` o `status = 'rechazado'`), registra `observed_by`, `observed_at` y `observation_history`, sincroniza hermanos no firmados en paquetes dobles si aplica y **emite notificación inmediata en campana + correo a `jorge.navarro@unisimon.edu.co` (`admin`) y a `editor_libros`**.
+  - `action: 'resubmit_to_sign'`: archiva la observación anterior en `observation_history` (`kind: 'SUBSANADO'`), limpia `review_notes`, restaura `workflow_status` a `'en_firma'` o `'generado'`, guarda `resolution_note` (*qué se corrigió*) y **notifica de inmediato a `lizyany.coronado@unisimon.edu.co` (`gestor_firmas`)** para que firme la versión corregida.
+- **Corrección asistida sin duplicar paquetes dobles (`src/components/CertificateForm.tsx`, `src/app/certificates/page.tsx`, `src/app/api/certificates/sign/route.ts`):**
+  - Al abrir **`Corregir y Reenviar`** sobre un certificado observado, el asistente abre directamente en el **Paso 3 (`Datos del Certificado`)** con el checklist precargado, muestra arriba un `<Alert tone="warning">` con la observación exacta de Liz y habilita el campo **`Nota de corrección realizada`** (que luego Liz visualiza como `Subsanado: ...` en Bandeja y en `Firma Vicerrectoría`).
+  - Normalizado `request_channel` a `'correo' | 'formulario'` respetando `certificates_request_channel_check`, corregida la duplicación del 2.º certificado al re-proyectar paquetes dobles (`LIB` / `CAP_LIB` actualizan su hermano por `batch_group_id` en vez de insertar duplicado), y añadida notificación al docente también al firmar desde el visor en vivo (`POST /api/certificates/sign`).
+
+#### B. Escenario 2 — Decisiones Ejecutivas de Dirección (`Dra. Nataly Galán`), Proyectos (`Fernando Peñaranda`) y Vicerrectoría (`Dr. Luis Ortiz` / `Liz`) en `/aprobaciones` y `/articulos`
+- **Separación explícita entre `Devolver para subsanar` (`DEVOLVER`) vs. `Rechazar definitivamente` (`RECHAZAR`) con motivo obligatorio (`>= 4` caracteres):**
+  - En `/aprobaciones` (`src/app/aprobaciones/page.tsx`), se reemplazó el botón de observación muda en 1 clic por un `<Dialog>` accesible Metri-K con selector de disposición (`Devolver para subsanar / corregir` vs. `Rechazar definitivamente`), motivo obligatorio y vista previa de destinatarios notificados.
+  - En `/api/approvals-inbox` y `/api/articles`, se corrigieron todos los bugs de enrutamiento de notificaciones:
+    - Cuando **Dirección no aprueba un APC**, ya **no** notifica por error a Lizyany Coronado; ahora notifica con el motivo exacto a **Jorge Navarro (`admin`), Fernando Peñaranda (`coord_proyectos`), el profesional asignado de facultad y el docente** (sanitizando `0` cifras en COP/USD para docentes y roles sin acceso financiero).
+    - Cuando **Proyectos devuelve un APC** por factura/banco, ya **no** notifica a Dirección como verificado; notifica al docente, al profesional enlace y a Jefatura.
+    - Cuando **Vicerrectoría devuelve o rechaza un APC**, se eliminó el texto erróneo *"Habilitado para giro en Tesorería"* y se notifica a Jefatura, Proyectos, Dirección, profesional enlace y docente.
+  - Al corregir y re-escalar una cotización ENAGO o un trámite APC, las decisiones negativas previas se archivan automáticamente en `decisionHistory` y se limpian las banderas rojas obsoletas.
+
+#### C. Escenario 3 — Devolución / Rechazo Operativo del Equipo de Publicaciones (`Similitud`, `Traducción`, `APC`) y Subsanación en 1 Clic en el Portal Docente (`/solicitar`)
+- **Nuevos estados y capacidades operativas (`src/lib/articlesTypesAndConstants.ts`, `src/app/api/articles/route.ts`, `src/app/articulos/page.tsx`, `src/app/similitud/page.tsx`):**
+  - **Similitud sin quemar intentos (`return_or_reject_similarity` → `DEVUELTO_FORMAL` / `RECHAZADO_PUBLICACIONES`):** Si el docente adjuntó un PDF escaneado ilegible, archivo equivocado o incumple requisitos formales, el profesional puede devolverlo **sin consumirle 1 de sus 3 intentos Compilatio** (retirando el slot pendiente no evaluado). Cuando sí evalúa `% > 20`, se exigen observaciones obligatorias y se incluyen en la notificación al autor.
+  - **Traducción ENAGO en Publicaciones (`translation_publications_review` → `DEVUELTA_CORRECCION` / `RECHAZADA_PUBLICACIONES`):** Nuevo control en Paso 1 de Traducción dentro de `/articulos` para que el equipo pueda devolver al docente para subsanar o rechazar motivadamente antes de cotizar `INQ`.
+  - **APC y Vicerrectoría/Proyectos en `/articulos`:** Habilitadas las opciones `Devolver para subsanar` vs. `Rechazar definitivamente` con motivo obligatorio en los 4 pasos tanto en el Drawer como en la pestaña `Firmas y Avales`.
+- **Visibilidad completa y reenvío sin atascos para el investigador (`src/app/solicitar/page.tsx`, `src/components/ResearcherPortalWorkspace.tsx`, `src/app/api/public/researcher-portal/route.ts`, `src/app/api/docente-services/route.ts`):**
+  - En **`Mis Solicitudes en Curso` (`/solicitar?servicio=mis-tramites`)**, el docente ahora ve alerta superior de trámites por subsanar, el **motivo exacto** escrito por el gestor o Dirección debajo de los badges y en la ficha lateral (junto al enlace al PDF de Compilatio y observaciones de certificados), y el botón directo **`Subsanar y reenviar`**.
+  - Corregido `activateServiceForOperativeArticle`: prioriza `primarySubsanarServiceKey` para abrir directamente el formulario del servicio observado con el expediente `op:<id>` precargado (en lugar de saltar por error a *Notificar Publicación*), bloquea reactivaciones sobre rechazos definitivos (`HTTP 400` + aviso en UI) y **notifica en tiempo real al profesional asignado de Publicaciones** (y a Proyectos en APC/Traducción) apenas el docente envía la subsanación.
+
+#### D. Trazabilidad y Bitácora Inmutable 100 % Visible en Certificados, Aprobaciones y Portal Docente
+- **Motor y Visor de Bitácora en Certificados (`src/lib/certificateHistory.ts`, `src/app/certificates/page.tsx`, `src/app/api/public/certificate-request/route.ts`, `src/app/api/certificates/observe/route.ts`, `src/app/api/certificates/sign/route.ts`, `src/app/api/certificates/upload/route.ts`, `src/components/CertificateForm.tsx`):**
+  - Registro automático de cada hito en `generated_data.workflow_history` (`SOLICITADO`, `PROYECTADO`, `EN_FIRMA`, `OBSERVADO`, `SUBSANADO`, `EXPEDIDO`, `ENTREGADO`, `RECHAZADO`, `ESTADO`) en todas las vías (radicación pública, proyección, observaciones, subsanaciones, firma en visor, carga de PDF firmado, carga en lote y cambios de estado como `Marcar Entregado`), con síntesis retrocompatible para todos los certificados históricos.
+  - Nuevo botón **`Bitácora (N)`** y visor `<MetrikResponsiveSheet>` tanto en **Bandeja General** como en **Firma Vicerrectoría** (`/certificates`), mostrando el conteo de devoluciones/subsanaciones y la línea de tiempo completa.
+- **Antecedentes de Subsanación y Bitácora en `/aprobaciones` (`src/app/api/approvals-inbox/route.ts`, `src/app/aprobaciones/page.tsx`):**
+  - Cuando un trámite (`ENAGO`, `APC` o `Certificado`) regresa corregido tras una observación previa, las tarjetas muestran el badge **`Subsanado · Reenvío #N`** y el visor despliega arriba un `<Alert tone="info">` (**"Trámite subsanado tras observación previa"** con qué se observó y cómo se corrigió), seguido del bloque colapsable **`Bitácora e historial del trámite (N)`**.
+- **Línea de Tiempo Sin Recortes en el Portal Docente (`src/app/solicitar/page.tsx`, `src/app/api/docente-services/route.ts`):**
+  - Eliminado el corte `.slice(0, 5)` en la `Ficha` de Artículos: ahora muestra el **100 % de `auditTrail`** con filtro rápido por etapa (`Todos · Similitud · ENAGO · APC · Publicación · Expediente`), historial de títulos (`titleHistory`) y sanitización financiera/de correos internos, además de un nuevo botón **`Bitácora`** para consultar la línea de tiempo completa de sus **Certificados**.
+
+### 2. Archivos Creados y Modificados en esta Sesión
+- **Creados:**
+  - `src/app/api/certificates/observe/route.ts`
+  - `src/lib/certificateHistory.ts`
+- **Modificados:**
+  - `src/lib/articlesTypesAndConstants.ts`
+  - `src/lib/slaAndEvaluationEngine.ts`
+  - `src/lib/articlesCloudStore.ts`
+  - `src/app/api/public/certificate-request/route.ts`
+  - `src/app/api/certificates/sign/route.ts`
+  - `src/app/api/certificates/upload/route.ts`
+  - `src/components/CertificateForm.tsx`
+  - `src/app/certificates/page.tsx`
+  - `src/app/api/approvals-inbox/route.ts`
+  - `src/app/api/articles/route.ts`
+  - `src/app/api/public/researcher-portal/route.ts`
+  - `src/app/api/docente-services/route.ts`
+  - `src/app/aprobaciones/page.tsx`
+  - `src/app/similitud/page.tsx`
+  - `src/app/articulos/page.tsx`
+  - `src/app/solicitar/page.tsx`
+  - `src/components/ResearcherPortalWorkspace.tsx`
+  - `docs/BITACORA-ENTRE-EQUIPOS.md`
+
+### 3. Pendientes Abiertos para Siguiente Sesión
+1. **Permisos operativos de Danilo Valenzuela y el equipo (`APC`, `Traducción` y `Similitud` — ver Sección 5 de `2026-12-10`):** Confirmar Opción A (radicación por Ventanilla/Expedientes + lectura en `/apc` y `/traducciones`) vs. Opción B (también registro directo `+ Registrar Pago APC` y `+ Nuevo Encargo`).
+2. **Insumos Estratégicos Consortia S.A.S. (`Consorcio Colombia` Acuerdos Transformativos *Read & Publish* + `Consortia Papyrus` Dataverse `papyrus-datos.co`):**
+   - En `public.apc_payments` (`2024–2026`), Unisimón desembolsó **\$310,6 M COP** (47 pagos) en editoriales del ecosistema Consorcio Colombia concentrados en revistas **Gold OA puras excluidas del paquete básico híbrido** (*Scientific Reports* \$86,8 M, *BMC/Discover* \$97,5 M, *Dove/Cogent* \$64,2 M, *Elsevier Gold OA* \$47,6 M). Queda listo para decidir si integramos el **Detector de Convenios *Read & Publish* (APC \$0 en híbridas vs. alerta Gold OA)** en `/verificar-revista` y `/solicitar`, y el campo opcional `dataset_doi` (*Digital Commons Data* / *Consortia Papyrus*) en `/articulos` y `/books`.

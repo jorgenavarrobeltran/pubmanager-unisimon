@@ -26,6 +26,7 @@ import {
   GraduationCap,
   Layers,
   Megaphone,
+  MessageSquareWarning,
   Newspaper,
   Paperclip,
   PenTool,
@@ -48,6 +49,11 @@ import {
   type PublicationType,
 } from '@/lib/certificateTemplateMap';
 import { createClient } from '@/lib/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
+import {
+  appendCertificateWorkflowEvent,
+  type CertificateWorkflowEvent,
+} from '@/lib/certificateHistory';
 import {
   Alert,
   AlertDescription,
@@ -96,6 +102,20 @@ export interface CertificateGeneratedData {
   projected_docx_url?: string;
   review_notes?: string;
   observed_at?: string;
+  observed_by?: string;
+  observed_by_email?: string;
+  resolution_note?: string | null;
+  resubmitted_at?: string;
+  resubmitted_by?: string;
+  observation_history?: Array<{
+    at: string;
+    by: string;
+    byEmail?: string;
+    kind: 'OBSERVADO' | 'SUBSANADO';
+    note: string;
+    previousReviewNote?: string | null;
+  }>;
+  workflow_history?: CertificateWorkflowEvent[];
   url_bonga?: string;
   enlace_repositorio?: string;
   enlace_publicacion?: string;
@@ -238,6 +258,14 @@ interface ChapterAuthorJoinRow {
   people?: JoinedPersonRef | JoinedPersonRef[] | null;
 }
 
+interface SiblingCertificateRow {
+  id: string;
+  consecutive_number: number;
+  status: string;
+  certificate_type: string;
+  generated_data: CertificateGeneratedData | null;
+}
+
 function extractPersonFullName(
   people?: JoinedPersonRef | JoinedPersonRef[] | null,
 ): string {
@@ -309,6 +337,7 @@ export default function CertificateForm({
   onGenerated,
   prefillData,
 }: CertificateFormProps) {
+  const { profile } = useAuth();
   const supabase = useMemo(() => createClient(), []);
   const supportFileInputRef = useRef<HTMLInputElement | null>(null);
   const gd = prefillData?.generatedData || {};
@@ -325,7 +354,13 @@ export default function CertificateForm({
     gd.product_code ||
     inferProductFromLegacy(prefillData?.certificateType, prefillData?.documentCategory);
 
-  const [step, setStep] = useState<WizardStep>(prefillData ? 2 : 1);
+  const isSubsanacionMode = Boolean(
+    prefillData?.solicitudId && (gd.workflow_status === 'observado' || gd.review_notes),
+  );
+
+  const [step, setStep] = useState<WizardStep>(() =>
+    isSubsanacionMode ? 3 : prefillData ? 2 : 1,
+  );
   const [originType, setOriginType] = useState<OriginType>(initialOrigin);
   const [productCode, setProductCode] = useState<MincienciasProductCode>(initialProduct);
   const [subtype, setSubtype] = useState<PublicationType>(
@@ -341,9 +376,29 @@ export default function CertificateForm({
   );
   const [includePeerReviewCert, setIncludePeerReviewCert] = useState(false);
   const [specialDeclarationTemplate, setSpecialDeclarationTemplate] = useState<string | null>(null);
+  const [resolutionNote, setResolutionNote] = useState('');
 
-  // Verification checklist state
-  const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>({});
+  // Verification checklist state (pre-hydrated from saved checklist or required items in subsanación mode)
+  const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>(() => {
+    if (gd.checklist_verified && Object.keys(gd.checklist_verified).length > 0) {
+      return { ...gd.checklist_verified };
+    }
+    if (isSubsanacionMode) {
+      const initDef = getMincienciasProduct(initialProduct);
+      const initChecklist =
+        initialOrigin === 'interno'
+          ? initDef?.internalChecklist || []
+          : initDef?.externalChecklist || [];
+      const prechecked: Record<string, boolean> = {};
+      for (const item of initChecklist) {
+        if (item.required) {
+          prechecked[item.id] = true;
+        }
+      }
+      return prechecked;
+    }
+    return {};
+  });
   const [supportFiles, setSupportFiles] = useState<{ label: string; url: string; path?: string }[]>(
     Array.isArray(gd.support_files) ? gd.support_files : [],
   );
@@ -398,7 +453,7 @@ export default function CertificateForm({
   const [requesterEmail, setRequesterEmail] = useState(
     prefillData?.requesterEmail || gd.correo || '',
   );
-  const [requestChannel] = useState<string>(prefillData?.requestChannel || 'portal_web');
+  const [requestChannel] = useState<string>(prefillData?.requestChannel || 'formulario');
   const [workflowTarget, setWorkflowTarget] = useState<'en_firma' | 'generado'>(() =>
     getMincienciasProduct(initialProduct)?.signer === 'vicerrector' ? 'en_firma' : 'generado',
   );
@@ -522,10 +577,12 @@ export default function CertificateForm({
     }
   }, [supabase]);
 
-  // Load books/journals asynchronously when in Step 2 (Interno)
+  // Load books/journals asynchronously once when in Step 2 or Step 3 (Interno)
+  const catalogLoadedRef = useRef(false);
   useEffect(() => {
-    if (step === 2 && originType === 'interno') {
+    if ((step === 2 || step === 3) && originType === 'interno' && !catalogLoadedRef.current) {
       const timerId = window.setTimeout(() => {
+        catalogLoadedRef.current = true;
         void loadCatalog();
       }, 0);
       return () => window.clearTimeout(timerId);
@@ -804,6 +861,20 @@ export default function CertificateForm({
     try {
       const { generateCertificate } = await import('@/lib/certificateGenerator');
 
+      // PostgreSQL constraint `certificates_request_channel_check` only accepts 'correo' | 'formulario' | null
+      const safeDbRequestChannel: 'correo' | 'formulario' =
+        requestChannel === 'correo' || requestChannel === 'formulario'
+          ? requestChannel
+          : 'formulario';
+
+      const previousReviewNote =
+        typeof gd.review_notes === 'string' && gd.review_notes.trim()
+          ? gd.review_notes.trim()
+          : typeof formData.review_notes === 'string' && formData.review_notes.trim()
+            ? formData.review_notes.trim()
+            : null;
+      const cleanResolutionNote = resolutionNote.trim();
+
       const baseData: CertificateGeneratedData = {
         ...formData,
         origin_type: originType,
@@ -812,7 +883,9 @@ export default function CertificateForm({
         credit_source: creditSource,
         support_files: supportFiles,
         checklist_verified: checkedItems,
+        ...(cleanResolutionNote ? { resolution_note: cleanResolutionNote } : {}),
       };
+      delete baseData.review_notes;
 
       if (
         subtype === 'capitulo' &&
@@ -867,32 +940,143 @@ export default function CertificateForm({
         baseData.titulo_boletin ||
         null;
 
+      let existingSiblings: SiblingCertificateRow[] = [];
+      if (prefillData?.solicitudId && bundleItems.length > 1 && gd.batch_group_id) {
+        const { data: sibRows } = await supabase
+          .from('certificates')
+          .select('id, consecutive_number, status, certificate_type, generated_data')
+          .eq('generated_data->>batch_group_id', gd.batch_group_id)
+          .neq('id', prefillData.solicitudId);
+        existingSiblings = (sibRows as SiblingCertificateRow[] | null) || [];
+      }
+
+      const prefillSlotIndex = (() => {
+        if (!prefillData?.solicitudId) return -1;
+        if (
+          gd.batch_group_id &&
+          typeof gd.bundle_index === 'number' &&
+          gd.bundle_index >= 1 &&
+          gd.bundle_index <= bundleItems.length
+        ) {
+          return gd.bundle_index - 1;
+        }
+        if (gd.batch_group_id && prefillData.certificateType) {
+          const foundIdx = bundleItems.findIndex(
+            (b) => b.templateId === prefillData.certificateType,
+          );
+          if (foundIdx >= 0) return foundIdx;
+        }
+        return 0;
+      })();
+
+      const usedSiblingIds = new Set<string>();
+      let primaryProjectedCertId: string | undefined = prefillData?.solicitudId || undefined;
+      let primaryProjectedStatus: 'en_firma' | 'generado' = workflowTarget;
+
       for (let i = 0; i < bundleItems.length; i++) {
         const item = bundleItems[i];
         const tpl = getTemplateById(item.templateId);
-        const itemStatus =
+        const itemStatus: 'en_firma' | 'generado' =
           tpl?.signer === 'jefe' && workflowTarget === 'en_firma' && bundleItems.length > 1
             ? 'generado'
             : workflowTarget;
 
+        let matchedSibling: SiblingCertificateRow | undefined;
+        if (prefillData?.solicitudId && i !== prefillSlotIndex && existingSiblings.length > 0) {
+          matchedSibling =
+            existingSiblings.find(
+              (s) => !usedSiblingIds.has(s.id) && s.generated_data?.bundle_index === i + 1,
+            ) ||
+            existingSiblings.find(
+              (s) => !usedSiblingIds.has(s.id) && s.certificate_type === item.templateId,
+            ) ||
+            existingSiblings.find((s) => !usedSiblingIds.has(s.id));
+
+          if (matchedSibling) {
+            usedSiblingIds.add(matchedSibling.id);
+            if (matchedSibling.status === 'expedido' || matchedSibling.status === 'atendido') {
+              continue;
+            }
+          }
+        }
+
+        const sourceHistory =
+          i === prefillSlotIndex && prefillData?.solicitudId
+            ? gd.workflow_history
+            : matchedSibling
+              ? matchedSibling.generated_data?.workflow_history
+              : [];
+        const actorName =
+          profile?.full_name || profile?.email || 'Departamento de Publicaciones';
+        const actorRole = profile?.role || 'editor_libros';
+        const nowIso = new Date().toISOString();
+
+        const nextWorkflowHistory = appendCertificateWorkflowEvent(
+          sourceHistory,
+          isSubsanacionMode
+            ? {
+                at: nowIso,
+                stage: 'SUBSANADO',
+                actorName,
+                actorRole,
+                action:
+                  itemStatus === 'en_firma'
+                    ? 'Observación subsanada y certificado reenviado a Firma Vicerrectoría'
+                    : 'Observación subsanada y certificado regenerado en Jefatura',
+                detail:
+                  cleanResolutionNote || 'Ajustes aplicados y documento regenerado.',
+              }
+            : {
+                at: nowIso,
+                stage: itemStatus === 'en_firma' ? 'EN_FIRMA' : 'PROYECTADO',
+                actorName,
+                actorRole,
+                action:
+                  itemStatus === 'en_firma'
+                    ? 'Certificado proyectado y remitido a Firma Vicerrectoría'
+                    : 'Certificado proyectado para firma de Jefatura de Publicaciones',
+                detail: `${productDef.number}. ${productDef.shortTitle} · ${item.roleLabel} (${tpl?.templateFile || item.templateId})`,
+              },
+        );
+
         const itemPayloadData: CertificateGeneratedData = {
           ...baseData,
+          workflow_status: itemStatus,
+          workflow_history: nextWorkflowHistory,
           batch_group_id: batchGroupId,
           bundle_index: i + 1,
           bundle_total: bundleItems.length,
           bundle_role_label: item.roleLabel,
         };
-        if (i > 0) {
+
+        if (i === prefillSlotIndex && prefillData?.solicitudId) {
+          if (gd.verification_code) {
+            itemPayloadData.verification_code = gd.verification_code;
+          }
+          if (gd.verification_url) {
+            itemPayloadData.verification_url = gd.verification_url;
+          }
+        } else if (matchedSibling) {
+          if (matchedSibling.generated_data?.verification_code) {
+            itemPayloadData.verification_code = matchedSibling.generated_data.verification_code;
+            itemPayloadData.verification_url = matchedSibling.generated_data.verification_url;
+          } else {
+            delete itemPayloadData.verification_code;
+            delete itemPayloadData.verification_url;
+          }
+        } else if (i > 0) {
           delete itemPayloadData.verification_code;
+          delete itemPayloadData.verification_url;
         }
 
         let certId: string | undefined;
         let assignedConsecutive: string | number | undefined;
 
-        if (i === 0 && prefillData?.solicitudId) {
+        if (i === prefillSlotIndex && prefillData?.solicitudId) {
           certId = prefillData.solicitudId;
           assignedConsecutive = prefillData.consecutive_number;
-          await supabase
+          primaryProjectedStatus = itemStatus;
+          const { error: updErr } = await supabase
             .from('certificates')
             .update({
               certificate_type: item.templateId,
@@ -908,10 +1092,35 @@ export default function CertificateForm({
               generated_data: itemPayloadData,
               requester_name: requesterName || null,
               requester_email: requesterEmail || null,
-              request_channel: requestChannel || 'portal_web',
+              request_channel: safeDbRequestChannel,
               status: itemStatus,
             })
             .eq('id', certId);
+          if (updErr) throw updErr;
+        } else if (matchedSibling) {
+          certId = matchedSibling.id;
+          assignedConsecutive = matchedSibling.consecutive_number;
+          const { error: sibUpdErr } = await supabase
+            .from('certificates')
+            .update({
+              certificate_type: item.templateId,
+              recipient_name: recipient,
+              recipient_cedula: baseData.numero_documento || baseData.cedula || null,
+              title_reference: titleRef,
+              description: `${item.roleLabel} · ${originType === 'externo' ? 'Editorial Externa' : 'Sello Unisimón'}`,
+              document_category: tpl?.category || 'aval',
+              publication_type: subtype,
+              editorial_type:
+                originType === 'externo' ? 'editorial_extranjera' : 'sello_propio',
+              template_file: tpl?.templateFile || null,
+              generated_data: itemPayloadData,
+              requester_name: requesterName || null,
+              requester_email: requesterEmail || null,
+              request_channel: safeDbRequestChannel,
+              status: itemStatus,
+            })
+            .eq('id', certId);
+          if (sibUpdErr) throw sibUpdErr;
         } else {
           const { data: inserted, error: insErr } = await supabase
             .from('certificates')
@@ -930,7 +1139,7 @@ export default function CertificateForm({
               generated_data: itemPayloadData,
               requester_name: requesterName || null,
               requester_email: requesterEmail || null,
-              request_channel: requestChannel || 'portal_web',
+              request_channel: safeDbRequestChannel,
               status: itemStatus,
             })
             .select('id, consecutive_number')
@@ -939,6 +1148,10 @@ export default function CertificateForm({
           if (insErr) throw insErr;
           certId = inserted?.id;
           assignedConsecutive = inserted?.consecutive_number;
+          if (!primaryProjectedCertId && certId) {
+            primaryProjectedCertId = certId;
+            primaryProjectedStatus = itemStatus;
+          }
         }
 
         const genRes = await generateCertificate(
@@ -953,15 +1166,16 @@ export default function CertificateForm({
         }
 
         if (certId) {
-          const finalGd = {
+          const finalGd: CertificateGeneratedData = {
             ...itemPayloadData,
             verification_code: genRes.verificationCode,
             verification_url: genRes.verificationUrl,
           };
-          await supabase
+          const { error: finalUpdErr } = await supabase
             .from('certificates')
             .update({ generated_data: finalGd })
             .eq('id', certId);
+          if (finalUpdErr) throw finalUpdErr;
 
           if (genRes.blob) {
             const upForm = new FormData();
@@ -978,6 +1192,21 @@ export default function CertificateForm({
             );
           }
         }
+      }
+
+      if (primaryProjectedCertId && (isSubsanacionMode || workflowTarget === 'en_firma')) {
+        await fetch('/api/certificates/observe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'resubmit_to_sign',
+            certificateId: primaryProjectedCertId,
+            targetStatus: primaryProjectedStatus,
+            resolutionNote: cleanResolutionNote || undefined,
+            previousReviewNote,
+            isSubsanacion: isSubsanacionMode,
+          }),
+        }).catch(() => {});
       }
 
       toast.success(
@@ -1034,9 +1263,11 @@ export default function CertificateForm({
       }}
       eyebrow={`PASO ${step} DE 4 · ${originType === 'interno' ? 'SELLO UNISIMÓN' : 'EDITORIAL EXTERNA'}`}
       title={
-        prefillData
-          ? 'Auditar y Proyectar Solicitud Docente'
-          : 'Proyectar Certificado / Aval Oficial (Minciencias)'
+        isSubsanacionMode
+          ? `Corregir y Reenviar Certificado${prefillData?.consecutive_number ? ` #${prefillData.consecutive_number}` : ''}`
+          : prefillData
+            ? 'Auditar y Proyectar Solicitud Docente'
+            : 'Proyectar Certificado / Aval Oficial (Minciencias)'
       }
       description={
         <span className="inline-flex flex-wrap items-center gap-2">
@@ -1124,7 +1355,9 @@ export default function CertificateForm({
                 }}
               >
                 {workflowTarget === 'en_firma'
-                  ? `Descargar ${bundleItems.length > 1 ? `${bundleItems.length} .docx` : '.docx'} y Enviar a Firma`
+                  ? isSubsanacionMode
+                    ? `Corregir, Descargar ${bundleItems.length > 1 ? `${bundleItems.length} .docx` : '.docx'} y Reenviar a Firma`
+                    : `Descargar ${bundleItems.length > 1 ? `${bundleItems.length} .docx` : '.docx'} y Enviar a Firma`
                   : `Proyectar y Descargar ${bundleItems.length > 1 ? `(${bundleItems.length} .docx)` : '.docx'}`}
               </Button>
             ) : null}
@@ -1132,6 +1365,48 @@ export default function CertificateForm({
         </div>
       }
     >
+      {isSubsanacionMode && gd.review_notes ? (
+        <Alert tone="warning" icon={<MessageSquareWarning aria-hidden="true" />}>
+          <AlertTitle>
+            Observación registrada por Revisión de Firmas / Vicerrectoría
+          </AlertTitle>
+          <AlertDescription>
+            <div className="space-y-2.5 mt-1">
+              <p className="text-xs sm:text-sm font-medium text-fg break-words">
+                {gd.review_notes}
+              </p>
+              {gd.observed_by || gd.observed_at ? (
+                <p className="text-[11px] text-fg-muted">
+                  {gd.observed_by ? `Observado por ${gd.observed_by}` : 'Observación activa'}
+                  {gd.observed_at
+                    ? ` · ${new Date(gd.observed_at).toLocaleString('es-CO', {
+                        dateStyle: 'medium',
+                        timeStyle: 'short',
+                      })}`
+                    : ''}
+                </p>
+              ) : null}
+              <div className="space-y-1.5 pt-1">
+                <Label
+                  htmlFor="cert-resolution-note"
+                  className="text-xs font-semibold text-fg"
+                >
+                  Nota de corrección realizada (se enviará a Firmas al reenviar)
+                </Label>
+                <Textarea
+                  id="cert-resolution-note"
+                  rows={2}
+                  value={resolutionNote}
+                  onChange={(e) => setResolutionNote(e.target.value)}
+                  placeholder="Ej: Se corrigió el ISBN y se verificó el soporte adjunto..."
+                  className="bg-surface text-xs sm:text-sm"
+                />
+              </div>
+            </div>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
       {/* Clean 4-Step Indicator */}
       <nav aria-label="Pasos del asistente" className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         {WIZARD_STEPS.map((s) => {

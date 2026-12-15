@@ -47,9 +47,99 @@ interface MentoringSessionDbRow {
   created_at?: string | null;
 }
 
+interface CertificateObservationHistorySanitized {
+  at: string;
+  by: string;
+  kind: string;
+  note: string;
+  previousReviewNote: string | null;
+}
+
+interface CertificateWorkflowHistorySanitized {
+  at: string;
+  stage: string;
+  actorName: string;
+  action: string;
+  detail: string | null;
+}
+
+interface CertificateGeneratedDataRaw {
+  workflow_status?: unknown;
+  review_notes?: unknown;
+  observation_notes?: unknown;
+  verification_code?: unknown;
+  resolution_note?: unknown;
+  projected_at?: unknown;
+  observed_at?: unknown;
+  resubmitted_at?: unknown;
+  signed_at?: unknown;
+  observation_history?: unknown;
+  workflow_history?: unknown;
+}
+
+function sanitizePublicActorName(raw: unknown, fallback = 'Equipo Editorial'): string {
+  if (typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  if (trimmed.includes('@')) {
+    const canonical = resolveCanonicalTeamMember(trimmed);
+    if (canonical?.shortName) return canonical.shortName;
+    return fallback;
+  }
+  return trimmed.replace(/\s*\([^()]*@[^()]*\)/g, '').trim() || fallback;
+}
+
+function sanitizeObservationHistory(
+  raw: unknown,
+): CertificateObservationHistorySanitized[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CertificateObservationHistorySanitized[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const rec = entry as Record<string, unknown>;
+    const at = typeof rec.at === 'string' ? rec.at.trim() : '';
+    const note = typeof rec.note === 'string' ? rec.note.trim() : '';
+    if (!at && !note) continue;
+    out.push({
+      at,
+      by: sanitizePublicActorName(rec.by, 'Revisión Institucional'),
+      kind: typeof rec.kind === 'string' && rec.kind.trim() ? rec.kind.trim() : 'OBSERVADO',
+      note,
+      previousReviewNote:
+        typeof rec.previousReviewNote === 'string' && rec.previousReviewNote.trim()
+          ? rec.previousReviewNote.trim()
+          : null,
+    });
+  }
+  return out;
+}
+
+function sanitizeWorkflowHistory(raw: unknown): CertificateWorkflowHistorySanitized[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CertificateWorkflowHistorySanitized[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const rec = entry as Record<string, unknown>;
+    const at = typeof rec.at === 'string' ? rec.at.trim() : '';
+    const action = typeof rec.action === 'string' ? rec.action.trim() : '';
+    const detail =
+      typeof rec.detail === 'string' && rec.detail.trim() ? rec.detail.trim() : null;
+    if (!at && !action && !detail) continue;
+    out.push({
+      at,
+      stage:
+        typeof rec.stage === 'string' && rec.stage.trim() ? rec.stage.trim() : 'TRAMITE',
+      actorName: sanitizePublicActorName(rec.actorName ?? rec.by, 'Equipo Editorial'),
+      action,
+      detail,
+    });
+  }
+  return out;
+}
+
 interface CertificateDbRow {
   id: string;
-  consecutive_number?: string | null;
+  consecutive_number?: string | number | null;
   certificate_type?: string | null;
   recipient_name?: string | null;
   recipient_cedula?: string | null;
@@ -58,6 +148,7 @@ interface CertificateDbRow {
   issue_date?: string | null;
   file_url?: string | null;
   created_at?: string | null;
+  generated_data?: CertificateGeneratedDataRaw | null;
 }
 
 interface BookSubmissionDbRow extends Record<string, unknown> {
@@ -136,7 +227,7 @@ export async function GET(req: NextRequest) {
         .order('session_date', { ascending: false }),
       admin
         .from('certificates')
-        .select('id, consecutive_number, certificate_type, recipient_name, recipient_cedula, title_reference, status, issue_date, file_url, created_at')
+        .select('id, consecutive_number, certificate_type, recipient_name, recipient_cedula, title_reference, status, issue_date, file_url, created_at, generated_data')
         .order('created_at', { ascending: false }),
       admin
         .from('book_submissions')
@@ -186,11 +277,42 @@ export async function GET(req: NextRequest) {
     );
 
     const certRows = (certsRes.data || []) as CertificateDbRow[];
-    const myCertificates = certRows.filter(
-      (c) =>
-        (docId && String(c.recipient_cedula || '').replace(/\D/g, '') === docId.replace(/\D/g, '')) ||
-        (fullName && normKey(c.recipient_name).includes(normKey(fullName)))
-    );
+    const myCertificates = certRows
+      .filter(
+        (c) =>
+          (docId && String(c.recipient_cedula || '').replace(/\D/g, '') === docId.replace(/\D/g, '')) ||
+          (fullName && normKey(c.recipient_name).includes(normKey(fullName)))
+      )
+      .map((c) => {
+        const gd =
+          c.generated_data && typeof c.generated_data === 'object'
+            ? c.generated_data
+            : null;
+        return {
+          ...c,
+          generated_data: {
+            workflow_status:
+              typeof gd?.workflow_status === 'string' ? gd.workflow_status : null,
+            review_notes:
+              typeof gd?.review_notes === 'string'
+                ? gd.review_notes
+                : typeof gd?.observation_notes === 'string'
+                  ? gd.observation_notes
+                  : null,
+            verification_code:
+              typeof gd?.verification_code === 'string' ? gd.verification_code : null,
+            resolution_note:
+              typeof gd?.resolution_note === 'string' ? gd.resolution_note : null,
+            projected_at: typeof gd?.projected_at === 'string' ? gd.projected_at : null,
+            observed_at: typeof gd?.observed_at === 'string' ? gd.observed_at : null,
+            resubmitted_at:
+              typeof gd?.resubmitted_at === 'string' ? gd.resubmitted_at : null,
+            signed_at: typeof gd?.signed_at === 'string' ? gd.signed_at : null,
+            observation_history: sanitizeObservationHistory(gd?.observation_history),
+            workflow_history: sanitizeWorkflowHistory(gd?.workflow_history),
+          },
+        };
+      });
 
     const bookSubRows = (bookSubsRes.data || []) as BookSubmissionDbRow[];
     const myBookSubmissions = bookSubRows.filter(
@@ -238,6 +360,33 @@ export async function GET(req: NextRequest) {
   }
 }
 
+interface DocenteServicesPostBody {
+  action?: string;
+  researcherName?: string;
+  researcherEmail?: string;
+  faculty?: string;
+  campus?: string;
+  preferredDate?: string;
+  contactMethod?: string;
+  topic?: string;
+  notes?: string;
+  mincienciasCategory?: string | null;
+  program?: string | null;
+  groupName?: string | null;
+  groupCode?: string | null;
+  proposedTitle?: string;
+  docId?: string;
+  researchGroup?: string | null;
+  projectName?: string | null;
+  submissionType?: string;
+  synopsis?: string | null;
+  coauthors?: string | null;
+  estimatedPages?: string | number | null;
+  manuscriptUrl?: string | null;
+  endorsementLetterUrl?: string | null;
+  compilatioPct?: string | number | null;
+}
+
 export async function POST(req: NextRequest) {
   try {
     const supabase = await createServerSupabaseClient();
@@ -246,7 +395,9 @@ export async function POST(req: NextRequest) {
     } = await supabase.auth.getUser();
     if (!user) return NextResponse.json({ error: 'Debes iniciar sesión.' }, { status: 401 });
 
-    const body = await req.json();
+    const rawBody: unknown = await req.json();
+    const body: DocenteServicesPostBody =
+      rawBody && typeof rawBody === 'object' ? (rawBody as DocenteServicesPostBody) : {};
     const admin = getRelationalAdminClient();
 
     if (body.action === 'request_mentoring') {

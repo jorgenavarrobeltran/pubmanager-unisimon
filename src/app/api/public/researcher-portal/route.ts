@@ -10,14 +10,20 @@ import {
   buildSuggestedAffiliation,
   createEmptyComplianceChecklist,
   evaluateJournalSuitability,
+  isTerminalRejectedServiceStatus,
   normalizeCanonicalFaculty,
   recomputeArticleCosts,
   resolveAssignedProfessional,
   type QuartileType,
   type ScientificArticle,
+  type ServiceDecisionHistoryEntry,
   type SimilarityStatus,
 } from '@/lib/articlesTypesAndConstants';
 import { cleanDigits, normKey } from '@/lib/docentesRelationalEngine';
+import {
+  emitInstitutionalNotification,
+  type NotificationCategory,
+} from '@/lib/notificationsEngine';
 import { loadResearcherPreviousManuscripts } from '@/lib/researcherPreviousManuscripts';
 import { resolveServerCaller } from '@/lib/serverCallerAuth';
 import {
@@ -40,6 +46,28 @@ interface PortalResearcherDbRow {
 
 function cleanStr(v: unknown): string {
   return String(v ?? '').trim();
+}
+
+function resolvePortalServiceNotificationCategory(service: string): NotificationCategory {
+  switch (service) {
+    case 'SIMILITUD':
+      return 'similitud';
+    case 'TRADUCCION':
+      return 'traduccion';
+    case 'APC':
+      return 'apc';
+    case 'REPORTE_METRIK':
+      return 'minciencias';
+    default:
+      return 'sistema';
+  }
+}
+
+function pushDecisionHistory(
+  existing: ServiceDecisionHistoryEntry[] | undefined,
+  entry: ServiceDecisionHistoryEntry
+): ServiceDecisionHistoryEntry[] {
+  return [...(Array.isArray(existing) ? existing : []), entry];
 }
 
 const VALID_ARTICLE_LANGUAGES = new Set<ScientificArticle['language']>([
@@ -838,6 +866,24 @@ export async function POST(request: NextRequest) {
     store.articles.unshift(savedArticle);
     await saveArticlesStore(store, authorEmail);
 
+    if (savedArticle.assignedProfessionalEmail) {
+      const createdServiceLabel = initialService || 'EXPEDIENTE';
+      const createdNotes = cleanStr(body.serviceNotes);
+      await emitInstitutionalNotification({
+        recipientEmail: savedArticle.assignedProfessionalEmail,
+        category: resolvePortalServiceNotificationCategory(createdServiceLabel),
+        severity: 'info',
+        title: `Nueva solicitud docente (${createdServiceLabel}) — ${savedArticle.articleCode}`,
+        message: `${savedArticle.authorName} radicó el expediente "${savedArticle.title}" (${savedArticle.faculty}).${
+          createdNotes ? ` Notas del investigador: ${createdNotes}` : ''
+        }`,
+        actionUrl: '/articulos',
+        entityCode: savedArticle.articleCode,
+        actorName: savedArticle.authorName,
+        actorEmail: savedArticle.authorEmail,
+      });
+    }
+
     if (linkedPrevious && (linkedPrevious.unisilCode || linkedPrevious.transId)) {
       await linkTranslationOrderBestEffort(admin, savedArticle.id, [
         linkedPrevious.transId,
@@ -862,6 +908,43 @@ export async function POST(request: NextRequest) {
     }
     const art = store.articles[idx];
     const service = cleanStr(body.service).toUpperCase();
+
+    if (
+      service === 'SIMILITUD' &&
+      isTerminalRejectedServiceStatus('SIMILITUD', art.similarityService?.status)
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            'Esta solicitud de similitud cuenta con cierre definitivo. Contacta a tu profesional enlace de Publicaciones si requieres orientación.',
+        },
+        { status: 400 }
+      );
+    }
+    if (
+      service === 'TRADUCCION' &&
+      isTerminalRejectedServiceStatus('TRADUCCION', art.translationService?.status)
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            'Esta solicitud de traducción fue rechazada definitivamente y no puede reactivarse automáticamente sin revisión del Departamento de Publicaciones.',
+        },
+        { status: 400 }
+      );
+    }
+    if (
+      service === 'APC' &&
+      isTerminalRejectedServiceStatus('APC', art.apcService?.status)
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            'Esta solicitud de pago APC fue rechazada definitivamente y no puede reactivarse automáticamente. Contacta al Departamento de Publicaciones si requieres orientación.',
+        },
+        { status: 400 }
+      );
+    }
 
     // Optional bilingual title & destination journal updates before service evaluation
     const incomingTitle = cleanStr(body.title);
@@ -939,6 +1022,9 @@ export async function POST(request: NextRequest) {
       art.quartile = incomingQuartile;
     }
 
+    let wasSubsanacion = false;
+    const subsanacionDetail = cleanStr(body.authorNotes || body.observations) || undefined;
+
     if (service === 'REVISTA') {
       const answers = body.answers || {};
       const evalRes = evaluateJournalSuitability(answers, art.publisher, art.quartile);
@@ -967,6 +1053,25 @@ export async function POST(request: NextRequest) {
         action: `Lista de Verificación de Revista completada: ${evalRes.verdict}`,
       });
     } else if (service === 'SIMILITUD') {
+      const prevSimStatus = art.similarityService?.status;
+      wasSubsanacion =
+        prevSimStatus === 'REQUIERE_AJUSTES' || prevSimStatus === 'DEVUELTO_FORMAL';
+
+      if (
+        prevSimStatus === 'DEVUELTO_FORMAL' &&
+        Array.isArray(art.similarityService?.attempts) &&
+        art.similarityService.attempts.length > 0
+      ) {
+        const pendingLast =
+          art.similarityService.attempts[art.similarityService.attempts.length - 1];
+        if (
+          !pendingLast.reviewedAt &&
+          (pendingLast.similarityPct === undefined || pendingLast.similarityPct === null)
+        ) {
+          art.similarityService.attempts.pop();
+        }
+      }
+
       const nextAttemptNum = (art.similarityService?.attempts?.length || 0) + 1;
       if (nextAttemptNum > 3) {
         return Response.json(
@@ -974,6 +1079,23 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
+
+      if (prevSimStatus === 'DEVUELTO_FORMAL' && art.similarityService?.formalReturn) {
+        const fr = art.similarityService.formalReturn;
+        art.similarityService.decisionHistory = pushDecisionHistory(
+          art.similarityService.decisionHistory,
+          {
+            stage: 'Revisión Formal Publicaciones',
+            decidedBy: fr.returnedBy,
+            decidedByEmail: fr.returnedByEmail,
+            decidedAt: fr.returnedAt,
+            disposition: fr.disposition,
+            comments: fr.comments,
+          }
+        );
+        art.similarityService.formalReturn = undefined;
+      }
+
       art.similarityService.active = true;
       art.similarityService.requestedAt = art.similarityService.requestedAt || now;
       art.similarityService.currentAttempt = nextAttemptNum;
@@ -992,9 +1114,46 @@ export async function POST(request: NextRequest) {
         actorEmail: art.authorEmail,
         actorRole: 'Investigador',
         service: 'SIMILITUD',
-        action: `Manuscrito enviado para Revisión de Similitud (Intento ${nextAttemptNum} de 3)`,
+        action: wasSubsanacion
+          ? `Subsanación enviada por el investigador para ${service}`
+          : `Manuscrito enviado para Revisión de Similitud (Intento ${nextAttemptNum} de 3)`,
+        detail: subsanacionDetail,
       });
     } else if (service === 'TRADUCCION') {
+      wasSubsanacion = art.translationService?.status === 'DEVUELTA_CORRECCION';
+      let nextTransHistory = art.translationService?.decisionHistory;
+
+      if (wasSubsanacion) {
+        if (
+          art.translationService?.publicationsReview &&
+          !art.translationService.publicationsReview.approved
+        ) {
+          const pr = art.translationService.publicationsReview;
+          nextTransHistory = pushDecisionHistory(nextTransHistory, {
+            stage: 'Departamento de Publicaciones',
+            decidedBy: pr.reviewedBy,
+            decidedByEmail: pr.reviewedByEmail,
+            decidedAt: pr.reviewedAt,
+            disposition: pr.disposition || 'DEVUELTA_CORRECCION',
+            comments: pr.comments,
+          });
+        }
+        if (
+          art.translationService?.directorDecision &&
+          !art.translationService.directorDecision.approved
+        ) {
+          const dd = art.translationService.directorDecision;
+          nextTransHistory = pushDecisionHistory(nextTransHistory, {
+            stage: 'Dirección de Investigación',
+            decidedBy: dd.decidedBy,
+            decidedByEmail: dd.decidedByEmail,
+            decidedAt: dd.decidedAt,
+            disposition: dd.disposition || 'DEVUELTA_CORRECCION',
+            comments: dd.comments,
+          });
+        }
+      }
+
       const translationAlerts = buildPolicyAlertsForService(art, 'TRADUCCION');
       const discontinuedMatch = await findDiscontinuedScopusAuditMatch(
         admin,
@@ -1028,6 +1187,13 @@ export async function POST(request: NextRequest) {
         manuscriptName: cleanStr(body.manuscriptName) || art.translationService?.manuscriptName,
         authorNotes: cleanStr(body.authorNotes) || art.translationService?.authorNotes,
         policyAlerts: translationAlerts,
+        ...(wasSubsanacion
+          ? {
+              publicationsReview: undefined,
+              directorDecision: undefined,
+              decisionHistory: nextTransHistory,
+            }
+          : {}),
       };
       art.auditTrail.unshift({
         id: crypto.randomUUID(),
@@ -1036,9 +1202,62 @@ export async function POST(request: NextRequest) {
         actorEmail: art.authorEmail,
         actorRole: 'Investigador',
         service: 'TRADUCCION',
-        action: `Solicitud de Traducción / Revisión de idioma (${art.translationService.serviceType}) radicada sobre ${art.articleCode}`,
+        action: wasSubsanacion
+          ? `Subsanación enviada por el investigador para ${service}`
+          : `Solicitud de Traducción / Revisión de idioma (${art.translationService.serviceType}) radicada sobre ${art.articleCode}`,
+        detail: subsanacionDetail,
       });
     } else if (service === 'APC') {
+      wasSubsanacion = art.apcService?.status === 'DEVUELTO_CORRECCION';
+      let nextApcHistory = art.apcService?.decisionHistory;
+
+      if (wasSubsanacion) {
+        if (art.apcService?.publicationsReview && !art.apcService.publicationsReview.approved) {
+          const pr = art.apcService.publicationsReview;
+          nextApcHistory = pushDecisionHistory(nextApcHistory, {
+            stage: 'Departamento de Publicaciones',
+            decidedBy: pr.reviewedBy,
+            decidedByEmail: pr.reviewedByEmail,
+            decidedAt: pr.reviewedAt,
+            disposition: pr.disposition || 'DEVUELTO_CORRECCION',
+            comments: pr.comments,
+          });
+        }
+        if (art.apcService?.projectsReview && !art.apcService.projectsReview.bankVerified) {
+          const proj = art.apcService.projectsReview;
+          nextApcHistory = pushDecisionHistory(nextApcHistory, {
+            stage: 'Coordinación de Proyectos',
+            decidedBy: proj.reviewedBy,
+            decidedByEmail: proj.reviewedByEmail,
+            decidedAt: proj.reviewedAt,
+            disposition: proj.disposition || 'DEVUELTO_CORRECCION',
+            comments: proj.comments,
+          });
+        }
+        if (art.apcService?.directorVoBo && !art.apcService.directorVoBo.approved) {
+          const dv = art.apcService.directorVoBo;
+          nextApcHistory = pushDecisionHistory(nextApcHistory, {
+            stage: 'Dirección de Investigación',
+            decidedBy: dv.decidedBy,
+            decidedByEmail: dv.decidedByEmail,
+            decidedAt: dv.decidedAt,
+            disposition: dv.disposition || 'DEVUELTO_CORRECCION',
+            comments: dv.comments,
+          });
+        }
+        if (art.apcService?.vicerrectoriaAuth && !art.apcService.vicerrectoriaAuth.authorized) {
+          const va = art.apcService.vicerrectoriaAuth;
+          nextApcHistory = pushDecisionHistory(nextApcHistory, {
+            stage: 'Vicerrectoría de Investigación',
+            decidedBy: va.decidedBy,
+            decidedByEmail: va.decidedByEmail,
+            decidedAt: va.decidedAt,
+            disposition: va.disposition || 'DEVUELTO_CORRECCION',
+            comments: va.comments,
+          });
+        }
+      }
+
       art.apcService = {
         ...art.apcService,
         active: true,
@@ -1059,6 +1278,15 @@ export async function POST(request: NextRequest) {
         pg01TransferFileName: cleanStr(body.pg01TransferFileName) || art.apcService?.pg01TransferFileName,
         authorNotes: cleanStr(body.authorNotes) || art.apcService?.authorNotes,
         policyAlerts: buildPolicyAlertsForService(art, 'APC'),
+        ...(wasSubsanacion
+          ? {
+              publicationsReview: undefined,
+              projectsReview: undefined,
+              directorVoBo: undefined,
+              vicerrectoriaAuth: undefined,
+              decisionHistory: nextApcHistory,
+            }
+          : {}),
       };
       art.auditTrail.unshift({
         id: crypto.randomUUID(),
@@ -1067,9 +1295,29 @@ export async function POST(request: NextRequest) {
         actorEmail: art.authorEmail,
         actorRole: 'Investigador',
         service: 'APC',
-        action: `Solicitud de Pago APC radicada sobre ${art.articleCode}`,
+        action: wasSubsanacion
+          ? `Subsanación enviada por el investigador para ${service}`
+          : `Solicitud de Pago APC radicada sobre ${art.articleCode}`,
+        detail: subsanacionDetail,
       });
     } else if (service === 'REPORTE_METRIK') {
+      wasSubsanacion = art.publicationReport?.status === 'OBSERVADA';
+      let nextRepHistory = art.publicationReport?.decisionHistory;
+      if (wasSubsanacion && art.publicationReport?.observations) {
+        nextRepHistory = pushDecisionHistory(nextRepHistory, {
+          stage: 'Validación Bibliométrica Publicaciones',
+          decidedBy:
+            art.publicationReport.validatedBy ||
+            art.assignedProfessionalName ||
+            'Departamento de Publicaciones',
+          decidedByEmail:
+            art.publicationReport.validatedByEmail || art.assignedProfessionalEmail || '',
+          decidedAt: art.publicationReport.validatedAt || art.updatedAt || now,
+          disposition: 'OBSERVADA',
+          comments: art.publicationReport.observations,
+        });
+      }
+
       art.publicationReport = {
         ...art.publicationReport,
         active: true,
@@ -1088,6 +1336,7 @@ export async function POST(request: NextRequest) {
         publishedPdfUrl: cleanStr(body.publishedPdfUrl) || art.publicationReport?.publishedPdfUrl,
         publishedPdfName: cleanStr(body.publishedPdfName) || art.publicationReport?.publishedPdfName,
         observations: cleanStr(body.observations) || art.publicationReport?.observations,
+        ...(wasSubsanacion ? { decisionHistory: nextRepHistory } : {}),
       };
       if (body.issn) art.issn = cleanStr(body.issn);
       if (incomingQuartile) art.quartile = incomingQuartile;
@@ -1098,7 +1347,10 @@ export async function POST(request: NextRequest) {
         actorEmail: art.authorEmail,
         actorRole: 'Investigador',
         service: 'REPORTE_METRIK',
-        action: `Notificación de publicación actualizada (${art.publicationReport.articleStage})`,
+        action: wasSubsanacion
+          ? `Subsanación enviada por el investigador para ${service}`
+          : `Notificación de publicación actualizada (${art.publicationReport.articleStage})`,
+        detail: subsanacionDetail,
       });
     } else {
       return Response.json({ error: 'Servicio no reconocido.' }, { status: 400 });
@@ -1107,6 +1359,47 @@ export async function POST(request: NextRequest) {
     art.updatedAt = now;
     store.articles[idx] = recomputeArticleCosts(art);
     await saveArticlesStore(store, art.authorEmail);
+
+    const portalNotes = cleanStr(body.authorNotes || body.observations || body.notes);
+    const notifTitle = `${wasSubsanacion ? 'Subsanación recibida' : 'Nueva solicitud docente'} (${service}) — ${art.articleCode}`;
+    const notifMessage = `${art.authorName} registró ${
+      wasSubsanacion ? 'subsanación' : 'solicitud'
+    } en ${service} para "${art.title}".${portalNotes ? ` Notas del investigador: ${portalNotes}` : ''}`;
+    const notifCategory = resolvePortalServiceNotificationCategory(service);
+    const assignedMailLower = cleanStr(art.assignedProfessionalEmail).toLowerCase();
+
+    if (assignedMailLower) {
+      await emitInstitutionalNotification({
+        recipientEmail: assignedMailLower,
+        category: notifCategory,
+        severity: 'info',
+        title: notifTitle,
+        message: notifMessage,
+        actionUrl: '/articulos',
+        entityCode: art.articleCode,
+        actorName: art.authorName,
+        actorEmail: art.authorEmail,
+      });
+    }
+
+    if (
+      wasSubsanacion &&
+      (service === 'APC' || service === 'TRADUCCION') &&
+      assignedMailLower !== 'fernando.penaranda@unisimon.edu.co'
+    ) {
+      await emitInstitutionalNotification({
+        recipientRole: 'coord_proyectos',
+        recipientEmail: 'fernando.penaranda@unisimon.edu.co',
+        category: notifCategory,
+        severity: 'info',
+        title: notifTitle,
+        message: notifMessage,
+        actionUrl: '/articulos',
+        entityCode: art.articleCode,
+        actorName: art.authorName,
+        actorEmail: art.authorEmail,
+      });
+    }
 
     if (art.transId || art.translationService?.unisilCode) {
       await linkTranslationOrderBestEffort(admin, art.id, [

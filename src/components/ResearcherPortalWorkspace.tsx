@@ -27,9 +27,14 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
-import { canViewProfessorFinancialInvestment } from '@/lib/roleAccessMatrix';
+import {
+  canViewProfessorFinancialInvestment,
+  scrubMonetaryMentions,
+} from '@/lib/roleAccessMatrix';
 import {
   CANONICAL_FACULTIES,
+  extractArticleServiceActionRequired,
+  isTerminalRejectedServiceStatus,
   normalizeCanonicalFaculty,
   resolveAssignedProfessional,
   type QuartileType,
@@ -121,9 +126,55 @@ interface ResearcherProfile {
 const FILE_INPUT_CLASS =
   'cursor-pointer file:mr-2.5 file:rounded-md file:border-0 file:bg-primary-soft file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-fg';
 
+const PORTAL_STATUS_LABELS: Record<string, string> = {
+  NO_SOLICITADO: 'No solicitado',
+  NO_REPORTADO: 'Sin reportar',
+  SOLICITADO: 'Solicitado',
+  EN_REVISION: 'En revisión',
+  DEVUELTO_FORMAL: 'Devuelto (ajuste formal)',
+  REQUIERE_AJUSTES: 'Requiere ajustes (>20%)',
+  APROBADO: 'Aprobado (≤20%)',
+  RECHAZADO_MAX_INTENTOS: 'Rechazado (máx. 3 intentos)',
+  RECHAZADO_PUBLICACIONES: 'Rechazado por Publicaciones',
+  COTIZANDO_ENAGO: 'Cotizando ENAGO',
+  PENDIENTE_VOBO_DIRECCION: 'Pendiente VoBo Dirección',
+  DEVUELTA_CORRECCION: 'Devuelta para subsanar',
+  APROBADA_DIRECCION: 'Aprobada Dirección',
+  RECHAZADA_PUBLICACIONES: 'Rechazada por Publicaciones',
+  RECHAZADA_DIRECCION: 'Rechazada por Dirección',
+  EN_TRADUCCION_PROVEEDOR: 'En traducción ENAGO',
+  ENTREGADA_AUTOR: 'Entregada al autor',
+  REQUIERE_AJUSTE_PROVEEDOR: 'En ajuste proveedor',
+  FINALIZADA: 'Finalizada',
+  EN_REVISION_PUBLICACIONES: 'En revisión Publicaciones',
+  EN_REVISION_PROYECTOS: 'En revisión Proyectos',
+  PENDIENTE_AUTORIZACION_VICERRECTORIA: 'Pendiente Vicerrectoría',
+  EN_GESTION_PAGO_TESORERIA: 'En gestión Tesorería',
+  PAGADO: 'Pagado',
+  DEVUELTO_CORRECCION: 'Devuelto para subsanar',
+  RECHAZADO: 'Rechazado',
+  RECIBIDA: 'Recibida',
+  OBSERVADA: 'Observada (por subsanar)',
+  VALIDADA: 'Validada',
+  REPORTADA_METRIK: 'Reportada Metri-K',
+};
+
+function formatPortalStatus(status?: string | null): string {
+  if (!status) return 'Sin iniciar';
+  const key = status.trim().toUpperCase();
+  if (PORTAL_STATUS_LABELS[key]) return PORTAL_STATUS_LABELS[key];
+  return status.replace(/_/g, ' ');
+}
+
 function resolveSimilarityTone(status: string): MetrikBadgeTone {
   if (status === 'APROBADO') return 'success';
-  if (status === 'REQUIERE_AJUSTES' || status === 'RECHAZADO_MAX_INTENTOS') {
+  if (status === 'DEVUELTO_FORMAL' || status === 'REQUIERE_AJUSTES') {
+    return 'warning';
+  }
+  if (
+    status === 'RECHAZADO_MAX_INTENTOS' ||
+    status === 'RECHAZADO_PUBLICACIONES'
+  ) {
     return 'danger';
   }
   if (status === 'SOLICITADO' || status === 'EN_REVISION') return 'info';
@@ -132,8 +183,18 @@ function resolveSimilarityTone(status: string): MetrikBadgeTone {
 
 function resolveTranslationTone(status: string): MetrikBadgeTone {
   if (status === 'FINALIZADA' || status === 'ENTREGADA_AUTOR') return 'success';
-  if (status === 'RECHAZADA_DIRECCION') return 'danger';
-  if (status === 'REQUIERE_AJUSTE_PROVEEDOR') return 'warning';
+  if (
+    status === 'DEVUELTA_CORRECCION' ||
+    status === 'REQUIERE_AJUSTE_PROVEEDOR'
+  ) {
+    return 'warning';
+  }
+  if (
+    status === 'RECHAZADA_DIRECCION' ||
+    status === 'RECHAZADA_PUBLICACIONES'
+  ) {
+    return 'danger';
+  }
   if (status !== 'NO_SOLICITADO') return 'info';
   return 'neutral';
 }
@@ -654,6 +715,24 @@ export default function ResearcherPortalWorkspace({
     article: ScientificArticle,
     service: ActiveServiceType,
   ) => {
+    if (
+      service === 'SIMILITUD' &&
+      isTerminalRejectedServiceStatus('SIMILITUD', article.similarityService?.status)
+    ) {
+      return;
+    }
+    if (
+      service === 'TRADUCCION' &&
+      isTerminalRejectedServiceStatus('TRADUCCION', article.translationService?.status)
+    ) {
+      return;
+    }
+    if (
+      service === 'APC' &&
+      isTerminalRejectedServiceStatus('APC', article.apcService?.status)
+    ) {
+      return;
+    }
     setUploadedFiles({});
     setSvcNotes('');
     setSvcTransType(
@@ -667,7 +746,7 @@ export default function ResearcherPortalWorkspace({
     setSvcInvoiceNum(article.apcService?.invoiceNumber || '');
     setSvcCurrency(article.apcService?.currency || 'USD');
     setSvcInvoiceAmount(
-      article.apcService?.invoiceAmountOriginal
+      canSeeMoney && article.apcService?.invoiceAmountOriginal
         ? String(article.apcService.invoiceAmountOriginal)
         : '',
     );
@@ -1502,6 +1581,81 @@ export default function ResearcherPortalWorkspace({
                   sim.attempts.length > 0
                     ? sim.attempts[sim.attempts.length - 1]
                     : undefined;
+                const actionReq = extractArticleServiceActionRequired(art);
+                const simDiag = actionReq.items.find((i) => i.service === 'SIMILITUD');
+                const trDiag = actionReq.items.find((i) => i.service === 'TRADUCCION');
+                const apcDiag = actionReq.items.find((i) => i.service === 'APC');
+                const repDiag = actionReq.items.find(
+                  (i) => i.service === 'REPORTE_METRIK',
+                );
+
+                const simTerminalRejected = isTerminalRejectedServiceStatus(
+                  'SIMILITUD',
+                  sim.status,
+                );
+                const simNeedsSubsanar =
+                  sim.status === 'DEVUELTO_FORMAL' ||
+                  sim.status === 'REQUIERE_AJUSTES';
+                const simReasonRaw =
+                  simDiag?.reason ||
+                  (sim.status === 'DEVUELTO_FORMAL' ||
+                  sim.status === 'RECHAZADO_PUBLICACIONES'
+                    ? sim.formalReturn?.comments || lastSimAttempt?.observations || ''
+                    : simNeedsSubsanar || simTerminalRejected
+                      ? lastSimAttempt?.observations || sim.formalReturn?.comments || ''
+                      : '');
+                const simReason = simReasonRaw
+                  ? canSeeMoney
+                    ? simReasonRaw.trim()
+                    : scrubMonetaryMentions(simReasonRaw)
+                  : '';
+
+                const trTerminalRejected = isTerminalRejectedServiceStatus(
+                  'TRADUCCION',
+                  tr.status,
+                );
+                const trNeedsSubsanar = tr.status === 'DEVUELTA_CORRECCION';
+                const trReasonRaw =
+                  trDiag?.reason ||
+                  (trNeedsSubsanar || trTerminalRejected
+                    ? tr.directorDecision?.comments ||
+                      tr.publicationsReview?.comments ||
+                      ''
+                    : '');
+                const trReason = trReasonRaw
+                  ? canSeeMoney
+                    ? trReasonRaw.trim()
+                    : scrubMonetaryMentions(trReasonRaw)
+                  : '';
+
+                const apcTerminalRejected = isTerminalRejectedServiceStatus(
+                  'APC',
+                  apc.status,
+                );
+                const apcNeedsSubsanar = apc.status === 'DEVUELTO_CORRECCION';
+                const apcReasonRaw =
+                  apcDiag?.reason ||
+                  (apcNeedsSubsanar || apcTerminalRejected
+                    ? apc.vicerrectoriaAuth?.comments ||
+                      apc.directorVoBo?.comments ||
+                      apc.projectsReview?.comments ||
+                      apc.publicationsReview?.comments ||
+                      ''
+                    : '');
+                const apcReason = apcReasonRaw
+                  ? canSeeMoney
+                    ? apcReasonRaw.trim()
+                    : scrubMonetaryMentions(apcReasonRaw)
+                  : '';
+
+                const repNeedsSubsanar = rep.active && rep.status === 'OBSERVADA';
+                const repReasonRaw =
+                  repDiag?.reason || (repNeedsSubsanar ? rep.observations || '' : '');
+                const repReason = repReasonRaw
+                  ? canSeeMoney
+                    ? repReasonRaw.trim()
+                    : scrubMonetaryMentions(repReasonRaw)
+                  : '';
 
                 const investmentDisplay =
                   art.apcCostCOP === 0 && art.translationCostUSD === 0
@@ -1644,7 +1798,11 @@ export default function ResearcherPortalWorkspace({
                             'rounded-xl border p-3 flex flex-col justify-between gap-3 min-w-0',
                             sim.status === 'APROBADO'
                               ? 'border-primary/40 bg-primary-soft/20'
-                              : 'border-border bg-bg/60',
+                              : simTerminalRejected
+                                ? 'border-danger/35 bg-danger-soft/15'
+                                : simNeedsSubsanar
+                                  ? 'border-warning/45 bg-warning-soft/20'
+                                  : 'border-border bg-bg/60',
                           )}
                         >
                           <div className="space-y-1.5 min-w-0">
@@ -1662,7 +1820,7 @@ export default function ResearcherPortalWorkspace({
                                 tone={resolveSimilarityTone(sim.status)}
                                 size="sm"
                               >
-                                {sim.status.replace(/_/g, ' ')}
+                                {formatPortalStatus(sim.status)}
                               </Badge>
                               {sim.latestPercentage != null ? (
                                 <span className="font-mono text-[11px] font-semibold text-fg tabular-nums">
@@ -1670,6 +1828,23 @@ export default function ResearcherPortalWorkspace({
                                 </span>
                               ) : null}
                             </div>
+                            {simReason ? (
+                              <div
+                                className={cn(
+                                  'rounded-lg border px-2 py-1.5 text-[11px] leading-snug break-words space-y-0.5',
+                                  simTerminalRejected
+                                    ? 'border-danger/40 bg-danger-soft/35 text-fg'
+                                    : 'border-warning/45 bg-warning-soft/50 text-fg',
+                                )}
+                              >
+                                {simDiag?.stageLabel ? (
+                                  <div className="font-semibold text-fg">
+                                    {simDiag.stageLabel}:
+                                  </div>
+                                ) : null}
+                                <div>{simReason}</div>
+                              </div>
+                            ) : null}
                             {lastSimAttempt?.reportPdfUrl ? (
                               <a
                                 href={lastSimAttempt.reportPdfUrl}
@@ -1685,8 +1860,17 @@ export default function ResearcherPortalWorkspace({
                               </a>
                             ) : null}
                           </div>
-                          {sim.status !== 'APROBADO' &&
-                          sim.currentAttempt < 3 ? (
+                          {simTerminalRejected ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              fullWidth
+                              disabled
+                            >
+                              Solicitud cerrada / No aprobada
+                            </Button>
+                          ) : simNeedsSubsanar ? (
                             <Button
                               type="button"
                               variant="secondary"
@@ -1694,7 +1878,18 @@ export default function ResearcherPortalWorkspace({
                               fullWidth
                               onClick={() => openServiceAction(art, 'SIMILITUD')}
                             >
-                              {sim.currentAttempt === 0
+                              Subsanar Manuscrito
+                            </Button>
+                          ) : sim.status !== 'APROBADO' &&
+                            sim.currentAttempt < 3 ? (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              fullWidth
+                              onClick={() => openServiceAction(art, 'SIMILITUD')}
+                            >
+                              {!sim.active || sim.currentAttempt === 0
                                 ? 'Solicitar Similitud'
                                 : `Subir Intento ${sim.currentAttempt + 1}/3`}
                             </Button>
@@ -1708,7 +1903,11 @@ export default function ResearcherPortalWorkspace({
                             tr.status === 'FINALIZADA' ||
                               tr.status === 'ENTREGADA_AUTOR'
                               ? 'border-primary/40 bg-primary-soft/20'
-                              : 'border-border bg-bg/60',
+                              : trTerminalRejected
+                                ? 'border-danger/35 bg-danger-soft/15'
+                                : trNeedsSubsanar
+                                  ? 'border-warning/45 bg-warning-soft/20'
+                                  : 'border-border bg-bg/60',
                           )}
                         >
                           <div className="space-y-1.5 min-w-0">
@@ -1726,7 +1925,7 @@ export default function ResearcherPortalWorkspace({
                                 tone={resolveTranslationTone(tr.status)}
                                 size="sm"
                               >
-                                {tr.status.replace(/_/g, ' ')}
+                                {formatPortalStatus(tr.status)}
                               </Badge>
                               {(tr.inquiryCode || tr.unisilCode) ? (
                                 <div className="font-mono text-[11px] text-fg-muted truncate tabular-nums">
@@ -1736,6 +1935,23 @@ export default function ResearcherPortalWorkspace({
                                 </div>
                               ) : null}
                             </div>
+                            {trReason ? (
+                              <div
+                                className={cn(
+                                  'rounded-lg border px-2 py-1.5 text-[11px] leading-snug break-words space-y-0.5',
+                                  trTerminalRejected
+                                    ? 'border-danger/40 bg-danger-soft/35 text-fg'
+                                    : 'border-warning/45 bg-warning-soft/50 text-fg',
+                                )}
+                              >
+                                {trDiag?.stageLabel ? (
+                                  <div className="font-semibold text-fg">
+                                    {trDiag.stageLabel}:
+                                  </div>
+                                ) : null}
+                                <div>{trReason}</div>
+                              </div>
+                            ) : null}
                             {tr.translatedFileUrl ? (
                               <a
                                 href={tr.translatedFileUrl}
@@ -1751,26 +1967,38 @@ export default function ResearcherPortalWorkspace({
                               </a>
                             ) : null}
                           </div>
-                          <Button
-                            type="button"
-                            variant={
-                              tr.active && tr.status !== 'RECHAZADA_DIRECCION'
-                                ? 'outline'
-                                : 'secondary'
-                            }
-                            size="sm"
-                            fullWidth
-                            onClick={() => openServiceAction(art, 'TRADUCCION')}
-                            className={cn(
-                              tr.active &&
-                                tr.status !== 'RECHAZADA_DIRECCION' &&
-                                'bg-surface',
-                            )}
-                          >
-                            {!tr.active || tr.status === 'RECHAZADA_DIRECCION'
-                              ? 'Solicitar Traducción'
-                              : 'Solicitar / Actualizar'}
-                          </Button>
+                          {trTerminalRejected ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              fullWidth
+                              disabled
+                            >
+                              Solicitud cerrada / No aprobada
+                            </Button>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant={
+                                tr.active && !trNeedsSubsanar
+                                  ? 'outline'
+                                  : 'secondary'
+                              }
+                              size="sm"
+                              fullWidth
+                              onClick={() => openServiceAction(art, 'TRADUCCION')}
+                              className={cn(
+                                tr.active && !trNeedsSubsanar && 'bg-surface',
+                              )}
+                            >
+                              {trNeedsSubsanar
+                                ? 'Subsanar Traducción'
+                                : !tr.active
+                                  ? 'Solicitar Traducción'
+                                  : 'Solicitar / Actualizar'}
+                            </Button>
+                          )}
                         </div>
 
                         {/* Etapa 3: Pago APC */}
@@ -1779,7 +2007,11 @@ export default function ResearcherPortalWorkspace({
                             'rounded-xl border p-3 flex flex-col justify-between gap-3 min-w-0',
                             apc.status === 'PAGADO'
                               ? 'border-primary/40 bg-primary-soft/20'
-                              : 'border-border bg-bg/60',
+                              : apcTerminalRejected
+                                ? 'border-danger/35 bg-danger-soft/15'
+                                : apcNeedsSubsanar
+                                  ? 'border-warning/45 bg-warning-soft/20'
+                                  : 'border-border bg-bg/60',
                           )}
                         >
                           <div className="space-y-1.5 min-w-0">
@@ -1792,9 +2024,26 @@ export default function ResearcherPortalWorkspace({
                             </div>
                             <div>
                               <Badge tone={resolveApcTone(apc.status)} size="sm">
-                                {apc.status.replace(/_/g, ' ')}
+                                {formatPortalStatus(apc.status)}
                               </Badge>
                             </div>
+                            {apcReason ? (
+                              <div
+                                className={cn(
+                                  'rounded-lg border px-2 py-1.5 text-[11px] leading-snug break-words space-y-0.5',
+                                  apcTerminalRejected
+                                    ? 'border-danger/40 bg-danger-soft/35 text-fg'
+                                    : 'border-warning/45 bg-warning-soft/50 text-fg',
+                                )}
+                              >
+                                {apcDiag?.stageLabel ? (
+                                  <div className="font-semibold text-fg">
+                                    {apcDiag.stageLabel}:
+                                  </div>
+                                ) : null}
+                                <div>{apcReason}</div>
+                              </div>
+                            ) : null}
                             {apc.paymentSupportUrl ? (
                               <a
                                 href={apc.paymentSupportUrl}
@@ -1810,37 +2059,49 @@ export default function ResearcherPortalWorkspace({
                               </a>
                             ) : null}
                           </div>
-                          <Button
-                            type="button"
-                            variant={
-                              apc.active && apc.status !== 'DEVUELTO_CORRECCION'
-                                ? 'outline'
-                                : 'secondary'
-                            }
-                            size="sm"
-                            fullWidth
-                            onClick={() => openServiceAction(art, 'APC')}
-                            className={cn(
-                              apc.active &&
-                                apc.status !== 'DEVUELTO_CORRECCION' &&
-                                'bg-surface',
-                            )}
-                          >
-                            {apc.status === 'DEVUELTO_CORRECCION'
-                              ? 'Subsanar Soportes APC'
-                              : !apc.active
-                                ? 'Solicitar Pago APC'
-                                : 'Actualizar / Soportes'}
-                          </Button>
+                          {apcTerminalRejected ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              fullWidth
+                              disabled
+                            >
+                              Solicitud cerrada / No aprobada
+                            </Button>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant={
+                                apc.active && !apcNeedsSubsanar
+                                  ? 'outline'
+                                  : 'secondary'
+                              }
+                              size="sm"
+                              fullWidth
+                              onClick={() => openServiceAction(art, 'APC')}
+                              className={cn(
+                                apc.active && !apcNeedsSubsanar && 'bg-surface',
+                              )}
+                            >
+                              {apcNeedsSubsanar
+                                ? 'Subsanar Soportes APC'
+                                : !apc.active
+                                  ? 'Solicitar Pago APC'
+                                  : 'Actualizar / Soportes'}
+                            </Button>
+                          )}
                         </div>
 
                         {/* Etapa 4: Reporte Publicación / Metas Metri-K */}
                         <div
                           className={cn(
                             'rounded-xl border p-3 flex flex-col justify-between gap-3 min-w-0',
-                            rep.active
-                              ? 'border-primary/40 bg-primary-soft/20'
-                              : 'border-border bg-bg/60',
+                            repNeedsSubsanar
+                              ? 'border-warning/45 bg-warning-soft/20'
+                              : rep.active
+                                ? 'border-primary/40 bg-primary-soft/20'
+                                : 'border-border bg-bg/60',
                           )}
                         >
                           <div className="space-y-1.5 min-w-0">
@@ -1859,10 +2120,20 @@ export default function ResearcherPortalWorkspace({
                                 size="sm"
                               >
                                 {rep.active
-                                  ? `${rep.articleStage} · ${rep.status.replace(/_/g, ' ')}`
+                                  ? `${rep.articleStage} · ${formatPortalStatus(rep.status)}`
                                   : 'Sin notificar'}
                               </Badge>
                             </div>
+                            {repReason ? (
+                              <div className="rounded-lg border border-warning/45 bg-warning-soft/50 px-2 py-1.5 text-[11px] leading-snug break-words text-fg space-y-0.5">
+                                {repDiag?.stageLabel ? (
+                                  <div className="font-semibold text-fg">
+                                    {repDiag.stageLabel}:
+                                  </div>
+                                ) : null}
+                                <div>{repReason}</div>
+                              </div>
+                            ) : null}
                             {rep.doi ? (
                               <div className="font-mono text-[11px] text-primary truncate">
                                 DOI: {rep.doi}
@@ -1871,17 +2142,25 @@ export default function ResearcherPortalWorkspace({
                           </div>
                           <Button
                             type="button"
-                            variant={rep.active ? 'outline' : 'secondary'}
+                            variant={
+                              rep.active && !repNeedsSubsanar
+                                ? 'outline'
+                                : 'secondary'
+                            }
                             size="sm"
                             fullWidth
                             onClick={() =>
                               openServiceAction(art, 'REPORTE_METRIK')
                             }
-                            className={cn(rep.active && 'bg-surface')}
+                            className={cn(
+                              rep.active && !repNeedsSubsanar && 'bg-surface',
+                            )}
                           >
-                            {rep.active
-                              ? 'Actualizar DOI / Estado'
-                              : 'Notificar Publicación'}
+                            {repNeedsSubsanar
+                              ? 'Subsanar Reporte'
+                              : rep.active
+                                ? 'Actualizar DOI / Estado'
+                                : 'Notificar Publicación'}
                           </Button>
                         </div>
 
@@ -2848,22 +3127,58 @@ export default function ResearcherPortalWorkspace({
               onSubmit={handleSubmitServiceOnExisting}
               className="space-y-4 min-w-0"
             >
+              {(() => {
+                const modalDiag = extractArticleServiceActionRequired(
+                  activeServiceModal.article,
+                ).items.find((i) => i.service === activeServiceModal.service);
+                if (!modalDiag || modalDiag.kind !== 'SUBSANAR') return null;
+                const cleanReason = canSeeMoney
+                  ? modalDiag.reason
+                  : scrubMonetaryMentions(modalDiag.reason);
+                return (
+                  <Alert tone="warning">
+                    <div className="space-y-1 min-w-0">
+                      <AlertTitle>
+                        Subsanación requerida ({modalDiag.stageLabel})
+                      </AlertTitle>
+                      <AlertDescription className="text-xs leading-relaxed break-words">
+                        {cleanReason}
+                      </AlertDescription>
+                    </div>
+                  </Alert>
+                );
+              })()}
+
               {activeServiceModal.service === 'SIMILITUD' ? (
                 <div className="space-y-3">
                   <Alert tone="info">
                     <AlertDescription>
-                      Enviando{' '}
-                      <strong>
-                        Intento{' '}
-                        {(activeServiceModal.article.similarityService?.attempts
-                          ?.length || 0) + 1}{' '}
-                        de 3
-                      </strong>{' '}
-                      al profesional{' '}
-                      <strong>
-                        {activeServiceModal.article.assignedProfessionalName}
-                      </strong>
-                      . Meta institucional: <strong>&le; 20%</strong>.
+                      {activeServiceModal.article.similarityService?.status ===
+                      'DEVUELTO_FORMAL' ? (
+                        <>
+                          Enviando <strong>subsanación formal</strong> (sin
+                          consumir intento) al profesional{' '}
+                          <strong>
+                            {activeServiceModal.article.assignedProfessionalName}
+                          </strong>
+                          . Meta institucional: <strong>&le; 20%</strong>.
+                        </>
+                      ) : (
+                        <>
+                          Enviando{' '}
+                          <strong>
+                            Intento{' '}
+                            {(activeServiceModal.article.similarityService
+                              ?.attempts?.length || 0) + 1}{' '}
+                            de 3
+                          </strong>{' '}
+                          al profesional{' '}
+                          <strong>
+                            {activeServiceModal.article.assignedProfessionalName}
+                          </strong>
+                          . Meta institucional: <strong>&le; 20%</strong>.
+                        </>
+                      )}
                     </AlertDescription>
                   </Alert>
 
@@ -3294,7 +3609,15 @@ export default function ResearcherPortalWorkspace({
                     ? 'Enviando...'
                     : uploadingField
                       ? 'Subiendo archivo...'
-                      : 'Radicar en este Expediente'}
+                      : extractArticleServiceActionRequired(
+                            activeServiceModal.article,
+                          ).items.some(
+                            (i) =>
+                              i.service === activeServiceModal.service &&
+                              i.kind === 'SUBSANAR',
+                          )
+                        ? 'Enviar subsanación y reanudar trámite'
+                        : 'Radicar en este Expediente'}
                 </Button>
               </div>
             </form>

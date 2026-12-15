@@ -13,18 +13,22 @@ import {
   AlertTriangle,
   ArrowRight,
   Award,
+  Bell,
   Building2,
   CheckCircle2,
+  ChevronDown,
   ClipboardCheck,
   Download,
   ExternalLink,
   Eye,
   FileText,
+  History,
   Inbox,
   Languages,
   Layers,
   Receipt,
   RefreshCw,
+  RotateCcw,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -52,6 +56,15 @@ import {
   CardHeader,
   CardTitle,
   Checkbox,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   EmptyState,
   Input,
   Label,
@@ -76,6 +89,7 @@ import {
   Tabs,
   TabsContent,
   TabsTrigger,
+  Textarea,
   cn,
   toast,
   type MetrikBadgeTone,
@@ -95,6 +109,13 @@ type ApprovalItemKind =
 
 type FilterScope = 'ALL' | 'MINE' | ApprovalItemKind;
 
+type NegativeDecisionDisposition = 'DEVOLVER' | 'RECHAZAR';
+
+interface DecisionExecutionOptions {
+  disposition?: NegativeDecisionDisposition;
+  comments?: string;
+}
+
 const ALLOWED_TABS = ['cola', 'carga-masiva'] as const;
 type AprobacionesTab = (typeof ALLOWED_TABS)[number];
 
@@ -110,6 +131,26 @@ const ALLOWED_SCOPES: readonly FilterScope[] = [
 ];
 
 const UNASSIGNED_CERT_VALUE = '__UNASSIGNED__';
+
+interface ApprovalHistoryItem {
+  id: string;
+  at: string;
+  stage: string;
+  actorName: string;
+  actorRole?: string;
+  action: string;
+  detail?: string | null;
+  tone: 'neutral' | 'info' | 'success' | 'warning' | 'danger';
+}
+
+interface ApprovalLastReturnSummary {
+  returnedBy: string;
+  returnedAt?: string;
+  reason: string;
+  resolvedBy?: string | null;
+  resolvedAt?: string | null;
+  resolutionNote?: string | null;
+}
 
 interface ApprovalItem {
   uid: string;
@@ -148,6 +189,9 @@ interface ApprovalItem {
   } | null;
   supports: Array<{ label: string; url: string }>;
   policyAlerts: string[];
+  resubmissionCount?: number;
+  lastReturnSummary?: ApprovalLastReturnSummary | null;
+  historyEntries?: ApprovalHistoryItem[];
 }
 
 interface SignableCert {
@@ -300,6 +344,163 @@ function buildItemShareSummary(item: ApprovalItem): string {
   return lines.join('\n');
 }
 
+function getDecisionNotificationSummary(targets: ApprovalItem[]): string {
+  let hasCerts = false;
+  let hasEnagoOrApc = false;
+  let hasVicerrectoriaApc = false;
+  let hasCuration = false;
+
+  for (const item of targets) {
+    if (item.kind === 'CERT_EN_FIRMA') {
+      hasCerts = true;
+    } else if (item.kind === 'CURACION_OBRA_DOCENTE') {
+      hasCuration = true;
+    } else {
+      hasEnagoOrApc = true;
+      if (item.kind === 'APC_AUTH_VICERRECTORIA') {
+        hasVicerrectoriaApc = true;
+      }
+    }
+  }
+
+  const segments: string[] = [];
+  if (hasCerts) {
+    segments.push('Jefatura de Publicaciones y Edición de Libros');
+  }
+  if (hasEnagoOrApc) {
+    segments.push(
+      hasVicerrectoriaApc
+        ? 'Jefatura de Publicaciones, Dirección de Investigación, Coordinación de Proyectos, Profesional enlace y Docente'
+        : 'Jefatura de Publicaciones, Coordinación de Proyectos, Profesional enlace y Docente',
+    );
+  }
+  if (hasCuration) {
+    segments.push('Docente investigador titular del perfil (Mi Panel)');
+  }
+
+  return segments.join(' · ');
+}
+
+function formatHistoryTimestamp(iso?: string | null): string {
+  if (!iso) return '—';
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return iso;
+  return new Intl.DateTimeFormat('es-CO', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(ms));
+}
+
+function getHistoryToneDotClass(tone: ApprovalHistoryItem['tone']): string {
+  switch (tone) {
+    case 'danger':
+      return 'bg-danger';
+    case 'warning':
+      return 'bg-warning';
+    case 'success':
+      return 'bg-success';
+    case 'info':
+      return 'bg-info';
+    case 'neutral':
+    default:
+      return 'bg-border-strong';
+  }
+}
+
+/* ─── Subcomponente: Bitácora e Historial Colapsable del Trámite ─────────── */
+
+interface ApprovalHistorySectionProps {
+  entries: ApprovalHistoryItem[];
+  defaultOpen: boolean;
+}
+
+function ApprovalHistorySection({
+  entries,
+  defaultOpen,
+}: ApprovalHistorySectionProps) {
+  const [open, setOpen] = useState(defaultOpen);
+
+  return (
+    <Collapsible
+      open={open}
+      onOpenChange={setOpen}
+      className="rounded-xl border border-border bg-bg/60 min-w-0"
+    >
+      <CollapsibleTrigger asChild>
+        <button
+          type="button"
+          className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 sm:px-4 sm:py-3 text-left rounded-xl transition-colors duration-fast hover:bg-surface-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-w-0"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <History
+              aria-hidden="true"
+              className="size-4 text-primary shrink-0"
+            />
+            <span className="font-display text-xs sm:text-sm font-semibold text-fg truncate">
+              Bitácora e historial del trámite (
+              <span className="tabular-nums">{entries.length}</span>)
+            </span>
+          </div>
+          <ChevronDown
+            aria-hidden="true"
+            className={cn(
+              'size-4 text-fg-muted shrink-0 transition-transform duration-fast',
+              open && 'rotate-180',
+            )}
+          />
+        </button>
+      </CollapsibleTrigger>
+
+      <CollapsibleContent className="px-3.5 pb-3.5 sm:px-4 sm:pb-4 pt-1 border-t border-border min-w-0">
+        {entries.length === 0 ? (
+          <p className="text-xs text-fg-muted py-2">
+            Sin actuaciones previas registradas en la bitácora de este trámite.
+          </p>
+        ) : (
+          <ol className="space-y-2.5 pt-2 min-w-0">
+            {entries.map((entry) => (
+              <li
+                key={entry.id}
+                className="rounded-lg border border-border bg-surface p-2.5 sm:p-3 space-y-1.5 min-w-0"
+              >
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'size-2 rounded-full shrink-0',
+                      getHistoryToneDotClass(entry.tone),
+                    )}
+                  />
+                  <Badge tone={entry.tone} size="sm">
+                    {entry.stage}
+                  </Badge>
+                  <span className="text-xs font-semibold text-fg truncate">
+                    {entry.actorName}
+                  </span>
+                  <span className="ml-auto font-mono text-[11px] text-fg-muted tabular-nums">
+                    {formatHistoryTimestamp(entry.at)}
+                  </span>
+                </div>
+                <p className="text-xs text-fg leading-relaxed break-words">
+                  {entry.action}
+                </p>
+                {entry.detail ? (
+                  <div className="rounded-md border border-border/80 bg-bg/70 px-2.5 py-1.5 text-xs text-fg-muted break-words">
+                    {entry.detail}
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ol>
+        )}
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
 /* ─── Subcomponente: Detalle de Trámite, Ficha Mentor y Visor PDF ────────── */
 
 interface FocusedApprovalDetailProps {
@@ -338,6 +539,11 @@ function FocusedApprovalDetail({
           {item.secondaryCode ? (
             <span className="font-mono text-xs text-fg-muted">· {item.secondaryCode}</span>
           ) : null}
+          {(item.resubmissionCount ?? 0) > 0 ? (
+            <Badge tone="info" size="sm" className="tabular-nums">
+              Subsanado · Reenvío #{item.resubmissionCount}
+            </Badge>
+          ) : null}
           <span className="font-mono text-xs font-semibold text-primary tabular-nums">
             · {item.amountLabel}
           </span>
@@ -366,6 +572,51 @@ function FocusedApprovalDetail({
           ) : null}
         </div>
       </div>
+
+      {/* Antecedente directo de observación previa y subsanación aplicada */}
+      {item.lastReturnSummary ? (
+        <Alert tone="info">
+          <AlertTitle>Trámite subsanado tras observación previa</AlertTitle>
+          <AlertDescription>
+            <div className="space-y-1.5 text-xs text-fg mt-1 min-w-0">
+              <p className="break-words">
+                <strong className="font-semibold text-fg">
+                  Observación anterior ({item.lastReturnSummary.returnedBy}):
+                </strong>{' '}
+                <span>{item.lastReturnSummary.reason}</span>
+                {item.lastReturnSummary.returnedAt ? (
+                  <span className="ml-1.5 font-mono text-[11px] text-fg-muted tabular-nums">
+                    ({formatHistoryTimestamp(item.lastReturnSummary.returnedAt)})
+                  </span>
+                ) : null}
+              </p>
+              {item.lastReturnSummary.resolutionNote ? (
+                <p className="break-words">
+                  <strong className="font-semibold text-fg">
+                    Corrección / Subsanación aplicada:
+                  </strong>{' '}
+                  <span>{item.lastReturnSummary.resolutionNote}</span>
+                  {item.lastReturnSummary.resolvedBy ||
+                  item.lastReturnSummary.resolvedAt ? (
+                    <span className="ml-1.5 font-mono text-[11px] text-fg-muted tabular-nums">
+                      (
+                      {[
+                        item.lastReturnSummary.resolvedBy,
+                        item.lastReturnSummary.resolvedAt
+                          ? formatHistoryTimestamp(item.lastReturnSummary.resolvedAt)
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                      )
+                    </span>
+                  ) : null}
+                </p>
+              ) : null}
+            </div>
+          </AlertDescription>
+        </Alert>
+      ) : null}
 
       {/* Alertas de lineamientos institucionales si existen */}
       {item.policyAlerts.length > 0 ? (
@@ -560,6 +811,13 @@ function FocusedApprovalDetail({
         </div>
       ) : null}
 
+      {/* Bitácora e historial cronológico completo del trámite */}
+      <ApprovalHistorySection
+        key={item.uid}
+        entries={item.historyEntries ?? []}
+        defaultOpen={(item.resubmissionCount ?? 0) > 0}
+      />
+
       {/* Visor Embebido de Soportes PDF / Word */}
       {item.supports.length > 0 ? (
         <div className="space-y-2.5 min-w-0">
@@ -707,6 +965,12 @@ function AprobacionesInner() {
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [batchComment, setBatchComment] = useState('');
   const [processingBatch, setProcessingBatch] = useState(false);
+  const [decisionDialogTargets, setDecisionDialogTargets] = useState<
+    ApprovalItem[] | null
+  >(null);
+  const [decisionDisposition, setDecisionDisposition] =
+    useState<NegativeDecisionDisposition>('DEVOLVER');
+  const [decisionReason, setDecisionReason] = useState('');
   const [feedbackBanner, setFeedbackBanner] = useState<{
     type: 'ok' | 'err';
     text: string;
@@ -1091,10 +1355,49 @@ function AprobacionesInner() {
     }
   };
 
+  const openNegativeDecisionDialog = useCallback(
+    (targets: ApprovalItem[]) => {
+      if (targets.length === 0) return;
+      if (!isDesktopSplit && mobileDetailOpen) {
+        setMobileDetailOpen(false);
+      }
+      setDecisionDialogTargets(targets);
+      setDecisionDisposition('DEVOLVER');
+      setDecisionReason(batchComment.trim());
+    },
+    [batchComment, isDesktopSplit, mobileDetailOpen],
+  );
+
+  const closeNegativeDecisionDialog = useCallback(() => {
+    setDecisionDialogTargets(null);
+    setDecisionDisposition('DEVOLVER');
+    setDecisionReason('');
+  }, []);
+
   /* ─── Decisión Optimista < 50 ms con Rollback en Error (Preservación 100%) ── */
 
-  const executeDecision = async (targetItems: ApprovalItem[], approved: boolean) => {
+  const executeDecision = async (
+    targetItems: ApprovalItem[],
+    approved: boolean,
+    options?: DecisionExecutionOptions,
+  ) => {
     if (targetItems.length === 0) return;
+
+    const disposition: NegativeDecisionDisposition =
+      !approved && options?.disposition === 'RECHAZAR' ? 'RECHAZAR' : 'DEVOLVER';
+    const isOnlyCuration = targetItems.every(
+      (it) => it.kind === 'CURACION_OBRA_DOCENTE',
+    );
+    const commentText = approved
+      ? (options?.comments ?? batchComment).trim()
+      : (options?.comments ?? '').trim();
+
+    if (!approved && commentText.length < 4) {
+      toast.error(
+        'Debes indicar el motivo u observación detallada (mínimo 4 caracteres).',
+      );
+      return;
+    }
 
     const prevItems = items;
     const prevSelected = new Set(selectedUids);
@@ -1102,7 +1405,6 @@ function AprobacionesInner() {
     const removedUids = new Set(targetItems.map((it) => it.uid));
     const rawOwnApproved = targetItems.filter((it) => it.canApprove).length;
     const ownApprovedDelta = rawOwnApproved > 0 ? rawOwnApproved : targetItems.length;
-    const commentText = batchComment.trim();
 
     setProcessingBatch(true);
     setItems((cur) => cur.filter((it) => !removedUids.has(it.uid)));
@@ -1124,9 +1426,17 @@ function AprobacionesInner() {
       setMobileDetailOpen(false);
     }
 
+    const optimisticLabel = approved
+      ? `Aprobados / Firmados ${targetItems.length} trámite(s)`
+      : isOnlyCuration
+        ? `Conservando ${targetItems.length} obra(s) en perfil del investigador`
+        : disposition === 'RECHAZAR'
+          ? `Rechazando definitivamente ${targetItems.length} solicitud(es)`
+          : `Devolviendo para subsanación ${targetItems.length} trámite(s)`;
+
     setFeedbackBanner({
       type: 'ok',
-      text: `${approved ? 'Aprobados / Firmados' : 'Observados'} ${targetItems.length} trámite(s) al instante — confirmando en segundo plano...`,
+      text: `${optimisticLabel} al instante — confirmando en segundo plano...`,
     });
 
     if (typeof window !== 'undefined' && ownApprovedDelta > 0) {
@@ -1158,16 +1468,25 @@ function AprobacionesInner() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'batch_decide',
-          items: targetItems.map((it) => ({
-            id: it.id,
-            kind: it.kind,
-            approved,
-            comments:
-              commentText ||
-              (approved
-                ? 'VoBo / Autorización otorgada desde Bandeja Ejecutiva Unificada.'
-                : 'Devuelto con observación desde Bandeja Ejecutiva Unificada.'),
-          })),
+          items: targetItems.map((it) =>
+            approved
+              ? {
+                  kind: it.kind,
+                  id: it.id,
+                  approved: true,
+                  comments:
+                    commentText ||
+                    'VoBo / Autorización otorgada desde Bandeja Ejecutiva Unificada.',
+                }
+              : {
+                  kind: it.kind,
+                  id: it.id,
+                  approved: false,
+                  disposition:
+                    it.kind === 'CURACION_OBRA_DOCENTE' ? 'DEVOLVER' : disposition,
+                  comments: commentText,
+                },
+          ),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -1178,21 +1497,52 @@ function AprobacionesInner() {
           typeof data.processedCount === 'number'
             ? data.processedCount
             : targetItems.length;
-        const confirmedMsg = `${approved ? 'Aprobados / Firmados' : 'Observados'} ${confirmedCount} trámite(s) con notificación automática disparada.`;
+
+        const negativeToastMsg = isOnlyCuration
+          ? confirmedCount === 1
+            ? 'Obra conservada en la ficha del investigador'
+            : `Obras conservadas en la ficha del investigador (${confirmedCount})`
+          : disposition === 'RECHAZAR'
+            ? confirmedCount === 1
+              ? 'Solicitud rechazada definitivamente'
+              : `Solicitud rechazada definitivamente (${confirmedCount} trámites)`
+            : confirmedCount === 1
+              ? 'Trámite devuelto con observaciones para subsanación'
+              : `Trámite devuelto con observaciones para subsanación (${confirmedCount} trámites)`;
+
+        const confirmedMsg = approved
+          ? `Aprobados / Firmados ${confirmedCount} trámite(s) con notificación automática disparada.`
+          : `${negativeToastMsg}. Notificación automática disparada.`;
+
         setFeedbackBanner({
           type: 'ok',
           text: confirmedMsg,
         });
-        toast.success(confirmedMsg);
+        toast.success(approved ? confirmedMsg : negativeToastMsg);
         setBatchComment('');
         invalidateInstantClientCache();
         void loadInbox(true);
       }
     } catch {
-      rollbackOptimistic('Error de red procesando la aprobación en lote.');
+      rollbackOptimistic('Error de red procesando la decisión en lote.');
     } finally {
       setProcessingBatch(false);
     }
+  };
+
+  const handleConfirmNegativeDecision = () => {
+    if (!decisionDialogTargets || decisionDialogTargets.length === 0) return;
+    const cleanReason = decisionReason.trim();
+    if (cleanReason.length < 4) return;
+
+    const targets = decisionDialogTargets;
+    const chosenDisposition = decisionDisposition;
+
+    closeNegativeDecisionDialog();
+    void executeDecision(targets, false, {
+      disposition: chosenDisposition,
+      comments: cleanReason,
+    });
   };
 
   /* ─── Emparejamiento y Publicación Masiva de PDFs Firmados ─────────────── */
@@ -1341,6 +1691,16 @@ function AprobacionesInner() {
     () => stagedFiles.filter((s) => Boolean(s.matchedCertId)).length,
     [stagedFiles],
   );
+
+  const dialogTargets = decisionDialogTargets ?? [];
+  const singleDialogTarget = dialogTargets.length === 1 ? dialogTargets[0] : null;
+  const isOnlyCurationDialog =
+    dialogTargets.length > 0 &&
+    dialogTargets.every((t) => t.kind === 'CURACION_OBRA_DOCENTE');
+  const trimmedDecisionReason = decisionReason.trim();
+  const isDecisionReasonValid = trimmedDecisionReason.length >= 4;
+  const dialogNotificationSummary =
+    dialogTargets.length > 0 ? getDecisionNotificationSummary(dialogTargets) : '';
 
   return (
     <MetrikPageShell>
@@ -1592,11 +1952,16 @@ function AprobacionesInner() {
                         disabled={selectedApprovableItems.length === 0 || processingBatch}
                         leftIcon={<XCircle aria-hidden="true" />}
                         onClick={() =>
-                          void executeDecision(selectedApprovableItems, false)
+                          openNegativeDecisionDialog(selectedApprovableItems)
                         }
                         className="flex-1 sm:flex-initial border-danger/40 text-danger hover:bg-danger-soft"
                       >
-                        Observar
+                        {selectedApprovableItems.length > 0 &&
+                        selectedApprovableItems.every(
+                          (i) => i.kind === 'CURACION_OBRA_DOCENTE',
+                        )
+                          ? 'Conservar Obra'
+                          : 'Observar / Devolver'}
                       </Button>
                     </div>
                   </div>
@@ -1730,6 +2095,11 @@ function AprobacionesInner() {
                               <span className="font-mono text-xs font-semibold text-fg">
                                 {it.code}
                               </span>
+                              {(it.resubmissionCount ?? 0) > 0 ? (
+                                <Badge tone="info" size="sm" className="tabular-nums">
+                                  Subsanado · Reenvío #{it.resubmissionCount}
+                                </Badge>
+                              ) : null}
                               {it.quartile ? (
                                 <Badge tone="info" size="sm">
                                   {it.quartile}
@@ -1863,12 +2233,12 @@ function AprobacionesInner() {
                                       size="sm"
                                       disabled={processingBatch}
                                       leftIcon={<XCircle aria-hidden="true" />}
-                                      onClick={() => void executeDecision([it], false)}
+                                      onClick={() => openNegativeDecisionDialog([it])}
                                       className="border-danger/40 text-danger hover:bg-danger-soft"
                                     >
                                       {it.kind === 'CURACION_OBRA_DOCENTE'
                                         ? 'Conservar Obra'
-                                        : 'Observar'}
+                                        : 'Observar / Devolver'}
                                     </Button>
                                   </>
                                 ) : (
@@ -1912,9 +2282,13 @@ function AprobacionesInner() {
                             }
                             canUploadCerts={canUploadCerts}
                             processingBatch={processingBatch}
-                            onDecide={(target, approved) =>
-                              void executeDecision([target], approved)
-                            }
+                            onDecide={(target, approved) => {
+                              if (approved) {
+                                void executeDecision([target], true);
+                              } else {
+                                openNegativeDecisionDialog([target]);
+                              }
+                            }}
                             onGoToBulkUpload={() => setActiveTab('carga-masiva')}
                           />
                         </CardContent>
@@ -2239,7 +2613,9 @@ function AprobacionesInner() {
                     >
                       {focusedItem.kind === 'CERT_EN_FIRMA'
                         ? 'Pasar a Firma'
-                        : 'Aprobar 1-Clic'}
+                        : focusedItem.kind === 'CURACION_OBRA_DOCENTE'
+                          ? 'Aprobar Retiro'
+                          : 'Aprobar 1-Clic'}
                     </Button>
                     <Button
                       type="button"
@@ -2247,10 +2623,12 @@ function AprobacionesInner() {
                       size="sm"
                       disabled={processingBatch}
                       leftIcon={<XCircle aria-hidden="true" />}
-                      onClick={() => void executeDecision([focusedItem], false)}
+                      onClick={() => openNegativeDecisionDialog([focusedItem])}
                       className="flex-1 border-danger/40 text-danger hover:bg-danger-soft"
                     >
-                      Observar
+                      {focusedItem.kind === 'CURACION_OBRA_DOCENTE'
+                        ? 'Conservar Obra'
+                        : 'Observar / Devolver'}
                     </Button>
                   </div>
                 </div>
@@ -2284,7 +2662,13 @@ function AprobacionesInner() {
             }
             canUploadCerts={canUploadCerts}
             processingBatch={processingBatch}
-            onDecide={(target, approved) => void executeDecision([target], approved)}
+            onDecide={(target, approved) => {
+              if (approved) {
+                void executeDecision([target], true);
+              } else {
+                openNegativeDecisionDialog([target]);
+              }
+            }}
             onGoToBulkUpload={() => {
               setMobileDetailOpen(false);
               setActiveTab('carga-masiva');
@@ -2293,6 +2677,255 @@ function AprobacionesInner() {
           />
         ) : null}
       </MetrikResponsiveSheet>
+
+      {/* ─── DIÁLOGO INSTITUCIONAL DE DEVOLUCIÓN SUBSANABLE / RECHAZO MOTIVADO ── */}
+      <Dialog
+        open={decisionDialogTargets !== null}
+        onOpenChange={(open) => {
+          if (!open && !processingBatch) {
+            closeNegativeDecisionDialog();
+          }
+        }}
+      >
+        <DialogContent className="w-[94vw] sm:max-w-lg max-h-[90dvh] overflow-y-auto p-4 sm:p-6">
+          <DialogHeader>
+            <div className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+              {isOnlyCurationDialog
+                ? 'Curación de Producción Docente'
+                : singleDialogTarget
+                  ? `${singleDialogTarget.kindLabel} · ${singleDialogTarget.code}`
+                  : `Decisión Motivada en Lote · ${dialogTargets.length} trámites`}
+            </div>
+            <DialogTitle className="font-display text-base sm:text-lg font-semibold text-fg">
+              {isOnlyCurationDialog
+                ? 'Conservar obra en ficha del investigador'
+                : 'Devolución o Rechazo Motivado de Trámite'}
+            </DialogTitle>
+            <DialogDescription className="text-xs sm:text-sm text-fg-muted">
+              {isOnlyCurationDialog
+                ? singleDialogTarget
+                  ? `Explica por qué "${singleDialogTarget.title}" sí pertenece al perfil científico de ${singleDialogTarget.authorName} (ej. filiación institucional verificada en PDF).`
+                  : `Explica por qué las ${dialogTargets.length} obras seleccionadas sí pertenecen al perfil científico del investigador.`
+                : singleDialogTarget
+                  ? `Define si "${singleDialogTarget.title}" (${singleDialogTarget.authorName}) regresa para subsanación o se cierra de forma definitiva.`
+                  : `Define si los ${dialogTargets.length} trámites seleccionados regresan para subsanación o se cierran de forma definitiva.`}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-1 min-w-0">
+            {/* Resumen compacto de radicados afectados */}
+            {singleDialogTarget ? (
+              <div className="rounded-lg border border-border bg-surface-muted/50 px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2 min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                  <span className="font-mono font-semibold text-fg">
+                    {singleDialogTarget.code}
+                  </span>
+                  {singleDialogTarget.secondaryCode ? (
+                    <span className="font-mono text-fg-muted">
+                      · {singleDialogTarget.secondaryCode}
+                    </span>
+                  ) : null}
+                  <span className="text-fg-muted truncate">
+                    · {singleDialogTarget.authorName}
+                  </span>
+                </div>
+                <span className="font-mono font-semibold text-primary tabular-nums">
+                  {singleDialogTarget.amountLabel}
+                </span>
+              </div>
+            ) : dialogTargets.length > 1 ? (
+              <div className="rounded-lg border border-border bg-surface-muted/50 px-3 py-2 text-xs space-y-1.5 min-w-0">
+                <div className="font-medium text-fg tabular-nums">
+                  Radicados seleccionados ({dialogTargets.length}):
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {dialogTargets.slice(0, 5).map((t) => (
+                    <Badge key={t.uid} tone="neutral" size="sm" className="font-mono">
+                      {t.code}
+                    </Badge>
+                  ))}
+                  {dialogTargets.length > 5 ? (
+                    <Badge tone="neutral" size="sm" className="tabular-nums">
+                      +{dialogTargets.length - 5} más
+                    </Badge>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+
+            {/* Selector de 2 opciones para Certificados, ENAGO y APC */}
+            {!isOnlyCurationDialog ? (
+              <div
+                role="radiogroup"
+                aria-label="Tipo de decisión motivada"
+                className="grid grid-cols-1 gap-2.5 min-w-0"
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={decisionDisposition === 'DEVOLVER'}
+                  onClick={() => setDecisionDisposition('DEVOLVER')}
+                  className={cn(
+                    'w-full min-w-0 rounded-xl border p-3 text-left transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    decisionDisposition === 'DEVOLVER'
+                      ? 'border-warning bg-warning-soft/30'
+                      : 'border-border bg-surface hover:bg-surface-muted/50',
+                  )}
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <RotateCcw
+                      aria-hidden="true"
+                      className={cn(
+                        'size-4 shrink-0 mt-0.5',
+                        decisionDisposition === 'DEVOLVER'
+                          ? 'text-warning'
+                          : 'text-fg-subtle',
+                      )}
+                    />
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-display text-sm font-semibold text-fg">
+                          Devolver para subsanar / corregir
+                        </span>
+                        {decisionDisposition === 'DEVOLVER' ? (
+                          <Badge tone="warning" size="sm">
+                            Subsanable
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <p className="text-xs text-fg-muted leading-relaxed">
+                        El trámite regresa a Publicaciones / Proyectos / Docente para
+                        ajustar lo observado y volver a enviarse sobre el mismo radicado.
+                      </p>
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={decisionDisposition === 'RECHAZAR'}
+                  onClick={() => setDecisionDisposition('RECHAZAR')}
+                  className={cn(
+                    'w-full min-w-0 rounded-xl border p-3 text-left transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    decisionDisposition === 'RECHAZAR'
+                      ? 'border-danger bg-danger-soft/30'
+                      : 'border-border bg-surface hover:bg-surface-muted/50',
+                  )}
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <XCircle
+                      aria-hidden="true"
+                      className={cn(
+                        'size-4 shrink-0 mt-0.5',
+                        decisionDisposition === 'RECHAZAR'
+                          ? 'text-danger'
+                          : 'text-fg-subtle',
+                      )}
+                    />
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-display text-sm font-semibold text-fg">
+                          Rechazar definitivamente
+                        </span>
+                        {decisionDisposition === 'RECHAZAR' ? (
+                          <Badge tone="danger" size="sm">
+                            Definitivo
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <p className="text-xs text-fg-muted leading-relaxed">
+                        Cierra la solicitud de manera definitiva por incumplimiento
+                        normativo o presupuestal.
+                      </p>
+                    </div>
+                  </div>
+                </button>
+              </div>
+            ) : null}
+
+            {/* Campo obligatorio de motivo u observación */}
+            <div className="space-y-1.5 min-w-0">
+              <Label htmlFor="approval-return-reason" required>
+                Motivo u observación detallada
+              </Label>
+              <Textarea
+                id="approval-return-reason"
+                rows={4}
+                value={decisionReason}
+                invalid={trimmedDecisionReason.length > 0 && !isDecisionReasonValid}
+                onChange={(e) => setDecisionReason(e.target.value)}
+                placeholder={
+                  isOnlyCurationDialog
+                    ? 'Ej.: Filiación Universidad Simón Bolívar verificada en el PDF publicado y coincidencia de autoría confirmada...'
+                    : decisionDisposition === 'RECHAZAR'
+                      ? 'Indica el incumplimiento normativo, editorial o presupuestal que motiva el rechazo definitivo...'
+                      : 'Indica con precisión qué soporte, metadato o valor debe ajustarse para volver a radicar...'
+                }
+              />
+              <p className="text-xs text-fg-muted">
+                Obligatorio (mínimo 4 caracteres). Se registrará en la bitácora de
+                auditoría institucional.
+              </p>
+            </div>
+
+            {/* Resumen automático de destinatarios de notificación */}
+            {dialogNotificationSummary ? (
+              <div className="rounded-lg border border-border bg-bg/70 px-3 py-2.5 text-xs text-fg flex items-start gap-2 min-w-0">
+                <Bell
+                  aria-hidden="true"
+                  className="size-3.5 text-primary shrink-0 mt-0.5"
+                />
+                <div className="min-w-0 break-words">
+                  <span className="font-semibold text-fg">
+                    Notificación automática a:{' '}
+                  </span>
+                  <span className="text-fg-muted">{dialogNotificationSummary}</span>
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          <DialogFooter className="gap-2 pt-3">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={processingBatch}
+              onClick={closeNegativeDecisionDialog}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant={
+                !isOnlyCurationDialog && decisionDisposition === 'RECHAZAR'
+                  ? 'danger'
+                  : 'primary'
+              }
+              size="sm"
+              loading={processingBatch}
+              disabled={!isDecisionReasonValid || processingBatch}
+              leftIcon={
+                isOnlyCurationDialog ? (
+                  <ShieldCheck aria-hidden="true" />
+                ) : decisionDisposition === 'RECHAZAR' ? (
+                  <XCircle aria-hidden="true" />
+                ) : (
+                  <RotateCcw aria-hidden="true" />
+                )
+              }
+              onClick={handleConfirmNegativeDecision}
+            >
+              {isOnlyCurationDialog
+                ? 'Conservar en perfil'
+                : decisionDisposition === 'RECHAZAR'
+                  ? 'Rechazar definitivamente'
+                  : 'Devolver para subsanar'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </MetrikPageShell>
   );
 }

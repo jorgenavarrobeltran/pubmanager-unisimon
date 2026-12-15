@@ -1,5 +1,9 @@
 import { createClient } from '@supabase/supabase-js';
-import { recomputeArticleCosts, type ScientificArticle } from './articlesTypesAndConstants';
+import {
+  extractArticleServiceActionRequired,
+  recomputeArticleCosts,
+  type ScientificArticle,
+} from './articlesTypesAndConstants';
 import { normalizeUnisimonFaculty } from './unisimonFaculties';
 import { buildRelationalLookupMaps, cleanDigits } from './docentesRelationalEngine';
 import { getOrComputeServerCache, invalidateServerCache } from './fastModuleCache';
@@ -85,7 +89,9 @@ export async function saveArticlesStore(store: ArticlesStorePayload, updatedBy: 
     .select('id')
     .eq('origin_kind', 'operativo');
   const incomingIds = new Set(normalizedArticles.map((a) => a.id));
-  const removedIds = (existingRows || []).map((r: any) => r.id).filter((id: string) => !incomingIds.has(id));
+  const removedIds = (existingRows || [])
+    .map((r: { id: string }) => r.id)
+    .filter((id: string) => !incomingIds.has(id));
 
   if (removedIds.length > 0) {
     await admin.from('manuscript_dossiers').delete().in('id', removedIds);
@@ -112,15 +118,43 @@ export async function saveArticlesStore(store: ArticlesStorePayload, updatedBy: 
       a.publicationReport?.articleStage === 'PUBLICADO' ||
       a.publicationReport?.articleStage === 'INDEXADO' ||
       Boolean(a.publicationReport?.eidScopus);
+    const actionSummary = extractArticleServiceActionRequired(cleanPayload);
+    const hasActiveServiceInProgress =
+      (Boolean(cleanPayload.similarityService?.active) &&
+        (cleanPayload.similarityService.status === 'SOLICITADO' ||
+          cleanPayload.similarityService.status === 'EN_REVISION')) ||
+      (Boolean(cleanPayload.translationService?.active) &&
+        (cleanPayload.translationService.status === 'SOLICITADO' ||
+          cleanPayload.translationService.status === 'COTIZANDO_ENAGO' ||
+          cleanPayload.translationService.status === 'PENDIENTE_VOBO_DIRECCION' ||
+          cleanPayload.translationService.status === 'APROBADA_DIRECCION' ||
+          cleanPayload.translationService.status === 'EN_TRADUCCION_PROVEEDOR' ||
+          cleanPayload.translationService.status === 'REQUIERE_AJUSTE_PROVEEDOR')) ||
+      (Boolean(cleanPayload.apcService?.active) &&
+        (cleanPayload.apcService.status === 'SOLICITADO' ||
+          cleanPayload.apcService.status === 'EN_REVISION_PUBLICACIONES' ||
+          cleanPayload.apcService.status === 'EN_REVISION_PROYECTOS' ||
+          cleanPayload.apcService.status === 'PENDIENTE_VOBO_DIRECCION' ||
+          cleanPayload.apcService.status === 'PENDIENTE_AUTORIZACION_VICERRECTORIA' ||
+          cleanPayload.apcService.status === 'EN_GESTION_PAGO_TESORERIA')) ||
+      (Boolean(cleanPayload.publicationReport?.active) &&
+        (cleanPayload.publicationReport.status === 'RECIBIDA' ||
+          cleanPayload.publicationReport.status === 'VALIDADA' ||
+          cleanPayload.publicationReport.status === 'REPORTADA_METRIK'));
+
     const stage = isPub
       ? 'PUBLICADO_SCOPUS'
       : a.apcService?.status === 'PAGADO'
         ? 'APC_FINANCIADO'
-        : a.translationService?.active
-          ? 'EN_TRADUCCION'
-          : a.similarityService?.active
-            ? 'EN_SIMILITUD'
-            : 'RADICADO';
+        : actionSummary.hasSubsanacionPending
+          ? 'EN_SUBSANACION'
+          : actionSummary.hasTerminalRejection && !hasActiveServiceInProgress
+            ? 'RECHAZADO'
+            : a.translationService?.active
+              ? 'EN_TRADUCCION'
+              : a.similarityService?.active
+                ? 'EN_SIMILITUD'
+                : 'RADICADO';
 
     return {
       id: a.id,
@@ -186,7 +220,7 @@ export async function uploadArticleAttachment(params: {
   return { url: pub.publicUrl, fileName: file.name };
 }
 
-export async function loadSyncedApcPayments(): Promise<any[]> {
+export async function loadSyncedApcPayments(): Promise<Record<string, unknown>[]> {
   return [];
 }
 
@@ -280,7 +314,7 @@ export async function upsertSyncedApcPaymentFromArticle(article: ScientificArtic
   );
 }
 
-export async function loadSyncedTranslationOrders(): Promise<any[]> {
+export async function loadSyncedTranslationOrders(): Promise<Record<string, unknown>[]> {
   return [];
 }
 

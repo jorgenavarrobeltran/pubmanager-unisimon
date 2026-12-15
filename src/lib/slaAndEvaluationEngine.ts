@@ -96,13 +96,92 @@ export function resolveMemberRoleProfileKey(member: { id: string; benchmarkCohor
   return null;
 }
 
+export interface SlaTracedArticleInput {
+  articleCode: string;
+  title: string;
+  authorName: string;
+  faculty?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  assignedProfessionalName?: string | null;
+  similarityService?: {
+    active?: boolean;
+    status?: string;
+    requestedAt?: string;
+    attempts?: Array<{
+      reviewedAt?: string;
+      reviewedBy?: string;
+      reviewerName?: string;
+    }>;
+    formalReturn?: {
+      returnedAt?: string;
+      returnedBy?: string;
+    };
+  } | null;
+  translationService?: {
+    active?: boolean;
+    status?: string;
+    requestedAt?: string;
+    quotedAt?: string;
+    unisilCode?: string;
+    directorDecision?: {
+      decidedAt?: string;
+    };
+  } | null;
+  apcService?: {
+    active?: boolean;
+    status?: string;
+    requestedAt?: string;
+    paidAt?: string;
+    vicerrectoriaAuth?: {
+      decidedAt?: string;
+    };
+  } | null;
+}
+
+export interface SlaTranslationOrderInput {
+  status?: string | null;
+  delivered_on?: string | null;
+  confirmed_on?: string | null;
+  turnaround_days?: number | string | null;
+  requested_by?: string | null;
+  facultad?: string | null;
+  assignment_number?: string | null;
+  manuscript_title?: string | null;
+  investigador_estandarizado?: string | null;
+  researcher_team?: string | null;
+}
+
+export interface SlaApcPaymentInput {
+  id?: string | number | null;
+}
+
+export interface SlaCertificateInput {
+  id: string;
+  status?: string | null;
+  issue_date?: string | null;
+  created_at?: string | null;
+  issued_by?: string | null;
+  consecutive_number?: string | null;
+  title_reference?: string | null;
+  certificate_type?: string | null;
+  recipient_name?: string | null;
+  requester_name?: string | null;
+}
+
+export interface SlaCompilatioRecordInput {
+  reviewerName?: string | null;
+  depositorRaw?: string | null;
+  faculty?: string | null;
+}
+
 export function computeSlaAnalytics(params: {
   slaPolicies: SlaPolicyRow[];
-  tracedArticles: any[];
-  translationOrders: any[];
-  apcPayments: any[];
-  certificates: any[];
-  compilatioRecords: any[];
+  tracedArticles: SlaTracedArticleInput[];
+  translationOrders: SlaTranslationOrderInput[];
+  apcPayments: SlaApcPaymentInput[];
+  certificates: SlaCertificateInput[];
+  compilatioRecords: SlaCompilatioRecordInput[];
 }) {
   const nowIso = new Date().toISOString();
   const policyMap = new Map<string, SlaPolicyRow>();
@@ -138,14 +217,26 @@ export function computeSlaAnalytics(params: {
     const isResolvedSim =
       ss.status === 'APROBADO' ||
       ss.status === 'REQUIERE_AJUSTES' ||
+      ss.status === 'DEVUELTO_FORMAL' ||
       ss.status === 'RECHAZADO_MAX_INTENTOS' ||
+      ss.status === 'RECHAZADO_PUBLICACIONES' ||
       ss.status === 'APROBADO_SIMILITUD' ||
       ss.status === 'REQUIERE_AJUSTES_AUTOR';
-    const revAt = latestAttempt?.reviewedAt || (isResolvedSim ? art.updatedAt : null);
+    const isFormalDecisionSim =
+      ss.status === 'DEVUELTO_FORMAL' || ss.status === 'RECHAZADO_PUBLICACIONES';
+    const revAt =
+      latestAttempt?.reviewedAt ||
+      (isFormalDecisionSim ? ss.formalReturn?.returnedAt : null) ||
+      (isResolvedSim ? art.updatedAt : null);
     const isPending = ss.status === 'SOLICITADO' || ss.status === 'EN_REVISION';
     const d = measure('similitud_compilatio', 'business_days', reqAt, revAt || (isPending ? nowIso : null));
     if (d === null) continue;
-    const staffName = normalizeTeamMemberName(latestAttempt?.reviewedBy || latestAttempt?.reviewerName || art.assignedProfessionalName);
+    const staffName = normalizeTeamMemberName(
+      latestAttempt?.reviewedBy ||
+        latestAttempt?.reviewerName ||
+        (isFormalDecisionSim ? ss.formalReturn?.returnedBy : null) ||
+        art.assignedProfessionalName
+    );
     const ok = d <= simMax;
     const overdue = isPending && !ok;
     observations.push({
@@ -231,7 +322,7 @@ export function computeSlaAnalytics(params: {
   for (const ord of params.translationOrders) {
     if (ord.status === 'Cancelado') continue;
     const isOpen = ord.status === 'En proceso' && !ord.delivered_on;
-    let d: number | null =
+    const d: number | null =
       ord.turnaround_days != null && !Number.isNaN(Number(ord.turnaround_days))
         ? Number(ord.turnaround_days)
         : measure('traduccion_entrega_total', 'calendar_days', ord.confirmed_on, ord.delivered_on || (isOpen ? nowIso : null));
@@ -250,8 +341,8 @@ export function computeSlaAnalytics(params: {
         ? {
           serviceKey: 'traduccion_entrega_total',
           serviceLabel: 'Entrega Total ENAGO',
-          referenceCode: ord.assignment_number,
-          title: ord.manuscript_title || ord.assignment_number,
+          referenceCode: ord.assignment_number || 'UNISIL',
+          title: ord.manuscript_title || ord.assignment_number || 'Orden ENAGO',
           requesterName: ord.investigador_estandarizado || ord.researcher_team || 'Investigador',
           assignedStaffName: reqBy || 'Fernando Alberto Peñaranda',
           elapsedDays: d,
@@ -425,8 +516,53 @@ export interface RoleProfileDefinition {
   }>;
 }
 
+export interface WeightedEvaluationMemberInput {
+  id: string;
+  benchmarkCohort: string;
+  appRole: string;
+  assignedFaculty?: string | null;
+  journalName?: string | null;
+  journalInfo?: {
+    name?: string | null;
+    articles2026?: number | null;
+    issuesPerYear?: number | null;
+    avgArticlesPerIssue?: number | null;
+    annualExpectedArticles?: number | null;
+    issues2026Summary?: string | null;
+  } | null;
+  mentoring?: {
+    y2026?: number | null;
+    completed?: number | null;
+    uniqueResearchers?: number | null;
+  } | null;
+  translationsDirect?: {
+    y2026?: number | null;
+  } | null;
+  translationsFaculty?: {
+    y2026?: number | null;
+  } | null;
+  apc?: {
+    y2026?: number | null;
+  } | null;
+  articlesTraceability?: {
+    y2026?: number | null;
+  } | null;
+  compilatio?: {
+    y2026?: number | null;
+    approvedLe20?: number | null;
+  } | null;
+  planner?: {
+    completed?: number | null;
+  } | null;
+  training?: {
+    editorsSchoolFacilitator?: boolean | null;
+    jornadasCoordinator?: boolean | null;
+  } | null;
+  certificatesHandled?: number | null;
+}
+
 export function computeWeightedMemberEvaluation(params: {
-  member: any;
+  member: WeightedEvaluationMemberInput;
   memberSla: { compliancePct: number | null; evaluatedCount: number };
   roleProfilesMap: Map<string, RoleProfileDefinition>;
   booksPublished2026: number;

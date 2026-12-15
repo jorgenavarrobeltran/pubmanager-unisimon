@@ -8,6 +8,7 @@ import {
   BarChart3,
   Building2,
   CheckCircle2,
+  ChevronDown,
   Cpu,
   Download,
   ExternalLink,
@@ -18,11 +19,13 @@ import {
   List,
   Plus,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   TrendingDown,
   Upload,
   UserCheck,
   Users,
+  XCircle,
 } from 'lucide-react';
 import {
   BarChart,
@@ -65,6 +68,9 @@ import {
   Badge,
   Button,
   Checkbox,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
   Input,
   Label,
   METRIK_CHART_AXIS_TICK,
@@ -217,9 +223,14 @@ const STATUS_BADGE_META: Record<
   NO_SOLICITADO: { label: 'Sin activar', tone: 'neutral' },
   SOLICITADO: { label: 'Solicitado (Pendiente)', tone: 'info' },
   EN_REVISION: { label: 'En revisión Compilatio', tone: 'info' },
+  DEVUELTO_FORMAL: {
+    label: 'Devuelto (Ajuste Formal · Sin gastar intento)',
+    tone: 'warning',
+  },
   REQUIERE_AJUSTES: { label: 'Requiere ajustes (> 20%)', tone: 'warning' },
   APROBADO: { label: 'Aprobado (≤ 20%)', tone: 'success' },
   RECHAZADO_MAX_INTENTOS: { label: 'Cerrado (Tope 3 intentos)', tone: 'danger' },
+  RECHAZADO_PUBLICACIONES: { label: 'Rechazado en Publicaciones', tone: 'danger' },
 };
 
 type CreateRequestMode = 'new_article' | 'existing_article' | 'direct_compilatio';
@@ -585,6 +596,8 @@ export default function SimilitudModulePage() {
   const [newAttemptFile, setNewAttemptFile] = useState<{ url: string; fileName: string } | null>(
     null,
   );
+  const [formalReturnOpen, setFormalReturnOpen] = useState(false);
+  const [formalReturnComments, setFormalReturnComments] = useState('');
   const [uploadingKind, setUploadingKind] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -669,6 +682,8 @@ export default function SimilitudModulePage() {
     setReportFile(null);
     setNewAttemptNotes('');
     setNewAttemptFile(null);
+    setFormalReturnOpen(false);
+    setFormalReturnComments('');
   }, []);
 
   /* ============================================================================
@@ -1142,6 +1157,7 @@ export default function SimilitudModulePage() {
         (a) =>
           a.similarityService?.active ||
           a.similarityService?.latestPercentage != null ||
+          Boolean(a.similarityService?.formalReturn) ||
           (a.similarityService?.attempts?.length || 0) > 0,
       ),
     [articles],
@@ -1183,6 +1199,7 @@ export default function SimilitudModulePage() {
         (a) =>
           !a.similarityService?.active &&
           a.similarityService?.latestPercentage == null &&
+          !a.similarityService?.formalReturn &&
           (a.similarityService?.attempts?.length || 0) === 0,
       ),
     [articles],
@@ -1218,7 +1235,9 @@ export default function SimilitudModulePage() {
     let pending = 0;
     let approved = 0;
     let needsFixes = 0;
+    let formalReturned = 0;
     let rejectedMax = 0;
+    let rejectedPub = 0;
     let withPctCount = 0;
     let sumPct = 0;
     let firstAttemptApproved = 0;
@@ -1230,7 +1249,9 @@ export default function SimilitudModulePage() {
       if (st === 'SOLICITADO' || st === 'EN_REVISION') pending++;
       else if (st === 'APROBADO') approved++;
       else if (st === 'REQUIERE_AJUSTES') needsFixes++;
+      else if (st === 'DEVUELTO_FORMAL') formalReturned++;
       else if (st === 'RECHAZADO_MAX_INTENTOS') rejectedMax++;
+      else if (st === 'RECHAZADO_PUBLICACIONES') rejectedPub++;
 
       if (a.similarityService?.latestPercentage != null) {
         withPctCount++;
@@ -1255,7 +1276,9 @@ export default function SimilitudModulePage() {
       pending,
       approved,
       needsFixes,
+      formalReturned,
       rejectedMax,
+      rejectedPub,
       avgPct,
       firstAttemptApproved,
       byProfessional: Array.from(byProfessionalMap.values()).sort(
@@ -1347,6 +1370,12 @@ export default function SimilitudModulePage() {
     const pct = Number(pctInput);
     if (pctInput === '' || isNaN(pct) || pct < 0 || pct > 100) {
       toast.warning('Ingresa un porcentaje de similitud válido entre 0 y 100.');
+      return;
+    }
+    if (pct > 20 && obsInput.trim().length < 4) {
+      toast.warning(
+        'Cuando el porcentaje de similitud supera el 20%, es obligatorio registrar observaciones para el investigador (mínimo 4 caracteres).',
+      );
       return;
     }
     const parsedAi =
@@ -1441,6 +1470,45 @@ export default function SimilitudModulePage() {
         await reloadData();
       } else {
         toast.error(data.error || 'Error al abrir nuevo intento.');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReturnOrRejectSimilarity = async (disposition: 'DEVOLVER' | 'RECHAZAR') => {
+    if (!selectedArticle) return;
+    const trimmed = formalReturnComments.trim();
+    if (trimmed.length < 4) {
+      toast.warning(
+        'Ingresa el motivo detallado de devolución o rechazo para el autor (mínimo 4 caracteres).',
+      );
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch('/api/articles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'return_or_reject_similarity',
+          articleId: selectedArticle.id,
+          disposition,
+          comments: trimmed,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        toast.success(
+          disposition === 'DEVOLVER'
+            ? `Manuscrito ${selectedArticle.articleCode} devuelto por ajuste formal (sin consumir intento).`
+            : `Solicitud de similitud ${selectedArticle.articleCode} rechazada en Publicaciones.`,
+        );
+        setFormalReturnComments('');
+        setFormalReturnOpen(false);
+        await reloadData();
+      } else {
+        toast.error(data.error || 'No se pudo procesar la devolución o rechazo.');
       }
     } finally {
       setBusy(false);
@@ -1686,9 +1754,13 @@ export default function SimilitudModulePage() {
             sim?.latestPercentage != null ? `${sim.latestPercentage}%` : 'Pendiente',
           'Estado Similitud':
             STATUS_BADGE_META[sim?.status || 'SOLICITADO']?.label || sim?.status,
-          'Evaluado Por': lastAtt?.reviewedBy || '',
-          'Fecha Evaluación': lastAtt?.reviewedAt ? lastAtt.reviewedAt.slice(0, 10) : '',
-          Observaciones: lastAtt?.observations || '',
+          'Evaluado Por': lastAtt?.reviewedBy || sim?.formalReturn?.returnedBy || '',
+          'Fecha Evaluación': lastAtt?.reviewedAt
+            ? lastAtt.reviewedAt.slice(0, 10)
+            : sim?.formalReturn?.returnedAt
+              ? sim.formalReturn.returnedAt.slice(0, 10)
+              : '',
+          Observaciones: lastAtt?.observations || sim?.formalReturn?.comments || '',
           'URL Reporte PDF': lastAtt?.reportPdfUrl || '',
         };
       });
@@ -2359,7 +2431,7 @@ export default function SimilitudModulePage() {
         id: 'pendientes_art',
         label: 'Pendientes en Cola',
         value: stats.pending,
-        hint: `${stats.needsFixes} esperando ajustes del autor`,
+        hint: `${stats.needsFixes + stats.formalReturned} esperando ajustes/subsanación del autor`,
         badge:
           stats.pending > 0
             ? { text: 'En cola', tone: 'warning' }
@@ -2380,7 +2452,7 @@ export default function SimilitudModulePage() {
         id: 'promedio_art',
         label: 'Promedio Bandeja ART',
         value: stats.avgPct === '—' ? `${compAnalytics.avgSim}%` : `${stats.avgPct}%`,
-        hint: `Ajustes: ${stats.needsFixes} · Tope 3 int.: ${stats.rejectedMax}`,
+        hint: `Ajustes/Devueltos: ${stats.needsFixes + stats.formalReturned} · Cerrados/Rech.: ${stats.rejectedMax + stats.rejectedPub}`,
         icon: <ShieldCheck />,
         active: statusFilter === 'REQUIERE_AJUSTES',
         onClick: () =>
@@ -3022,6 +3094,11 @@ export default function SimilitudModulePage() {
                         { value: 'all', label: 'Todas', count: stats.total },
                         { value: 'pending', label: 'En cola', count: stats.pending },
                         {
+                          value: 'DEVUELTO_FORMAL',
+                          label: 'Devuelto formal',
+                          count: stats.formalReturned,
+                        },
+                        {
                           value: 'REQUIERE_AJUSTES',
                           label: 'Requiere ajustes',
                           count: stats.needsFixes,
@@ -3035,6 +3112,11 @@ export default function SimilitudModulePage() {
                           value: 'RECHAZADO_MAX_INTENTOS',
                           label: 'Tope 3 intentos',
                           count: stats.rejectedMax,
+                        },
+                        {
+                          value: 'RECHAZADO_PUBLICACIONES',
+                          label: 'Rechazados Pub.',
+                          count: stats.rejectedPub,
                         },
                       ]}
                     />
@@ -3408,6 +3490,31 @@ export default function SimilitudModulePage() {
               </div>
             </div>
 
+            {selectedArticle.similarityService.formalReturn ? (
+              <Alert
+                tone={
+                  selectedArticle.similarityService.status === 'RECHAZADO_PUBLICACIONES'
+                    ? 'danger'
+                    : 'warning'
+                }
+              >
+                <AlertTitle>
+                  {selectedArticle.similarityService.status === 'RECHAZADO_PUBLICACIONES' ||
+                  selectedArticle.similarityService.formalReturn.disposition ===
+                    'RECHAZADO_PUBLICACIONES'
+                    ? 'Solicitud rechazada en Departamento de Publicaciones'
+                    : 'Devolución formal registrada (sin consumir intento)'}{' '}
+                  · {selectedArticle.similarityService.formalReturn.returnedBy}
+                  {selectedArticle.similarityService.formalReturn.returnedAt
+                    ? ` (${selectedArticle.similarityService.formalReturn.returnedAt.slice(0, 10)})`
+                    : ''}
+                </AlertTitle>
+                <AlertDescription>
+                  {selectedArticle.similarityService.formalReturn.comments}
+                </AlertDescription>
+              </Alert>
+            ) : null}
+
             {/* Historial de Intentos (1 a 3) */}
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -3581,16 +3688,43 @@ export default function SimilitudModulePage() {
                 </div>
 
                 <div className="space-y-1.5 min-w-0">
-                  <Label htmlFor="sim-obs-textarea">
+                  <Label
+                    htmlFor="sim-obs-textarea"
+                    required={
+                      pctInput.trim() !== '' &&
+                      !Number.isNaN(Number(pctInput)) &&
+                      Number(pctInput) > 20
+                    }
+                  >
                     Observaciones / Recomendaciones al investigador
                   </Label>
                   <Textarea
                     id="sim-obs-textarea"
                     rows={3}
-                    placeholder="Ej: Excluidas referencias y citas textuales menores a 1%; cumple criterios institucionales."
+                    invalid={
+                      pctInput.trim() !== '' &&
+                      !Number.isNaN(Number(pctInput)) &&
+                      Number(pctInput) > 20 &&
+                      obsInput.trim().length < 4
+                    }
+                    placeholder="Ej: Excluidas referencias y citas textuales menores a 1%; o indique secciones a parafrasear si supera el 20%."
                     value={obsInput}
                     onChange={(e) => setObsInput(e.target.value)}
                   />
+                  {pctInput.trim() !== '' &&
+                  !Number.isNaN(Number(pctInput)) &&
+                  Number(pctInput) > 20 ? (
+                    <p
+                      className={
+                        obsInput.trim().length < 4
+                          ? 'text-xs font-medium text-danger'
+                          : 'text-xs text-fg-muted'
+                      }
+                    >
+                      El porcentaje supera el 20%: es obligatorio registrar las observaciones o
+                      ajustes requeridos para el autor (mínimo 4 caracteres).
+                    </p>
+                  ) : null}
                 </div>
 
                 <div className="flex justify-end pt-1">
@@ -3599,6 +3733,13 @@ export default function SimilitudModulePage() {
                     variant="primary"
                     size="sm"
                     loading={busy}
+                    disabled={
+                      busy ||
+                      (pctInput.trim() !== '' &&
+                        !Number.isNaN(Number(pctInput)) &&
+                        Number(pctInput) > 20 &&
+                        obsInput.trim().length < 4)
+                    }
                     leftIcon={<CheckCircle2 aria-hidden="true" />}
                     onClick={() => void handleSaveSimilarityReview()}
                   >
@@ -3606,6 +3747,82 @@ export default function SimilitudModulePage() {
                   </Button>
                 </div>
               </div>
+            ) : null}
+
+            {/* Acordeón de Devolución Formal (sin gastar intento) o Rechazo en Publicaciones */}
+            {canEdit ? (
+              <Collapsible
+                open={formalReturnOpen}
+                onOpenChange={setFormalReturnOpen}
+                className="rounded-xl border border-border bg-surface-muted/40"
+              >
+                <CollapsibleTrigger asChild>
+                  <button
+                    type="button"
+                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors duration-fast hover:bg-surface-muted/70 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="font-display text-xs sm:text-sm font-semibold text-fg">
+                        ¿El archivo no es evaluable aún? Devolver sin gastar intento / Rechazar
+                      </div>
+                      <div className="text-xs text-fg-muted">
+                        Para PDF escaneado como imagen, archivo equivocado, anexos mal incluidos o
+                        solicitud inelegible.
+                      </div>
+                    </div>
+                    <ChevronDown
+                      className={`size-4 shrink-0 text-fg-muted transition-transform duration-fast ${
+                        formalReturnOpen ? 'rotate-180' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                </CollapsibleTrigger>
+                <CollapsibleContent className="px-4 pb-4 pt-1 space-y-3 border-t border-border">
+                  <div className="space-y-1.5 min-w-0 pt-2">
+                    <Label htmlFor="formal-return-comments" required>
+                      Motivo de la devolución formal o rechazo (mínimo 4 caracteres)
+                    </Label>
+                    <Textarea
+                      id="formal-return-comments"
+                      rows={3}
+                      placeholder="Ej: El archivo PDF fue escaneado como imagen y Compilatio no extrae texto; por favor cargue el manuscrito editable en Word (.docx) sin anexos."
+                      value={formalReturnComments}
+                      onChange={(e) => setFormalReturnComments(e.target.value)}
+                    />
+                    {formalReturnComments.trim().length > 0 &&
+                    formalReturnComments.trim().length < 4 ? (
+                      <p className="text-xs font-medium text-danger">
+                        Escribe al menos 4 caracteres detallando el motivo para el investigador.
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      loading={busy}
+                      disabled={busy || formalReturnComments.trim().length < 4}
+                      leftIcon={<RotateCcw aria-hidden="true" />}
+                      onClick={() => void handleReturnOrRejectSimilarity('DEVOLVER')}
+                    >
+                      Devolver sin gastar intento
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="danger"
+                      size="sm"
+                      loading={busy}
+                      disabled={busy || formalReturnComments.trim().length < 4}
+                      leftIcon={<XCircle aria-hidden="true" />}
+                      onClick={() => void handleReturnOrRejectSimilarity('RECHAZAR')}
+                    >
+                      Rechazar solicitud
+                    </Button>
+                  </div>
+                </CollapsibleContent>
+              </Collapsible>
             ) : null}
 
             {/* Formulario para abrir nuevo intento cuando requiere ajustes (< 3 intentos) */}

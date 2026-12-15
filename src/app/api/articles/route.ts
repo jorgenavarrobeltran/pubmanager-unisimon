@@ -1,6 +1,10 @@
 import { NextRequest } from 'next/server';
 import { resolveServerCaller } from '@/lib/serverCallerAuth';
-import { emitInstitutionalNotification } from '@/lib/notificationsEngine';
+import {
+  emitInstitutionalNotification,
+  type NotificationCategory,
+  type NotificationSeverity,
+} from '@/lib/notificationsEngine';
 import {
   getArticlesServiceClient,
   loadArticlesStore,
@@ -21,15 +25,192 @@ import {
   normalizeCanonicalFaculty,
   recomputeArticleCosts,
   resolveAssignedProfessional,
+  type QuartileType,
   type ScientificArticle,
+  type ServiceDecisionHistoryEntry,
 } from '@/lib/articlesTypesAndConstants';
 import {
   canViewProfessorFinancialInvestment,
   sanitizeScientificArticleFinancials,
+  scrubMonetaryMentions,
 } from '@/lib/roleAccessMatrix';
 
 function cleanStr(v: unknown): string {
   return String(v ?? '').trim();
+}
+
+interface UniqueEmailTarget {
+  email?: string | null;
+  role?: string | null;
+  title?: string;
+  message?: string;
+  actionUrl?: string;
+  severity?: NotificationSeverity;
+}
+
+async function notifyEmailsUnique(
+  targets: UniqueEmailTarget[],
+  base: {
+    category: NotificationCategory;
+    severity: NotificationSeverity;
+    title: string;
+    message: string;
+    actionUrl: string;
+    entityCode: string;
+    actorName: string;
+    actorEmail: string;
+  }
+): Promise<void> {
+  const seenEmails = new Set<string>();
+  const seenRolesOnly = new Set<string>();
+
+  for (const target of targets) {
+    const normMail = cleanStr(target.email).toLowerCase();
+    const normRole = cleanStr(target.role);
+    if (!normMail && !normRole) continue;
+
+    if (normMail) {
+      if (seenEmails.has(normMail)) continue;
+      seenEmails.add(normMail);
+    } else if (normRole) {
+      if (seenRolesOnly.has(normRole)) continue;
+      seenRolesOnly.add(normRole);
+    }
+
+    await emitInstitutionalNotification({
+      recipientEmail: normMail || null,
+      recipientRole: normRole || undefined,
+      category: base.category,
+      severity: target.severity ?? base.severity,
+      title: target.title ?? base.title,
+      message: target.message ?? base.message,
+      actionUrl: target.actionUrl ?? base.actionUrl,
+      entityCode: base.entityCode,
+      actorName: base.actorName,
+      actorEmail: base.actorEmail,
+    });
+  }
+}
+
+function pushDecisionHistory(
+  existing: ServiceDecisionHistoryEntry[] | undefined,
+  entry: ServiceDecisionHistoryEntry
+): ServiceDecisionHistoryEntry[] {
+  return [...(Array.isArray(existing) ? existing : []), entry];
+}
+
+const VALID_ARTICLE_LANGUAGES: ReadonlySet<ScientificArticle['language']> = new Set([
+  'Inglés',
+  'Español',
+  'Portugués',
+  'Otro',
+]);
+const VALID_ARTICLE_INDEXING: ReadonlySet<ScientificArticle['indexing']> = new Set([
+  'Scopus',
+  'WoS',
+  'Scopus y WoS',
+  'Publindex',
+  'Otra',
+]);
+const VALID_ARTICLE_QUARTILES: ReadonlySet<QuartileType> = new Set([
+  'Q1',
+  'Q2',
+  'Q3',
+  'Q4',
+  'S/C',
+]);
+
+interface DossierPayloadShape {
+  transId?: string | null;
+  apcId?: string | null;
+  simId?: string | null;
+  assignedProfessionalName?: string | null;
+  publisher?: string | null;
+  similarityService?: {
+    latestPercentage?: number | null;
+  };
+  translationService?: {
+    unisilCode?: string | null;
+    serviceModality?: string | null;
+    wordCount?: number | null;
+  };
+  apcService?: {
+    purchaseOrder?: string | null;
+  };
+}
+
+interface ManuscriptDossierDbRow {
+  id: string;
+  article_code: string;
+  year?: number | null;
+  origin_kind: string;
+  author_name?: string | null;
+  author_email?: string | null;
+  doc_id?: string | null;
+  faculty_name?: string | null;
+  campus?: string | null;
+  title?: string | null;
+  journal_name?: string | null;
+  issn?: string | null;
+  quartile?: string | null;
+  apc_cost_cop?: number | null;
+  translation_cost_usd?: number | null;
+  has_similarity?: boolean | null;
+  has_translation?: boolean | null;
+  has_apc?: boolean | null;
+  in_scopus?: boolean | null;
+  has_unisimon_afid?: boolean | null;
+  scopus_eid?: string | null;
+  scopus_doi?: string | null;
+  scopus_citations?: number | null;
+  pipeline_stage?: string | null;
+  payload?: DossierPayloadShape | null;
+}
+
+interface TranslationOrderDbRow {
+  id: string;
+  manuscript_id?: string | null;
+  assignment_number?: string | null;
+  service?: string | null;
+  status?: string | null;
+  word_count?: number | null;
+  fee_usd?: number | null;
+  confirmed_on?: string | null;
+  delivered_on?: string | null;
+  turnaround_days?: number | null;
+  manuscript_title?: string | null;
+  journal?: string | null;
+  quartile?: string | null;
+}
+
+interface ApcPaymentDbRow {
+  id: string;
+  manuscript_id?: string | null;
+  beneficiario?: string | null;
+  orden_compra?: string | null;
+  fecha_autorizacion?: string | null;
+  fecha_pago?: string | null;
+  valor_pagado_pesos?: number | null;
+  moneda?: string | null;
+  monto_divisa?: number | null;
+  cuartil?: string | null;
+  en_scopus?: boolean | null;
+  scopus_eid?: string | null;
+  scopus_doi?: string | null;
+  scopus_cited_by?: number | null;
+  sdg_goals?: unknown[] | null;
+  estado_final?: string | null;
+  articulo?: string | null;
+  revista?: string | null;
+}
+
+interface CompilatioRecordItem {
+  id?: string;
+  docHash?: string;
+  fileName?: string;
+  similarityPct?: number | null;
+  aiPct?: number | null;
+  reviewerName?: string | null;
 }
 
 const ARTICLES_STAFF_ROLES = new Set([
@@ -99,55 +280,55 @@ export async function GET(request: NextRequest) {
   const [{ count: researchersCount }, { data: groups }, allDossiers, transOrders, apcRows, compStore] = await Promise.all([
     admin.from('researchers').select('id', { count: 'exact', head: true }),
     admin.from('research_groups').select('code, name, category_2024').order('name', { ascending: true }),
-    fetchAllPgRows<any>(
+    fetchAllPgRows<ManuscriptDossierDbRow>(
       admin,
       'manuscript_dossiers',
       'id, article_code, year, origin_kind, author_name, author_email, doc_id, faculty_name, campus, title, journal_name, issn, quartile, apc_cost_cop, translation_cost_usd, has_similarity, has_translation, has_apc, in_scopus, has_unisimon_afid, scopus_eid, scopus_doi, scopus_citations, pipeline_stage, payload',
       { column: 'year', ascending: false }
     ),
-    fetchAllPgRows<any>(
+    fetchAllPgRows<TranslationOrderDbRow>(
       admin,
       'translation_orders',
       'id, manuscript_id, assignment_number, service, status, word_count, fee_usd, confirmed_on, delivered_on, turnaround_days, manuscript_title'
-    ).catch(() => []),
-    fetchAllPgRows<any>(
+    ).catch((): TranslationOrderDbRow[] => []),
+    fetchAllPgRows<ApcPaymentDbRow>(
       admin,
       'apc_payments',
       'id, manuscript_id, beneficiario, orden_compra, fecha_autorizacion, fecha_pago, valor_pagado_pesos, moneda, monto_divisa, cuartil, en_scopus, scopus_eid, scopus_doi, scopus_cited_by, sdg_goals, estado_final, articulo'
-    ).catch(() => []),
-    loadCompilatioStore().catch(() => ({ records: [] })),
+    ).catch((): ApcPaymentDbRow[] => []),
+    loadCompilatioStore().catch(() => ({ records: [] as CompilatioRecordItem[] })),
   ]);
 
-  const transByDossier = new Map<string, any>();
-  const transByTitle = new Map<string, any>();
+  const transByDossier = new Map<string, TranslationOrderDbRow>();
+  const transByTitle = new Map<string, TranslationOrderDbRow>();
   for (const t of transOrders) {
     if (t.manuscript_id) transByDossier.set(t.manuscript_id, t);
     if (t.manuscript_title) transByTitle.set(normKey(t.manuscript_title), t);
   }
 
-  const apcById = new Map<string, any>();
-  const apcByDossier = new Map<string, any>();
-  const apcByTitle = new Map<string, any>();
+  const apcById = new Map<string, ApcPaymentDbRow>();
+  const apcByDossier = new Map<string, ApcPaymentDbRow>();
+  const apcByTitle = new Map<string, ApcPaymentDbRow>();
   for (const p of apcRows) {
     apcById.set(p.id, p);
     if (p.manuscript_id) apcByDossier.set(p.manuscript_id, p);
     if (p.articulo) apcByTitle.set(normKey(p.articulo), p);
   }
 
-  const compByHash = new Map<string, any>();
-  const compByTitle = new Map<string, any>();
-  for (const c of compStore.records || []) {
+  const compByHash = new Map<string, CompilatioRecordItem>();
+  const compByTitle = new Map<string, CompilatioRecordItem>();
+  for (const c of (compStore.records || []) as CompilatioRecordItem[]) {
     if (c.docHash) compByHash.set(c.docHash, c);
     if (c.id) compByHash.set(c.id, c);
     if (c.fileName) compByTitle.set(normKey(c.fileName), c);
   }
 
-  const dossiers360All = allDossiers.map((d: any) => {
+  const dossiers360All = allDossiers.map((d) => {
     const tKey = normKey(d.title);
-    const p = d.payload || {};
+    const p: DossierPayloadShape = d.payload || {};
     const tr =
       transByDossier.get(d.id) ||
-      (p.transId ? transOrders.find((x: any) => x.id === p.transId || x.assignment_number === p.transId) : null) ||
+      (p.transId ? transOrders.find((x) => x.id === p.transId || x.assignment_number === p.transId) : null) ||
       (d.has_translation && tKey ? transByTitle.get(tKey) : null);
 
     const apc =
@@ -295,8 +476,9 @@ export async function POST(request: NextRequest) {
     try {
       const uploaded = await uploadArticleAttachment({ articleCode, kind, file });
       return Response.json({ ok: true, ...uploaded });
-    } catch (e: any) {
-      return Response.json({ error: e.message || 'Error al subir soporte' }, { status: 500 });
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Error al subir soporte';
+      return Response.json({ error: msg }, { status: 500 });
     }
   }
 
@@ -366,11 +548,11 @@ export async function POST(request: NextRequest) {
       projectName: cleanStr(body.projectName),
       fundingType: 'Sin financiación específica',
       title,
-      language: (body.language as any) || 'Inglés',
+      language: VALID_ARTICLE_LANGUAGES.has(body.language) ? body.language : 'Inglés',
       journalName: cleanStr(body.journalName) || 'Por definir',
       issn: cleanStr(body.issn),
-      indexing: (body.indexing as any) || 'Scopus',
-      quartile: (body.quartile as any) || 'Q1',
+      indexing: VALID_ARTICLE_INDEXING.has(body.indexing) ? body.indexing : 'Scopus',
+      quartile: VALID_ARTICLE_QUARTILES.has(body.quartile) ? body.quartile : 'Q1',
       journalActiveCoverage: true,
       isOpenAccess: true,
       assignedProfessionalName: assigned.professionalName,
@@ -468,7 +650,12 @@ export async function POST(request: NextRequest) {
         ((art.docId && other.docId === art.docId) ||
           (art.authorEmail && other.authorEmail.toLowerCase() === art.authorEmail.toLowerCase()))
     );
-    const prevTrans = sameAuthor.filter((o) => o.translationService?.active && o.translationService.status !== 'RECHAZADA_DIRECCION').length;
+    const prevTrans = sameAuthor.filter(
+      (o) =>
+        o.translationService?.active &&
+        o.translationService.status !== 'RECHAZADA_DIRECCION' &&
+        o.translationService.status !== 'RECHAZADA_PUBLICACIONES'
+    ).length;
     const prevApc = sameAuthor.filter((o) => o.apcService?.active && o.apcService.status !== 'RECHAZADO').length;
     return `${prevTrans} traducción(es) ENAGO y ${prevApc} apoyo(s) APC registrados en ventanilla`;
   };
@@ -481,6 +668,18 @@ export async function POST(request: NextRequest) {
     const existingCount = art.similarityService?.attempts?.length || 0;
     if (existingCount >= 3) {
       return Response.json({ error: 'Este manuscrito ya alcanzó el tope institucional de 3 intentos de similitud.' }, { status: 400 });
+    }
+    if (art.similarityService.formalReturn) {
+      const fr = art.similarityService.formalReturn;
+      art.similarityService.decisionHistory = pushDecisionHistory(art.similarityService.decisionHistory, {
+        stage: 'Revisión Formal Publicaciones',
+        decidedBy: fr.returnedBy,
+        decidedByEmail: fr.returnedByEmail,
+        decidedAt: fr.returnedAt,
+        disposition: fr.disposition,
+        comments: fr.comments,
+      });
+      art.similarityService.formalReturn = undefined;
     }
     const nextNum = (existingCount + 1) as 1 | 2 | 3;
     art.similarityService.active = true;
@@ -503,6 +702,74 @@ export async function POST(request: NextRequest) {
       service: 'SIMILITUD',
       action: `Radicado Intento ${nextNum}/3 de Revisión de Similitud`,
       detail: cleanStr(body.authorNotes) || undefined,
+    });
+  }
+
+  // 0B. Devolver formalmente (sin quemar intento) o rechazar solicitud de Similitud desde Publicaciones
+  else if (action === 'return_or_reject_similarity') {
+    if (!canPublicationsEdit && !canProjectsEdit) {
+      return Response.json(
+        { error: 'Sin permisos para devolver o rechazar solicitudes de similitud.' },
+        { status: 403 }
+      );
+    }
+    const disposition: 'DEVUELTO_FORMAL' | 'RECHAZADO_PUBLICACIONES' =
+      body.disposition === 'RECHAZAR' ? 'RECHAZADO_PUBLICACIONES' : 'DEVUELTO_FORMAL';
+    const comments = cleanStr(body.comments);
+    if (comments.length < 4) {
+      return Response.json(
+        { error: 'Debes indicar el motivo u observación detallada (mínimo 4 caracteres) para devolver o rechazar la solicitud de similitud.' },
+        { status: 400 }
+      );
+    }
+
+    if (art.similarityService.formalReturn) {
+      const prevFr = art.similarityService.formalReturn;
+      art.similarityService.decisionHistory = pushDecisionHistory(art.similarityService.decisionHistory, {
+        stage: 'Revisión Formal Publicaciones',
+        decidedBy: prevFr.returnedBy,
+        decidedByEmail: prevFr.returnedByEmail,
+        decidedAt: prevFr.returnedAt,
+        disposition: prevFr.disposition,
+        comments: prevFr.comments,
+      });
+    }
+
+    if (
+      disposition === 'DEVUELTO_FORMAL' &&
+      Array.isArray(art.similarityService.attempts) &&
+      art.similarityService.attempts.length > 0
+    ) {
+      const lastAttempt = art.similarityService.attempts[art.similarityService.attempts.length - 1];
+      if (!lastAttempt.reviewedAt && (lastAttempt.similarityPct === undefined || lastAttempt.similarityPct === null)) {
+        art.similarityService.attempts.pop();
+        art.similarityService.currentAttempt = art.similarityService.attempts.length;
+      }
+    }
+
+    art.similarityService.active = true;
+    art.similarityService.requestedAt = art.similarityService.requestedAt || now;
+    art.similarityService.status = disposition;
+    art.similarityService.formalReturn = {
+      returnedBy: caller.fullName,
+      returnedByEmail: caller.email,
+      returnedAt: now,
+      disposition,
+      comments,
+    };
+
+    art.auditTrail.unshift({
+      id: crypto.randomUUID(),
+      at: now,
+      actorName: caller.fullName,
+      actorEmail: caller.email,
+      actorRole: caller.role,
+      service: 'SIMILITUD',
+      action:
+        disposition === 'RECHAZADO_PUBLICACIONES'
+          ? 'Solicitud de similitud rechazada definitivamente por el Departamento de Publicaciones'
+          : 'Solicitud de similitud devuelta formalmente para subsanación (sin consumir intento Compilatio)',
+      detail: comments,
     });
   }
 
@@ -586,6 +853,27 @@ export async function POST(request: NextRequest) {
     if (isNaN(pct) || pct < 0 || pct > 100) {
       return Response.json({ error: 'Ingrese un porcentaje de similitud válido (0 a 100).' }, { status: 400 });
     }
+    const passed = pct <= 20;
+    const observations = cleanStr(body.observations);
+    if (!passed && observations.length < 4) {
+      return Response.json(
+        { error: 'Cuando el porcentaje supera el 20%, debes indicar observaciones detalladas para el investigador.' },
+        { status: 400 }
+      );
+    }
+
+    if (art.similarityService.formalReturn) {
+      const fr = art.similarityService.formalReturn;
+      art.similarityService.decisionHistory = pushDecisionHistory(art.similarityService.decisionHistory, {
+        stage: 'Revisión Formal Publicaciones',
+        decidedBy: fr.returnedBy,
+        decidedByEmail: fr.returnedByEmail,
+        decidedAt: fr.returnedAt,
+        disposition: fr.disposition,
+        comments: fr.comments,
+      });
+      art.similarityService.formalReturn = undefined;
+    }
 
     art.similarityService.active = true;
     if (art.similarityService.attempts.length === 0) {
@@ -596,7 +884,6 @@ export async function POST(request: NextRequest) {
       });
     }
     const lastAttempt = art.similarityService.attempts[art.similarityService.attempts.length - 1];
-    const passed = pct <= 20;
 
     lastAttempt.reviewedAt = now;
     lastAttempt.reviewedBy = caller.fullName;
@@ -604,7 +891,7 @@ export async function POST(request: NextRequest) {
     lastAttempt.passed = passed;
     if (body.reportPdfUrl) lastAttempt.reportPdfUrl = cleanStr(body.reportPdfUrl);
     if (body.reportPdfName) lastAttempt.reportPdfName = cleanStr(body.reportPdfName);
-    lastAttempt.observations = cleanStr(body.observations);
+    lastAttempt.observations = observations;
 
     art.similarityService.latestPercentage = pct;
     art.complianceChecklist['L5_SIMILITUD'] = passed ? 'CUMPLE' : 'NO_CUMPLE';
@@ -630,6 +917,60 @@ export async function POST(request: NextRequest) {
           ? `Similitud NO SUPERADA (${pct}% > 20%) en intento final 3/3 — cierre por tope de intentos`
           : `Similitud ${pct}% (> 20%) en intento ${lastAttempt.attemptNumber}/3 — se solicitan ajustes al autor`,
       detail: lastAttempt.observations,
+    });
+  }
+
+  // 4A. Servicio 2 (Pre-filtro Publicaciones): Devolver para subsanación o rechazar solicitud de Traducción ENAGO antes/durante cotización
+  else if (action === 'translation_publications_review') {
+    if (!canPublicationsEdit && !canProjectsEdit) {
+      return Response.json({ error: 'Sin permisos para revisar solicitudes de traducción.' }, { status: 403 });
+    }
+    const disposition: 'DEVUELTA_CORRECCION' | 'RECHAZADA_PUBLICACIONES' =
+      body.disposition === 'RECHAZAR' ? 'RECHAZADA_PUBLICACIONES' : 'DEVUELTA_CORRECCION';
+    const comments = cleanStr(body.comments);
+    if (comments.length < 4) {
+      return Response.json(
+        { error: 'Debes indicar el motivo u observación detallada (mínimo 4 caracteres) para devolver o rechazar la solicitud de traducción.' },
+        { status: 400 }
+      );
+    }
+
+    if (art.translationService.publicationsReview && !art.translationService.publicationsReview.approved) {
+      const prevPr = art.translationService.publicationsReview;
+      art.translationService.decisionHistory = pushDecisionHistory(art.translationService.decisionHistory, {
+        stage: 'Departamento de Publicaciones',
+        decidedBy: prevPr.reviewedBy,
+        decidedByEmail: prevPr.reviewedByEmail,
+        decidedAt: prevPr.reviewedAt,
+        disposition: prevPr.disposition || 'DEVUELTA_CORRECCION',
+        comments: prevPr.comments,
+      });
+    }
+
+    art.translationService.active = true;
+    art.translationService.requestedAt = art.translationService.requestedAt || now;
+    art.translationService.status = disposition;
+    art.translationService.publicationsReview = {
+      reviewedBy: caller.fullName,
+      reviewedByEmail: caller.email,
+      reviewedAt: now,
+      approved: false,
+      disposition,
+      comments,
+    };
+
+    art.auditTrail.unshift({
+      id: crypto.randomUUID(),
+      at: now,
+      actorName: caller.fullName,
+      actorEmail: caller.email,
+      actorRole: caller.role,
+      service: 'TRADUCCION',
+      action:
+        disposition === 'RECHAZADA_PUBLICACIONES'
+          ? 'Solicitud de traducción ENAGO rechazada definitivamente por el Departamento de Publicaciones'
+          : 'Solicitud de traducción ENAGO devuelta al investigador para subsanación',
+      detail: comments,
     });
   }
 
@@ -659,6 +1000,30 @@ export async function POST(request: NextRequest) {
     if (ms.mincienciasCategory) art.mincienciasCategory = cleanStr(ms.mincienciasCategory);
     if (ms.groupNameVerified) art.groupName = cleanStr(ms.groupNameVerified);
 
+    if (art.translationService.publicationsReview && art.translationService.publicationsReview.approved === false) {
+      const prevPr = art.translationService.publicationsReview;
+      art.translationService.decisionHistory = pushDecisionHistory(art.translationService.decisionHistory, {
+        stage: 'Departamento de Publicaciones',
+        decidedBy: prevPr.reviewedBy,
+        decidedByEmail: prevPr.reviewedByEmail,
+        decidedAt: prevPr.reviewedAt,
+        disposition: prevPr.disposition || 'DEVUELTA_CORRECCION',
+        comments: prevPr.comments,
+      });
+    }
+    if (art.translationService.directorDecision && art.translationService.directorDecision.approved === false) {
+      const prevDd = art.translationService.directorDecision;
+      art.translationService.decisionHistory = pushDecisionHistory(art.translationService.decisionHistory, {
+        stage: 'Dirección de Investigación',
+        decidedBy: prevDd.decidedBy,
+        decidedByEmail: prevDd.decidedByEmail,
+        decidedAt: prevDd.decidedAt,
+        disposition: prevDd.disposition || 'RECHAZADA_DIRECCION',
+        comments: prevDd.comments,
+      });
+      art.translationService.directorDecision = undefined;
+    }
+
     art.translationService.active = true;
     art.translationService.serviceType = body.serviceType || art.translationService.serviceType || 'Traducción + Edición';
     art.translationService.inquiryCode = inquiryCode;
@@ -668,6 +1033,14 @@ export async function POST(request: NextRequest) {
     if (body.quoteFileName) art.translationService.quoteFileName = cleanStr(body.quoteFileName);
     art.translationService.quotedBy = caller.fullName;
     art.translationService.quotedAt = now;
+    art.translationService.publicationsReview = {
+      reviewedBy: caller.fullName,
+      reviewedByEmail: caller.email,
+      reviewedAt: now,
+      approved: true,
+      disposition: 'APROBADO',
+      comments: cleanStr(ms.mentorNotesForDirector) || 'Verificación editorial aprobada y escalada a VoBo Dirección.',
+    };
     art.translationService.mentorSheet = {
       mincienciasCategory: cleanStr(ms.mincienciasCategory) || art.mincienciasCategory || 'En verificación',
       groupNameVerified: cleanStr(ms.groupNameVerified) || art.groupName || 'Por verificar',
@@ -713,21 +1086,32 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  // 5. Servicio 2 (Paso B): Dirección de Investigación (Dra. Nataly Galán) Aprueba o Rechaza Cotización ENAGO
+  // 5. Servicio 2 (Paso B): Dirección de Investigación (Dra. Nataly Galán) Aprueba, Devuelve o Rechaza Cotización ENAGO
   else if (action === 'director_translation_vobo') {
     if (!canDirectorApprove) {
       return Response.json({ error: 'Solo Dirección de Investigación o Administración puede emitir este Visto Bueno.' }, { status: 403 });
     }
     const approved = Boolean(body.approved);
     const comments = cleanStr(body.comments);
+    if (!approved && comments.length < 4) {
+      return Response.json(
+        { error: 'Debes indicar el motivo u observación detallada (mínimo 4 caracteres) para devolver o rechazar la cotización ENAGO.' },
+        { status: 400 }
+      );
+    }
+    const negTransDisposition: 'DEVUELTA_CORRECCION' | 'RECHAZADA_DIRECCION' =
+      body.disposition === 'DEVOLVER' ? 'DEVUELTA_CORRECCION' : 'RECHAZADA_DIRECCION';
+    const nextStatus = approved ? 'APROBADA_DIRECCION' : negTransDisposition;
+
     art.translationService.directorDecision = {
       decidedBy: caller.fullName,
       decidedByEmail: caller.email,
       decidedAt: now,
       approved,
+      disposition: approved ? 'APROBADA' : negTransDisposition,
       comments,
     };
-    art.translationService.status = approved ? 'APROBADA_DIRECCION' : 'RECHAZADA_DIRECCION';
+    art.translationService.status = nextStatus;
 
     art.auditTrail.unshift({
       id: crypto.randomUUID(),
@@ -738,7 +1122,9 @@ export async function POST(request: NextRequest) {
       service: 'TRADUCCION',
       action: approved
         ? `Visto Bueno APROBADO por Dirección de Investigación para cotización ${art.translationService.inquiryCode} ($${art.translationService.quotedAmountUSD} USD)`
-        : `Cotización ${art.translationService.inquiryCode} RECHAZADA por Dirección de Investigación`,
+        : nextStatus === 'DEVUELTA_CORRECCION'
+          ? `Cotización ${art.translationService.inquiryCode || ''} DEVUELTA para subsanación por Dirección de Investigación`
+          : `Cotización ${art.translationService.inquiryCode || ''} RECHAZADA por Dirección de Investigación`,
       detail: comments,
     });
   }
@@ -823,11 +1209,71 @@ export async function POST(request: NextRequest) {
     }
     const approved = Boolean(body.approved);
     const comments = cleanStr(body.comments);
+    if (!approved && comments.length < 4) {
+      return Response.json(
+        { error: 'Debes indicar el motivo u observación detallada (mínimo 4 caracteres) para devolver o rechazar la solicitud APC.' },
+        { status: 400 }
+      );
+    }
+    const negPubApcDisposition: 'DEVUELTO_CORRECCION' | 'RECHAZADO' =
+      body.disposition === 'RECHAZAR' ? 'RECHAZADO' : 'DEVUELTO_CORRECCION';
+    const nextStatus = approved ? 'EN_REVISION_PROYECTOS' : negPubApcDisposition;
+
     const ms = body.mentorSheet || {};
     const simPct =
       ms.similarityPctVerified !== undefined && ms.similarityPctVerified !== '' && ms.similarityPctVerified !== null
         ? Number(ms.similarityPctVerified)
         : art.similarityService?.latestPercentage ?? null;
+
+    if (approved) {
+      if (art.apcService.publicationsReview && !art.apcService.publicationsReview.approved) {
+        const prevPr = art.apcService.publicationsReview;
+        art.apcService.decisionHistory = pushDecisionHistory(art.apcService.decisionHistory, {
+          stage: 'Departamento de Publicaciones',
+          decidedBy: prevPr.reviewedBy,
+          decidedByEmail: prevPr.reviewedByEmail,
+          decidedAt: prevPr.reviewedAt,
+          disposition: prevPr.disposition || 'DEVUELTO_CORRECCION',
+          comments: prevPr.comments,
+        });
+      }
+      if (art.apcService.projectsReview && !art.apcService.projectsReview.bankVerified) {
+        const prevProj = art.apcService.projectsReview;
+        art.apcService.decisionHistory = pushDecisionHistory(art.apcService.decisionHistory, {
+          stage: 'Coordinación de Proyectos',
+          decidedBy: prevProj.reviewedBy,
+          decidedByEmail: prevProj.reviewedByEmail,
+          decidedAt: prevProj.reviewedAt,
+          disposition: prevProj.disposition || 'DEVUELTO_CORRECCION',
+          comments: prevProj.comments,
+        });
+      }
+      if (art.apcService.directorVoBo && !art.apcService.directorVoBo.approved) {
+        const prevDir = art.apcService.directorVoBo;
+        art.apcService.decisionHistory = pushDecisionHistory(art.apcService.decisionHistory, {
+          stage: 'Dirección de Investigación',
+          decidedBy: prevDir.decidedBy,
+          decidedByEmail: prevDir.decidedByEmail,
+          decidedAt: prevDir.decidedAt,
+          disposition: prevDir.disposition || 'DEVUELTO_CORRECCION',
+          comments: prevDir.comments,
+        });
+      }
+      if (art.apcService.vicerrectoriaAuth && !art.apcService.vicerrectoriaAuth.authorized) {
+        const prevVic = art.apcService.vicerrectoriaAuth;
+        art.apcService.decisionHistory = pushDecisionHistory(art.apcService.decisionHistory, {
+          stage: 'Vicerrectoría de Investigación',
+          decidedBy: prevVic.decidedBy,
+          decidedByEmail: prevVic.decidedByEmail,
+          decidedAt: prevVic.decidedAt,
+          disposition: prevVic.disposition || 'DEVUELTO_CORRECCION',
+          comments: prevVic.comments,
+        });
+      }
+      art.apcService.projectsReview = undefined;
+      art.apcService.directorVoBo = undefined;
+      art.apcService.vicerrectoriaAuth = undefined;
+    }
 
     art.apcService.active = true;
     art.apcService.mentorSheet = {
@@ -856,7 +1302,11 @@ export async function POST(request: NextRequest) {
       paymentSourceLabel: cleanStr(ms.paymentSourceLabel) || 'Bolsa Institucional Pagos APC',
       mentorRecommendation:
         cleanStr(ms.mentorRecommendation) ||
-        (approved ? 'Cumple lineamientos — Se recomienda aprobar' : 'Requiere subsanación documental'),
+        (approved
+          ? 'Cumple lineamientos — Se recomienda aprobar'
+          : nextStatus === 'RECHAZADO'
+            ? 'No cumple lineamientos institucionales'
+            : 'Requiere subsanación documental'),
       mentorNotesForDirector: cleanStr(ms.mentorNotesForDirector) || comments || undefined,
       completedBy: caller.fullName,
       completedByEmail: caller.email,
@@ -867,10 +1317,11 @@ export async function POST(request: NextRequest) {
       reviewedByEmail: caller.email,
       reviewedAt: now,
       approved,
+      disposition: approved ? 'APROBADO' : negPubApcDisposition,
       comments,
     };
     art.apcService.policyAlerts = buildPolicyAlertsForService(art, 'APC');
-    art.apcService.status = approved ? 'EN_REVISION_PROYECTOS' : 'DEVUELTO_CORRECCION';
+    art.apcService.status = nextStatus;
 
     art.auditTrail.unshift({
       id: crypto.randomUUID(),
@@ -881,7 +1332,9 @@ export async function POST(request: NextRequest) {
       service: 'APC',
       action: approved
         ? 'Revisión de lineamientos en Publicaciones completada — remitido a Coordinación de Proyectos (Fernando Peñaranda)'
-        : 'Solicitud APC devuelta al investigador para subsanación documental',
+        : nextStatus === 'RECHAZADO'
+          ? 'Solicitud APC rechazada definitivamente en revisión de lineamientos de Publicaciones'
+          : 'Solicitud APC devuelta al investigador para subsanación documental',
       detail: comments,
     });
   }
@@ -893,6 +1346,16 @@ export async function POST(request: NextRequest) {
     }
     const bankVerified = Boolean(body.bankVerified);
     const comments = cleanStr(body.comments);
+    if (!bankVerified && comments.length < 4) {
+      return Response.json(
+        { error: 'Debes indicar el motivo u observación detallada (mínimo 4 caracteres) para devolver o rechazar la factura APC.' },
+        { status: 400 }
+      );
+    }
+    const negProjApcDisposition: 'DEVUELTO_CORRECCION' | 'RECHAZADO' =
+      body.disposition === 'RECHAZAR' ? 'RECHAZADO' : 'DEVUELTO_CORRECCION';
+    const nextStatus = bankVerified ? 'PENDIENTE_VOBO_DIRECCION' : negProjApcDisposition;
+
     if (body.beneficiaryPublisher) art.apcService.beneficiaryPublisher = cleanStr(body.beneficiaryPublisher);
     if (body.invoiceNumber) art.apcService.invoiceNumber = cleanStr(body.invoiceNumber);
     if (body.currency) art.apcService.currency = cleanStr(body.currency);
@@ -903,14 +1366,53 @@ export async function POST(request: NextRequest) {
       art.apcService.paidAmountCOP = Number(body.paidAmountCOP);
     }
 
+    if (bankVerified) {
+      if (art.apcService.projectsReview && !art.apcService.projectsReview.bankVerified) {
+        const prevProj = art.apcService.projectsReview;
+        art.apcService.decisionHistory = pushDecisionHistory(art.apcService.decisionHistory, {
+          stage: 'Coordinación de Proyectos',
+          decidedBy: prevProj.reviewedBy,
+          decidedByEmail: prevProj.reviewedByEmail,
+          decidedAt: prevProj.reviewedAt,
+          disposition: prevProj.disposition || 'DEVUELTO_CORRECCION',
+          comments: prevProj.comments,
+        });
+      }
+      if (art.apcService.directorVoBo && !art.apcService.directorVoBo.approved) {
+        const prevDir = art.apcService.directorVoBo;
+        art.apcService.decisionHistory = pushDecisionHistory(art.apcService.decisionHistory, {
+          stage: 'Dirección de Investigación',
+          decidedBy: prevDir.decidedBy,
+          decidedByEmail: prevDir.decidedByEmail,
+          decidedAt: prevDir.decidedAt,
+          disposition: prevDir.disposition || 'DEVUELTO_CORRECCION',
+          comments: prevDir.comments,
+        });
+        art.apcService.directorVoBo = undefined;
+      }
+      if (art.apcService.vicerrectoriaAuth && !art.apcService.vicerrectoriaAuth.authorized) {
+        const prevVic = art.apcService.vicerrectoriaAuth;
+        art.apcService.decisionHistory = pushDecisionHistory(art.apcService.decisionHistory, {
+          stage: 'Vicerrectoría de Investigación',
+          decidedBy: prevVic.decidedBy,
+          decidedByEmail: prevVic.decidedByEmail,
+          decidedAt: prevVic.decidedAt,
+          disposition: prevVic.disposition || 'DEVUELTO_CORRECCION',
+          comments: prevVic.comments,
+        });
+        art.apcService.vicerrectoriaAuth = undefined;
+      }
+    }
+
     art.apcService.projectsReview = {
       reviewedBy: caller.fullName,
       reviewedByEmail: caller.email,
       reviewedAt: now,
       bankVerified,
+      disposition: bankVerified ? 'APROBADO' : negProjApcDisposition,
       comments,
     };
-    art.apcService.status = bankVerified ? 'PENDIENTE_VOBO_DIRECCION' : 'DEVUELTO_CORRECCION';
+    art.apcService.status = nextStatus;
 
     art.auditTrail.unshift({
       id: crypto.randomUUID(),
@@ -921,7 +1423,9 @@ export async function POST(request: NextRequest) {
       service: 'APC',
       action: bankVerified
         ? 'Datos bancarios y factura APC verificados por Proyectos — enviado a Visto Bueno de Dirección de Investigación'
-        : 'Observación en datos bancarios/factura APC — devuelto para corrección',
+        : nextStatus === 'RECHAZADO'
+          ? 'Solicitud APC rechazada definitivamente en verificación financiera de Proyectos'
+          : 'Observación en datos bancarios/factura APC — devuelto para corrección',
       detail: comments,
     });
   }
@@ -933,14 +1437,38 @@ export async function POST(request: NextRequest) {
     }
     const approved = Boolean(body.approved);
     const comments = cleanStr(body.comments);
+    if (!approved && comments.length < 4) {
+      return Response.json(
+        { error: 'Debes indicar el motivo u observación detallada (mínimo 4 caracteres) para devolver o rechazar la solicitud APC.' },
+        { status: 400 }
+      );
+    }
+    const negDirApcDisposition: 'DEVUELTO_CORRECCION' | 'RECHAZADO' =
+      body.disposition === 'DEVOLVER' ? 'DEVUELTO_CORRECCION' : 'RECHAZADO';
+    const nextStatus = approved ? 'PENDIENTE_AUTORIZACION_VICERRECTORIA' : negDirApcDisposition;
+
+    if (approved && art.apcService.vicerrectoriaAuth && !art.apcService.vicerrectoriaAuth.authorized) {
+      const prevVic = art.apcService.vicerrectoriaAuth;
+      art.apcService.decisionHistory = pushDecisionHistory(art.apcService.decisionHistory, {
+        stage: 'Vicerrectoría de Investigación',
+        decidedBy: prevVic.decidedBy,
+        decidedByEmail: prevVic.decidedByEmail,
+        decidedAt: prevVic.decidedAt,
+        disposition: prevVic.disposition || 'DEVUELTO_CORRECCION',
+        comments: prevVic.comments,
+      });
+      art.apcService.vicerrectoriaAuth = undefined;
+    }
+
     art.apcService.directorVoBo = {
       decidedBy: caller.fullName,
       decidedByEmail: caller.email,
       decidedAt: now,
       approved,
+      disposition: approved ? 'APROBADO' : negDirApcDisposition,
       comments,
     };
-    art.apcService.status = approved ? 'PENDIENTE_AUTORIZACION_VICERRECTORIA' : 'RECHAZADO';
+    art.apcService.status = nextStatus;
 
     art.auditTrail.unshift({
       id: crypto.randomUUID(),
@@ -951,7 +1479,9 @@ export async function POST(request: NextRequest) {
       service: 'APC',
       action: approved
         ? 'Visto Bueno APC otorgado por Dirección de Investigación — pasa a Autorización de Pago en Vicerrectoría'
-        : 'Solicitud APC NO aprobada por Dirección de Investigación',
+        : nextStatus === 'DEVUELTO_CORRECCION'
+          ? 'Solicitud APC devuelta para subsanación por Dirección de Investigación'
+          : 'Solicitud APC NO aprobada por Dirección de Investigación',
       detail: comments,
     });
   }
@@ -963,14 +1493,25 @@ export async function POST(request: NextRequest) {
     }
     const authorized = Boolean(body.authorized);
     const comments = cleanStr(body.comments);
+    if (!authorized && comments.length < 4) {
+      return Response.json(
+        { error: 'Debes indicar el motivo u observación detallada (mínimo 4 caracteres) para devolver o no autorizar el desembolso APC.' },
+        { status: 400 }
+      );
+    }
+    const negVicApcDisposition: 'DEVUELTO_CORRECCION' | 'RECHAZADO' =
+      body.disposition === 'DEVOLVER' ? 'DEVUELTO_CORRECCION' : 'RECHAZADO';
+    const nextStatus = authorized ? 'EN_GESTION_PAGO_TESORERIA' : negVicApcDisposition;
+
     art.apcService.vicerrectoriaAuth = {
       decidedBy: caller.fullName,
       decidedByEmail: caller.email,
       decidedAt: now,
       authorized,
+      disposition: authorized ? 'APROBADO' : negVicApcDisposition,
       comments,
     };
-    art.apcService.status = authorized ? 'EN_GESTION_PAGO_TESORERIA' : 'RECHAZADO';
+    art.apcService.status = nextStatus;
 
     art.auditTrail.unshift({
       id: crypto.randomUUID(),
@@ -981,7 +1522,9 @@ export async function POST(request: NextRequest) {
       service: 'APC',
       action: authorized
         ? 'Pago APC AUTORIZADO por Vicerrectoría — habilitado para desembolso en Compras/Contabilidad/Tesorería'
-        : 'Autorización de pago APC rechazada en Vicerrectoría',
+        : nextStatus === 'DEVUELTO_CORRECCION'
+          ? 'Solicitud APC devuelta para subsanación desde Vicerrectoría'
+          : 'Autorización de pago APC rechazada en Vicerrectoría',
       detail: comments,
     });
   }
@@ -1026,8 +1569,8 @@ export async function POST(request: NextRequest) {
       recipientEmail: updatedArt.authorEmail || null,
       category: 'apc',
       severity: 'success',
-      title: `💳 Pago APC Ejecutado por Unisimón — ${updatedArt.articleCode}`,
-      message: `Se registró el desembolso APC por $${paidAmountCOP.toLocaleString('es-CO')} COP para "${updatedArt.title}". Recuerda notificar la publicación apenas aparezca con DOI/Scopus.`,
+      title: `Pago APC Ejecutado por Unisimón — ${updatedArt.articleCode}`,
+      message: `Se registró el desembolso institucional de apoyo APC para "${updatedArt.title}". Recuerda notificar la publicación apenas aparezca con DOI/Scopus.`,
       actionUrl: '/solicitar?servicio=mis-tramites',
       entityCode: updatedArt.articleCode,
       actorName: caller.fullName,
@@ -1041,6 +1584,30 @@ export async function POST(request: NextRequest) {
     if (!canPublicationsEdit && !canProjectsEdit) {
       return Response.json({ error: 'Sin permisos para validar reportes de producción.' }, { status: 403 });
     }
+    const newStatus = body.status || 'VALIDADA';
+    const incomingObs = body.observations !== undefined ? cleanStr(body.observations) : undefined;
+    if (newStatus === 'OBSERVADA' && cleanStr(body.observations).length < 4) {
+      return Response.json(
+        { error: 'Debes indicar la observación detallada (mínimo 4 caracteres) para solicitar subsanación del reporte de publicación.' },
+        { status: 400 }
+      );
+    }
+
+    if (
+      (newStatus === 'VALIDADA' || newStatus === 'REPORTADA_METRIK') &&
+      art.publicationReport.status === 'OBSERVADA' &&
+      art.publicationReport.observations
+    ) {
+      art.publicationReport.decisionHistory = pushDecisionHistory(art.publicationReport.decisionHistory, {
+        stage: 'Validación Bibliométrica Publicaciones',
+        decidedBy: art.publicationReport.validatedBy || caller.fullName,
+        decidedByEmail: art.publicationReport.validatedByEmail || caller.email,
+        decidedAt: art.publicationReport.validatedAt || art.updatedAt || now,
+        disposition: 'OBSERVADA',
+        comments: art.publicationReport.observations,
+      });
+    }
+
     art.publicationReport.active = true;
     if (body.articleStage) art.publicationReport.articleStage = body.articleStage;
     if (body.doi !== undefined) art.publicationReport.doi = cleanStr(body.doi);
@@ -1048,14 +1615,13 @@ export async function POST(request: NextRequest) {
     if (body.eidScopus !== undefined) art.publicationReport.eidScopus = cleanStr(body.eidScopus);
     if (body.volume !== undefined) art.publicationReport.volume = cleanStr(body.volume);
     if (body.bongaRepositoryUrl !== undefined) art.publicationReport.bongaRepositoryUrl = cleanStr(body.bongaRepositoryUrl);
-    if (body.observations !== undefined) art.publicationReport.observations = cleanStr(body.observations);
+    if (incomingObs !== undefined) art.publicationReport.observations = incomingObs;
 
-    const newStatus = body.status || 'VALIDADA';
     art.publicationReport.status = newStatus;
-    if (newStatus === 'VALIDADA' || newStatus === 'REPORTADA_METRIK') {
+    if (newStatus === 'VALIDADA' || newStatus === 'REPORTADA_METRIK' || newStatus === 'OBSERVADA') {
       art.publicationReport.validatedBy = caller.fullName;
       art.publicationReport.validatedByEmail = caller.email;
-      art.publicationReport.validatedAt = art.publicationReport.validatedAt || now;
+      art.publicationReport.validatedAt = now;
     }
     if (newStatus === 'REPORTADA_METRIK') {
       art.publicationReport.metrikReportedAt = now;
@@ -1070,6 +1636,7 @@ export async function POST(request: NextRequest) {
       actorRole: caller.role,
       service: 'REPORTE_METRIK',
       action: `Reporte de producción actualizado a estado "${newStatus}" (${art.publicationReport.articleStage})`,
+      detail: incomingObs || undefined,
     });
   } else {
     return Response.json({ error: 'Acción no reconocida.' }, { status: 400 });
@@ -1081,28 +1648,121 @@ export async function POST(request: NextRequest) {
 
   // Emit real-time PostgreSQL notification + transactional email for workflow transitions
   const notifMap: Record<string, () => Promise<void>> = {
-    review_similarity: () =>
-      emitInstitutionalNotification({
-        recipientEmail: art.authorEmail || null,
+    return_or_reject_similarity: async () => {
+      const isReject = art.similarityService.status === 'RECHAZADO_PUBLICACIONES';
+      const rawReason = cleanStr(art.similarityService.formalReturn?.comments);
+      const safeReason = scrubMonetaryMentions(rawReason);
+
+      if (art.authorEmail) {
+        await emitInstitutionalNotification({
+          recipientEmail: art.authorEmail,
+          category: 'similitud',
+          severity: 'warning',
+          title: isReject
+            ? `Solicitud de similitud no procedente — ${art.articleCode}`
+            : `Solicitud de similitud devuelta para subsanación formal — ${art.articleCode}`,
+          message: isReject
+            ? `El Departamento de Publicaciones cerró definitivamente la solicitud de similitud para "${art.title}". Motivo: ${safeReason}`
+            : `Tu solicitud de similitud para "${art.title}" requiere ajuste formal antes de evaluar en Compilatio (no consume tus 3 intentos institucionales). Observación: ${safeReason}. Ingresa a tu Ventanilla Docente para subsanar.`,
+          actionUrl: '/solicitar?servicio=mis-tramites',
+          entityCode: art.articleCode,
+          actorName: caller.fullName,
+          actorEmail: caller.email,
+        });
+      }
+      if (isReject) {
+        await notifyEmailsUnique(
+          [{ email: 'jorge.navarro@unisimon.edu.co', role: 'admin' }],
+          {
+            category: 'similitud',
+            severity: 'warning',
+            title: `Solicitud de similitud rechazada en Publicaciones — ${art.articleCode}`,
+            message: `Se rechazó definitivamente la solicitud de similitud de "${art.title}" (${art.authorName}). Motivo: ${rawReason}`,
+            actionUrl: '/articulos',
+            entityCode: art.articleCode,
+            actorName: caller.fullName,
+            actorEmail: caller.email,
+          }
+        );
+      }
+    },
+    review_similarity: async () => {
+      if (!art.authorEmail) return;
+      const latestSim =
+        art.similarityService.attempts.length > 0
+          ? art.similarityService.attempts[art.similarityService.attempts.length - 1]
+          : undefined;
+      const obs = scrubMonetaryMentions(cleanStr(latestSim?.observations));
+      const pctLabel = art.similarityService.latestPercentage ?? 0;
+      const attemptNum = latestSim?.attemptNumber || art.similarityService.currentAttempt || 1;
+      const isApproved = art.similarityService.status === 'APROBADO';
+      const isMaxAttempts = art.similarityService.status === 'RECHAZADO_MAX_INTENTOS';
+
+      await emitInstitutionalNotification({
+        recipientEmail: art.authorEmail,
         category: 'similitud',
-        severity: art.similarityService.status === 'APROBADO' ? 'success' : 'warning',
-        title:
-          art.similarityService.status === 'APROBADO'
-            ? `✅ Similitud Compilatio Aprobada (${art.similarityService.latestPercentage}%) — ${art.articleCode}`
-            : `⚠️ Similitud Compilatio requiere ajustes (${art.similarityService.latestPercentage}%) — ${art.articleCode}`,
-        message: `El manuscrito "${art.title}" fue evaluado en Compilatio Magister+ (${art.similarityService.latestPercentage}%). Consulta el informe y observaciones en tu Ventanilla Docente.`,
+        severity: isApproved ? 'success' : 'warning',
+        title: isApproved
+          ? `Similitud Compilatio Aprobada (${pctLabel}%) — ${art.articleCode}`
+          : isMaxAttempts
+            ? `Similitud Compilatio no superada en intento 3/3 (${pctLabel}%) — ${art.articleCode}`
+            : `Similitud Compilatio requiere ajustes (${pctLabel}%) — ${art.articleCode}`,
+        message: isApproved
+          ? `El manuscrito "${art.title}" fue evaluado y aprobado en Compilatio Magister+ (${pctLabel}% ≤ 20%).${obs ? ` Observaciones: ${obs}` : ''}`
+          : isMaxAttempts
+            ? `El manuscrito "${art.title}" registró ${pctLabel}% (> 20%) en el intento final 3/3. Observaciones del evaluador: ${obs}`
+            : `El manuscrito "${art.title}" registró ${pctLabel}% (> 20%) en el intento ${attemptNum} de 3. Observaciones para corregir: ${obs}. Carga la versión ajustada en tu Ventanilla Docente.`,
         actionUrl: '/solicitar?servicio=mis-tramites',
         entityCode: art.articleCode,
         actorName: caller.fullName,
         actorEmail: caller.email,
-      }),
+      });
+    },
+    translation_publications_review: async () => {
+      const isReject = art.translationService.status === 'RECHAZADA_PUBLICACIONES';
+      const rawReason = cleanStr(art.translationService.publicationsReview?.comments);
+      const safeReason = scrubMonetaryMentions(rawReason);
+
+      if (art.authorEmail) {
+        await emitInstitutionalNotification({
+          recipientEmail: art.authorEmail,
+          category: 'traduccion',
+          severity: 'warning',
+          title: isReject
+            ? `Solicitud de traducción ENAGO rechazada — ${art.articleCode}`
+            : `Solicitud de traducción ENAGO devuelta para subsanación — ${art.articleCode}`,
+          message: isReject
+            ? `El Departamento de Publicaciones cerró como no procedente la solicitud de traducción/edición para "${art.title}". Motivo: ${safeReason}`
+            : `Tu solicitud de traducción/edición para "${art.title}" requiere subsanación antes de cotizar ante ENAGO. Observación: ${safeReason}. Ingresa a tu Ventanilla Docente para actualizarla.`,
+          actionUrl: '/solicitar?servicio=mis-tramites',
+          entityCode: art.articleCode,
+          actorName: caller.fullName,
+          actorEmail: caller.email,
+        });
+      }
+      if (isReject) {
+        await notifyEmailsUnique(
+          [{ email: 'jorge.navarro@unisimon.edu.co', role: 'admin' }],
+          {
+            category: 'traduccion',
+            severity: 'warning',
+            title: `Solicitud ENAGO rechazada en Publicaciones — ${art.articleCode}`,
+            message: `Se rechazó definitivamente la solicitud de traducción de "${art.title}" (${art.authorName}). Motivo: ${rawReason}`,
+            actionUrl: '/articulos',
+            entityCode: art.articleCode,
+            actorName: caller.fullName,
+            actorEmail: caller.email,
+          }
+        );
+      }
+    },
     quote_translation: () =>
       emitInstitutionalNotification({
         recipientRole: 'director',
         recipientEmail: 'nataly.galan@unisimon.edu.co',
         category: 'traduccion',
         severity: 'info',
-        title: `🌐 Cotización ENAGO (${art.translationService.inquiryCode}) pendiente de VoBo — ${art.articleCode}`,
+        title: `Cotización ENAGO (${art.translationService.inquiryCode}) pendiente de VoBo — ${art.articleCode}`,
         message: `Se registró cotización ENAGO por USD ${art.translationService.quotedAmountUSD} para "${art.title}" (${art.authorName}). Lista para aprobación en Bandeja Rápida.`,
         actionUrl: '/aprobaciones',
         entityCode: art.articleCode,
@@ -1111,105 +1771,344 @@ export async function POST(request: NextRequest) {
       }),
     director_translation_vobo: async () => {
       const approved = art.translationService.status === 'APROBADA_DIRECCION';
-      const title = approved
-        ? `✅ Cotización ${art.translationService.inquiryCode} aprobada por Dra. Nataly — Solicitar UNISIL a ENAGO`
-        : `❌ Cotización ENAGO ${art.translationService.inquiryCode} no aprobada`;
-      const message = approved
-        ? `Dirección de Investigación aprobó la cotización ${art.translationService.inquiryCode} de "${art.title}" (${art.articleCode}). Confirme la orden ante ENAGO para que generen el código UNISIL y regístrelo en el expediente.`
-        : `Dirección de Investigación no aprobó el encargo ENAGO de "${art.title}" (${art.articleCode}).`;
-      await emitInstitutionalNotification({
-        recipientRole: 'coord_proyectos',
-        recipientEmail: 'fernando.penaranda@unisimon.edu.co',
-        category: 'traduccion',
-        severity: approved ? 'success' : 'warning',
-        title,
-        message,
-        actionUrl: '/articulos',
-        entityCode: art.articleCode,
-        actorName: caller.fullName,
-        actorEmail: caller.email,
-      });
-      if (art.assignedProfessionalEmail) {
+      const isReject = art.translationService.status === 'RECHAZADA_DIRECCION';
+      const rawReason = cleanStr(art.translationService.directorDecision?.comments);
+      const safeReason = scrubMonetaryMentions(rawReason);
+
+      if (approved) {
+        const title = `Cotización ${art.translationService.inquiryCode} aprobada por Dirección — Solicitar UNISIL a ENAGO`;
+        const message = `Dirección de Investigación aprobó la cotización ${art.translationService.inquiryCode} de "${art.title}" (${art.articleCode}). Confirme la orden ante ENAGO para que generen el código UNISIL y regístrelo en el expediente.`;
+        await notifyEmailsUnique(
+          [
+            { email: 'fernando.penaranda@unisimon.edu.co', role: 'coord_proyectos' },
+            { email: art.assignedProfessionalEmail },
+          ],
+          {
+            category: 'traduccion',
+            severity: 'success',
+            title,
+            message,
+            actionUrl: '/articulos',
+            entityCode: art.articleCode,
+            actorName: caller.fullName,
+            actorEmail: caller.email,
+          }
+        );
+      } else {
+        const internalTitle = isReject
+          ? `Cotización ENAGO ${art.translationService.inquiryCode || ''} rechazada en Dirección — ${art.articleCode}`
+          : `Cotización ENAGO ${art.translationService.inquiryCode || ''} devuelta para subsanación — ${art.articleCode}`;
+        const internalMsg = `Dirección de Investigación ${isReject ? 'rechazó' : 'devolvió para subsanación'} la solicitud ENAGO de "${art.title}" (${art.authorName}). Motivo: ${rawReason}`;
+        const mentorMsg = `Dirección de Investigación ${isReject ? 'rechazó' : 'devolvió para subsanación'} la solicitud ENAGO de "${art.title}" (${art.authorName}). Motivo: ${safeReason}`;
+
+        await notifyEmailsUnique(
+          [
+            { email: 'fernando.penaranda@unisimon.edu.co', role: 'coord_proyectos' },
+            { email: 'jorge.navarro@unisimon.edu.co', role: 'admin' },
+            { email: art.assignedProfessionalEmail, message: mentorMsg },
+          ],
+          {
+            category: 'traduccion',
+            severity: 'warning',
+            title: internalTitle,
+            message: internalMsg,
+            actionUrl: '/articulos',
+            entityCode: art.articleCode,
+            actorName: caller.fullName,
+            actorEmail: caller.email,
+          }
+        );
+
+        if (art.authorEmail) {
+          await emitInstitutionalNotification({
+            recipientEmail: art.authorEmail,
+            category: 'traduccion',
+            severity: 'warning',
+            title: isReject
+              ? `Solicitud de traducción ENAGO no aprobada — ${art.articleCode}`
+              : `Solicitud de traducción ENAGO devuelta para subsanación — ${art.articleCode}`,
+            message: isReject
+              ? `Tu solicitud de traducción/edición para "${art.title}" fue cerrada como no aprobada por Dirección de Investigación. Motivo: ${safeReason}`
+              : `Tu solicitud de traducción/edición para "${art.title}" requiere subsanación tras revisión de Dirección de Investigación. Motivo: ${safeReason}. Ingresa a tu Ventanilla Docente para realizar los ajustes.`,
+            actionUrl: '/solicitar?servicio=mis-tramites',
+            entityCode: art.articleCode,
+            actorName: caller.fullName,
+            actorEmail: caller.email,
+          });
+        }
+      }
+    },
+    apc_publications_review: async () => {
+      const status = art.apcService.status;
+      const rawReason = cleanStr(art.apcService.publicationsReview?.comments);
+      const safeReason = scrubMonetaryMentions(rawReason);
+
+      if (status === 'EN_REVISION_PROYECTOS') {
         await emitInstitutionalNotification({
-          recipientEmail: art.assignedProfessionalEmail,
-          category: 'traduccion',
-          severity: approved ? 'success' : 'warning',
-          title,
-          message,
+          recipientRole: 'coord_proyectos',
+          recipientEmail: 'fernando.penaranda@unisimon.edu.co',
+          category: 'apc',
+          severity: 'info',
+          title: `Solicitud APC validada por Publicaciones — ${art.articleCode}`,
+          message: `El artículo "${art.title}" (${art.authorName}) superó lineamientos editoriales y pasa a verificación bancaria/factura en Proyectos.`,
           actionUrl: '/articulos',
+          entityCode: art.articleCode,
+          actorName: caller.fullName,
+          actorEmail: caller.email,
+        });
+      } else {
+        const isReject = status === 'RECHAZADO';
+        if (art.authorEmail) {
+          await emitInstitutionalNotification({
+            recipientEmail: art.authorEmail,
+            category: 'apc',
+            severity: 'warning',
+            title: isReject
+              ? `Solicitud de apoyo APC rechazada — ${art.articleCode}`
+              : `Solicitud APC devuelta para subsanación — ${art.articleCode}`,
+            message: isReject
+              ? `Tu solicitud de apoyo APC para "${art.title}" fue cerrada como no procedente tras verificación de lineamientos editoriales. Motivo: ${safeReason}`
+              : `Tu solicitud de apoyo APC para "${art.title}" registra observaciones documentales por subsanar: ${safeReason}. Ingresa a tu Ventanilla Docente para corregir.`,
+            actionUrl: '/solicitar?servicio=mis-tramites',
+            entityCode: art.articleCode,
+            actorName: caller.fullName,
+            actorEmail: caller.email,
+          });
+        }
+        if (isReject) {
+          await notifyEmailsUnique(
+            [{ email: 'jorge.navarro@unisimon.edu.co', role: 'admin' }],
+            {
+              category: 'apc',
+              severity: 'warning',
+              title: `Solicitud APC rechazada en Publicaciones — ${art.articleCode}`,
+              message: `Se rechazó definitivamente la solicitud APC de "${art.title}" (${art.authorName}). Motivo: ${rawReason}`,
+              actionUrl: '/articulos',
+              entityCode: art.articleCode,
+              actorName: caller.fullName,
+              actorEmail: caller.email,
+            }
+          );
+        }
+      }
+    },
+    apc_projects_review: async () => {
+      const bankVerified = art.apcService.status === 'PENDIENTE_VOBO_DIRECCION';
+      const isReject = art.apcService.status === 'RECHAZADO';
+      const rawReason = cleanStr(art.apcService.projectsReview?.comments);
+      const safeReason = scrubMonetaryMentions(rawReason);
+
+      if (bankVerified) {
+        await emitInstitutionalNotification({
+          recipientRole: 'director',
+          recipientEmail: 'nataly.galan@unisimon.edu.co',
+          category: 'apc',
+          severity: 'info',
+          title: `Pago APC verificado por Proyectos (Pendiente VoBo Dirección) — ${art.articleCode}`,
+          message: `Datos bancarios y factura verificados para "${art.title}" (${art.authorName}). Pendiente Visto Bueno de Dirección.`,
+          actionUrl: '/aprobaciones',
+          entityCode: art.articleCode,
+          actorName: caller.fullName,
+          actorEmail: caller.email,
+        });
+      } else {
+        await notifyEmailsUnique(
+          [
+            { email: 'jorge.navarro@unisimon.edu.co', role: 'admin' },
+            {
+              email: art.assignedProfessionalEmail,
+              message: `Verificación financiera en Proyectos ${isReject ? 'rechazó' : 'devolvió para subsanación'} la solicitud APC de "${art.title}" (${art.authorName}). Motivo: ${safeReason}`,
+            },
+          ],
+          {
+            category: 'apc',
+            severity: 'warning',
+            title: isReject
+              ? `Solicitud APC rechazada en Proyectos — ${art.articleCode}`
+              : `Observación financiera en solicitud APC — ${art.articleCode}`,
+            message: `Verificación financiera en Proyectos ${isReject ? 'rechazó' : 'devolvió para subsanación'} la solicitud APC de "${art.title}" (${art.authorName}). Motivo: ${rawReason}`,
+            actionUrl: '/articulos',
+            entityCode: art.articleCode,
+            actorName: caller.fullName,
+            actorEmail: caller.email,
+          }
+        );
+
+        if (art.authorEmail) {
+          await emitInstitutionalNotification({
+            recipientEmail: art.authorEmail,
+            category: 'apc',
+            severity: 'warning',
+            title: isReject
+              ? `Solicitud de apoyo APC no aprobada — ${art.articleCode}`
+              : `Observación en solicitud APC (requiere subsanación) — ${art.articleCode}`,
+            message: isReject
+              ? `Tu solicitud de apoyo APC para "${art.title}" fue rechazada en verificación documental/financiera. Motivo: ${safeReason}`
+              : `Tu solicitud de apoyo APC para "${art.title}" presenta observaciones en factura o datos de transferencia: ${safeReason}. Ingresa a tu Ventanilla Docente para subsanar.`,
+            actionUrl: '/solicitar?servicio=mis-tramites',
+            entityCode: art.articleCode,
+            actorName: caller.fullName,
+            actorEmail: caller.email,
+          });
+        }
+      }
+    },
+    director_apc_vobo: async () => {
+      const approved = art.apcService.status === 'PENDIENTE_AUTORIZACION_VICERRECTORIA';
+      const isReject = art.apcService.status === 'RECHAZADO';
+      const rawReason = cleanStr(art.apcService.directorVoBo?.comments);
+      const safeReason = scrubMonetaryMentions(rawReason);
+
+      if (approved) {
+        await emitInstitutionalNotification({
+          recipientRole: 'gestor_firmas',
+          recipientEmail: 'lizyany.coronado@unisimon.edu.co',
+          category: 'apc',
+          severity: 'info',
+          title: `Pago APC con VoBo Dirección (Pendiente Autorización Vicerrectoría) — ${art.articleCode}`,
+          message: `El expediente "${art.title}" (${art.authorName}) recibió VoBo de Dirección y pasó a decisión de Vicerrectoría de Investigación.`,
+          actionUrl: '/aprobaciones',
+          entityCode: art.articleCode,
+          actorName: caller.fullName,
+          actorEmail: caller.email,
+        });
+      } else {
+        await notifyEmailsUnique(
+          [
+            { email: 'jorge.navarro@unisimon.edu.co', role: 'admin' },
+            { email: 'fernando.penaranda@unisimon.edu.co', role: 'coord_proyectos' },
+            {
+              email: art.assignedProfessionalEmail,
+              message: `Dirección de Investigación ${isReject ? 'no aprobó' : 'devolvió para subsanación'} la solicitud APC de "${art.title}" (${art.authorName}). Motivo: ${safeReason}`,
+            },
+          ],
+          {
+            category: 'apc',
+            severity: 'warning',
+            title: isReject
+              ? `Solicitud APC no aprobada en Dirección — ${art.articleCode}`
+              : `Solicitud APC devuelta para subsanación en Dirección — ${art.articleCode}`,
+            message: `Dirección de Investigación ${isReject ? 'no aprobó' : 'devolvió para subsanación'} la solicitud APC de "${art.title}" (${art.authorName}). Motivo: ${rawReason}`,
+            actionUrl: '/articulos',
+            entityCode: art.articleCode,
+            actorName: caller.fullName,
+            actorEmail: caller.email,
+          }
+        );
+
+        if (art.authorEmail) {
+          await emitInstitutionalNotification({
+            recipientEmail: art.authorEmail,
+            category: 'apc',
+            severity: 'warning',
+            title: isReject
+              ? `Solicitud de apoyo APC no aprobada — ${art.articleCode}`
+              : `Solicitud de apoyo APC devuelta para subsanación — ${art.articleCode}`,
+            message: isReject
+              ? `Tu solicitud de apoyo APC para "${art.title}" fue cerrada como no aprobada por Dirección de Investigación. Motivo: ${safeReason}`
+              : `Tu solicitud de apoyo APC para "${art.title}" requiere subsanación tras revisión de Dirección de Investigación. Motivo: ${safeReason}. Ingresa a tu Ventanilla Docente para realizar los ajustes.`,
+            actionUrl: '/solicitar?servicio=mis-tramites',
+            entityCode: art.articleCode,
+            actorName: caller.fullName,
+            actorEmail: caller.email,
+          });
+        }
+      }
+    },
+    vicerrectoria_apc_authorize: async () => {
+      const authorized = art.apcService.status === 'EN_GESTION_PAGO_TESORERIA';
+      const isReject = art.apcService.status === 'RECHAZADO';
+      const rawReason = cleanStr(art.apcService.vicerrectoriaAuth?.comments);
+      const safeReason = scrubMonetaryMentions(rawReason);
+
+      if (authorized) {
+        await emitInstitutionalNotification({
+          recipientRole: 'coord_proyectos',
+          recipientEmail: 'fernando.penaranda@unisimon.edu.co',
+          category: 'apc',
+          severity: 'success',
+          title: `Pago APC Autorizado por Vicerrectoría — ${art.articleCode}`,
+          message: `Vicerrectoría autorizó el desembolso APC de "${art.title}" (${art.authorName}). Habilitado para giro en Tesorería.`,
+          actionUrl: '/articulos',
+          entityCode: art.articleCode,
+          actorName: caller.fullName,
+          actorEmail: caller.email,
+        });
+      } else {
+        await notifyEmailsUnique(
+          [
+            { email: 'jorge.navarro@unisimon.edu.co', role: 'admin' },
+            { email: 'fernando.penaranda@unisimon.edu.co', role: 'coord_proyectos' },
+            { email: 'nataly.galan@unisimon.edu.co', role: 'director' },
+            {
+              email: art.assignedProfessionalEmail,
+              message: `Vicerrectoría de Investigación ${isReject ? 'no autorizó' : 'devolvió para subsanación'} el apoyo APC de "${art.title}" (${art.authorName}). Motivo: ${safeReason}`,
+            },
+          ],
+          {
+            category: 'apc',
+            severity: 'warning',
+            title: isReject
+              ? `Pago APC no autorizado en Vicerrectoría — ${art.articleCode}`
+              : `Solicitud APC devuelta para subsanación desde Vicerrectoría — ${art.articleCode}`,
+            message: `Vicerrectoría de Investigación ${isReject ? 'no autorizó' : 'devolvió para subsanación'} el apoyo APC de "${art.title}" (${art.authorName}). Motivo: ${rawReason}`,
+            actionUrl: '/articulos',
+            entityCode: art.articleCode,
+            actorName: caller.fullName,
+            actorEmail: caller.email,
+          }
+        );
+
+        if (art.authorEmail) {
+          await emitInstitutionalNotification({
+            recipientEmail: art.authorEmail,
+            category: 'apc',
+            severity: 'warning',
+            title: isReject
+              ? `Solicitud de apoyo APC no autorizada — ${art.articleCode}`
+              : `Solicitud de apoyo APC devuelta para subsanación — ${art.articleCode}`,
+            message: isReject
+              ? `Tu solicitud de apoyo APC para "${art.title}" no fue autorizada en Vicerrectoría de Investigación. Motivo: ${safeReason}`
+              : `Tu solicitud de apoyo APC para "${art.title}" fue devuelta desde Vicerrectoría de Investigación para subsanación. Motivo: ${safeReason}. Ingresa a tu Ventanilla Docente para realizar los ajustes.`,
+            actionUrl: '/solicitar?servicio=mis-tramites',
+            entityCode: art.articleCode,
+            actorName: caller.fullName,
+            actorEmail: caller.email,
+          });
+        }
+      }
+    },
+    validate_publication_report: async () => {
+      if (!art.authorEmail) return;
+      const repStatus = art.publicationReport.status;
+      const obs = scrubMonetaryMentions(cleanStr(art.publicationReport.observations));
+
+      if (repStatus === 'OBSERVADA') {
+        await emitInstitutionalNotification({
+          recipientEmail: art.authorEmail,
+          category: 'minciencias',
+          severity: 'warning',
+          title: `Observación en Reporte de Publicación — ${art.articleCode}`,
+          message: `Tu notificación de publicación para "${art.title}" requiere verificar o completar metadatos/DOI: ${obs}. Ingresa a tu Ventanilla Docente para subsanar.`,
+          actionUrl: '/solicitar?servicio=mis-tramites',
+          entityCode: art.articleCode,
+          actorName: caller.fullName,
+          actorEmail: caller.email,
+        });
+      } else if (repStatus === 'VALIDADA' || repStatus === 'REPORTADA_METRIK') {
+        await emitInstitutionalNotification({
+          recipientEmail: art.authorEmail,
+          category: 'minciencias',
+          severity: 'success',
+          title: `Reporte de Publicación Validado — ${art.articleCode}`,
+          message: `El Departamento de Publicaciones validó la notificación de publicación de "${art.title}"${art.publicationReport.doi ? ` (DOI: ${art.publicationReport.doi})` : ''}.`,
+          actionUrl: '/solicitar?servicio=mis-tramites',
           entityCode: art.articleCode,
           actorName: caller.fullName,
           actorEmail: caller.email,
         });
       }
     },
-    apc_publications_review: () =>
-      emitInstitutionalNotification({
-        recipientRole: art.apcService.status === 'EN_REVISION_PROYECTOS' ? 'coord_proyectos' : undefined,
-        recipientEmail:
-          art.apcService.status === 'EN_REVISION_PROYECTOS'
-            ? 'fernando.penaranda@unisimon.edu.co'
-            : art.authorEmail || null,
-        category: 'apc',
-        severity: art.apcService.status === 'EN_REVISION_PROYECTOS' ? 'info' : 'warning',
-        title:
-          art.apcService.status === 'EN_REVISION_PROYECTOS'
-            ? `🧾 Solicitud APC validada por Publicaciones — ${art.articleCode}`
-            : `⚠️ Solicitud APC devuelta para subsanación — ${art.articleCode}`,
-        message:
-          art.apcService.status === 'EN_REVISION_PROYECTOS'
-            ? `El artículo "${art.title}" (${art.authorName}) superó lineamientos editoriales y pasa a verificación bancaria/factura en Proyectos.`
-            : `Tu solicitud APC para "${art.title}" registra observaciones documentales por subsanar.`,
-        actionUrl: art.apcService.status === 'EN_REVISION_PROYECTOS' ? '/articulos' : '/solicitar?servicio=mis-tramites',
-        entityCode: art.articleCode,
-        actorName: caller.fullName,
-        actorEmail: caller.email,
-      }),
-    apc_projects_review: () =>
-      emitInstitutionalNotification({
-        recipientRole: 'director',
-        recipientEmail: 'nataly.galan@unisimon.edu.co',
-        category: 'apc',
-        severity: 'info',
-        title: `🧾 Pago APC verificado por Proyectos (Pendiente VoBo Dirección) — ${art.articleCode}`,
-        message: `Datos bancarios y factura verificados para "${art.title}" (${art.authorName}). Pendiente Visto Bueno de Dirección.`,
-        actionUrl: '/aprobaciones',
-        entityCode: art.articleCode,
-        actorName: caller.fullName,
-        actorEmail: caller.email,
-      }),
-    director_apc_vobo: () =>
-      emitInstitutionalNotification({
-        recipientRole: 'gestor_firmas',
-        recipientEmail: 'lizyany.coronado@unisimon.edu.co',
-        category: 'apc',
-        severity: art.apcService.status === 'PENDIENTE_AUTORIZACION_VICERRECTORIA' ? 'info' : 'warning',
-        title:
-          art.apcService.status === 'PENDIENTE_AUTORIZACION_VICERRECTORIA'
-            ? `✍️ Pago APC con VoBo Dirección (Pendiente Autorización Vicerrectoría) — ${art.articleCode}`
-            : `❌ Solicitud APC no aprobada en Dirección — ${art.articleCode}`,
-        message: `El expediente "${art.title}" (${art.authorName}) pasó a decisión de Vicerrectoría de Investigación.`,
-        actionUrl: '/aprobaciones',
-        entityCode: art.articleCode,
-        actorName: caller.fullName,
-        actorEmail: caller.email,
-      }),
-    vicerrectoria_apc_authorize: () =>
-      emitInstitutionalNotification({
-        recipientRole: 'coord_proyectos',
-        recipientEmail: 'fernando.penaranda@unisimon.edu.co',
-        category: 'apc',
-        severity: art.apcService.status === 'EN_GESTION_PAGO_TESORERIA' ? 'success' : 'warning',
-        title:
-          art.apcService.status === 'EN_GESTION_PAGO_TESORERIA'
-            ? `✅ Pago APC Autorizado por Vicerrectoría — ${art.articleCode}`
-            : `❌ Pago APC no autorizado en Vicerrectoría — ${art.articleCode}`,
-        message: `Vicerrectoría emitió decisión sobre el desembolso APC de "${art.title}". Habilitado para giro en Tesorería.`,
-        actionUrl: '/articulos',
-        entityCode: art.articleCode,
-        actorName: caller.fullName,
-        actorEmail: caller.email,
-      }),
   };
   if (notifMap[action]) {
     await notifMap[action]();

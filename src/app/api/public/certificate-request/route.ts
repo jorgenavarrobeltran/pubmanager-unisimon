@@ -6,6 +6,30 @@ import {
   type MincienciasProductCode,
   type OriginType,
 } from '@/lib/certificateTemplateMap';
+import { appendCertificateWorkflowEvent } from '@/lib/certificateHistory';
+import { invalidateServerCache } from '@/lib/fastModuleCache';
+
+interface PublicTrackingCertificateRow {
+  id: string;
+  consecutive_number: number | null;
+  certificate_type: string | null;
+  recipient_name: string | null;
+  recipient_cedula: string | null;
+  title_reference: string | null;
+  status: string;
+  issue_date: string | null;
+  file_url: string | null;
+  created_at: string;
+  editorial_type: string | null;
+  generated_data: Record<string, unknown> | null;
+}
+
+interface CatalogBookLookupRow {
+  title: string | null;
+  isbn_print: string | null;
+  isbn_digital: string | null;
+  repository_url: string | null;
+}
 
 function getAdminSupabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -66,7 +90,8 @@ export async function GET(request: NextRequest) {
   }
 
   const qUpper = query.toUpperCase();
-  const matched = (allCerts || []).filter((c: any) => {
+  const typedCerts = (allCerts as PublicTrackingCertificateRow[] | null) || [];
+  const matched = typedCerts.filter((c) => {
     const gd = c.generated_data || {};
     const tracking = String(gd.tracking_code || '').toUpperCase();
     const verCode = String(gd.verification_code || '').toUpperCase();
@@ -82,23 +107,44 @@ export async function GET(request: NextRequest) {
     );
   });
 
-  const results = matched.slice(0, 20).map((c: any) => {
+  const results = matched.slice(0, 20).map((c) => {
     const gd = c.generated_data || {};
-    const prod = gd.product_code ? getMincienciasProduct(gd.product_code) : null;
-    const isReadyToDownload = ['expedido', 'atendido', 'firmado', 'entregado', 'enviado'].includes(c.status) && Boolean(c.file_url);
+    const prodCode =
+      typeof gd.product_code === 'string' ? (gd.product_code as MincienciasProductCode) : null;
+    const prod = prodCode ? getMincienciasProduct(prodCode) : null;
+    const effectiveStatus =
+      c.status === 'solicitado' && gd.workflow_status === 'observado' ? 'observado' : c.status;
+    const isReadyToDownload =
+      ['expedido', 'atendido', 'firmado', 'entregado', 'enviado'].includes(c.status) &&
+      Boolean(c.file_url);
     return {
       id: c.id,
-      trackingCode: gd.tracking_code || c.consecutive_number || 'En asignación',
+      trackingCode:
+        (typeof gd.tracking_code === 'string' && gd.tracking_code) ||
+        c.consecutive_number ||
+        'En asignación',
       consecutiveNumber: c.consecutive_number,
-      verificationCode: gd.verification_code || null,
+      verificationCode:
+        typeof gd.verification_code === 'string' ? gd.verification_code : null,
       recipientName: c.recipient_name,
       titleReference: c.title_reference || 'Publicación en revisión',
-      productLabel: prod?.title || gd.bundle_role_label || c.certificate_type,
-      originType: gd.origin_type || (c.editorial_type === 'sello_propio' ? 'interno' : 'externo'),
-      status: c.status,
+      productLabel:
+        prod?.title ||
+        (typeof gd.bundle_role_label === 'string' ? gd.bundle_role_label : null) ||
+        c.certificate_type,
+      originType:
+        gd.origin_type === 'interno' || gd.origin_type === 'externo'
+          ? gd.origin_type
+          : c.editorial_type === 'sello_propio'
+            ? 'interno'
+            : 'externo',
+      status: effectiveStatus,
       createdAt: c.created_at,
       issueDate: c.issue_date,
-      observationNotes: c.status === 'observado' ? (gd.review_notes || null) : null,
+      observationNotes:
+        effectiveStatus === 'observado' && typeof gd.review_notes === 'string'
+          ? gd.review_notes
+          : null,
       signedFileUrl: isReadyToDownload ? c.file_url : null,
     };
   });
@@ -131,7 +177,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Collect all dynamic text fields
-    const payloadFields: Record<string, any> = {};
+    const payloadFields: Record<string, string> = {};
     form.forEach((value, key) => {
       if (typeof value === 'string' && !key.startsWith('file_label_')) {
         payloadFields[key] = value.trim();
@@ -144,13 +190,30 @@ export async function POST(request: NextRequest) {
         .from('books')
         .select('title, isbn_print, isbn_digital, repository_url')
         .not('repository_url', 'is', null);
-      const normIsbn = (s: any) => String(s || '').replace(/[^0-9Xx]/g, '').toUpperCase();
-      const normTxt = (s: any) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-      const reqIsbns = [payloadFields.isbn_digital, payloadFields.isbn_impreso, payloadFields.isbn_deposito, payloadFields.codigo_issn_isbn]
+      const normIsbn = (s: unknown) =>
+        String(s || '').replace(/[^0-9Xx]/g, '').toUpperCase();
+      const normTxt = (s: unknown) =>
+        String(s || '')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, ' ')
+          .trim();
+      const reqIsbns = [
+        payloadFields.isbn_digital,
+        payloadFields.isbn_impreso,
+        payloadFields.isbn_deposito,
+        payloadFields.codigo_issn_isbn,
+      ]
         .map(normIsbn)
         .filter((x) => x.length >= 10);
-      const reqTitle = normTxt(payloadFields.libro_titulo || payloadFields.titulo_obra || payloadFields.titulo_publicacion);
-      const matchedBook = (catalogBooks || []).find((b: any) => {
+      const reqTitle = normTxt(
+        payloadFields.libro_titulo ||
+          payloadFields.titulo_obra ||
+          payloadFields.titulo_publicacion,
+      );
+      const typedCatalogBooks = (catalogBooks as CatalogBookLookupRow[] | null) || [];
+      const matchedBook = typedCatalogBooks.find((b) => {
         if (!b.repository_url) return false;
         const i1 = normIsbn(b.isbn_digital);
         const i2 = normIsbn(b.isbn_print);
@@ -279,6 +342,16 @@ export async function POST(request: NextRequest) {
       anio_expedicion: String(today.getFullYear()),
       support_files: uploadedSupports,
       expected_certificates_count: prodDef?.certificatesCount || 1,
+      request_channel_detail: 'portal_web',
+      workflow_status: 'solicitado',
+      workflow_history: appendCertificateWorkflowEvent([], {
+        at: today.toISOString(),
+        stage: 'SOLICITADO',
+        actorName: fullName,
+        actorRole: 'investigador',
+        action: 'Solicitud radicada en Portal de Certificados',
+        detail: `${prodDef?.shortTitle || productCode} · Radicado ${trackingCode}`,
+      }),
     };
 
     const docCategoryMap: Record<MincienciasProductCode, string> = {
@@ -292,6 +365,7 @@ export async function POST(request: NextRequest) {
       BOL: 'boletin',
     };
 
+    // PostgreSQL constraint `certificates_request_channel_check` only accepts 'correo' | 'formulario' | null
     const { data: inserted, error: insErr } = await supabase
       .from('certificates')
       .insert({
@@ -307,7 +381,7 @@ export async function POST(request: NextRequest) {
         generated_data: generatedData,
         requester_name: fullName,
         requester_email: correo,
-        request_channel: 'portal_web',
+        request_channel: 'formulario',
         status: 'solicitado',
       })
       .select('id, consecutive_number')
@@ -317,6 +391,8 @@ export async function POST(request: NextRequest) {
       console.error('Insert certificate request error:', insErr);
       return Response.json({ error: `Error al registrar la solicitud: ${insErr.message}` }, { status: 500 });
     }
+
+    invalidateServerCache();
 
     const { emitInstitutionalNotification } = await import('@/lib/notificationsEngine');
     await emitInstitutionalNotification({
@@ -339,8 +415,16 @@ export async function POST(request: NextRequest) {
       productTitle: prodDef?.title,
       certificatesCount: prodDef?.certificatesCount || 1,
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('Unexpected error in public certificate request:', err);
-    return Response.json({ error: err.message || 'Error inesperado al procesar la solicitud.' }, { status: 500 });
+    return Response.json(
+      {
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Error inesperado al procesar la solicitud.',
+      },
+      { status: 500 },
+    );
   }
 }
