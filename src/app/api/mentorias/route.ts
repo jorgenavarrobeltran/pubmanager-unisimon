@@ -1,7 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveServerCaller, type ServerRole } from '@/lib/serverCallerAuth';
+import { isDaniloValenzuelaAccount } from '@/lib/roleAccessMatrix';
 import { buildRelationalLookupMaps, getRelationalAdminClient } from '@/lib/docentesRelationalEngine';
 import { normalizeUnisimonFaculty } from '@/lib/unisimonFaculties';
+
+function isDaniloMentorMatch(mentorName: string | null | undefined): boolean {
+  const norm = String(mentorName || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  return norm.includes('danilo') && norm.includes('valenzuela');
+}
 
 const MENTORING_WRITE_ROLES = new Set<ServerRole>([
   'admin',
@@ -27,9 +36,12 @@ export async function POST(req: NextRequest) {
     const admin = getRelationalAdminClient();
     const maps = await buildRelationalLookupMaps(admin);
 
+    const isDaniloCaller = isDaniloValenzuelaAccount(caller.email);
     const callerName = String(caller.profile?.full_name || caller.user.user_metadata?.full_name || caller.email || '').trim();
     const researcherName = String(body.researcher_name || '').trim();
-    const mentorName = String(body.mentor_name || callerName || '').trim();
+    const mentorName = isDaniloCaller
+      ? 'Danilo Valenzuela Luna'
+      : String(body.mentor_name || callerName || '').trim();
     if (!researcherName || !mentorName) {
       return NextResponse.json({ error: 'El nombre del investigador y del mentor son obligatorios.' }, { status: 400 });
     }
@@ -70,9 +82,10 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({ ok: true, session: inserted });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('[POST /api/mentorias] Error:', err);
-    return NextResponse.json({ error: err?.message || 'Error registrando mentoría' }, { status: 500 });
+    const msg = err instanceof Error ? err.message : 'Error registrando mentoría';
+    return NextResponse.json({ error: msg }, { status: 500 });
   }
 }
 
@@ -103,10 +116,22 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: 'No se encontró la mentoría solicitada.' }, { status: 404 });
     }
 
+    const isDaniloCaller = isDaniloValenzuelaAccount(caller.email);
+    if (isDaniloCaller && !isDaniloMentorMatch(existing.mentor_name)) {
+      return NextResponse.json(
+        { error: 'Solo puedes gestionar las mentorías registradas a tu cargo.' },
+        { status: 403 },
+      );
+    }
+
     const nextAction = body.action !== undefined ? String(body.action) : existing.action;
     const nextDate = body.session_date !== undefined ? String(body.session_date) : existing.session_date;
     const nextMethod = body.contact_method !== undefined ? (body.contact_method || null) : existing.contact_method;
-    const nextMentor = body.mentor_name !== undefined ? String(body.mentor_name) : existing.mentor_name;
+    const nextMentor = isDaniloCaller
+      ? 'Danilo Valenzuela Luna'
+      : body.mentor_name !== undefined
+        ? String(body.mentor_name)
+        : existing.mentor_name;
     const nextPlatform = body.platform_status !== undefined ? (body.platform_status || null) : existing.platform_status;
     const nextLink = body.researcher_link !== undefined ? (body.researcher_link || null) : existing.researcher_link;
     const nextGroupCode = body.group_code !== undefined ? (body.group_code || null) : existing.group_code;
@@ -159,8 +184,9 @@ export async function PATCH(req: NextRequest) {
     }
 
     return NextResponse.json({ ok: true, session: updated });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('[PATCH /api/mentorias] Error:', err);
-    return NextResponse.json({ error: err?.message || 'Error actualizando mentoría' }, { status: 500 });
+    const msg = err instanceof Error ? err.message : 'Error actualizando mentoría';
+    return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

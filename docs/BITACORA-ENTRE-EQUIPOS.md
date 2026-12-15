@@ -588,6 +588,7 @@ Se implementó y verificó (`tsc --noEmit` = `0`, `eslint` = `0`) la arquitectur
    - Separada en la pestaña `2. Traducción ENAGO` del expediente la acción **`save_translation_mentor_sheet`** (*Avalar Ficha del Mentor y Remitir a Proyectos*) para que los mentores verifiquen lineamientos y remitan a Fernando Peñaranda sin manipular ni visualizar valores en USD (`quote_translation` queda reservado a `canSeeMoney`), y sanitizada toda respuesta `POST /api/articles`.
    - Ocultadas para perfiles `!canSeeMoney` todas las columnas, KPIs, etiquetas de cabecera y columnas Excel de costos (`Costo Acumulado`, `Inversión Total`, `Inversión Traducción USD`, `Inversión APC COP`), corrigiendo además el conteo de artículos `Sin apoyo ENAGO / APC` cuando los costos vienen sanitizados en `0`.
    - En el perfil de **Danilo Valenzuela** (`isDaniloValenzuelaAccount`), `/articulos` y `UnifiedArticleLifecycleExplorer` acotan el universo exclusivamente al **`Departamento de Ciencias Sociales y Humanas`** y ocultan las gráficas de comparación multifacultad/etapa (`Concentración por Facultad Oficial`, `Flujo por Ruta de Servicios Editoriales` y `Distribución por Facultad Oficial`) y selectores de otras facultades.
+   - En **`/mentorias`** (`src/app/mentorias/page.tsx` y `src/app/api/mentorias/route.ts`), el perfil de **Danilo Valenzuela** muestra y gestiona únicamente las mentorías realizadas por Danilo (`Danilo Valenzuela Luna`), ocultando las gráficas y filtros comparativos frente a otros mentores (`Acciones por Mentor` y `Adopción Plataforma Metri-K por Mentor`).
 
 ### 2. Archivos Creados y Modificados en esta Sesión
 - **Creado:**
@@ -606,10 +607,12 @@ Se implementó y verificó (`tsc --noEmit` = `0`, `eslint` = `0`) la arquitectur
   - `src/app/api/cloud-store/route.ts`
   - `src/app/api/docente-services/route.ts`
   - `src/app/api/jornadas/route.ts`
+  - `src/app/api/mentorias/route.ts`
   - `src/app/api/public/researcher-portal/route.ts`
   - `src/app/api/scopus-catalog/route.ts`
   - `src/app/apc/page.tsx`
   - `src/app/articulos/page.tsx`
+  - `src/app/mentorias/page.tsx`
   - `src/app/similitud/page.tsx`
   - `src/app/solicitar/page.tsx`
   - `src/app/traducciones/page.tsx`

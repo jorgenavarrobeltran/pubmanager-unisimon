@@ -45,6 +45,7 @@ import {
 } from 'recharts';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { isDaniloValenzuelaAccount } from '@/lib/roleAccessMatrix';
 import {
   OFFICIAL_UNISIMON_FACULTIES,
   normalizeUnisimonFaculty,
@@ -90,6 +91,7 @@ import {
   TabsContent,
   TabsTrigger,
   Textarea,
+  cn,
   toast,
   type MetrikBadgeTone,
   type MetrikChipFilterItem,
@@ -199,6 +201,16 @@ const RESEARCHER_LINKS = [
 const EMPTY_SENTINEL = '__EMPTY__';
 const NONE_SENTINEL = '__NONE__';
 const TABLE_PAGE_SIZE = 20;
+
+const DANILO_CANONICAL_NAME = 'Danilo Valenzuela Luna';
+
+function isDaniloMentorMatch(mentorName: string | null | undefined): boolean {
+  const norm = String(mentorName || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  return norm.includes('danilo') && norm.includes('valenzuela');
+}
 
 /* ─── Funciones auxiliares puras ─────────────────────────────────────────── */
 
@@ -452,6 +464,15 @@ function MentoriasPageContent() {
 
   const canAccess = hasAccess('mentorias');
   const readOnly = isReadOnly('mentorias');
+  const isDanilo = isDaniloValenzuelaAccount(profile?.email);
+
+  const scopedSessions = useMemo(
+    () =>
+      isDanilo
+        ? sessions.filter((s) => isDaniloMentorMatch(s.mentor_name))
+        : sessions,
+    [sessions, isDanilo],
+  );
 
   const openSessionDetail = useCallback(
     (s: MentoringSession) => {
@@ -461,7 +482,9 @@ function MentoriasPageContent() {
         session_date: s.session_date || new Date().toISOString().split('T')[0],
         action: s.action || 'Mentoría agendada',
         contact_method: s.contact_method || 'Teams',
-        mentor_name: s.mentor_name || profile?.full_name || '',
+        mentor_name: isDanilo
+          ? DANILO_CANONICAL_NAME
+          : s.mentor_name || profile?.full_name || '',
         platform_status: s.platform_status || 'Pendiente',
         researcher_link: s.researcher_link || '',
         group_code: s.group_code || '',
@@ -470,7 +493,7 @@ function MentoriasPageContent() {
         raw_observations: parsed.isDocenteRequest ? '' : s.observations || '',
       });
     },
-    [profile?.full_name],
+    [isDanilo, profile?.full_name],
   );
 
   const handleOpenNewMentoria = useCallback(
@@ -479,7 +502,9 @@ function MentoriasPageContent() {
         session_date: new Date().toISOString().split('T')[0],
         action: 'Mentoría completada',
         contact_method: '',
-        mentor_name: prev.mentor_name || profile?.full_name || '',
+        mentor_name: isDanilo
+          ? DANILO_CANONICAL_NAME
+          : prev.mentor_name || profile?.full_name || '',
         researcher_name: '',
         researcher_faculty: '',
         researcher_category: '',
@@ -492,7 +517,7 @@ function MentoriasPageContent() {
       }));
       setShowForm(true);
     },
-    [profile?.full_name],
+    [isDanilo, profile?.full_name],
   );
 
   const loadScientiMeta = useCallback(async () => {
@@ -603,14 +628,14 @@ function MentoriasPageContent() {
         setActiveTab(tabParam as MentoriasTab);
       }
 
-      if (sessions.length === 0) return;
+      if (scopedSessions.length === 0) return;
       if (!sessionIdParam && !qParam) return;
 
       const alertKey = `${tabParam}|${sessionIdParam}|${qParam}|${tParam}`;
       if (lastHandledAlertKey.current === alertKey) return;
 
       if (sessionIdParam) {
-        const target = sessions.find((s) => s.id === sessionIdParam);
+        const target = scopedSessions.find((s) => s.id === sessionIdParam);
         if (target) {
           lastHandledAlertKey.current = alertKey;
           setHighlightedSessionId(target.id);
@@ -622,11 +647,11 @@ function MentoriasPageContent() {
       if (qParam) {
         const normQ = qParam.toLowerCase().trim();
         const target =
-          sessions.find(
+          scopedSessions.find(
             (s) =>
               s.action === 'Mentoría agendada' &&
               s.researcher_name?.toLowerCase().includes(normQ),
-          ) || sessions.find((s) => s.researcher_name?.toLowerCase().includes(normQ));
+          ) || scopedSessions.find((s) => s.researcher_name?.toLowerCase().includes(normQ));
         if (target) {
           lastHandledAlertKey.current = alertKey;
           setHighlightedSessionId(target.id);
@@ -636,7 +661,7 @@ function MentoriasPageContent() {
     }, 0);
 
     return () => window.clearTimeout(id);
-  }, [searchParams, sessions, openSessionDetail]);
+  }, [searchParams, scopedSessions, openSessionDetail]);
 
   /* ─── Catálogos e índices base en una pasada ───────────────────────────── */
 
@@ -650,7 +675,7 @@ function MentoriasPageContent() {
     const actionGlobalCounts = new Map<string, number>();
     let hasBlankFaculty = false;
 
-    for (const s of sessions) {
+    for (const s of scopedSessions) {
       const mName = (s.mentor_name || '').trim();
       if (mName) mentorSet.add(mName);
 
@@ -719,22 +744,25 @@ function MentoriasPageContent() {
       groupMentorByName,
       uniqueGroupsForSelect,
     };
-  }, [sessions, groups]);
+  }, [scopedSessions, groups]);
 
   const formMentorOptions = useMemo(() => {
+    if (isDanilo) return [DANILO_CANONICAL_NAME];
     const merged = new Set<string>(baseIndices.mentorNames);
     if (profile?.full_name?.trim()) merged.add(profile.full_name.trim());
     if (editForm.mentor_name.trim()) merged.add(editForm.mentor_name.trim());
     if (formData.mentor_name.trim()) merged.add(formData.mentor_name.trim());
     return Array.from(merged).sort((a, b) => a.localeCompare(b, 'es'));
-  }, [baseIndices.mentorNames, profile, editForm.mentor_name, formData.mentor_name]);
+  }, [isDanilo, baseIndices.mentorNames, profile, editForm.mentor_name, formData.mentor_name]);
 
   /* ─── Filtrado cruzado en vivo ─────────────────────────────────────────── */
 
   const filteredSessions = useMemo(() => {
-    return sessions.filter((s) => {
+    return scopedSessions.filter((s) => {
       if (filterAction !== 'all' && s.action !== filterAction) return false;
-      if (filterMentor !== 'all' && s.mentor_name !== filterMentor) return false;
+      if (!isDanilo && filterMentor !== 'all' && s.mentor_name !== filterMentor) {
+        return false;
+      }
       if (filterFaculty !== 'all' && resolveSessionFaculty(s) !== filterFaculty) {
         return false;
       }
@@ -747,7 +775,8 @@ function MentoriasPageContent() {
       return true;
     });
   }, [
-    sessions,
+    scopedSessions,
+    isDanilo,
     filterAction,
     filterMentor,
     filterFaculty,
@@ -759,7 +788,7 @@ function MentoriasPageContent() {
 
   const hasActiveFilters =
     filterAction !== 'all' ||
-    filterMentor !== 'all' ||
+    (!isDanilo && filterMentor !== 'all') ||
     filterFaculty !== 'all' ||
     filterPlatform !== 'all' ||
     filterContact !== 'all' ||
@@ -1105,9 +1134,11 @@ function MentoriasPageContent() {
     return [
       {
         id: 'total-acciones',
-        label: 'Total Acciones',
+        label: isDanilo ? 'Mis Mentorías / Acciones' : 'Total Acciones',
         value: kpis.totalAcciones.toLocaleString('es-CO'),
-        hint: `${kpis.uniqueMentors} mentores activos en el corte`,
+        hint: isDanilo
+          ? 'Sesiones y gestiones realizadas por ti'
+          : `${kpis.uniqueMentors} mentores activos en el corte`,
         icon: <Handshake aria-hidden="true" />,
         active: filterAction === 'all' && activeTab === 'dashboard',
         onClick: () => {
@@ -1163,7 +1194,7 @@ function MentoriasPageContent() {
         onClick: () => setActiveTab('grupos'),
       },
     ];
-  }, [analytics, filterAction, activeTab, researchers.length, groups.length]);
+  }, [analytics, filterAction, activeTab, researchers.length, groups.length, isDanilo]);
 
   /* ─── Chips rápidos en pestaña Registro ────────────────────────────────── */
 
@@ -1173,7 +1204,7 @@ function MentoriasPageContent() {
       {
         value: 'all',
         label: 'Todas',
-        count: sessions.length,
+        count: scopedSessions.length,
       },
       {
         value: 'Mentoría agendada',
@@ -1200,7 +1231,7 @@ function MentoriasPageContent() {
         icon: <Archive className="size-3.5" aria-hidden="true" />,
       },
     ];
-  }, [baseIndices.actionGlobalCounts, sessions.length]);
+  }, [baseIndices.actionGlobalCounts, scopedSessions.length]);
 
   /* ─── Acciones de negocio (POST/PATCH mentorias, Scienti Sync, Excel) ──── */
 
@@ -1245,7 +1276,7 @@ function MentoriasPageContent() {
         session_date: new Date().toISOString().split('T')[0],
         action: 'Mentoría completada',
         contact_method: '',
-        mentor_name: profile?.full_name || '',
+        mentor_name: isDanilo ? DANILO_CANONICAL_NAME : profile?.full_name || '',
         researcher_name: '',
         researcher_faculty: '',
         researcher_category: '',
@@ -1960,7 +1991,9 @@ function MentoriasPageContent() {
 
   const activeFilterSummaryParts: string[] = [];
   if (filterAction !== 'all') activeFilterSummaryParts.push(`Estado: ${filterAction}`);
-  if (filterMentor !== 'all') activeFilterSummaryParts.push(`Mentor: ${filterMentor}`);
+  if (!isDanilo && filterMentor !== 'all') {
+    activeFilterSummaryParts.push(`Mentor: ${filterMentor}`);
+  }
   if (filterFaculty !== 'all') activeFilterSummaryParts.push(`Facultad: ${filterFaculty}`);
   if (filterPlatform !== 'all') {
     activeFilterSummaryParts.push(`Metri-K: ${formatPlatformLabel(filterPlatform)}`);
@@ -1991,10 +2024,16 @@ function MentoriasPageContent() {
         badgeText={
           readOnly
             ? 'Modo consulta'
-            : `Red de ${analytics.kpis.uniqueMentors || baseIndices.mentorNames.length || 7} mentores`
+            : isDanilo
+              ? 'Mis Mentorías · Gestión Propia'
+              : `Red de ${analytics.kpis.uniqueMentors || baseIndices.mentorNames.length || 7} mentores`
         }
         badgeTone={readOnly ? 'neutral' : 'primary'}
-        title="Mentorías de Investigación y Publicación"
+        title={
+          isDanilo
+            ? 'Mis Mentorías de Investigación y Publicación'
+            : 'Mentorías de Investigación y Publicación'
+        }
         description="Asesoría personalizada a docentes investigadores y grupos avalados en Scienti Minciencias en selección de revistas, estructuración de manuscritos y adopción de la plataforma Metri-K."
         metadata={
           <span className="inline-flex flex-wrap items-center gap-1.5 text-xs text-fg-muted">
@@ -2089,7 +2128,7 @@ function MentoriasPageContent() {
           <div className="flex flex-wrap items-center gap-2">
             <span>
               Mostrando <strong>{filteredSessions.length}</strong> de{' '}
-              <strong>{sessions.length}</strong> sesiones ({activeFilterSummaryParts.join(' · ')})
+              <strong>{scopedSessions.length}</strong> sesiones ({activeFilterSummaryParts.join(' · ')})
             </span>
             {activeTab !== 'registro' ? (
               <Button
@@ -2117,11 +2156,11 @@ function MentoriasPageContent() {
         <MetrikScrollableTabsList>
           <TabsTrigger value="dashboard" className="gap-1.5">
             <BarChart3 className="size-4" aria-hidden="true" />
-            <span>Analítica y Mentores</span>
+            <span>{isDanilo ? 'Resumen de Mis Mentorías' : 'Analítica y Mentores'}</span>
           </TabsTrigger>
           <TabsTrigger value="registro" className="gap-1.5">
             <ClipboardList className="size-4" aria-hidden="true" />
-            <span>Registro</span>
+            <span>{isDanilo ? 'Mis Mentorías' : 'Registro'}</span>
             <Badge
               tone={activeTab === 'registro' ? 'primary' : 'neutral'}
               size="sm"
@@ -2158,7 +2197,12 @@ function MentoriasPageContent() {
         <TabsContent value="dashboard" className="space-y-4 mt-0">
           {/* Controles rápidos de segmentación */}
           <Card className="w-full max-w-full min-w-0 rounded-xl">
-            <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+            <CardContent
+              className={cn(
+                'p-4 grid grid-cols-1 sm:grid-cols-2 gap-3',
+                isDanilo ? 'xl:grid-cols-3' : 'xl:grid-cols-4',
+              )}
+            >
               <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="dash-filter-action" className="text-xs text-fg-muted">
                   Acción / Estado
@@ -2178,24 +2222,26 @@ function MentoriasPageContent() {
                 </Select>
               </div>
 
-              <div className="min-w-0 space-y-1.5">
-                <Label htmlFor="dash-filter-mentor" className="text-xs text-fg-muted">
-                  Mentor responsable
-                </Label>
-                <Select value={filterMentor} onValueChange={setFilterMentor}>
-                  <SelectTrigger id="dash-filter-mentor">
-                    <SelectValue placeholder="Todos los mentores" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">Todos los mentores</SelectItem>
-                    {baseIndices.mentorNames.map((n) => (
-                      <SelectItem key={n} value={n}>
-                        {n}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              {!isDanilo ? (
+                <div className="min-w-0 space-y-1.5">
+                  <Label htmlFor="dash-filter-mentor" className="text-xs text-fg-muted">
+                    Mentor responsable
+                  </Label>
+                  <Select value={filterMentor} onValueChange={setFilterMentor}>
+                    <SelectTrigger id="dash-filter-mentor">
+                      <SelectValue placeholder="Todos los mentores" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todos los mentores</SelectItem>
+                      {baseIndices.mentorNames.map((n) => (
+                        <SelectItem key={n} value={n}>
+                          {n}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : null}
 
               <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="dash-filter-faculty" className="text-xs text-fg-muted">
@@ -2289,31 +2335,33 @@ function MentoriasPageContent() {
 
           {/* Grilla Interactiva Cross-Filtering (cero 1fr 1fr fijo en móvil) */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* 1. Mentor */}
-            <MetrikCrossFilterCard
-              eyebrow="EQUIPO EDITORIAL Y CIENTÍFICO"
-              title="Acciones por Mentor"
-              icon={<UserCheck aria-hidden="true" />}
-              rows={analytics.mentorRows}
-              selectedId={filterMentor !== 'all' ? filterMentor : null}
-              onSelect={(id) =>
-                setFilterMentor((prev) => (prev === id ? 'all' : id))
-              }
-              footer={
-                <div className="flex items-center justify-between gap-2 text-xs text-fg-muted">
-                  <span>Clic en un mentor para aislar su gestión</span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    rightIcon={<ArrowUpRight className="size-3.5" aria-hidden="true" />}
-                    onClick={() => setActiveTab('registro')}
-                  >
-                    Ir a Registro
-                  </Button>
-                </div>
-              }
-            />
+            {/* 1. Mentor (oculto en vista individual de Danilo) */}
+            {!isDanilo ? (
+              <MetrikCrossFilterCard
+                eyebrow="EQUIPO EDITORIAL Y CIENTÍFICO"
+                title="Acciones por Mentor"
+                icon={<UserCheck aria-hidden="true" />}
+                rows={analytics.mentorRows}
+                selectedId={filterMentor !== 'all' ? filterMentor : null}
+                onSelect={(id) =>
+                  setFilterMentor((prev) => (prev === id ? 'all' : id))
+                }
+                footer={
+                  <div className="flex items-center justify-between gap-2 text-xs text-fg-muted">
+                    <span>Clic en un mentor para aislar su gestión</span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      rightIcon={<ArrowUpRight className="size-3.5" aria-hidden="true" />}
+                      onClick={() => setActiveTab('registro')}
+                    >
+                      Ir a Registro
+                    </Button>
+                  </div>
+                }
+              />
+            ) : null}
 
             {/* 2. Facultad */}
             <MetrikCrossFilterCard
@@ -2463,110 +2511,117 @@ function MentoriasPageContent() {
             </MetrikSectionCard>
           </div>
 
-          {/* Grilla Inferior: Gráfico Recharts Apilado por Mentor + Ranking Interactivo por Grupo */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <MetrikSectionCard
-              eyebrow="DESEMPEÑO POR MENTOR"
-              title="Adopción Plataforma Metri-K por Mentor"
-              description="Comparativo apilado de registros efectivos, pendientes y casos no aplicables por mentor."
-            >
-              {analytics.mentorPlatformChartData.length > 0 ? (
-                <div className="space-y-3">
-                  <div className="h-64 sm:h-72 w-full min-w-0">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart
-                        data={analytics.mentorPlatformChartData}
-                        layout="vertical"
-                        margin={{ top: 4, right: 16, left: 0, bottom: 4 }}
-                      >
-                        <CartesianGrid
-                          strokeDasharray="3 3"
-                          stroke={METRIK_CHART_COLORS.border}
-                          horizontal={false}
-                        />
-                        <XAxis
-                          type="number"
-                          allowDecimals={false}
-                          tick={METRIK_CHART_AXIS_TICK}
-                          axisLine={{ stroke: METRIK_CHART_COLORS.border }}
-                          tickLine={false}
-                        />
-                        <YAxis
-                          type="category"
-                          dataKey="shortName"
-                          width={108}
-                          tick={METRIK_CHART_AXIS_TICK}
-                          axisLine={false}
-                          tickLine={false}
-                        />
-                        <RechartsTooltip contentStyle={METRIK_CHART_TOOLTIP_STYLE} />
-                        <Bar
-                          dataKey="registrado"
-                          name="Registrado (Sí)"
-                          stackId="metrik"
-                          fill={METRIK_CHART_COLORS.teal}
-                        />
-                        <Bar
-                          dataKey="pendiente"
-                          name="Pendiente"
-                          stackId="metrik"
-                          fill={METRIK_CHART_COLORS.amber}
-                        />
-                        <Bar
-                          dataKey="noAplica"
-                          name="No aplica"
-                          stackId="metrik"
-                          fill={METRIK_CHART_COLORS.slate}
-                        />
-                        <Bar
-                          dataKey="bloqueado"
-                          name="Restringido / Sin reg."
-                          stackId="metrik"
-                          fill={METRIK_CHART_COLORS.coral}
-                          radius={[0, 4, 4, 0]}
-                        />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
+          {/* Grilla Inferior: Gráfico Recharts Apilado por Mentor (solo vista transversal) + Ranking Interactivo por Grupo */}
+          <div
+            className={cn(
+              'grid grid-cols-1 gap-4',
+              isDanilo ? 'lg:grid-cols-1' : 'lg:grid-cols-2',
+            )}
+          >
+            {!isDanilo ? (
+              <MetrikSectionCard
+                eyebrow="DESEMPEÑO POR MENTOR"
+                title="Adopción Plataforma Metri-K por Mentor"
+                description="Comparativo apilado de registros efectivos, pendientes y casos no aplicables por mentor."
+              >
+                {analytics.mentorPlatformChartData.length > 0 ? (
+                  <div className="space-y-3">
+                    <div className="h-64 sm:h-72 w-full min-w-0">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart
+                          data={analytics.mentorPlatformChartData}
+                          layout="vertical"
+                          margin={{ top: 4, right: 16, left: 0, bottom: 4 }}
+                        >
+                          <CartesianGrid
+                            strokeDasharray="3 3"
+                            stroke={METRIK_CHART_COLORS.border}
+                            horizontal={false}
+                          />
+                          <XAxis
+                            type="number"
+                            allowDecimals={false}
+                            tick={METRIK_CHART_AXIS_TICK}
+                            axisLine={{ stroke: METRIK_CHART_COLORS.border }}
+                            tickLine={false}
+                          />
+                          <YAxis
+                            type="category"
+                            dataKey="shortName"
+                            width={108}
+                            tick={METRIK_CHART_AXIS_TICK}
+                            axisLine={false}
+                            tickLine={false}
+                          />
+                          <RechartsTooltip contentStyle={METRIK_CHART_TOOLTIP_STYLE} />
+                          <Bar
+                            dataKey="registrado"
+                            name="Registrado (Sí)"
+                            stackId="metrik"
+                            fill={METRIK_CHART_COLORS.teal}
+                          />
+                          <Bar
+                            dataKey="pendiente"
+                            name="Pendiente"
+                            stackId="metrik"
+                            fill={METRIK_CHART_COLORS.amber}
+                          />
+                          <Bar
+                            dataKey="noAplica"
+                            name="No aplica"
+                            stackId="metrik"
+                            fill={METRIK_CHART_COLORS.slate}
+                          />
+                          <Bar
+                            dataKey="bloqueado"
+                            name="Restringido / Sin reg."
+                            stackId="metrik"
+                            fill={METRIK_CHART_COLORS.coral}
+                            radius={[0, 4, 4, 0]}
+                          />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
 
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 border-t border-border text-xs text-fg-muted">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span
-                        aria-hidden="true"
-                        className="size-2.5 rounded-full bg-primary"
-                      />
-                      <span>Registrado (Sí)</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span
-                        aria-hidden="true"
-                        className="size-2.5 rounded-full bg-warning"
-                      />
-                      <span>Pendiente</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span
-                        aria-hidden="true"
-                        className="size-2.5 rounded-full bg-border-strong"
-                      />
-                      <span>No aplica</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span
-                        aria-hidden="true"
-                        className="size-2.5 rounded-full bg-danger"
-                      />
-                      <span>Restringido / Sin reg.</span>
-                    </span>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 border-t border-border text-xs text-fg-muted">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          aria-hidden="true"
+                          className="size-2.5 rounded-full bg-primary"
+                        />
+                        <span>Registrado (Sí)</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          aria-hidden="true"
+                          className="size-2.5 rounded-full bg-warning"
+                        />
+                        <span>Pendiente</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          aria-hidden="true"
+                          className="size-2.5 rounded-full bg-border-strong"
+                        />
+                        <span>No aplica</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          aria-hidden="true"
+                          className="size-2.5 rounded-full bg-danger"
+                        />
+                        <span>Restringido / Sin reg.</span>
+                      </span>
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <EmptyState
-                  title="Sin sesiones en el corte actual"
-                  description="Restablece los filtros activos para visualizar el comparativo por mentor."
-                />
-              )}
-            </MetrikSectionCard>
+                ) : (
+                  <EmptyState
+                    title="Sin sesiones en el corte actual"
+                    description="Restablece los filtros activos para visualizar el comparativo por mentor."
+                  />
+                )}
+              </MetrikSectionCard>
+            ) : null}
 
             {/* 7. Grupo de Investigación */}
             <MetrikCrossFilterCard
