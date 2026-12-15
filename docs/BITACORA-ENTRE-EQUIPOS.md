@@ -573,34 +573,41 @@ Se implementó y verificó (`tsc --noEmit` = `0`, `eslint` = `0`) la arquitectur
 1. **Matriz RBAC y Menú Lateral (`src/lib/roleAccessMatrix.ts`, `src/components/Sidebar.tsx`, `src/lib/mobileDockCatalog.ts`):**
    - Habilitado **`Ventanilla de Servicios` (`/solicitar`)** en la sección `Artículos y Apoyos` del menú lateral para todos los roles con `hasAccess('solicitar')` (eliminando la entrada duplicada `solicitar-jefe` `dualDocenteOnly`) e incluido `/solicitar` como atajo móvil predeterminado para `editor_revista` sin revista propia (Danilo y Sede Cúcuta).
    - **Perfil individualizado único para Danilo Valenzuela (`isDaniloValenzuelaAccount` — `danilo.valenzuela@unisimon.edu.co`):** bloqueados explícitamente en `roleHasModuleAccess`, `AuthContext` (`hasAccess`, `isReadOnly`, `accessLevel`, `canEditJournal`, `allowedReportTypes`), `AppShell`, `Ctrl+K` y endpoints backend (`/api/command-center`, `/api/books-catalog`, `/api/books-20`, `/api/books-inventory`, `/api/jornadas`, `/api/cloud-store?module=editors-school`) los **5 módulos fuera de su alcance**: **`Dashboard` (`/`)**, **`Libros` (`/books`)**, **`Revistas` (`/journals`)**, **`Jornadas de Capacitación` (`/jornadas`)** y **`Escuela de Editores` (`/editors-school`)**, además de ajustar el primer KPI de su `Mi Panel 360°` a **`Unidad / Alcance`** en lugar de *Revista a Cargo*.
-   - Retirados los libros contables **`Traducciones` (`/traducciones`)** y **`Pagos APC` (`/apc`)** de `editor_revista` y `editor_libros` (`apc: false`, `traducciones: false`) y blindados en `roleHasModuleAccess` para que `/apc`, `/traducciones` y `/docentes` sean accesibles **exclusivamente por las 4 cuentas autorizadas para inversión financiera** (`jorge.navarro@unisimon.edu.co`, `luis.ortizo@unisimon.edu.co`, `nataly.galan@unisimon.edu.co` y `fernando.penaranda@unisimon.edu.co`), alineándose 100 % con `GET /api/cloud-store`.
+   - **Módulos `Traducciones` (`/traducciones`) y `Pagos APC` (`/apc`) habilitados en modo Seguimiento y Respuesta sin precios para Danilo y el equipo operativo (`editor_revista`, `editor_libros`, `admin_ojs`, `asistente`):**
+     - Nuevo componente compartido `src/components/OperationalServiceInboxPanel.tsx` integrado como primera pestaña **`Bandeja de Solicitudes`** (`?tab=bandeja`, predeterminada para gestores/mentores y prefiltrada a *Mis solicitudes asignadas*) tanto en **`/traducciones`** como en **`/apc`**, permitiendo revisar soportes, avalar la Ficha Técnica del Mentor hacia Fernando Peñaranda, devolver al profesor para subsanación o rechazar motivadamente, más seguimiento del historial `UNISIL` / artículos APC en Scopus.
+     - Sanitización estricta en servidor (`GET /api/cloud-store?module=apc` y `module=traducciones`) y ocultamiento visual total de bolsas presupuestales, depósitos prepagados, TRM y columnas/KPIs en **\$ USD** y **\$ COP** para cualquier cuenta fuera de las 4 financieras autorizadas (`jorge.navarro@unisimon.edu.co`, `luis.ortizo@unisimon.edu.co`, `nataly.galan@unisimon.edu.co` y `fernando.penaranda@unisimon.edu.co`), manteniendo `/docentes` exclusivo de esas 4 cuentas.
    - Añadido `'admin_ojs'` (Sharon Benítez) a `ARTICLES_STAFF_ROLES` y `canPublicationsEdit`, y reforzado `sanitizeScientificArticleFinancials` para limpiar también `withholdingCOP` y `auditTrail[].detail`.
 2. **Modo Gestor Editorial y Buscador por Nombre / Grupo en `/solicitar` (`src/app/solicitar/page.tsx`, `src/app/api/public/researcher-portal/route.ts`, `src/app/api/docente-services/route.ts`):**
    - Cuando un gestor operativo ingresa a `/solicitar`, se activa automáticamente el **Modo Gestor Editorial** permitiendo buscar a cualquier profesor por **nombre, apellido, grupo de investigación, cédula o correo `@unisimon.edu.co`** (`GET /api/public/researcher-portal?search=...`, restringido a personal interno autenticado para búsqueda nominal conforme a Ley 1581).
    - Al seleccionar al investigador, `GET /api/docente-services?docId=...&email=...` mantiene cargado su expediente completo (`articles`, `previousManuscripts`, `mentoring`, `certificates`, `bookSubmissions`) para radicar **Similitud, Traducción ENAGO, Pago APC o Mentoría** en su nombre sin sobrescribirlo con el perfil del gestor.
 3. **Barra Operativa Rápida en `Mi Panel 360°` (`src/app/mi-panel/page.tsx`):**
-   - Añadida en la vista `mode === 'team'` la tarjeta de **Acciones Operativas · Atención a Grupos e Investigadores** con acceso directo en 1 clic a **`+ Registrar Similitud`**, **`+ Registrar Traducción`**, **`+ Registrar Solicitud APC`**, **`+ Registrar Mentoría`** y **`Expedientes Artículos`**.
+   - Añadida en la vista `mode === 'team'` la barra de **Bandejas de Seguimiento y Respuesta · Solicitudes Asignadas** con acceso directo en 1 clic a **`Bandeja Similitud`** (`/similitud?tab=bandeja`), **`Bandeja Traducciones`** (`/traducciones?tab=bandeja`), **`Bandeja Pagos APC`** (`/apc?tab=bandeja`), **`Mentorías`** (`/mentorias`) y **`Caso especial (Ventanilla)`** (`/solicitar`).
 4. **Radicación Multi-Servicio y Sanitización Visual Total en `/articulos` (`src/app/articulos/page.tsx`, `src/app/api/articles/route.ts`, `src/components/UnifiedArticleLifecycleExplorer.tsx`, `src/lib/metrikExcelExporter.ts`):**
    - Ampliado `+ Radicar Expediente` (`QuickCreateSheetContent` + `create_internal_article_request`) para elegir entre **`Revisión de Similitud`**, **`Traducción / Estilo ENAGO`** y **`Solicitud Pago APC`**, con buscador instantáneo de investigador por nombre/grupo/cédula/correo y carga opcional de soportes.
    - Separada en la pestaña `2. Traducción ENAGO` del expediente la acción **`save_translation_mentor_sheet`** (*Avalar Ficha del Mentor y Remitir a Proyectos*) para que los mentores verifiquen lineamientos y remitan a Fernando Peñaranda sin manipular ni visualizar valores en USD (`quote_translation` queda reservado a `canSeeMoney`), y sanitizada toda respuesta `POST /api/articles`.
    - Ocultadas para perfiles `!canSeeMoney` todas las columnas, KPIs, etiquetas de cabecera y columnas Excel de costos (`Costo Acumulado`, `Inversión Total`, `Inversión Traducción USD`, `Inversión APC COP`), corrigiendo además el conteo de artículos `Sin apoyo ENAGO / APC` cuando los costos vienen sanitizados en `0`.
 
-### 2. Archivos Modificados en esta Sesión
-- `src/lib/roleAccessMatrix.ts`
-- `src/lib/unisimonTeamMaster.ts`
-- `src/lib/mobileDockCatalog.ts`
-- `src/lib/metrikExcelExporter.ts`
-- `src/contexts/AuthContext.tsx`
-- `src/components/Sidebar.tsx`
-- `src/components/UnifiedArticleLifecycleExplorer.tsx`
-- `src/app/api/articles/route.ts`
-- `src/app/api/books-20/route.ts`
-- `src/app/api/books-inventory/route.ts`
-- `src/app/api/cloud-store/route.ts`
-- `src/app/api/docente-services/route.ts`
-- `src/app/api/jornadas/route.ts`
-- `src/app/api/public/researcher-portal/route.ts`
-- `src/app/articulos/page.tsx`
-- `src/app/solicitar/page.tsx`
-- `src/app/mi-panel/page.tsx`
-- `docs/BITACORA-ENTRE-EQUIPOS.md`
+### 2. Archivos Creados y Modificados en esta Sesión
+- **Creado:**
+  - `src/components/OperationalServiceInboxPanel.tsx`
+- **Modificados:**
+  - `src/lib/roleAccessMatrix.ts`
+  - `src/lib/unisimonTeamMaster.ts`
+  - `src/lib/mobileDockCatalog.ts`
+  - `src/lib/metrikExcelExporter.ts`
+  - `src/contexts/AuthContext.tsx`
+  - `src/components/Sidebar.tsx`
+  - `src/components/UnifiedArticleLifecycleExplorer.tsx`
+  - `src/app/api/articles/route.ts`
+  - `src/app/api/books-20/route.ts`
+  - `src/app/api/books-inventory/route.ts`
+  - `src/app/api/cloud-store/route.ts`
+  - `src/app/api/docente-services/route.ts`
+  - `src/app/api/jornadas/route.ts`
+  - `src/app/api/public/researcher-portal/route.ts`
+  - `src/app/apc/page.tsx`
+  - `src/app/articulos/page.tsx`
+  - `src/app/solicitar/page.tsx`
+  - `src/app/traducciones/page.tsx`
+  - `src/app/mi-panel/page.tsx`
+  - `docs/BITACORA-ENTRE-EQUIPOS.md`

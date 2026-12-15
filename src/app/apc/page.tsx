@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
+import { canViewProfessorFinancialInvestment } from '@/lib/roleAccessMatrix';
 import {
   OFFICIAL_UNISIMON_FACULTIES,
   normalizeUnisimonFaculty,
@@ -62,6 +63,7 @@ import {
   Globe,
   ArrowRight,
   Eye,
+  Inbox,
 } from 'lucide-react';
 import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
 import {
@@ -114,6 +116,11 @@ import {
 const ReadAndPublishAdvisor = dynamic(
   () => import('@/components/ReadAndPublishAdvisor'),
   { loading: () => <MetrikLoadingState kpiCount={3} rows={4} /> },
+);
+
+const OperationalServiceInboxPanel = dynamic(
+  () => import('@/components/OperationalServiceInboxPanel'),
+  { loading: () => <MetrikLoadingState kpiCount={4} rows={5} /> },
 );
 
 /* ─── Types ──────────────────────────────────────────────────────────────── */
@@ -295,6 +302,7 @@ interface APCFormState {
 }
 
 const ALLOWED_TABS = [
+  'bandeja',
   'dashboard',
   'top10',
   'tabla',
@@ -638,6 +646,7 @@ export default function APCPage() {
   const router = useRouter();
   const { profile, isReadOnly, hasAccess } = useAuth();
   const canEdit = !isReadOnly('apc');
+  const canSeeMoney = canViewProfessorFinancialInvestment(profile?.role, profile?.email);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -672,8 +681,8 @@ export default function APCPage() {
   const [exportingExcel, setExportingExcel] = useState<boolean>(false);
 
   // URL-synced navigation & cross-filters
-  const [activeTab, setActiveTab] = useState<ApcTab>(() =>
-    readInitialUrlParam('tab', 'dashboard', ALLOWED_TABS),
+  const [userTab, setUserTab] = useState<'' | ApcTab>(() =>
+    readInitialUrlParam('tab', '' as '' | ApcTab, ['', ...ALLOWED_TABS]),
   );
   const [selectedYears, setSelectedYears] = useState<string[]>(() =>
     parseInitialVigenciaYears('year'),
@@ -709,6 +718,20 @@ export default function APCPage() {
     profile?.canonical_faculty
       ? profile.canonical_faculty
       : null;
+
+  const rawResolvedTab: ApcTab =
+    userTab || (!canSeeMoney ? 'bandeja' : editorDefaultFaculty ? 'bandeja' : 'dashboard');
+  const activeTab: ApcTab =
+    !canSeeMoney &&
+    (rawResolvedTab === 'dashboard' ||
+      rawResolvedTab === 'top10' ||
+      rawResolvedTab === 'bolsa')
+      ? 'bandeja'
+      : rawResolvedTab;
+
+  const setActiveTab = useCallback((next: ApcTab) => {
+    setUserTab(next);
+  }, []);
 
   const effectiveFaculty =
     !userPickedFaculty && selectedFaculty === 'all' && editorDefaultFaculty
@@ -805,12 +828,16 @@ export default function APCPage() {
         fetch('/api/live-sync?action=scopus-benchmark', {
           cache: 'no-store',
         }).catch(() => null),
-        fetch('/api/docentes?compact=1', { cache: 'no-store' }).catch(
-          () => null,
-        ),
-        fetch('/api/finance-reconciliation?onlyTrm=1', {
-          cache: 'no-store',
-        }).catch(() => null),
+        canSeeMoney
+          ? fetch('/api/docentes?compact=1', { cache: 'no-store' }).catch(
+              () => null,
+            )
+          : Promise.resolve(null),
+        canSeeMoney
+          ? fetch('/api/finance-reconciliation?onlyTrm=1', {
+              cache: 'no-store',
+            }).catch(() => null)
+          : Promise.resolve(null),
       ]);
 
       if (trmRes && trmRes.ok) {
@@ -852,7 +879,7 @@ export default function APCPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [canSeeMoney]);
 
   useEffect(() => {
     void loadSupabaseData();
@@ -1459,14 +1486,14 @@ export default function APCPage() {
     setUserPickedFaculty(true);
     setSelectedFaculty('all');
     setActiveTab('tabla');
-  }, []);
+  }, [setActiveTab]);
 
   const handleFilterByGroup = useCallback((groupName: string) => {
     setSelectedGroup((prev) => (prev === groupName ? '' : groupName));
     setSelectedResearcher('');
     setSelectedStatus('APROBADOS');
     setActiveTab('tabla');
-  }, []);
+  }, [setActiveTab]);
 
   /* ─── Charts Data ──────────────────────────────────────────────────────── */
 
@@ -2480,14 +2507,14 @@ export default function APCPage() {
       },
       {
         id: 'editorial',
-        header: 'Editorial y Divisa',
+        header: canSeeMoney ? 'Editorial y Divisa' : 'Editorial',
         accessorFn: (row) => row.beneficiario || '',
         cell: ({ row }) => (
           <div className="min-w-0 space-y-0.5 text-left">
             <div className="text-xs sm:text-sm font-medium text-fg break-words">
               {row.original.beneficiario}
             </div>
-            {row.original.valor_factura_divisa ? (
+            {canSeeMoney && row.original.valor_factura_divisa ? (
               <div className="font-mono text-[11px] text-fg-muted tabular-nums">
                 {row.original.valor_factura_divisa}
               </div>
@@ -2495,44 +2522,48 @@ export default function APCPage() {
           </div>
         ),
       },
-      {
-        id: 'monto_cop',
-        header: 'Valor COP',
-        accessorFn: (row) => Number(row.valor_pagado_pesos) || 0,
-        cell: ({ row }) => {
-          const p = row.original;
-          const cop = Number(p.valor_pagado_pesos) || 0;
-          return (
-            <div className="sm:text-right space-y-0.5 tabular-nums sm:whitespace-nowrap">
-              <div
-                className={cn(
-                  'font-mono text-xs sm:text-sm font-semibold',
-                  p.es_proyectado
-                    ? 'text-warning'
-                    : cop > 0
-                      ? 'text-fg'
-                      : 'text-fg-subtle',
-                )}
-              >
-                {cop > 0
-                  ? `$${cop.toLocaleString('es-CO')}`
-                  : isExcludedApcStatus(p.estado_final)
-                    ? '$0 (No avalada)'
-                    : 'En trámite'}
-              </div>
-              {cop > 0 ? (
-                <div className="font-mono text-[10.5px] text-fg-muted">
-                  {p.es_proyectado
-                    ? `Proy. $${(p.tasa_divisa_cop || p.trm_aplicada || 0).toLocaleString('es-CO', { maximumFractionDigits: 0 })}/${p.moneda || 'USD'}`
-                    : p.fuente_cop === 'TRM_FECHA_PAGO'
-                      ? `TRM $${(p.tasa_divisa_cop || p.trm_aplicada || 0).toLocaleString('es-CO', { maximumFractionDigits: 0 })}/${p.moneda || 'USD'}`
-                      : 'Tesorería real'}
-                </div>
-              ) : null}
-            </div>
-          );
-        },
-      },
+      ...(canSeeMoney
+        ? ([
+            {
+              id: 'monto_cop',
+              header: 'Valor COP',
+              accessorFn: (row) => Number(row.valor_pagado_pesos) || 0,
+              cell: ({ row }) => {
+                const p = row.original;
+                const cop = Number(p.valor_pagado_pesos) || 0;
+                return (
+                  <div className="sm:text-right space-y-0.5 tabular-nums sm:whitespace-nowrap">
+                    <div
+                      className={cn(
+                        'font-mono text-xs sm:text-sm font-semibold',
+                        p.es_proyectado
+                          ? 'text-warning'
+                          : cop > 0
+                            ? 'text-fg'
+                            : 'text-fg-subtle',
+                      )}
+                    >
+                      {cop > 0
+                        ? `$${cop.toLocaleString('es-CO')}`
+                        : isExcludedApcStatus(p.estado_final)
+                          ? '$0 (No avalada)'
+                          : 'En trámite'}
+                    </div>
+                    {cop > 0 ? (
+                      <div className="font-mono text-[10.5px] text-fg-muted">
+                        {p.es_proyectado
+                          ? `Proy. $${(p.tasa_divisa_cop || p.trm_aplicada || 0).toLocaleString('es-CO', { maximumFractionDigits: 0 })}/${p.moneda || 'USD'}`
+                          : p.fuente_cop === 'TRM_FECHA_PAGO'
+                            ? `TRM $${(p.tasa_divisa_cop || p.trm_aplicada || 0).toLocaleString('es-CO', { maximumFractionDigits: 0 })}/${p.moneda || 'USD'}`
+                            : 'Tesorería real'}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              },
+            },
+          ] as ColumnDef<APCPayment>[])
+        : []),
       {
         id: 'estado',
         header: 'Estado',
@@ -2583,7 +2614,7 @@ export default function APCPage() {
         ),
       },
     ],
-    [canEdit, handleOpenEditSheet],
+    [canEdit, canSeeMoney, handleOpenEditSheet],
   );
 
   const budgetColumns = useMemo<ColumnDef<AnnualBudgetTableRow>[]>(
@@ -2763,12 +2794,14 @@ export default function APCPage() {
         ? `$${selectedPayment.valor_pagado_pesos.toLocaleString('es-CO')} COP`
         : 'En trámite ($0 COP)';
     return [
-      `Soporte de Pago APC — Universidad Simón Bolívar (${selectedPayment.year})`,
+      `Seguimiento APC — Universidad Simón Bolívar (${selectedPayment.year})`,
       `Investigador: ${selectedPayment.investigador}`,
       `Artículo: ${selectedPayment.articulo}`,
       `Revista: ${selectedPayment.revista} (${selectedPayment.cuartil || 'S/C'})`,
       `Editorial: ${selectedPayment.beneficiario}`,
-      `Valor: ${copStr}${selectedPayment.valor_factura_divisa ? ` (${selectedPayment.valor_factura_divisa})` : ''}`,
+      canSeeMoney
+        ? `Valor: ${copStr}${selectedPayment.valor_factura_divisa ? ` (${selectedPayment.valor_factura_divisa})` : ''}`
+        : '',
       `Estado: ${selectedPayment.estado_final}`,
       selectedPayment.scopus_doi
         ? `DOI: https://doi.org/${selectedPayment.scopus_doi}`
@@ -2778,7 +2811,7 @@ export default function APCPage() {
     ]
       .filter(Boolean)
       .join('\n');
-  }, [selectedPayment]);
+  }, [selectedPayment, canSeeMoney]);
 
   if (loading && payments.length === 0) {
     return (
@@ -2794,13 +2827,23 @@ export default function APCPage() {
       <MetrikPageHeader
         eyebrow="APOYOS EDITORIALES · FONDO INSTITUCIONAL APC"
         badgeText={
-          liveTrmSpot?.usdCop
-            ? `TRM Vigente: $${liveTrmSpot.usdCop.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} COP/USD`
-            : `TRM Proyectada: $${projectedTrmInput.toLocaleString('es-CO')} COP/USD`
+          canSeeMoney
+            ? liveTrmSpot?.usdCop
+              ? `TRM Vigente: $${liveTrmSpot.usdCop.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} COP/USD`
+              : `TRM Proyectada: $${projectedTrmInput.toLocaleString('es-CO')} COP/USD`
+            : 'Seguimiento y Respuesta'
         }
         badgeTone="info"
-        title="Control de Pagos APC y Bolsa Presupuestal"
-        description="Ejecución financiera por vigencia, impacto en cuartiles SCImago (Q1–Q4), convenios Read & Publish y auditoría Scopus."
+        title={
+          canSeeMoney
+            ? 'Control de Pagos APC y Bolsa Presupuestal'
+            : 'Seguimiento y Solicitudes de Apoyo APC'
+        }
+        description={
+          canSeeMoney
+            ? 'Ejecución financiera por vigencia, bandeja de solicitudes, impacto en cuartiles SCImago (Q1–Q4), convenios Read & Publish y auditoría Scopus.'
+            : 'Bandeja operativa para responder solicitudes de apoyo APC de tus grupos e investigadores, seguimiento de indexación en Scopus y convenios Read & Publish.'
+        }
         metadata={
           <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
             <span>Líder: Fernando A. Peñaranda</span>
@@ -2819,27 +2862,37 @@ export default function APCPage() {
         }
         actions={
           <>
-            <MetrikShareViewButton title="Pagos APC y Bolsa Presupuestal — Unisimón" />
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              loading={exportingExcel}
-              leftIcon={<FileSpreadsheet className="size-4" aria-hidden="true" />}
-              onClick={handleExportExcel}
-            >
-              Exportar Excel
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              loading={exportingWord}
-              leftIcon={<FileText className="size-4" aria-hidden="true" />}
-              onClick={handleExportWord}
-            >
-              Informe Word
-            </Button>
+            <MetrikShareViewButton
+              title={
+                canSeeMoney
+                  ? 'Pagos APC y Bolsa Presupuestal — Unisimón'
+                  : 'Seguimiento de Solicitudes APC — Unisimón'
+              }
+            />
+            {canSeeMoney ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  loading={exportingExcel}
+                  leftIcon={<FileSpreadsheet className="size-4" aria-hidden="true" />}
+                  onClick={handleExportExcel}
+                >
+                  Exportar Excel
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  loading={exportingWord}
+                  leftIcon={<FileText className="size-4" aria-hidden="true" />}
+                  onClick={handleExportWord}
+                >
+                  Informe Word
+                </Button>
+              </>
+            ) : null}
             {canEdit ? (
               <Button
                 type="button"
@@ -2871,7 +2924,8 @@ export default function APCPage() {
         onReset={resetFilters}
       />
 
-      {/* ─── 3. WIDGET EJECUTIVO DE BOLSA PRESUPUESTAL ANUAL ──────────────── */}
+      {/* ─── 3. WIDGET EJECUTIVO DE BOLSA PRESUPUESTAL ANUAL (SOLO CUENTAS FINANCIERAS) ─── */}
+      {canSeeMoney ? (
       <MetrikSectionCard
         eyebrow={
           hasSubFilters
@@ -3084,38 +3138,60 @@ export default function APCPage() {
           </div>
         ) : null}
       </MetrikSectionCard>
+      ) : null}
 
-      {/* ─── 4. NAVEGACIÓN PRINCIPAL EN 6 PESTAÑAS ────────────────────────── */}
+      {/* ─── 4. NAVEGACIÓN PRINCIPAL ────────────────────────────────────────── */}
       <Tabs
         value={activeTab}
         onValueChange={(val) => setActiveTab(val as ApcTab)}
         className="w-full min-w-0"
       >
         <MetrikScrollableTabsList>
-          <TabsTrigger value="dashboard" className="gap-1.5">
-            <TrendingUp className="size-4" aria-hidden="true" />
-            <span>Analítica e Impacto</span>
+          <TabsTrigger value="bandeja" className="gap-1.5">
+            <Inbox className="size-4" aria-hidden="true" />
+            <span>Bandeja de Solicitudes</span>
           </TabsTrigger>
-          <TabsTrigger value="top10" className="gap-1.5">
-            <Trophy className="size-4" aria-hidden="true" />
-            <span>Top Investigadores y Grupos</span>
-          </TabsTrigger>
+          {canSeeMoney ? (
+            <>
+              <TabsTrigger value="dashboard" className="gap-1.5">
+                <TrendingUp className="size-4" aria-hidden="true" />
+                <span>Analítica e Impacto</span>
+              </TabsTrigger>
+              <TabsTrigger value="top10" className="gap-1.5">
+                <Trophy className="size-4" aria-hidden="true" />
+                <span>Top Investigadores y Grupos</span>
+              </TabsTrigger>
+            </>
+          ) : null}
           <TabsTrigger value="tabla" className="gap-1.5">
             <BookOpen className="size-4" aria-hidden="true" />
-            <span>Registro Nominal APC</span>
+            <span>
+              {canSeeMoney ? 'Registro Nominal APC' : 'Seguimiento de Artículos APC'}
+            </span>
             <Badge tone="neutral" size="sm" className="ml-1 font-mono tabular-nums">
               {fullyFilteredPayments.length}
             </Badge>
           </TabsTrigger>
-          <TabsTrigger value="bolsa" className="gap-1.5">
-            <Wallet className="size-4" aria-hidden="true" />
-            <span>Bolsas Anuales</span>
-          </TabsTrigger>
+          {canSeeMoney ? (
+            <TabsTrigger value="bolsa" className="gap-1.5">
+              <Wallet className="size-4" aria-hidden="true" />
+              <span>Bolsas Anuales</span>
+            </TabsTrigger>
+          ) : null}
           <TabsTrigger value="rnp" className="gap-1.5">
             <ShieldCheck className="size-4" aria-hidden="true" />
             <span>Convenios Read &amp; Publish</span>
           </TabsTrigger>
         </MetrikScrollableTabsList>
+
+        {/* ─── PESTAÑA 0: BANDEJA OPERATIVA DE SOLICITUDES APC Y RESPUESTA DEL MENTOR ─── */}
+        <TabsContent value="bandeja" className="mt-4 space-y-4 sm:space-y-6 min-w-0">
+          <OperationalServiceInboxPanel
+            service="APC"
+            selectedYears={selectedYears}
+            externalFacultyFilter={effectiveFaculty}
+          />
+        </TabsContent>
 
         {/* ─── PESTAÑA 1: ANALÍTICA E IMPACTO (DASHBOARD) ──────────────────── */}
         <TabsContent value="dashboard" className="mt-4 space-y-4 sm:space-y-6 min-w-0">
@@ -4317,56 +4393,62 @@ export default function APCPage() {
       >
         {selectedPayment ? (
           <div className="space-y-4 min-w-0">
-            {/* Bloque de Trazabilidad Financiera */}
+            {/* Bloque de Trazabilidad Financiera (solo 4 cuentas autorizadas) o Metadatos de Trámite */}
             <div className="rounded-xl border border-border bg-surface-muted/50 p-4 space-y-3 tabular-nums">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <div className="font-mono text-[10.5px] uppercase tracking-widest text-fg-subtle">
-                    {selectedPayment.es_proyectado
-                      ? 'Valor Proyectado Próxima Semana'
-                      : 'Valor Liquidado en Pesos (COP)'}
+              {canSeeMoney ? (
+                <div className="flex flex-wrap items-start justify-between gap-2 pb-2 border-b border-border">
+                  <div>
+                    <div className="font-mono text-[10.5px] uppercase tracking-widest text-fg-subtle">
+                      {selectedPayment.es_proyectado
+                        ? 'Valor Proyectado Próxima Semana'
+                        : 'Valor Liquidado en Pesos (COP)'}
+                    </div>
+                    <div className="font-display text-2xl font-bold text-fg mt-0.5">
+                      {selectedPayment.valor_pagado_pesos > 0
+                        ? `$${selectedPayment.valor_pagado_pesos.toLocaleString('es-CO')} COP`
+                        : 'Sin desembolso ($0 COP)'}
+                    </div>
                   </div>
-                  <div className="font-display text-2xl font-bold text-fg mt-0.5">
-                    {selectedPayment.valor_pagado_pesos > 0
-                      ? `$${selectedPayment.valor_pagado_pesos.toLocaleString('es-CO')} COP`
-                      : 'Sin desembolso ($0 COP)'}
-                  </div>
-                </div>
-                {selectedPayment.valor_factura_divisa ? (
-                  <Badge tone="info" size="md" className="font-mono">
-                    Factura: {selectedPayment.valor_factura_divisa}
-                  </Badge>
-                ) : null}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-border text-xs">
-                <div>
-                  <span className="text-fg-muted">TRM / Tasa Aplicada: </span>
-                  <strong className="font-mono text-fg">
-                    {selectedPayment.trm_aplicada
-                      ? `$${selectedPayment.trm_aplicada.toLocaleString('es-CO')} COP/USD`
-                      : 'N/D'}
-                  </strong>
-                  {selectedPayment.moneda &&
-                  selectedPayment.moneda !== 'USD' &&
-                  selectedPayment.tasa_divisa_cop ? (
-                    <span className="font-mono text-fg-muted">
-                      {' '}
-                      (${selectedPayment.tasa_divisa_cop.toLocaleString('es-CO')}/
-                      {selectedPayment.moneda})
-                    </span>
+                  {selectedPayment.valor_factura_divisa ? (
+                    <Badge tone="info" size="md" className="font-mono">
+                      Factura: {selectedPayment.valor_factura_divisa}
+                    </Badge>
                   ) : null}
                 </div>
-                <div>
-                  <span className="text-fg-muted">Retención Fiscal: </span>
-                  <strong className="font-mono text-fg">
-                    $
-                    {(
-                      Number(selectedPayment.valor_retenido_pesos) || 0
-                    ).toLocaleString('es-CO')}{' '}
-                    COP
-                  </strong>
-                </div>
+              ) : null}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                {canSeeMoney ? (
+                  <>
+                    <div>
+                      <span className="text-fg-muted">TRM / Tasa Aplicada: </span>
+                      <strong className="font-mono text-fg">
+                        {selectedPayment.trm_aplicada
+                          ? `$${selectedPayment.trm_aplicada.toLocaleString('es-CO')} COP/USD`
+                          : 'N/D'}
+                      </strong>
+                      {selectedPayment.moneda &&
+                      selectedPayment.moneda !== 'USD' &&
+                      selectedPayment.tasa_divisa_cop ? (
+                        <span className="font-mono text-fg-muted">
+                          {' '}
+                          (${selectedPayment.tasa_divisa_cop.toLocaleString('es-CO')}/
+                          {selectedPayment.moneda})
+                        </span>
+                      ) : null}
+                    </div>
+                    <div>
+                      <span className="text-fg-muted">Retención Fiscal: </span>
+                      <strong className="font-mono text-fg">
+                        $
+                        {(
+                          Number(selectedPayment.valor_retenido_pesos) || 0
+                        ).toLocaleString('es-CO')}{' '}
+                        COP
+                      </strong>
+                    </div>
+                  </>
+                ) : null}
                 <div>
                   <span className="text-fg-muted">Consecutivo Factura: </span>
                   <strong className="font-mono text-fg">

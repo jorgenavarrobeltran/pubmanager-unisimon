@@ -1,9 +1,11 @@
 'use client';
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { canViewProfessorFinancialInvestment } from '@/lib/roleAccessMatrix';
 import { OFFICIAL_UNISIMON_FACULTIES, normalizeUnisimonFaculty } from '@/lib/unisimonFaculties';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
 import {
@@ -98,6 +100,7 @@ import {
   ExternalLink,
   Eye,
   FileText,
+  Inbox,
   Info,
   Languages,
   Layers,
@@ -109,6 +112,11 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
+
+const OperationalServiceInboxPanel = dynamic(
+  () => import('@/components/OperationalServiceInboxPanel'),
+  { loading: () => <MetrikLoadingState kpiCount={4} rows={5} /> },
+);
 
 /* ─── Tipos Extendidos ───────────────────────────────────────────────────── */
 
@@ -153,7 +161,7 @@ interface YearClosingRow {
   current: boolean;
 }
 
-const ALLOWED_TABS = ['deposito', 'dashboard', 'tabla'] as const;
+const ALLOWED_TABS = ['bandeja', 'deposito', 'dashboard', 'tabla'] as const;
 type TabKey = (typeof ALLOWED_TABS)[number];
 
 /* ─── Constantes de Dominio y Tokens Semánticos Metri-K ──────────────────── */
@@ -306,7 +314,10 @@ const EMPTY_ORDER = {
   charged_to_deposit: true,
 };
 
-function buildOrderShareText(order: EnrichedTranslationOrder): string {
+function buildOrderShareText(
+  order: EnrichedTranslationOrder,
+  canSeeMoney: boolean,
+): string {
   const lines = [
     `Encargo ENAGO ${order.assignment_number} (${order.status})`,
     `Servicio: ${order.service}`,
@@ -314,7 +325,9 @@ function buildOrderShareText(order: EnrichedTranslationOrder): string {
     order.manuscript_title ? `Manuscrito: ${order.manuscript_title}` : null,
     order.journal ? `Revista: ${order.journal}${order.quartile ? ` (${order.quartile})` : ''}` : null,
     order.facultad ? `Facultad: ${shortFaculty(order.facultad)}` : null,
-    `Valor: ${order.fee_usd ? usd(order.fee_usd, 2) : '—'} · Palabras: ${order.word_count ? num(order.word_count) : '—'}`,
+    canSeeMoney
+      ? `Valor: ${order.fee_usd ? usd(order.fee_usd, 2) : '—'} · Palabras: ${order.word_count ? num(order.word_count) : '—'}`
+      : `Palabras: ${order.word_count ? num(order.word_count) : '—'}`,
     `Confirmado: ${fmtDate(order.confirmed_on)}${order.delivered_on ? ` · Entregado: ${fmtDate(order.delivered_on)}` : ''}`,
   ].filter(Boolean);
   return lines.join('\n');
@@ -325,6 +338,7 @@ function buildOrderShareText(order: EnrichedTranslationOrder): string {
 export default function TraduccionesPage() {
   const { accessLevel, profile } = useAuth();
   const canEdit = accessLevel('traducciones') === 'full';
+  const canSeeMoney = canViewProfessorFinancialInvestment(profile?.role, profile?.email);
   const supabase = useMemo(() => createClient(), []);
 
   /* Datos base */
@@ -373,7 +387,12 @@ export default function TraduccionesPage() {
     (profile?.role === 'editor_revista' || profile?.role === 'editor_libros') &&
     Boolean(profile?.canonical_faculty);
 
-  const activeTab: TabKey = userTab || (isFacultyEditor ? 'tabla' : 'deposito');
+  const rawResolvedTab: TabKey =
+    userTab || (!canSeeMoney ? 'bandeja' : isFacultyEditor ? 'bandeja' : 'deposito');
+  const activeTab: TabKey =
+    !canSeeMoney && (rawResolvedTab === 'deposito' || rawResolvedTab === 'dashboard')
+      ? 'bandeja'
+      : rawResolvedTab;
   const selectedFaculty: string =
     userFaculty ||
     (isFacultyEditor && profile?.canonical_faculty ? profile.canonical_faculty : 'all');
@@ -444,7 +463,9 @@ export default function TraduccionesPage() {
     try {
       const [cloudRes, docRes] = await Promise.all([
         fetch('/api/cloud-store?module=traducciones', { cache: 'no-store' }).catch(() => null),
-        fetch('/api/docentes?compact=1', { cache: 'no-store' }).catch(() => null),
+        canSeeMoney
+          ? fetch('/api/docentes?compact=1', { cache: 'no-store' }).catch(() => null)
+          : Promise.resolve(null),
       ]);
 
       if (docRes && docRes.ok) {
@@ -459,7 +480,7 @@ export default function TraduccionesPage() {
           orders?: Array<Record<string, unknown>>;
           deposits?: Array<Record<string, unknown>>;
         };
-        if (Array.isArray(store.orders) && store.orders.length > 0) {
+        if (Array.isArray(store.orders)) {
           setOrders(
             store.orders.map((o) => ({
               ...(o as unknown as EnrichedTranslationOrder),
@@ -468,7 +489,7 @@ export default function TraduccionesPage() {
           );
           setSource('supabase');
         }
-        if (Array.isArray(store.deposits) && store.deposits.length > 0) {
+        if (Array.isArray(store.deposits)) {
           setDeposits(
             store.deposits.map((d) => ({
               ...(d as unknown as TranslationDeposit),
@@ -478,6 +499,10 @@ export default function TraduccionesPage() {
             })),
           );
         }
+        return;
+      }
+
+      if (!canSeeMoney) {
         return;
       }
 
@@ -516,7 +541,7 @@ export default function TraduccionesPage() {
     } finally {
       setLoading(false);
     }
-  }, [supabase]);
+  }, [supabase, canSeeMoney]);
 
   useEffect(() => {
     const id = window.setTimeout(() => {
@@ -1696,27 +1721,31 @@ export default function TraduccionesPage() {
           );
         },
       },
-      {
-        id: 'valor_usd',
-        header: 'Valor (USD)',
-        accessorFn: (o) => o.fee_usd || 0,
-        cell: ({ row }) => {
-          const o = row.original;
-          return (
-            <div className="text-right font-mono text-xs font-semibold tabular-nums text-fg sm:whitespace-nowrap">
-              {o.fee_usd ? (
-                usd(o.fee_usd, 2)
-              ) : o.quoted_off_deposit_usd ? (
-                <span className="text-fg-muted font-normal">
-                  ({usd(o.quoted_off_deposit_usd, 2)})
-                </span>
-              ) : (
-                '—'
-              )}
-            </div>
-          );
-        },
-      },
+      ...(canSeeMoney
+        ? ([
+            {
+              id: 'valor_usd',
+              header: 'Valor (USD)',
+              accessorFn: (o) => o.fee_usd || 0,
+              cell: ({ row }) => {
+                const o = row.original;
+                return (
+                  <div className="text-right font-mono text-xs font-semibold tabular-nums text-fg sm:whitespace-nowrap">
+                    {o.fee_usd ? (
+                      usd(o.fee_usd, 2)
+                    ) : o.quoted_off_deposit_usd ? (
+                      <span className="text-fg-muted font-normal">
+                        ({usd(o.quoted_off_deposit_usd, 2)})
+                      </span>
+                    ) : (
+                      '—'
+                    )}
+                  </div>
+                );
+              },
+            },
+          ] as ColumnDef<EnrichedTranslationOrder>[])
+        : []),
       {
         id: 'estado',
         header: 'Estado',
@@ -1749,7 +1778,7 @@ export default function TraduccionesPage() {
         ),
       },
     ],
-    [],
+    [canSeeMoney],
   );
 
   const ledgerColumns = useMemo<ColumnDef<LedgerRow>[]>(
@@ -2239,7 +2268,7 @@ export default function TraduccionesPage() {
         `Investigador: ${researcherNameByKey.get(selectedResearcher) ?? selectedResearcher}`,
       );
     }
-    return `${parts.join(' · ')} — ${num(filteredOrders.length)} encargo${filteredOrders.length === 1 ? '' : 's'} (${usd(stats.totalUSD)})`;
+    return `${parts.join(' · ')} — ${num(filteredOrders.length)} encargo${filteredOrders.length === 1 ? '' : 's'}${canSeeMoney ? ` (${usd(stats.totalUSD)})` : ''}`;
   }, [
     selectedYears.length,
     vigenciaLabel,
@@ -2252,6 +2281,7 @@ export default function TraduccionesPage() {
     researcherNameByKey,
     filteredOrders.length,
     stats.totalUSD,
+    canSeeMoney,
   ]);
 
   const depositKpiItems = useMemo(() => {
@@ -2546,14 +2576,15 @@ export default function TraduccionesPage() {
       {/* 1. Cabecera Ejecutiva Metri-K */}
       <MetrikPageHeader
         eyebrow="APOYOS EDITORIALES · CONVENIO ENAGO / CRIMSON"
-        badgeText="Bolsa Prepagada USD"
+        badgeText={canSeeMoney ? 'Bolsa Prepagada USD' : 'Seguimiento y Respuesta'}
         badgeTone="primary"
         title="Traducciones y Edición Científica (ENAGO)"
         description={
           <div className="space-y-2">
             <p>
-              Control financiero del paquete prepagado en dólares, trazabilidad de encargos por
-              investigador y métricas de entrega.
+              {canSeeMoney
+                ? 'Control financiero del paquete prepagado en dólares, bandeja de solicitudes por investigador y métricas de entrega.'
+                : 'Bandeja operativa para responder solicitudes de traducción y edición científica de tus grupos e investigadores y consultar el estado de encargos UNISIL.'}
             </p>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted">
               <span className="font-medium text-fg">
@@ -2572,18 +2603,24 @@ export default function TraduccionesPage() {
           <>
             <MetrikShareViewButton
               title="Traducciones y Edición ENAGO — Unisimón"
-              summaryText={`Balance ENAGO: saldo disponible ${usd(balance.available, 2)} · ${num(filteredOrders.length)} encargos en vista activa.`}
+              summaryText={
+                canSeeMoney
+                  ? `Balance ENAGO: saldo disponible ${usd(balance.available, 2)} · ${num(filteredOrders.length)} encargos en vista activa.`
+                  : `Seguimiento ENAGO: ${num(filteredOrders.length)} encargos UNISIL en vista activa.`
+              }
             />
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              loading={exporting}
-              leftIcon={<Download className="size-3.5" aria-hidden="true" />}
-              onClick={handleExportExcel}
-            >
-              Exportar Excel
-            </Button>
+            {canSeeMoney ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                loading={exporting}
+                leftIcon={<Download className="size-3.5" aria-hidden="true" />}
+                onClick={handleExportExcel}
+              >
+                Exportar Excel
+              </Button>
+            ) : null}
             {canEdit ? (
               <>
                 <Button
@@ -2610,8 +2647,8 @@ export default function TraduccionesPage() {
         }
       />
 
-      {/* Alerta de saldo bajo */}
-      {!loading && lowBalance ? (
+      {/* Alerta de saldo bajo (exclusiva para cuentas financieras autorizadas) */}
+      {canSeeMoney && !loading && lowBalance ? (
         <Alert tone="warning">
           <AlertTitle>
             Saldo del paquete prepagado por debajo de {usd(LOW_BALANCE_USD)}
@@ -2643,17 +2680,25 @@ export default function TraduccionesPage() {
             className="w-full min-w-0 space-y-4 sm:space-y-6"
           >
             <MetrikScrollableTabsList>
-              <TabsTrigger value="deposito" className="inline-flex items-center gap-1.5">
-                <PiggyBank className="size-4" aria-hidden="true" />
-                <span>Paquete Prepagado y Saldo</span>
+              <TabsTrigger value="bandeja" className="inline-flex items-center gap-1.5">
+                <Inbox className="size-4" aria-hidden="true" />
+                <span>Bandeja de Solicitudes</span>
               </TabsTrigger>
-              <TabsTrigger value="dashboard" className="inline-flex items-center gap-1.5">
-                <TrendingUp className="size-4" aria-hidden="true" />
-                <span>Analítica y Métricas</span>
-              </TabsTrigger>
+              {canSeeMoney ? (
+                <>
+                  <TabsTrigger value="deposito" className="inline-flex items-center gap-1.5">
+                    <PiggyBank className="size-4" aria-hidden="true" />
+                    <span>Paquete Prepagado y Saldo</span>
+                  </TabsTrigger>
+                  <TabsTrigger value="dashboard" className="inline-flex items-center gap-1.5">
+                    <TrendingUp className="size-4" aria-hidden="true" />
+                    <span>Analítica y Métricas</span>
+                  </TabsTrigger>
+                </>
+              ) : null}
               <TabsTrigger value="tabla" className="inline-flex items-center gap-1.5">
                 <BookOpen className="size-4" aria-hidden="true" />
-                <span>Registro de Encargos</span>
+                <span>Registro de Encargos UNISIL</span>
                 <Badge
                   tone={activeTab === 'tabla' ? 'primary' : 'neutral'}
                   size="sm"
@@ -2663,6 +2708,15 @@ export default function TraduccionesPage() {
                 </Badge>
               </TabsTrigger>
             </MetrikScrollableTabsList>
+
+            {/* ─── PESTAÑA 0: BANDEJA OPERATIVA DE SOLICITUDES Y RESPUESTA DEL MENTOR ─── */}
+            <TabsContent value="bandeja" className="space-y-4 sm:space-y-6 focus-visible:outline-none">
+              <OperationalServiceInboxPanel
+                service="TRADUCCION"
+                selectedYears={selectedYears}
+                externalFacultyFilter={selectedFaculty}
+              />
+            </TabsContent>
 
             {/* ─── PESTAÑA 1: PAQUETE PREPAGADO Y SALDO USD ─── */}
             <TabsContent value="deposito" className="space-y-4 sm:space-y-6 focus-visible:outline-none">
@@ -3828,7 +3882,7 @@ export default function TraduccionesPage() {
             <div className="w-full flex flex-wrap items-center justify-between gap-2">
               <MetrikNativeShareButton
                 title={`Encargo ENAGO ${selectedOrder.assignment_number}`}
-                text={buildOrderShareText(selectedOrder)}
+                text={buildOrderShareText(selectedOrder, canSeeMoney)}
                 url={typeof window !== 'undefined' ? window.location.href : undefined}
                 label="Compartir ficha"
               />
@@ -3870,41 +3924,51 @@ export default function TraduccionesPage() {
               >
                 {selectedOrder.quartile ? `Cuartil ${selectedOrder.quartile}` : 'Sin cuartil'}
               </Badge>
-              <Badge
-                tone={selectedOrder.charged_to_deposit ? 'primary' : 'neutral'}
-                size="md"
-              >
-                {selectedOrder.charged_to_deposit ? 'Descontado de bolsa' : 'Fuera de bolsa'}
-              </Badge>
+              {canSeeMoney ? (
+                <Badge
+                  tone={selectedOrder.charged_to_deposit ? 'primary' : 'neutral'}
+                  size="md"
+                >
+                  {selectedOrder.charged_to_deposit ? 'Descontado de bolsa' : 'Fuera de bolsa'}
+                </Badge>
+              ) : null}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 min-w-0">
               {(
                 [
-                  [
-                    'Valor USD',
-                    selectedOrder.fee_usd
-                      ? usd(selectedOrder.fee_usd, 2)
-                      : selectedOrder.quoted_off_deposit_usd
-                        ? `${usd(selectedOrder.quoted_off_deposit_usd, 2)} (fuera del depósito)`
-                        : '—',
-                  ],
-                  [
-                    'Equivalente COP (TRM año)',
-                    selectedOrder.fee_cop_estimado
-                      ? `$${num(selectedOrder.fee_cop_estimado)} COP`
-                      : '—',
-                  ],
+                  ...(canSeeMoney
+                    ? ([
+                        [
+                          'Valor USD',
+                          selectedOrder.fee_usd
+                            ? usd(selectedOrder.fee_usd, 2)
+                            : selectedOrder.quoted_off_deposit_usd
+                              ? `${usd(selectedOrder.quoted_off_deposit_usd, 2)} (fuera del depósito)`
+                              : '—',
+                        ],
+                        [
+                          'Equivalente COP (TRM año)',
+                          selectedOrder.fee_cop_estimado
+                            ? `$${num(selectedOrder.fee_cop_estimado)} COP`
+                            : '—',
+                        ],
+                      ] as Array<[string, string]>)
+                    : []),
                   [
                     'Palabras procesadas',
                     selectedOrder.word_count ? num(selectedOrder.word_count) : '—',
                   ],
-                  [
-                    'Costo por palabra',
-                    selectedOrder.fee_usd && selectedOrder.word_count
-                      ? `${((selectedOrder.fee_usd / selectedOrder.word_count) * 100).toFixed(2)} ¢ USD`
-                      : '—',
-                  ],
+                  ...(canSeeMoney
+                    ? ([
+                        [
+                          'Costo por palabra',
+                          selectedOrder.fee_usd && selectedOrder.word_count
+                            ? `${((selectedOrder.fee_usd / selectedOrder.word_count) * 100).toFixed(2)} ¢ USD`
+                            : '—',
+                        ],
+                      ] as Array<[string, string]>)
+                    : []),
                   ['Fecha de confirmación', fmtDate(selectedOrder.confirmed_on)],
                   ['Fecha de entrega', fmtDate(selectedOrder.delivered_on)],
                   [

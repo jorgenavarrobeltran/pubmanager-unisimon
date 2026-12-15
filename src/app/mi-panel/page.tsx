@@ -3649,56 +3649,56 @@ function MiPanelInner() {
             </div>
           </Card>
 
-          {/* Barra Operativa Rápida para Gestores y Mentores (Similitud, Traducción ENAGO, Pago APC y Mentorías) */}
-          {(hasAccess('solicitar') ||
-            hasAccess('articulos') ||
-            hasAccess('mentorias')) ? (
+          {/* Barra Operativa Rápida de Seguimiento y Respuesta (Similitud, Traducciones ENAGO, Pagos APC y Mentorías) */}
+          {(hasAccess('similitud') ||
+            hasAccess('traducciones') ||
+            hasAccess('apc') ||
+            hasAccess('mentorias') ||
+            hasAccess('solicitar')) ? (
             <Card className="rounded-xl border border-border bg-surface p-3.5 sm:p-4">
               <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 min-w-0">
                 <div className="min-w-0 space-y-0.5">
                   <div className="font-mono text-[10.5px] uppercase tracking-widest text-primary font-semibold">
-                    Acciones Operativas · Atención a Grupos e Investigadores
+                    Seguimiento y Respuesta a Solicitudes · Grupos e Investigadores
                   </div>
                   <p className="text-xs text-fg-muted">
-                    Radica solicitudes recibidas de profesores (similitud Compilatio,
-                    traducción ENAGO, pago APC o mentoría) y gestiona expedientes sin
-                    exponer montos financieros reservados.
+                    Da seguimiento y responde las solicitudes asignadas de similitud
+                    Compilatio, traducción ENAGO, pago APC y mentorías (o radica un caso
+                    especial en Ventanilla).
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {hasAccess('solicitar') ? (
-                    <>
-                      <Button
-                        asChild
-                        variant="primary"
-                        size="sm"
-                        leftIcon={<FileSearch aria-hidden="true" />}
-                      >
-                        <Link href="/solicitar?servicio=similitud">
-                          + Registrar Similitud
-                        </Link>
-                      </Button>
-                      <Button
-                        asChild
-                        variant="outline"
-                        size="sm"
-                        leftIcon={<Languages aria-hidden="true" />}
-                      >
-                        <Link href="/solicitar?servicio=traduccion">
-                          + Registrar Traducción
-                        </Link>
-                      </Button>
-                      <Button
-                        asChild
-                        variant="outline"
-                        size="sm"
-                        leftIcon={<Receipt aria-hidden="true" />}
-                      >
-                        <Link href="/solicitar?servicio=apc">
-                          + Registrar Solicitud APC
-                        </Link>
-                      </Button>
-                    </>
+                  {hasAccess('similitud') ? (
+                    <Button
+                      asChild
+                      variant="primary"
+                      size="sm"
+                      leftIcon={<FileSearch aria-hidden="true" />}
+                    >
+                      <Link href="/similitud?tab=bandeja">Bandeja Similitud</Link>
+                    </Button>
+                  ) : null}
+                  {hasAccess('traducciones') ? (
+                    <Button
+                      asChild
+                      variant="outline"
+                      size="sm"
+                      leftIcon={<Languages aria-hidden="true" />}
+                    >
+                      <Link href="/traducciones?tab=bandeja">
+                        Bandeja Traducciones
+                      </Link>
+                    </Button>
+                  ) : null}
+                  {hasAccess('apc') ? (
+                    <Button
+                      asChild
+                      variant="outline"
+                      size="sm"
+                      leftIcon={<Receipt aria-hidden="true" />}
+                    >
+                      <Link href="/apc?tab=bandeja">Bandeja Pagos APC</Link>
+                    </Button>
                   ) : null}
                   {hasAccess('mentorias') ? (
                     <Button
@@ -3707,17 +3707,17 @@ function MiPanelInner() {
                       size="sm"
                       leftIcon={<Handshake aria-hidden="true" />}
                     >
-                      <Link href="/mentorias">+ Registrar Mentoría</Link>
+                      <Link href="/mentorias">Mentorías</Link>
                     </Button>
                   ) : null}
-                  {hasAccess('articulos') ? (
+                  {hasAccess('solicitar') ? (
                     <Button
                       asChild
                       variant="secondary"
                       size="sm"
-                      leftIcon={<ClipboardList aria-hidden="true" />}
+                      leftIcon={<Sparkles aria-hidden="true" />}
                     >
-                      <Link href="/articulos">Expedientes Artículos</Link>
+                      <Link href="/solicitar">Caso especial (Ventanilla)</Link>
                     </Button>
                   ) : null}
                 </div>

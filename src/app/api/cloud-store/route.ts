@@ -3,6 +3,7 @@ import { resolveServerCaller, type ServerRole } from '@/lib/serverCallerAuth';
 import {
   canViewProfessorFinancialInvestment,
   roleHasModuleAccess,
+  scrubMonetaryMentions,
 } from '@/lib/roleAccessMatrix';
 import {
   loadApcCloudStore,
@@ -26,8 +27,8 @@ const CLOUD_STORE_TO_MATRIX_MODULE: Record<string, string> = {
 };
 
 const READ_ROLES_BY_MODULE: Record<string, Set<ServerRole>> = {
-  apc: new Set(['admin', 'vicerrector', 'director', 'coord_proyectos']),
-  traducciones: new Set(['admin', 'vicerrector', 'director', 'coord_proyectos']),
+  apc: new Set(['admin', 'vicerrector', 'director', 'coord_proyectos', 'editor_libros', 'editor_revista', 'admin_ojs', 'asistente']),
+  traducciones: new Set(['admin', 'vicerrector', 'director', 'coord_proyectos', 'editor_libros', 'editor_revista', 'admin_ojs', 'asistente']),
   'editors-school': new Set(['admin', 'vicerrector', 'director', 'editor_libros', 'editor_revista', 'editor_jefe', 'asistente', 'apoyo_aliado']),
   compilatio: new Set(['admin', 'vicerrector', 'director', 'coord_proyectos', 'editor_libros', 'editor_revista', 'admin_ojs', 'coord_libros', 'asistente', 'apoyo_aliado']),
   'finances-datawave': new Set(['admin', 'vicerrector', 'director']),
@@ -71,13 +72,51 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Acceso no habilitado para este perfil.' }, { status: 403 });
     }
 
+    const canSeeMoney = canViewProfessorFinancialInvestment(caller.role, caller.email);
+
     if (moduleName === 'apc') {
       const store = await loadApcCloudStore();
-      return NextResponse.json(store);
+      if (canSeeMoney) {
+        return NextResponse.json(store);
+      }
+      const sanitizedPayments = (store.payments || []).map((p: Record<string, unknown>) => ({
+        ...p,
+        valor_pagado_pesos: 0,
+        valor_retenido_pesos: 0,
+        monto_divisa: null,
+        valor_factura_divisa: null,
+        monto_usd_equivalente: 0,
+        trm_aplicada: null,
+        tasa_divisa_usd: null,
+        tasa_divisa_cop: null,
+        observaciones:
+          typeof p.observaciones === 'string'
+            ? scrubMonetaryMentions(p.observaciones)
+            : p.observaciones,
+      }));
+      return NextResponse.json({
+        ...store,
+        budgets: [],
+        payments: sanitizedPayments,
+      });
     }
     if (moduleName === 'traducciones') {
       const store = await loadTranslationsCloudStore();
-      return NextResponse.json(store);
+      if (canSeeMoney) {
+        return NextResponse.json(store);
+      }
+      const sanitizedOrders = (store.orders || []).map((o: Record<string, unknown>) => ({
+        ...o,
+        fee_usd: 0,
+        fee_cop_estimado: 0,
+        quoted_off_deposit_usd: 0,
+        notes: typeof o.notes === 'string' ? scrubMonetaryMentions(o.notes) : o.notes,
+      }));
+      return NextResponse.json({
+        ...store,
+        deposits: [],
+        orders: sanitizedOrders,
+      });
     }
     if (moduleName === 'editors-school') {
       const store = await loadEditorsSchoolStore();
@@ -93,9 +132,10 @@ export async function GET(req: NextRequest) {
     }
 
     return NextResponse.json({ error: `Módulo desconocido: ${moduleName}` }, { status: 400 });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('[GET /api/cloud-store] Error:', err);
-    return NextResponse.json({ error: err?.message || 'Error consultando base en la nube' }, { status: 500 });
+    const message = err instanceof Error ? err.message : 'Error consultando base en la nube';
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
 
@@ -130,15 +170,15 @@ export async function POST(req: NextRequest) {
       let budgets = current.budgets;
 
       if (body.newPayment) {
-        payments = [body.newPayment, ...payments.filter((p: any) => p.id !== body.newPayment.id)];
+        payments = [body.newPayment, ...payments.filter((p) => p.id !== body.newPayment.id)];
       } else if (Array.isArray(body.payments)) {
         payments = body.payments;
       }
 
       if (body.upsertBudget) {
         const b = body.upsertBudget;
-        budgets = budgets.some((x: any) => x.year === b.year)
-          ? budgets.map((x: any) => (x.year === b.year ? { ...x, allocated_budget: b.allocated_budget, notes: b.notes } : x))
+        budgets = budgets.some((x) => x.year === b.year)
+          ? budgets.map((x) => (x.year === b.year ? { ...x, allocated_budget: b.allocated_budget, notes: b.notes } : x))
           : [...budgets, b];
       } else if (Array.isArray(body.budgets)) {
         budgets = body.budgets;
@@ -154,14 +194,14 @@ export async function POST(req: NextRequest) {
       let deposits = current.deposits;
 
       if (body.newOrder) {
-        orders = [body.newOrder, ...orders.filter((o: any) => o.id !== body.newOrder.id)];
+        orders = [body.newOrder, ...orders.filter((o) => o.id !== body.newOrder.id)];
       } else if (Array.isArray(body.orders)) {
         orders = body.orders;
       }
 
       if (body.upsertDeposit) {
         const d = body.upsertDeposit;
-        deposits = [...deposits.filter((x: any) => x.id !== d.id), d].sort((a: any, b: any) =>
+        deposits = [...deposits.filter((x) => x.id !== d.id), d].sort((a, b) =>
           String(a.deposit_date || '').localeCompare(String(b.deposit_date || ''))
         );
       } else if (Array.isArray(body.deposits)) {
@@ -207,7 +247,7 @@ export async function POST(req: NextRequest) {
       let collections = current.collections;
 
       if (Array.isArray(body.newRecords) && body.newRecords.length > 0) {
-        const byHash = new Map<string, any>();
+        const byHash = new Map<string, (typeof records)[number]>();
         for (const r of records) {
           byHash.set(r.docHash || r.id, r);
         }
@@ -238,7 +278,7 @@ export async function POST(req: NextRequest) {
       const current = await loadFinancesDatawaveStore();
       let purchaseOrders = current.purchaseOrders;
       if (Array.isArray(body.upsertPurchaseOrders) && body.upsertPurchaseOrders.length > 0) {
-        const byKey = new Map<string, any>();
+        const byKey = new Map<string, (typeof purchaseOrders)[number]>();
         for (const p of purchaseOrders) {
           byKey.set(`${p.poNumber}|${p.orderDescription}|${p.amount}`, p);
         }
@@ -264,8 +304,9 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({ error: `Módulo desconocido: ${moduleName}` }, { status: 400 });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('[POST /api/cloud-store] Error:', err);
-    return NextResponse.json({ error: err?.message || 'Error guardando en la nube' }, { status: 500 });
+    const message = err instanceof Error ? err.message : 'Error guardando en la nube';
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
