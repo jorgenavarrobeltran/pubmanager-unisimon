@@ -41,6 +41,7 @@ import {
   Legend,
 } from 'recharts';
 import { useAuth } from '@/contexts/AuthContext';
+import { canViewProfessorFinancialInvestment } from '@/lib/roleAccessMatrix';
 import {
   CANONICAL_FACULTIES,
   OFFICIAL_FACULTY_ASSIGNMENTS,
@@ -172,13 +173,11 @@ interface FacultyAssignmentSummaryRow {
   isTransversal?: boolean;
 }
 
-const TAB_VALUES = [
-  'compilatio_dashboard',
-  'bandeja',
-  'compilatio_list',
-  'indicadores',
-] as const;
-type SimilitudTab = (typeof TAB_VALUES)[number];
+type SimilitudTab =
+  | 'compilatio_dashboard'
+  | 'bandeja'
+  | 'compilatio_list'
+  | 'indicadores';
 
 const SCOPE_VALUES = ['ALL', 'ARTICLES', 'THESES'] as const;
 type CompScope = (typeof SCOPE_VALUES)[number];
@@ -470,17 +469,34 @@ function getSimilarityRequestYear(a: ScientificArticle): number {
   );
 }
 
-function readInitialSimilitudTab(): SimilitudTab {
-  const raw = readInitialUrlParam<string>('tab', 'compilatio_dashboard').toLowerCase();
-  if (raw === 'encargos' || raw === 'solicitudes') return 'bandeja';
-  if (raw === 'registro' || raw === 'list') return 'compilatio_list';
-  return readInitialUrlParam<SimilitudTab>('tab', 'compilatio_dashboard', TAB_VALUES);
+function readInitialSimilitudTab(): '' | SimilitudTab {
+  const raw = readInitialUrlParam<string>('tab', '').toLowerCase();
+  if (!raw) return '';
+  if (raw === 'encargos' || raw === 'solicitudes' || raw === 'bandeja') return 'bandeja';
+  if (
+    raw === 'registro' ||
+    raw === 'list' ||
+    raw === 'historico' ||
+    raw === 'seguimiento' ||
+    raw === 'compilatio_list'
+  ) {
+    return 'compilatio_list';
+  }
+  if (raw === 'compilatio_dashboard') return 'compilatio_dashboard';
+  if (raw === 'indicadores') return 'indicadores';
+  return '';
 }
 
 export default function SimilitudModulePage() {
   const { profile, accessLevel } = useAuth();
   const canEdit = accessLevel('similitud') === 'full';
   const canCreateEncargo = canEdit || profile?.role === 'coord_proyectos';
+  const isExecutiveSimilitud = canViewProfessorFinancialInvestment(
+    profile?.role,
+    profile?.email,
+  );
+  const canImportCsv =
+    canEdit && (isExecutiveSimilitud || profile?.role === 'asistente');
   const myEmail = (profile?.email || '').toLowerCase().trim();
 
   // Accessible hidden file input refs
@@ -491,7 +507,19 @@ export default function SimilitudModulePage() {
   const createManuscriptInputRef = useRef<HTMLInputElement>(null);
 
   // URL-synced navigation & filters
-  const [activeTab, setActiveTab] = useState<SimilitudTab>(readInitialSimilitudTab);
+  const [userTab, setUserTab] = useState<'' | SimilitudTab>(readInitialSimilitudTab);
+  const defaultSimilitudTab: SimilitudTab = isExecutiveSimilitud
+    ? 'compilatio_dashboard'
+    : 'bandeja';
+  const rawResolvedTab: SimilitudTab = userTab || defaultSimilitudTab;
+  const activeTab: SimilitudTab =
+    !isExecutiveSimilitud &&
+    (rawResolvedTab === 'compilatio_dashboard' || rawResolvedTab === 'indicadores')
+      ? 'bandeja'
+      : rawResolvedTab;
+  const setActiveTab = useCallback((next: SimilitudTab) => {
+    setUserTab(next);
+  }, []);
   const [selectedYears, setSelectedYears] = useState<string[]>(() =>
     parseInitialVigenciaYears('year'),
   );
@@ -541,7 +569,7 @@ export default function SimilitudModulePage() {
         dictamen: compStatusFilter,
       },
       {
-        tab: 'compilatio_dashboard',
+        tab: defaultSimilitudTab,
         year: 'ALL',
         scope: 'ALL',
         fac: 'all',
@@ -554,6 +582,7 @@ export default function SimilitudModulePage() {
     );
   }, [
     activeTab,
+    defaultSimilitudTab,
     selectedYears,
     compScope,
     facultyFilter,
@@ -1989,7 +2018,7 @@ export default function SimilitudModulePage() {
         ),
       },
     ],
-    [],
+    [setActiveTab],
   );
 
   const compRecordColumns = useMemo<ColumnDef<CompilatioRecord>[]>(
@@ -2351,7 +2380,7 @@ export default function SimilitudModulePage() {
         ),
       },
     ],
-    [selectedYears.length, vigenciaLabel],
+    [selectedYears.length, setActiveTab, vigenciaLabel],
   );
 
   /* ============================================================================
@@ -2450,8 +2479,8 @@ export default function SimilitudModulePage() {
       },
       {
         id: 'promedio_art',
-        label: 'Promedio Bandeja ART',
-        value: stats.avgPct === '—' ? `${compAnalytics.avgSim}%` : `${stats.avgPct}%`,
+        label: 'Promedio Evaluado',
+        value: stats.avgPct === '—' ? 'Sin calificar' : `${stats.avgPct}%`,
         hint: `Ajustes/Devueltos: ${stats.needsFixes + stats.formalReturned} · Cerrados/Rech.: ${stats.rejectedMax + stats.rejectedPub}`,
         icon: <ShieldCheck />,
         active: statusFilter === 'REQUIERE_AJUSTES',
@@ -2461,7 +2490,7 @@ export default function SimilitudModulePage() {
           ),
       },
     ],
-    [stats, statusFilter, compAnalytics.avgSim],
+    [stats, statusFilter],
   );
 
   const selectedArticleShareText = useMemo(() => {
@@ -2505,7 +2534,7 @@ export default function SimilitudModulePage() {
   return (
     <MetrikPageShell>
       {/* Accessible hidden CSV input for Compilatio sync */}
-      {canEdit ? (
+      {canImportCsv ? (
         <input
           ref={csvInputRef}
           type="file"
@@ -2523,14 +2552,27 @@ export default function SimilitudModulePage() {
       {/* ─── CABECERA INSTITUCIONAL METRI-K ─── */}
       <MetrikPageHeader
         eyebrow="INTEGRIDAD CIENTÍFICA · COMPILATIO MAGISTER"
-        badgeText="Umbral institucional ≤ 20%"
+        badgeText={
+          isExecutiveSimilitud
+            ? 'Umbral institucional ≤ 20%'
+            : 'Seguimiento y Respuesta · Meta ≤ 20%'
+        }
         badgeTone="primary"
-        title="Revisión de Similitud e Integridad Textual"
-        description="Auditoría institucional de originalidad e IA generativa en artículos científicos, capítulos y trabajos de grado."
+        title={
+          isExecutiveSimilitud
+            ? 'Revisión de Similitud e Integridad Textual'
+            : 'Seguimiento y Solicitudes de Similitud'
+        }
+        description={
+          isExecutiveSimilitud
+            ? 'Auditoría institucional de originalidad e IA generativa en artículos científicos, capítulos y trabajos de grado.'
+            : 'Bandeja operativa para atender y responder solicitudes de revisión de similitud Compilatio Magister+ (umbral ≤ 20%) y consultar el histórico de revisiones.'
+        }
         metadata={
           <span className="font-mono text-[11px] tabular-nums text-fg-subtle">
-            {compAnalytics.byReviewer.length} revisores · {yearFilteredCompRecords.length} registros
-            Compilatio · {vigenciaLabel}
+            {isExecutiveSimilitud
+              ? `${compAnalytics.byReviewer.length} revisores · ${yearFilteredCompRecords.length} registros Compilatio · ${vigenciaLabel}`
+              : `${stats.total} en bandeja · ${yearFilteredCompRecords.length} en histórico Compilatio · ${vigenciaLabel}`}
           </span>
         }
         actions={
@@ -2559,7 +2601,7 @@ export default function SimilitudModulePage() {
             >
               Exportar Excel
             </Button>
-            {canEdit ? (
+            {canImportCsv ? (
               <Button
                 type="button"
                 variant="outline"
@@ -2579,7 +2621,7 @@ export default function SimilitudModulePage() {
                 leftIcon={<Plus aria-hidden="true" />}
                 onClick={() => setShowCreateModal(true)}
               >
-                Nuevo Encargo
+                {isExecutiveSimilitud ? 'Nuevo Encargo' : 'Registrar caso especial'}
               </Button>
             ) : null}
           </>
@@ -2601,35 +2643,39 @@ export default function SimilitudModulePage() {
         className="w-full min-w-0 space-y-4 sm:space-y-5"
       >
         <MetrikScrollableTabsList>
-          <TabsTrigger value="compilatio_dashboard" className="gap-1.5">
-            <BarChart3 className="size-4" aria-hidden="true" />
-            <span>Analítica y Métricas</span>
-          </TabsTrigger>
           <TabsTrigger value="bandeja" className="gap-1.5">
-            <List className="size-4" aria-hidden="true" />
-            <span>Solicitudes / Encargos ART</span>
+            <Inbox className="size-4" aria-hidden="true" />
+            <span>Bandeja de Solicitudes</span>
             <Badge
               tone={stats.pending > 0 ? 'warning' : 'neutral'}
               size="sm"
               className="tabular-nums"
             >
-              {similarityRequests.length}
+              {stats.total}
             </Badge>
           </TabsTrigger>
+          {isExecutiveSimilitud ? (
+            <TabsTrigger value="compilatio_dashboard" className="gap-1.5">
+              <BarChart3 className="size-4" aria-hidden="true" />
+              <span>Analítica y Métricas</span>
+            </TabsTrigger>
+          ) : null}
           <TabsTrigger value="compilatio_list" className="gap-1.5">
             <FolderOpen className="size-4" aria-hidden="true" />
-            <span>Registro Maestro Compilatio</span>
+            <span>Histórico de Similitud</span>
             <Badge tone="neutral" size="sm" className="tabular-nums">
               {compFilteredRecords.length}
             </Badge>
           </TabsTrigger>
-          <TabsTrigger value="indicadores" className="gap-1.5">
-            <Users className="size-4" aria-hidden="true" />
-            <span>Asignación por Facultad</span>
-            <Badge tone="neutral" size="sm" className="tabular-nums">
-              {facultyAssignmentRows.length}
-            </Badge>
-          </TabsTrigger>
+          {isExecutiveSimilitud ? (
+            <TabsTrigger value="indicadores" className="gap-1.5">
+              <Users className="size-4" aria-hidden="true" />
+              <span>Asignación por Facultad</span>
+              <Badge tone="neutral" size="sm" className="tabular-nums">
+                {facultyAssignmentRows.length}
+              </Badge>
+            </TabsTrigger>
+          ) : null}
         </MetrikScrollableTabsList>
 
         {/* ─── SELECTOR COMPARTIDO DE UNIVERSO COMPILATIO (Tabs 1 y 3) ─── */}
@@ -2710,6 +2756,7 @@ export default function SimilitudModulePage() {
         {/* ==================================================================== */}
         {/* PESTAÑA 1: ANALÍTICA Y MÉTRICAS COMPILATIO                           */}
         {/* ==================================================================== */}
+        {isExecutiveSimilitud ? (
         <TabsContent value="compilatio_dashboard" className="space-y-4 sm:space-y-6 mt-0">
           {loading && compRecords.length === 0 ? (
             <MetrikLoadingState kpiCount={5} rows={6} />
@@ -3068,6 +3115,7 @@ export default function SimilitudModulePage() {
             </>
           )}
         </TabsContent>
+        ) : null}
 
         {/* ==================================================================== */}
         {/* PESTAÑA 2: SOLICITUDES Y ENCARGOS EN BANDEJA ART                     */}
@@ -3348,6 +3396,7 @@ export default function SimilitudModulePage() {
         {/* ==================================================================== */}
         {/* PESTAÑA 4: ASIGNACIÓN OFICIAL POR FACULTAD                           */}
         {/* ==================================================================== */}
+        {isExecutiveSimilitud ? (
         <TabsContent value="indicadores" className="space-y-4 sm:space-y-5 mt-0">
           <MetrikKpiStrip items={bandejaKpis} columns={4} />
 
@@ -3383,6 +3432,7 @@ export default function SimilitudModulePage() {
             />
           </MetrikSectionCard>
         </TabsContent>
+        ) : null}
       </Tabs>
 
       {/* ====================================================================== */}

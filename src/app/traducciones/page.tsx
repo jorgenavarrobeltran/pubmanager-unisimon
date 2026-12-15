@@ -2698,7 +2698,9 @@ export default function TraduccionesPage() {
               ) : null}
               <TabsTrigger value="tabla" className="inline-flex items-center gap-1.5">
                 <BookOpen className="size-4" aria-hidden="true" />
-                <span>Registro de Encargos UNISIL</span>
+                <span>
+                  {canSeeMoney ? 'Registro de Encargos UNISIL' : 'Histórico de Traducciones'}
+                </span>
                 <Badge
                   tone={activeTab === 'tabla' ? 'primary' : 'neutral'}
                   size="sm"
