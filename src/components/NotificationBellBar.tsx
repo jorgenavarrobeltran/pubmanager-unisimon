@@ -37,28 +37,13 @@ import {
   cn,
 } from '@/components/ui/metrik-patterns';
 import { useAuth } from '@/contexts/AuthContext';
+import {
+  ROLE_LABELS,
+  canAccessApprovalsInbox,
+  canViewProfessorFinancialInvestment,
+} from '@/lib/roleAccessMatrix';
 import { useSigedTheme } from '@/lib/sigedTheme';
 import { createClient } from '@/lib/supabase/client';
-
-const TOPBAR_ROLE_LABELS: Record<string, string> = {
-  admin: 'Administrador',
-  vicerrector: 'Vicerrectoría de Inv.',
-  director: 'Vista Ejecutiva',
-  decano_facultad: 'Decanatura / Facultad',
-  coord_proyectos: 'Coord. de Proyectos',
-  gestor_firmas: 'Firmas Vicerrectoría',
-  editor_libros: 'Gestora Editorial',
-  editor_revista: 'Coeditor(a) Revista',
-  admin_ojs: 'Admin. OJS (5 Revistas)',
-  editor_jefe: 'Editor(a) en Jefe',
-  coord_libros: 'Coord. de Libros',
-  mentor: 'Mentor(a)',
-  asistente: 'Apoyo Editorial',
-  apoyo_metrik: 'Gestor Metri-K',
-  apoyo_biblioteca: 'Dir. Biblioteca · Scopus',
-  apoyo_aliado: 'Equipo Aliado',
-  investigador: 'Docente Investigador',
-};
 
 type NotificationSeverity = 'info' | 'success' | 'warning' | 'critical';
 type NotificationFilter = 'all' | 'unread' | 'sla';
@@ -92,8 +77,6 @@ interface TrmResponse {
     vigenciaDesde?: string;
   };
 }
-
-const APPROVAL_ROLES = new Set(['admin', 'vicerrector', 'gestor_firmas', 'editor_libros']);
 
 const SEVERITY_CARD_STYLES: Record<
   NotificationSeverity,
@@ -147,16 +130,17 @@ export default function NotificationBellBar({
   const swRegRef = useRef<ServiceWorkerRegistration | null>(null);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
 
-  const isNatalyDirector =
-    (profile?.email || '').toLowerCase().trim() === 'nataly.galan@unisimon.edu.co';
-  const canUseApprovalsInbox = Boolean(
-    (profile?.role && APPROVAL_ROLES.has(profile.role)) || isNatalyDirector,
-  );
-  const canSeeTrm = Boolean(
-    profile?.role && ['admin', 'vicerrector', 'director', 'coord_proyectos'].includes(profile.role),
-  );
+  const canUseApprovalsInbox = canAccessApprovalsInbox(profile?.role);
+  const canSeeTrm = canViewProfessorFinancialInvestment(profile?.role);
   const canEvaluateSla = Boolean(
-    profile?.role && !['investigador', 'decano_facultad', 'apoyo_metrik'].includes(profile.role),
+    profile?.role &&
+      ![
+        'investigador',
+        'decano_facultad',
+        'apoyo_metrik',
+        'dir_biblioteca',
+        'directora_metrik',
+      ].includes(profile.role),
   );
 
   const userId = user?.id ?? null;
@@ -241,7 +225,7 @@ export default function NotificationBellBar({
 
     // Evaluar vencimientos SLA como máximo 1 vez cada 30 minutos por sesión (evita llamadas repetidas al navegar)
     let tSla: number | undefined;
-    if (userRole && !['investigador', 'decano_facultad', 'apoyo_metrik'].includes(userRole)) {
+    if (canEvaluateSla) {
       const SLA_COOLDOWN_MS = 30 * 60 * 1000;
       let shouldRunSla = true;
       try {
@@ -274,7 +258,7 @@ export default function NotificationBellBar({
         window.clearTimeout(tSla);
       }
     };
-  }, [userId, userRole, loadNotifications, loadAuxCounters]);
+  }, [userId, canEvaluateSla, loadNotifications, loadAuxCounters]);
 
   // Register lightweight PWA Service Worker + Optimistic VoBo listener
   useEffect(() => {
@@ -588,7 +572,7 @@ export default function NotificationBellBar({
     .join('');
 
   const firstName = (profile.full_name || 'Mi Perfil').split(' ')[0] || 'Perfil';
-  const roleLabel = TOPBAR_ROLE_LABELS[profile.role] || profile.role;
+  const roleLabel = ROLE_LABELS[profile.role] || profile.role;
   const secondaryIdentity = profile.email?.endsWith('@docentes.unisimon.local')
     ? `Doc: ${profile.doc_id || ''}`
     : profile.email;
@@ -645,7 +629,7 @@ export default function NotificationBellBar({
           <FileSignature className="size-3.5 text-fg-muted shrink-0" aria-hidden="true" />
           <span className="md:hidden">VoBo</span>
           <span className="hidden md:inline">
-            {isNatalyDirector ? 'Aprobar APC y Traducciones' : 'Firmas y VoBo'}
+            {profile.role === 'director' ? 'Aprobar APC y Traducciones' : 'Firmas y VoBo'}
           </span>
           {pendingApprovalsCount > 0 ? (
             <Badge tone="warning" size="sm" className="tabular-nums">

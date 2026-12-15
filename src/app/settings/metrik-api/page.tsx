@@ -18,6 +18,7 @@ import {
   Webhook,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { isExecutiveSupervisorRole } from '@/lib/roleAccessMatrix';
 import {
   Alert,
   AlertDescription,
@@ -193,13 +194,8 @@ const OUTBOUND_ENDPOINTS: OutboundCatalogItem[] = [
 
 export default function MetrikApiGovernancePage() {
   const { profile, loading: authLoading } = useAuth();
-  const canManageKeys =
-    profile?.role === 'admin' ||
-    profile?.email?.toLowerCase() === 'jorge.navarro@unisimon.edu.co';
-  const isAdmin =
-    canManageKeys ||
-    profile?.role === 'vicerrector' ||
-    profile?.email?.toLowerCase() === 'luis.ortizo@unisimon.edu.co';
+  const canManageKeys = profile?.role === 'admin';
+  const isAdmin = isExecutiveSupervisorRole(profile?.role);
 
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('outbound');
@@ -850,15 +846,17 @@ export default function MetrikApiGovernancePage() {
                     title="Aún no se han emitido llaves API externas"
                     description="Genera la primera credencial M2M para entregarla al equipo de ingeniería de Metri-K."
                     action={
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        leftIcon={<Plus className="size-4" aria-hidden="true" />}
-                        onClick={() => setCreateOpen(true)}
-                      >
-                        Emitir primera llave API
-                      </Button>
+                      canManageKeys ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          leftIcon={<Plus className="size-4" aria-hidden="true" />}
+                          onClick={() => setCreateOpen(true)}
+                        >
+                          Emitir primera llave API
+                        </Button>
+                      ) : undefined
                     }
                   />
                 ) : (

@@ -91,7 +91,6 @@ export async function POST(req: NextRequest) {
 
       await emitInstitutionalNotification({
         recipientRole: 'admin',
-        recipientEmail: 'jorge.navarro@unisimon.edu.co',
         category: 'sistema',
         severity: 'info',
         title: `💬 Nueva retroalimentación en ${moduleName} (${callerName})`,

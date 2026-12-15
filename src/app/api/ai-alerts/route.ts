@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { getScimagoStatusSummary, loadTranslationsCloudStore } from '@/lib/liveDataEngine';
-import { resolveServerCaller } from '@/lib/serverCallerAuth';
+import { resolveServerCaller, type ServerRole } from '@/lib/serverCallerAuth';
 
 interface Alert {
   id: string;
@@ -14,16 +14,18 @@ interface Alert {
   actionLabel?: string;
 }
 
-const ALERTS_ALLOWED_ROLES = new Set([
+const ALERTS_ALLOWED_ROLES = new Set<ServerRole>([
   'admin',
   'vicerrector',
   'director',
+  'directora_metrik',
   'coord_proyectos',
+  'gestor_mentoria',
   'editor_libros',
   'editor_revista',
-  'coord_libros',
+  'admin_ojs',
   'asistente',
-  'apoyo_aliado',
+  'apoyo_metrik',
 ]);
 
 export async function GET(req: NextRequest) {

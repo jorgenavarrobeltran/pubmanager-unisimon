@@ -6,6 +6,7 @@
  * facultad asignada (Lineamiento de Publicación 2026), rol operativo y credenciales base.
  */
 
+import type { Role } from '@/lib/roleAccessMatrix';
 import { OFFICIAL_UNISIMON_FACULTIES, normalizeUnisimonFaculty } from './unisimonFaculties';
 
 export type TeamGroupKind =
@@ -23,7 +24,7 @@ export interface CanonicalTeamMember {
   email: string;
   username: string;
   cedula: string | null;
-  appRole: string;
+  appRole: Role;
   positionTitle: string;
   groupKind: TeamGroupKind;
   benchmarkCohort: 'coeditor_gestor' | 'apoyo_transversal' | 'coordinacion_jefatura' | 'editor_jefe' | 'ninguno';
@@ -287,7 +288,7 @@ export const PUBLICACIONES_TEAM_MASTER: CanonicalTeamMember[] = [
     email: 'danilo.valenzuela@unisimon.edu.co',
     username: 'danilo.valenzuela',
     cedula: null,
-    appRole: 'editor_revista',
+    appRole: 'gestor_mentoria',
     positionTitle: 'Gestor Metri-K · Responsable Depto. Ciencias Sociales y Humanas',
     groupKind: 'equipo_operativo',
     benchmarkCohort: 'coeditor_gestor',
@@ -533,7 +534,7 @@ export const PUBLICACIONES_TEAM_MASTER: CanonicalTeamMember[] = [
     email: 'ivon.romero@unisimon.edu.co',
     username: 'ivon.romero',
     cedula: null,
-    appRole: 'director',
+    appRole: 'directora_metrik',
     positionTitle: 'Líder / Directora Metri-K',
     groupKind: 'directivo_institucional',
     benchmarkCohort: 'ninguno',
@@ -546,7 +547,33 @@ export const PUBLICACIONES_TEAM_MASTER: CanonicalTeamMember[] = [
     active: true,
   },
 
-  // ─── EQUIPO ALIADO METRI-K (CUENTAS INSTITUCIONALES POR CARGO: PRODUCCIÓN SCOPUS, EVALUADOR Y PLANIFICADOR) ───
+  // ─── EQUIPO ALIADO BIBLIOTECA Y METRI-K ───
+  {
+    id: 'aliado-mario-bonfante',
+    canonicalName: 'Mario Alfonso Bonfante Aldana',
+    shortName: 'Mario Bonfante Aldana',
+    email: 'mario.bonfante@unisimon.edu.co',
+    username: 'mario.bonfante',
+    cedula: '73193163',
+    appRole: 'dir_biblioteca',
+    positionTitle: 'Director de Biblioteca · Administrador Institucional Scopus',
+    groupKind: 'apoyo_aliado',
+    benchmarkCohort: 'ninguno',
+    assignedFaculty: null,
+    campus: 'Barranquilla',
+    journalName: null,
+    journalRole: null,
+    responsibilities: [
+      'Administración institucional de perfiles y afiliaciones Scopus (AF-ID) y seguimiento de indexación',
+    ],
+    aliases: [
+      'mario alfonso bonfante aldana',
+      'mario bonfante aldana',
+      'mario bonfante',
+      'mbonfante@unisimon.edu.co',
+    ],
+    active: true,
+  },
   {
     id: 'metrik-gestor-1',
     canonicalName: 'Gestor 1 Metri-K (Luis Varela)',

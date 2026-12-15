@@ -24,6 +24,7 @@ import {
 } from '@/lib/unisimonTeamMaster';
 import {
   canViewProfessorFinancialInvestment,
+  normalizeAppRole,
   sanitizeScientificArticleFinancials,
 } from '@/lib/roleAccessMatrix';
 import { getOrComputeServerCache, invalidateServerCache } from '@/lib/fastModuleCache';
@@ -144,7 +145,7 @@ export async function GET(req: NextRequest) {
           baselinesDb,
           ojsIssueStatsRes,
         ] = await Promise.all([
-          admin.from('user_profiles').select('id, email, full_name, role, journal_id, avatar_url, active, phone, office_extension, adhered_to_publications, administrative_unit, editorial_specialties, bio'),
+          admin.from('user_profiles').select('id, email, full_name, role, app_role, doc_id, canonical_faculty, journal_id, avatar_url, active, phone, office_extension, adhered_to_publications, administrative_unit, editorial_specialties, bio'),
           admin.from('journals').select('id, name, type, issn_print, issn_online, editor_name, editor_email, h_index, status'),
           admin.from('journal_indexations').select('journal_id, indexer, category, year').in('indexer', ['scopus', 'publindex']).order('year', { ascending: false }),
           admin.from('journal_articles').select('id, journal_id, title, submission_date, last_modified, status, created_at'),
@@ -805,24 +806,29 @@ export async function GET(req: NextRequest) {
     let resolvedDocenteDetail: any = null;
     const callerProfile = profiles.find((p: any) => p.id === user.id);
     const callerTeamCanonical = resolveCanonicalTeamMember(user.email);
-    const callerAppRole =
-      callerTeamCanonical?.appRole ||
-      user.user_metadata?.app_role ||
+    const callerAppRole = normalizeAppRole(
       callerProfile?.role ||
-      'investigador';
+        callerProfile?.app_role ||
+        user.app_metadata?.app_role ||
+        user.user_metadata?.app_role ||
+        callerTeamCanonical?.appRole ||
+        'investigador',
+    );
     const isTeamAdmin = callerAppRole === 'admin' || callerAppRole === 'vicerrector';
     const isSupervisor = callerAppRole === 'admin' || callerAppRole === 'vicerrector';
-    const canSeeDocenteMoney = canViewProfessorFinancialInvestment(callerAppRole, user.email);
+    const canSeeDocenteMoney = canViewProfessorFinancialInvestment(callerAppRole);
 
     // Security Guard: non-supervisors (including director) ONLY receive their own docente/faculty/team scope in /mi-panel
     const requestedDocenteQuery =
       isSupervisor && targetType === 'docente' && targetId
         ? targetId
         : callerAppRole === 'investigador' ||
+            callerAppRole === 'dir_biblioteca' ||
+            callerAppRole === 'directora_metrik' ||
             callerAppRole === 'editor_jefe' ||
             callerAppRole === 'director' ||
             callerAppRole === 'vicerrector'
-          ? callerTeamCanonical?.cedula || user.user_metadata?.doc_id || user.email
+          ? callerProfile?.doc_id || callerTeamCanonical?.cedula || user.user_metadata?.doc_id || user.email
           : null;
 
     if (requestedDocenteQuery) {
@@ -958,14 +964,18 @@ export async function GET(req: NextRequest) {
     });
 
     const callerTeamMemberId = resolveCanonicalTeamMember(user.email)?.id || null;
-    const callerFacultyName = user.user_metadata?.canonical_faculty || null;
+    const callerFacultyName =
+      callerProfile?.canonical_faculty || user.user_metadata?.canonical_faculty || null;
 
     // Enforce strict server-side data scoping by role:
-    // - Evaluación individual del equipo editorial (teamMembers / SLA): 100% exclusiva de Jefatura (admin)
-    // - Supervisión de las 6 Facultades y 762 Docentes: admin y director
+    // - Evaluación individual del equipo editorial (teamMembers / SLA): 100% exclusiva de Jefatura (admin) y Vicerrectoría
     const scopedTeamMembers = isTeamAdmin
       ? enrichedMembers
-      : callerAppRole === 'investigador' || callerAppRole === 'decano_facultad' || callerAppRole === 'director'
+      : callerAppRole === 'investigador' ||
+          callerAppRole === 'dir_biblioteca' ||
+          callerAppRole === 'directora_metrik' ||
+          callerAppRole === 'decano_facultad' ||
+          callerAppRole === 'director'
         ? []
         : enrichedMembers.filter(m => m.id === callerTeamMemberId || m.email.toLowerCase() === (user.email || '').toLowerCase());
 
@@ -989,7 +999,7 @@ export async function GET(req: NextRequest) {
         canonicalFaculty: callerFacultyName,
         teamMemberId: callerTeamMemberId,
       },
-      groupMeans: isTeamAdmin || ['editor_revista', 'editor_libros', 'asistente', 'admin_ojs'].includes(callerAppRole) ? groupMeans : null,
+      groupMeans: isTeamAdmin || ['editor_revista', 'editor_libros', 'gestor_mentoria', 'asistente', 'admin_ojs'].includes(callerAppRole) ? groupMeans : null,
       slaSummary: isTeamAdmin ? slaEngine.departmentSlaSummary : null,
       slaPolicies: slaPoliciesDb || [],
       roleProfiles: isTeamAdmin ? roleProfilesDb || [] : [],

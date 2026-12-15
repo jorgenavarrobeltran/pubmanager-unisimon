@@ -6,6 +6,9 @@ import { resolveCanonicalTeamMember, resolveFacultyAccount } from '@/lib/unisimo
 import {
   ACCESS_MATRIX,
   ALLOWED_REPORTS_BY_ROLE,
+  OFFICIAL_ROLES,
+  ROLE_LABELS,
+  normalizeAppRole,
   roleHasModuleAccess,
   type Role,
 } from '@/lib/roleAccessMatrix';
@@ -20,7 +23,7 @@ import {
 import { toast } from '@juanarenas31/metrik-ui';
 import type { AuthChangeEvent, Session, User } from '@supabase/supabase-js';
 
-export { ACCESS_MATRIX, ALLOWED_REPORTS_BY_ROLE, type Role };
+export { ACCESS_MATRIX, ALLOWED_REPORTS_BY_ROLE, OFFICIAL_ROLES, ROLE_LABELS, normalizeAppRole, type Role };
 
 export interface UserProfile {
   id: string;
@@ -86,41 +89,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setProfile(null);
       return;
     }
-    const metaRole = (authUser?.user_metadata?.app_role || authUser?.app_metadata?.app_role) as Role | undefined;
-    const cleanMail = data.email?.toLowerCase()?.trim();
+    const profileRecord = data as UserProfile & Record<string, unknown>;
+    const cleanMail = typeof data.email === 'string' ? data.email.toLowerCase().trim() : '';
     const teamMatch = cleanMail ? resolveCanonicalTeamMember(cleanMail) : null;
     const facMatch = cleanMail ? resolveFacultyAccount(cleanMail) : null;
-    let effectiveRole: Role = 'investigador';
-    if (cleanMail === 'jorge.navarro@unisimon.edu.co') {
-      effectiveRole = 'admin';
-    } else if (teamMatch?.appRole && ACCESS_MATRIX[teamMatch.appRole as Role]) {
-      effectiveRole = teamMatch.appRole as Role;
-    } else if (facMatch) {
-      effectiveRole = 'decano_facultad';
-    } else if (metaRole && ACCESS_MATRIX[metaRole]) {
-      effectiveRole = metaRole;
-    } else if (data.role && ACCESS_MATRIX[data.role as Role]) {
-      effectiveRole = data.role === 'asistente' && !teamMatch ? 'investigador' : (data.role as Role);
-    }
+
+    const rawRoleSource =
+      (typeof data.role === 'string' && data.role.trim()) ||
+      (typeof profileRecord.app_role === 'string' && profileRecord.app_role.trim()) ||
+      (typeof authUser?.app_metadata?.app_role === 'string' && authUser.app_metadata.app_role.trim()) ||
+      (typeof authUser?.user_metadata?.app_role === 'string' && authUser.user_metadata.app_role.trim()) ||
+      '';
+
+    const effectiveRole: Role = rawRoleSource
+      ? normalizeAppRole(rawRoleSource)
+      : teamMatch?.appRole
+        ? normalizeAppRole(teamMatch.appRole)
+        : facMatch
+          ? 'decano_facultad'
+          : 'investigador';
+
     const rawDockKeys = authUser?.user_metadata?.mobile_dock_keys;
     const mobileDockKeys = Array.isArray(rawDockKeys)
       ? (rawDockKeys as unknown[]).filter((x): x is string => typeof x === 'string')
       : null;
 
-    const profileRecord = data as UserProfile & Record<string, unknown>;
     setProfile({
       ...profileRecord,
       role: effectiveRole,
       doc_id:
+        (typeof profileRecord.doc_id === 'string' && profileRecord.doc_id.trim()
+          ? profileRecord.doc_id
+          : null) ||
         (authUser?.user_metadata?.doc_id as string | undefined) ||
-        (typeof profileRecord.doc_id === 'string' ? profileRecord.doc_id : null) ||
         teamMatch?.cedula ||
         null,
       canonical_faculty:
-        (authUser?.user_metadata?.canonical_faculty as string | undefined) ||
-        (typeof profileRecord.canonical_faculty === 'string'
+        (typeof profileRecord.canonical_faculty === 'string' && profileRecord.canonical_faculty.trim()
           ? profileRecord.canonical_faculty
           : null) ||
+        (authUser?.user_metadata?.canonical_faculty as string | undefined) ||
         facMatch?.facultyName ||
         teamMatch?.assignedFaculty ||
         null,
@@ -197,24 +205,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const hasAccess = useCallback((module: string): boolean => {
     if (!profile || profile.active === false) return false;
-    return roleHasModuleAccess(profile.role, module, profile.email, profile.doc_id);
+    return roleHasModuleAccess(profile.role, module);
   }, [profile]);
 
   const isReadOnly = useCallback((module: string): boolean => {
     if (!profile || profile.active === false) return true;
-    if (!roleHasModuleAccess(profile.role, module, profile.email, profile.doc_id)) return true;
+    if (!roleHasModuleAccess(profile.role, module)) return true;
     return ACCESS_MATRIX[profile.role]?.[module] !== 'full';
   }, [profile]);
 
   const accessLevel = useCallback((module: string): 'full' | 'read' | false => {
     if (!profile || profile.active === false) return false;
-    if (!roleHasModuleAccess(profile.role, module, profile.email, profile.doc_id)) return false;
+    if (!roleHasModuleAccess(profile.role, module)) return false;
     return ACCESS_MATRIX[profile.role]?.[module] || false;
   }, [profile]);
 
   const canEditJournal = useCallback((journalId: string): boolean => {
     if (!profile || profile.active === false) return false;
-    if (!roleHasModuleAccess(profile.role, 'journals', profile.email, profile.doc_id)) return false;
+    if (!roleHasModuleAccess(profile.role, 'journals')) return false;
     if (profile.role === 'admin' || profile.role === 'admin_ojs') return true;
     if (
       (profile.role === 'editor_revista' || profile.role === 'editor_libros' || profile.role === 'editor_jefe') &&
@@ -244,7 +252,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     ? (ALLOWED_REPORTS_BY_ROLE[profile.role] || []).filter((repKey) => {
         const mappedMod = REPORT_TO_MODULE_MAP[repKey];
         if (!mappedMod) return true;
-        return roleHasModuleAccess(profile.role, mappedMod, profile.email, profile.doc_id);
+        return roleHasModuleAccess(profile.role, mappedMod);
       })
     : [];
 

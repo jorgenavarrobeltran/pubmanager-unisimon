@@ -19,7 +19,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { isPrivacyPilotAdminEmail } from '@/lib/privacyPolicyMaster';
+import { isPrivacyAdminRole } from '@/lib/privacyPolicyMaster';
 import {
   Alert,
   AlertDescription,
@@ -113,7 +113,7 @@ const MODULE_CARDS: SettingsModuleCard[] = [
   {
     id: 'users',
     icon: Users,
-    tag: '13 Roles RBAC',
+    tag: '16 Roles RBAC',
     badgeTone: 'info',
     title: 'Usuarios, Roles y Permisos RBAC',
     desc: 'Administración de cuentas institucionales, asignación de roles operativos y matriz de acceso a módulos.',
@@ -161,7 +161,7 @@ function formatCronSummaryText(r: CronRunRow): string {
 export default function SettingsPage() {
   const { profile, loading: authLoading } = useAuth();
   const isAdmin = profile?.role === 'admin';
-  const isLegalCustodian = isAdmin && isPrivacyPilotAdminEmail(profile?.email);
+  const isLegalCustodian = isPrivacyAdminRole(profile?.role);
   const canViewSettings = isAdmin || profile?.role === 'vicerrector';
 
   const [cronRuns, setCronRuns] = useState<CronRunRow[]>([]);
@@ -396,7 +396,7 @@ export default function SettingsPage() {
         metadata={
           <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-fg-muted">
             <ShieldCheck className="size-3.5 text-primary shrink-0" aria-hidden="true" />
-            <span>13 roles RBAC · Cero archivos JSON estáticos</span>
+            <span>16 roles RBAC · Cero archivos JSON estáticos</span>
           </span>
         }
       />

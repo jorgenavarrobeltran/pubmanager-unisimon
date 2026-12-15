@@ -4,7 +4,7 @@ import { getRelationalAdminClient } from '@/lib/docentesRelationalEngine';
 import { resolveCanonicalTeamMember, resolveFacultyAccount } from '@/lib/unisimonTeamMaster';
 import { OFFICIAL_UNISIMON_FACULTIES, normalizeUnisimonFaculty } from '@/lib/unisimonFaculties';
 import { invalidateServerCache } from '@/lib/fastModuleCache';
-import { ACCESS_MATRIX, type Role } from '@/lib/roleAccessMatrix';
+import { normalizeAppRole, type Role } from '@/lib/roleAccessMatrix';
 import { extractScopusAuthorIds } from '@/lib/unisimonProductionVerifier';
 import {
   MAX_MOBILE_DOCK_ITEMS,
@@ -124,20 +124,26 @@ export async function GET() {
     }
 
     // Determine effective role & smart defaults for team vs docente
-    const effectiveRole =
+    const rawEffectiveRole =
+      (typeof profileRow?.role === 'string' && profileRow.role.trim()) ||
+      (typeof profileRow?.app_role === 'string' && profileRow.app_role.trim()) ||
+      (typeof user.app_metadata?.app_role === 'string' && user.app_metadata.app_role.trim()) ||
+      (typeof user.user_metadata?.app_role === 'string' && user.user_metadata.app_role.trim()) ||
       teamMatch?.appRole ||
       (facMatch ? 'decano_facultad' : null) ||
-      user.user_metadata?.app_role ||
-      profileRow?.app_role ||
-      profileRow?.role ||
       'investigador';
+    const effectiveRole: Role = normalizeAppRole(rawEffectiveRole);
 
     const isProfessorProfile =
       effectiveRole === 'investigador' ||
       effectiveRole === 'editor_jefe' ||
       effectiveRole === 'director' ||
       effectiveRole === 'vicerrector' ||
-      (effectiveRole === 'apoyo_metrik' && Boolean(researcherRow));
+      ((effectiveRole === 'apoyo_metrik' ||
+        effectiveRole === 'directora_metrik' ||
+        effectiveRole === 'dir_biblioteca' ||
+        effectiveRole === 'gestor_mentoria') &&
+        Boolean(researcherRow));
     const isStaffProfile = effectiveRole !== 'investigador';
 
     const defaultAdheredToPub =
@@ -155,21 +161,33 @@ export async function GET() {
           ? 'administrativo_aliado'
           : teamMatch?.groupKind === 'editor_jefe_revista'
             ? 'docente_editor_revista'
-            : effectiveRole === 'vicerrector' || effectiveRole === 'director' || effectiveRole === 'decano_facultad'
+            : effectiveRole === 'vicerrector' ||
+                effectiveRole === 'director' ||
+                effectiveRole === 'directora_metrik' ||
+                effectiveRole === 'decano_facultad'
               ? 'directivo_academico'
-              : isProfessorProfile
-                ? 'docente_investigador'
-                : 'administrativo_publicaciones');
+              : effectiveRole === 'dir_biblioteca'
+                ? 'administrativo_aliado'
+                : effectiveRole === 'gestor_mentoria'
+                  ? 'administrativo_publicaciones'
+                  : isProfessorProfile
+                    ? 'docente_investigador'
+                    : 'administrativo_publicaciones');
 
     const defaultAdminUnit =
       profileRow?.administrative_unit ||
       (defaultAdheredToPub
         ? 'Departamento de Publicaciones'
-        : effectiveRole === 'apoyo_biblioteca'
+        : effectiveRole === 'dir_biblioteca'
           ? 'Sistema de Bibliotecas'
-          : effectiveRole === 'apoyo_metrik' || effectiveRole === 'director' || effectiveRole === 'vicerrector'
+          : effectiveRole === 'apoyo_metrik' ||
+              effectiveRole === 'directora_metrik' ||
+              effectiveRole === 'director' ||
+              effectiveRole === 'vicerrector'
             ? 'Vicerrectoría de Investigación, Extensión e Innovación'
-            : facMatch?.facultyName || teamMatch?.assignedFaculty || researcherRow?.faculty || '');
+            : effectiveRole === 'gestor_mentoria'
+              ? facMatch?.facultyName || teamMatch?.assignedFaculty || 'Departamento de Publicaciones'
+              : facMatch?.facultyName || teamMatch?.assignedFaculty || researcherRow?.faculty || '');
 
     const savedSpecs = Array.isArray(profileRow?.editorial_specialties)
       ? profileRow.editorial_specialties
@@ -278,32 +296,33 @@ export async function PATCH(req: NextRequest) {
       } else if (Array.isArray(body.mobileDockKeys)) {
         const { data: profileRoleRow } = await admin
           .from('user_profiles')
-          .select('id, email, role')
+          .select('*')
           .eq('id', user.id)
           .maybeSingle();
 
         const rowEmail = typeof profileRoleRow?.email === 'string' ? profileRoleRow.email : '';
-        const rowRole = typeof profileRoleRow?.role === 'string' ? profileRoleRow.role : '';
+        const rowRole = typeof profileRoleRow?.role === 'string' ? profileRoleRow.role.trim() : '';
+        const rowAppRole =
+          typeof profileRoleRow?.app_role === 'string' ? profileRoleRow.app_role.trim() : '';
         const cleanEmail = String(rowEmail || user.email || '').toLowerCase().trim();
         const teamMatch = cleanEmail ? resolveCanonicalTeamMember(cleanEmail) : null;
         const facMatch = cleanEmail ? resolveFacultyAccount(cleanEmail) : null;
-        const metaRole = (user.user_metadata?.app_role || user.app_metadata?.app_role) as
+        const metaRole = (user.app_metadata?.app_role || user.user_metadata?.app_role) as
           | string
           | undefined;
 
-        let effectiveRole: Role = 'investigador';
-        if (cleanEmail === 'jorge.navarro@unisimon.edu.co') {
-          effectiveRole = 'admin';
-        } else if (teamMatch?.appRole && teamMatch.appRole in ACCESS_MATRIX) {
-          effectiveRole = teamMatch.appRole as Role;
-        } else if (facMatch) {
-          effectiveRole = 'decano_facultad';
-        } else if (metaRole && metaRole in ACCESS_MATRIX) {
-          effectiveRole = metaRole as Role;
-        } else if (rowRole && rowRole in ACCESS_MATRIX) {
-          effectiveRole =
-            rowRole === 'asistente' && !teamMatch ? 'investigador' : (rowRole as Role);
-        }
+        const rawRoleCandidate =
+          (rowRole && !(rowRole === 'asistente' && !teamMatch && !rowAppRole && !metaRole)
+            ? rowRole
+            : '') ||
+          rowAppRole ||
+          (metaRole && metaRole.trim()) ||
+          teamMatch?.appRole ||
+          (facMatch ? 'decano_facultad' : '') ||
+          'investigador';
+
+        const candidateRole = normalizeAppRole(rawRoleCandidate);
+        const effectiveRole: Role = candidateRole === 'admin' ? 'admin' : candidateRole;
 
         const seen = new Set<string>();
         const cleaned: string[] = [];
@@ -443,7 +462,11 @@ export async function PATCH(req: NextRequest) {
         id: user.id,
         email: user.email || '',
         full_name: fullName || user.user_metadata?.full_name || user.email || 'Usuario',
-        role: user.user_metadata?.app_role || 'investigador',
+        role: normalizeAppRole(
+          (user.app_metadata?.app_role as string | undefined) ||
+            (user.user_metadata?.app_role as string | undefined) ||
+            'investigador',
+        ),
         active: true,
         ...updatePayload,
       });
@@ -453,7 +476,12 @@ export async function PATCH(req: NextRequest) {
     }
 
     // Keep user_metadata.canonical_faculty in sync for docentes who select/confirm their faculty
-    const effectiveRole = user.user_metadata?.app_role || existingProfile?.role || 'investigador';
+    const effectiveRole = normalizeAppRole(
+      existingProfile?.role ||
+        (user.app_metadata?.app_role as string | undefined) ||
+        (user.user_metadata?.app_role as string | undefined) ||
+        'investigador',
+    );
     if (canonicalFaculty && (effectiveRole === 'investigador' || effectiveRole === 'editor_jefe')) {
       await admin.auth.admin
         .updateUserById(user.id, {

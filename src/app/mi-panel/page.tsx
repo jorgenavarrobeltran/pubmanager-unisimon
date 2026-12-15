@@ -557,6 +557,8 @@ function MiPanelInner() {
   // Resolución automática de vista por rol (derivada sin setState en useEffect)
   const defaultMode: PanelMode =
     profile?.role === 'investigador' ||
+    profile?.role === 'dir_biblioteca' ||
+    profile?.role === 'directora_metrik' ||
     profile?.role === 'director' ||
     profile?.role === 'vicerrector'
       ? 'docente'
@@ -2187,6 +2189,8 @@ function MiPanelInner() {
                   {(() => {
                     const isSelfDoc = Boolean(
                       profile?.role === 'investigador' ||
+                        profile?.role === 'dir_biblioteca' ||
+                        profile?.role === 'directora_metrik' ||
                         (profile?.doc_id &&
                           docDetail.docId &&
                           String(profile.doc_id) === String(docDetail.docId)),

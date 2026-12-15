@@ -48,10 +48,12 @@ import {
 import { OFFICIAL_UNISIMON_FACULTIES } from '@/lib/unisimonFaculties';
 import { useAuth } from '@/contexts/AuthContext';
 import {
+  canManageScopusAfidTickets,
   canViewProfessorFinancialInvestment,
-  isMarioBonfanteScopusAuditor,
+  isLibraryScopusDirectorRole,
   isZeroPriceTwoTabAuditor,
 } from '@/lib/roleAccessMatrix';
+import { PUBLICACIONES_TEAM_MASTER } from '@/lib/unisimonTeamMaster';
 import { logExportDownload } from '@/lib/exportAuditClient';
 import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 import {
@@ -389,7 +391,7 @@ interface EnrichedFacultyChartRow extends FacultyAuditRow {
 
 /* ─── Constants & Pure Helpers ───────────────────────────────────────────── */
 
-const CACHE_KEY = 'auditoria-retorno-v7';
+const CACHE_KEY = 'auditoria-retorno-v8';
 
 const ELSEVIER_SCOPUS_CONTACT_URL = 'https://www.elsevier.support/scopus/contact';
 const SIGED_HELP_FLOWS_URL =
@@ -612,9 +614,44 @@ function matchesAfidOriginScope(
   return scopeFilter === 'PRODUCCION_SIN_APC' ? isGeneral : !isGeneral;
 }
 
+interface BatchClaimSignerInfo {
+  signerCapacity: string;
+  signerName: string;
+  signerTitle: string;
+  signerEmail: string;
+}
+
+function resolveBatchClaimSigner(options: {
+  isLibraryDirector: boolean;
+  profileEmail?: string | null;
+  profileFullName?: string | null;
+}): BatchClaimSignerInfo {
+  const targetRole = options.isLibraryDirector ? 'dir_biblioteca' : 'admin';
+  const teamSigner =
+    PUBLICACIONES_TEAM_MASTER.find(
+      (m) => m.active && m.appRole === targetRole,
+    ) ||
+    PUBLICACIONES_TEAM_MASTER.find((m) => m.active && m.appRole === 'admin');
+  const signerEmail =
+    (options.profileEmail || '').trim() || teamSigner?.email || '';
+  const signerName =
+    (options.profileFullName || '').trim() ||
+    teamSigner?.canonicalName ||
+    (options.isLibraryDirector
+      ? 'Dirección de Biblioteca'
+      : 'Jefatura del Departamento de Publicaciones');
+  const signerCapacity = options.isLibraryDirector
+    ? 'Director of the University Library and Institutional Scopus Account Administrator (Role: Librarian / Administrator)'
+    : 'Head of the Department of Publications (Role: Librarian / Administrator)';
+  const signerTitle = options.isLibraryDirector
+    ? 'Director of the University Library — Institutional Scopus Account Administrator (Director de Biblioteca)'
+    : 'Head of the Department of Publications (Jefe del Departamento de Publicaciones)';
+  return { signerCapacity, signerName, signerTitle, signerEmail };
+}
+
 function buildInstitutionalBatchCoverLetterEn(
   items: AfidRecoveryItem[],
-  isLibraryDirector = false,
+  signer: BatchClaimSignerInfo,
 ): string {
   const total = items.length;
   const caracasCount = items.filter(
@@ -624,18 +661,7 @@ function buildInstitutionalBatchCoverLetterEn(
   const bqCount = items.filter((r) => r.campus !== 'Cúcuta').length;
   const cucCount = items.filter((r) => r.campus === 'Cúcuta').length;
   const totalCitations = items.reduce((s, r) => s + (r.citations || 0), 0);
-  const signerCapacity = isLibraryDirector
-    ? 'Director of the University Library and Institutional Scopus Account Administrator (Role: Librarian / Administrator)'
-    : 'Head of the Department of Publications (Role: Librarian / Administrator)';
-  const signerName = isLibraryDirector
-    ? 'Mario Alfonso Bonfante Aldana'
-    : 'Jorge Armando Navarro Beltrán';
-  const signerTitle = isLibraryDirector
-    ? 'Director of the University Library — Institutional Scopus Account Administrator (Director de Biblioteca)'
-    : 'Head of the Department of Publications (Jefe del Departamento de Publicaciones)';
-  const signerEmail = isLibraryDirector
-    ? 'mario.bonfante@unisimon.edu.co'
-    : 'jorge.navarro@unisimon.edu.co';
+  const { signerCapacity, signerName, signerTitle, signerEmail } = signer;
 
   return [
     `Subject: Institutional Batch Affiliation Correction (${total} Scopus Records) & Homonym Disambiguation Rule — Universidad Simón Bolívar, Colombia (AF-ID 60106970 & AF-ID 60112687)`,
@@ -924,6 +950,11 @@ function buildAuthorAfidNotice(
       ]
     : [];
 
+  const coordMember = PUBLICACIONES_TEAM_MASTER.find(
+    (m) => m.active && m.appRole === 'coord_proyectos',
+  );
+  const coordSignatureName = coordMember?.shortName || 'Coordinación de Proyectos';
+
   return [
     subjectLine,
     '',
@@ -945,7 +976,7 @@ function buildAuthorAfidNotice(
     `Guía visual en SIGED: ${SIGED_HELP_FLOWS_URL}`,
     '',
     'Cordialmente,',
-    'Fernando Peñaranda — Coordinación de Proyectos de Publicaciones · Departamento de Publicaciones — Universidad Simón Bolívar',
+    `${coordSignatureName} — Coordinación de Proyectos de Publicaciones · Departamento de Publicaciones — Universidad Simón Bolívar`,
     '',
     '------------------------------------------------------------------------',
     `BLOQUE EN INGLÉS PARA COPIAR Y PEGAR EN ${ELSEVIER_SCOPUS_CONTACT_URL}`,
@@ -1282,16 +1313,10 @@ export default function AuditoriaRetornoPage() {
     string | null
   >(null);
 
-  const isMarioAuditorProfile = isMarioBonfanteScopusAuditor(
-    profile?.email,
-    profile?.doc_id,
-  );
-  const isTwoTabZeroPriceProfile = isZeroPriceTwoTabAuditor(
-    profile?.role,
-    profile?.email,
-    profile?.doc_id,
-  );
-  const scopedCacheKey = `${CACHE_KEY}:${profile?.email || profile?.doc_id || profile?.role || 'staff'}`;
+  const isLibraryDirectorProfile = isLibraryScopusDirectorRole(profile?.role);
+  const isTwoTabZeroPriceProfile = isZeroPriceTwoTabAuditor(profile?.role);
+  const canRoleManageAfidTickets = canManageScopusAfidTickets(profile?.role);
+  const scopedCacheKey = `${CACHE_KEY}:${profile?.role || 'staff'}:${profile?.id || profile?.email || 'anon'}`;
 
   const loadAuditData = useCallback(async (forceRefresh = false) => {
     if (forceRefresh) {
@@ -1345,14 +1370,18 @@ export default function AuditoriaRetornoPage() {
   /* ─── Derived Datasets & Single-Pass Aggregations ──────────────────────── */
 
   const canEdit = Boolean(data?.canEdit);
-  const canEditAfid = Boolean(data?.canEditAfid ?? data?.canEdit);
-  const canEditWatchlist = Boolean(data?.canEditWatchlist ?? data?.canEdit);
+  const canEditAfid = profile?.role
+    ? canRoleManageAfidTickets && Boolean(data?.canEditAfid ?? true)
+    : Boolean(data?.canEditAfid ?? data?.canEdit);
+  const canEditWatchlist = profile?.role
+    ? canRoleManageAfidTickets && Boolean(data?.canEditWatchlist ?? true)
+    : Boolean(data?.canEditWatchlist ?? data?.canEdit);
   const isMarioTwoTab =
     isTwoTabZeroPriceProfile || Boolean(data?.marioTwoTabMode);
   const hidePrices =
     isMarioTwoTab ||
     Boolean(data?.hidePrices) ||
-    !canViewProfessorFinancialInvestment(profile?.role, profile?.email);
+    !canViewProfessorFinancialInvestment(profile?.role);
   const effectiveTab: AuditTabKey = isMarioTwoTab
     ? activeTab === 'apc-watchlist'
       ? 'apc-watchlist'
@@ -2850,13 +2879,23 @@ export default function AuditoriaRetornoPage() {
     [afidStats.scoped],
   );
 
+  const batchClaimSigner = useMemo(
+    () =>
+      resolveBatchClaimSigner({
+        isLibraryDirector: isLibraryDirectorProfile,
+        profileEmail: profile?.email,
+        profileFullName: profile?.full_name,
+      }),
+    [isLibraryDirectorProfile, profile?.email, profile?.full_name],
+  );
+
   const batchCoverLetterEn = useMemo(
     () =>
       buildInstitutionalBatchCoverLetterEn(
         batchActiveAfidItems,
-        isMarioAuditorProfile,
+        batchClaimSigner,
       ),
-    [batchActiveAfidItems, isMarioAuditorProfile],
+    [batchActiveAfidItems, batchClaimSigner],
   );
 
   const handleDownloadElsevierBatchExcel = useCallback(async () => {
@@ -4221,14 +4260,14 @@ export default function AuditoriaRetornoPage() {
       {/* 1. Cabecera Ejecutiva */}
       <MetrikPageHeader
         eyebrow={
-          isMarioAuditorProfile
+          isLibraryDirectorProfile
             ? 'DIRECCIÓN DE BIBLIOTECA · ADMINISTRACIÓN SCOPUS (IPW)'
             : isMarioTwoTab
               ? 'AUDITORÍA DE FILIACIÓN Y COBERTURA SCOPUS · UNISIMÓN'
               : 'GOBERNANZA Y RETORNO DE INVERSIÓN CIENTÍFICA · UNISIMÓN'
         }
         badgeText={
-          isMarioAuditorProfile
+          isLibraryDirectorProfile
             ? 'Gestión Scopus · AF-ID y Cobertura'
             : isMarioTwoTab
               ? 'Vista Analítica Scopus'
@@ -6160,11 +6199,7 @@ export default function AuditoriaRetornoPage() {
             </AlertTitle>
             <AlertDescription>
               Desde tu correo institucional (
-              <span className="font-mono">
-                {isMarioAuditorProfile
-                  ? 'mario.bonfante@unisimon.edu.co'
-                  : 'jorge.navarro@unisimon.edu.co'}
-              </span>
+              <span className="font-mono">{batchClaimSigner.signerEmail}</span>
               ) en calidad de <strong>Librarian / Administrator</strong>, Elsevier
               acepta un libro Excel estructurado con los{' '}
               <span className="font-mono">EID</span>,{' '}
@@ -6190,9 +6225,7 @@ export default function AuditoriaRetornoPage() {
                 Librarian / Administrator
               </div>
               <div className="text-[11px] text-fg-muted">
-                {isMarioAuditorProfile
-                  ? 'mario.bonfante@unisimon.edu.co'
-                  : 'jorge.navarro@unisimon.edu.co'}
+                {batchClaimSigner.signerEmail}
               </div>
             </div>
 

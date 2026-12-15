@@ -45,7 +45,12 @@ import {
 } from 'recharts';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
-import { isDaniloValenzuelaAccount } from '@/lib/roleAccessMatrix';
+import { isOwnMentoringOnlyRole } from '@/lib/roleAccessMatrix';
+import {
+  PUBLICACIONES_TEAM_MASTER,
+  resolveCanonicalTeamMember,
+  type CanonicalTeamMember,
+} from '@/lib/unisimonTeamMaster';
 import {
   OFFICIAL_UNISIMON_FACULTIES,
   normalizeUnisimonFaculty,
@@ -110,6 +115,8 @@ interface MentoringSession {
   action: string;
   contact_method: string | null;
   mentor_name: string;
+  mentor_staff_id?: string | null;
+  created_by?: string | null;
   researcher_name: string | null;
   researcher_email: string | null;
   researcher_faculty: string | null;
@@ -202,14 +209,53 @@ const EMPTY_SENTINEL = '__EMPTY__';
 const NONE_SENTINEL = '__NONE__';
 const TABLE_PAGE_SIZE = 20;
 
-const DANILO_CANONICAL_NAME = 'Danilo Valenzuela Luna';
-
-function isDaniloMentorMatch(mentorName: string | null | undefined): boolean {
-  const norm = String(mentorName || '')
+function normMentorText(raw?: string | null): string {
+  return String(raw || '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-  return norm.includes('danilo') && norm.includes('valenzuela');
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function doesSessionBelongToOwnMentor(
+  session: MentoringSession,
+  member: CanonicalTeamMember | null,
+  fallbackFullName?: string | null,
+): boolean {
+  if (member?.id && session.mentor_staff_id && session.mentor_staff_id === member.id) {
+    return true;
+  }
+  const rawSessionMentor = String(session.mentor_name || '').trim();
+  if (!rawSessionMentor) return false;
+
+  if (member) {
+    const resolvedSessionMember = resolveCanonicalTeamMember(rawSessionMentor);
+    if (resolvedSessionMember && resolvedSessionMember.id === member.id) {
+      return true;
+    }
+  }
+
+  const normSession = normMentorText(rawSessionMentor);
+  const candidates = new Set<string>();
+  if (member) {
+    candidates.add(normMentorText(member.canonicalName));
+    candidates.add(normMentorText(member.shortName));
+    for (const alias of member.aliases) {
+      candidates.add(normMentorText(alias));
+    }
+  }
+  if (fallbackFullName) {
+    candidates.add(normMentorText(fallbackFullName));
+  }
+  candidates.delete('');
+
+  for (const cand of candidates) {
+    if (normSession === cand || (cand.length >= 6 && normSession.includes(cand))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /* ─── Funciones auxiliares puras ─────────────────────────────────────────── */
@@ -464,14 +510,33 @@ function MentoriasPageContent() {
 
   const canAccess = hasAccess('mentorias');
   const readOnly = isReadOnly('mentorias');
-  const isDanilo = isDaniloValenzuelaAccount(profile?.email);
+  const isOwnMentoringOnly = isOwnMentoringOnlyRole(profile?.role);
+  const ownTeamMember = useMemo(
+    () =>
+      resolveCanonicalTeamMember(profile?.email) ||
+      resolveCanonicalTeamMember(profile?.full_name),
+    [profile?.email, profile?.full_name],
+  );
+  const lockedOwnMentorName =
+    ownTeamMember?.canonicalName ||
+    (profile?.full_name || '').trim() ||
+    (profile?.email || '').trim();
+  const mentoringCoordMember = useMemo(
+    () =>
+      PUBLICACIONES_TEAM_MASTER.find(
+        (m) => m.active && m.appRole === 'gestor_mentoria',
+      ) || null,
+    [],
+  );
 
   const scopedSessions = useMemo(
     () =>
-      isDanilo
-        ? sessions.filter((s) => isDaniloMentorMatch(s.mentor_name))
+      isOwnMentoringOnly
+        ? sessions.filter((s) =>
+            doesSessionBelongToOwnMentor(s, ownTeamMember, profile?.full_name),
+          )
         : sessions,
-    [sessions, isDanilo],
+    [sessions, isOwnMentoringOnly, ownTeamMember, profile?.full_name],
   );
 
   const openSessionDetail = useCallback(
@@ -482,8 +547,8 @@ function MentoriasPageContent() {
         session_date: s.session_date || new Date().toISOString().split('T')[0],
         action: s.action || 'Mentoría agendada',
         contact_method: s.contact_method || 'Teams',
-        mentor_name: isDanilo
-          ? DANILO_CANONICAL_NAME
+        mentor_name: isOwnMentoringOnly
+          ? lockedOwnMentorName
           : s.mentor_name || profile?.full_name || '',
         platform_status: s.platform_status || 'Pendiente',
         researcher_link: s.researcher_link || '',
@@ -493,31 +558,37 @@ function MentoriasPageContent() {
         raw_observations: parsed.isDocenteRequest ? '' : s.observations || '',
       });
     },
-    [isDanilo, profile?.full_name],
+    [isOwnMentoringOnly, lockedOwnMentorName, profile?.full_name],
   );
 
   const handleOpenNewMentoria = useCallback(
     (prefill?: Partial<typeof formData>) => {
-      setFormData((prev) => ({
-        session_date: new Date().toISOString().split('T')[0],
-        action: 'Mentoría completada',
-        contact_method: '',
-        mentor_name: isDanilo
-          ? DANILO_CANONICAL_NAME
-          : prev.mentor_name || profile?.full_name || '',
-        researcher_name: '',
-        researcher_faculty: '',
-        researcher_category: '',
-        researcher_link: '',
-        group_name: '',
-        group_code: '',
-        platform_status: 'Pendiente',
-        observations: '',
-        ...prefill,
-      }));
+      setFormData((prev) => {
+        const next = {
+          session_date: new Date().toISOString().split('T')[0],
+          action: 'Mentoría completada',
+          contact_method: '',
+          mentor_name: isOwnMentoringOnly
+            ? lockedOwnMentorName
+            : prev.mentor_name || profile?.full_name || '',
+          researcher_name: '',
+          researcher_faculty: '',
+          researcher_category: '',
+          researcher_link: '',
+          group_name: '',
+          group_code: '',
+          platform_status: 'Pendiente',
+          observations: '',
+          ...prefill,
+        };
+        if (isOwnMentoringOnly) {
+          next.mentor_name = lockedOwnMentorName;
+        }
+        return next;
+      });
       setShowForm(true);
     },
-    [isDanilo, profile?.full_name],
+    [isOwnMentoringOnly, lockedOwnMentorName, profile?.full_name],
   );
 
   const loadScientiMeta = useCallback(async () => {
@@ -747,20 +818,29 @@ function MentoriasPageContent() {
   }, [scopedSessions, groups]);
 
   const formMentorOptions = useMemo(() => {
-    if (isDanilo) return [DANILO_CANONICAL_NAME];
+    if (isOwnMentoringOnly) {
+      return lockedOwnMentorName ? [lockedOwnMentorName] : [];
+    }
     const merged = new Set<string>(baseIndices.mentorNames);
     if (profile?.full_name?.trim()) merged.add(profile.full_name.trim());
     if (editForm.mentor_name.trim()) merged.add(editForm.mentor_name.trim());
     if (formData.mentor_name.trim()) merged.add(formData.mentor_name.trim());
     return Array.from(merged).sort((a, b) => a.localeCompare(b, 'es'));
-  }, [isDanilo, baseIndices.mentorNames, profile, editForm.mentor_name, formData.mentor_name]);
+  }, [
+    isOwnMentoringOnly,
+    lockedOwnMentorName,
+    baseIndices.mentorNames,
+    profile,
+    editForm.mentor_name,
+    formData.mentor_name,
+  ]);
 
   /* ─── Filtrado cruzado en vivo ─────────────────────────────────────────── */
 
   const filteredSessions = useMemo(() => {
     return scopedSessions.filter((s) => {
       if (filterAction !== 'all' && s.action !== filterAction) return false;
-      if (!isDanilo && filterMentor !== 'all' && s.mentor_name !== filterMentor) {
+      if (!isOwnMentoringOnly && filterMentor !== 'all' && s.mentor_name !== filterMentor) {
         return false;
       }
       if (filterFaculty !== 'all' && resolveSessionFaculty(s) !== filterFaculty) {
@@ -776,7 +856,7 @@ function MentoriasPageContent() {
     });
   }, [
     scopedSessions,
-    isDanilo,
+    isOwnMentoringOnly,
     filterAction,
     filterMentor,
     filterFaculty,
@@ -788,7 +868,7 @@ function MentoriasPageContent() {
 
   const hasActiveFilters =
     filterAction !== 'all' ||
-    (!isDanilo && filterMentor !== 'all') ||
+    (!isOwnMentoringOnly && filterMentor !== 'all') ||
     filterFaculty !== 'all' ||
     filterPlatform !== 'all' ||
     filterContact !== 'all' ||
@@ -1134,9 +1214,9 @@ function MentoriasPageContent() {
     return [
       {
         id: 'total-acciones',
-        label: isDanilo ? 'Mis Mentorías / Acciones' : 'Total Acciones',
+        label: isOwnMentoringOnly ? 'Mis Mentorías / Acciones' : 'Total Acciones',
         value: kpis.totalAcciones.toLocaleString('es-CO'),
-        hint: isDanilo
+        hint: isOwnMentoringOnly
           ? 'Sesiones y gestiones realizadas por ti'
           : `${kpis.uniqueMentors} mentores activos en el corte`,
         icon: <Handshake aria-hidden="true" />,
@@ -1194,7 +1274,14 @@ function MentoriasPageContent() {
         onClick: () => setActiveTab('grupos'),
       },
     ];
-  }, [analytics, filterAction, activeTab, researchers.length, groups.length, isDanilo]);
+  }, [
+    analytics,
+    filterAction,
+    activeTab,
+    researchers.length,
+    groups.length,
+    isOwnMentoringOnly,
+  ]);
 
   /* ─── Chips rápidos en pestaña Registro ────────────────────────────────── */
 
@@ -1276,7 +1363,9 @@ function MentoriasPageContent() {
         session_date: new Date().toISOString().split('T')[0],
         action: 'Mentoría completada',
         contact_method: '',
-        mentor_name: isDanilo ? DANILO_CANONICAL_NAME : profile?.full_name || '',
+        mentor_name: isOwnMentoringOnly
+          ? lockedOwnMentorName
+          : profile?.full_name || '',
         researcher_name: '',
         researcher_faculty: '',
         researcher_category: '',
@@ -1991,7 +2080,7 @@ function MentoriasPageContent() {
 
   const activeFilterSummaryParts: string[] = [];
   if (filterAction !== 'all') activeFilterSummaryParts.push(`Estado: ${filterAction}`);
-  if (!isDanilo && filterMentor !== 'all') {
+  if (!isOwnMentoringOnly && filterMentor !== 'all') {
     activeFilterSummaryParts.push(`Mentor: ${filterMentor}`);
   }
   if (filterFaculty !== 'all') activeFilterSummaryParts.push(`Facultad: ${filterFaculty}`);
@@ -2024,28 +2113,33 @@ function MentoriasPageContent() {
         badgeText={
           readOnly
             ? 'Modo consulta'
-            : isDanilo
+            : isOwnMentoringOnly
               ? 'Mis Mentorías · Gestión Propia'
               : `Red de ${analytics.kpis.uniqueMentors || baseIndices.mentorNames.length || 7} mentores`
         }
         badgeTone={readOnly ? 'neutral' : 'primary'}
         title={
-          isDanilo
+          isOwnMentoringOnly
             ? 'Mis Mentorías de Investigación y Publicación'
             : 'Mentorías de Investigación y Publicación'
         }
         description="Asesoría personalizada a docentes investigadores y grupos avalados en Scienti Minciencias en selección de revistas, estructuración de manuscritos y adopción de la plataforma Metri-K."
         metadata={
-          <span className="inline-flex flex-wrap items-center gap-1.5 text-xs text-fg-muted">
-            <UserCheck className="size-3.5 text-primary shrink-0" aria-hidden="true" />
-            <span>
-              Coordinación: <strong className="font-semibold text-fg">Danilo Valenzuela Luna</strong>
+          mentoringCoordMember ? (
+            <span className="inline-flex flex-wrap items-center gap-1.5 text-xs text-fg-muted">
+              <UserCheck className="size-3.5 text-primary shrink-0" aria-hidden="true" />
+              <span>
+                Coordinación:{' '}
+                <strong className="font-semibold text-fg">
+                  {mentoringCoordMember.canonicalName}
+                </strong>
+              </span>
+              <span className="hidden sm:inline text-fg-subtle">·</span>
+              <span className="font-mono text-[11px] text-fg-subtle">
+                {mentoringCoordMember.email}
+              </span>
             </span>
-            <span className="hidden sm:inline text-fg-subtle">·</span>
-            <span className="font-mono text-[11px] text-fg-subtle">
-              danilo.valenzuela@unisimon.edu.co
-            </span>
-          </span>
+          ) : undefined
         }
         actions={
           <>
@@ -2156,11 +2250,13 @@ function MentoriasPageContent() {
         <MetrikScrollableTabsList>
           <TabsTrigger value="dashboard" className="gap-1.5">
             <BarChart3 className="size-4" aria-hidden="true" />
-            <span>{isDanilo ? 'Resumen de Mis Mentorías' : 'Analítica y Mentores'}</span>
+            <span>
+              {isOwnMentoringOnly ? 'Resumen de Mis Mentorías' : 'Analítica y Mentores'}
+            </span>
           </TabsTrigger>
           <TabsTrigger value="registro" className="gap-1.5">
             <ClipboardList className="size-4" aria-hidden="true" />
-            <span>{isDanilo ? 'Mis Mentorías' : 'Registro'}</span>
+            <span>{isOwnMentoringOnly ? 'Mis Mentorías' : 'Registro'}</span>
             <Badge
               tone={activeTab === 'registro' ? 'primary' : 'neutral'}
               size="sm"
@@ -2200,7 +2296,7 @@ function MentoriasPageContent() {
             <CardContent
               className={cn(
                 'p-4 grid grid-cols-1 sm:grid-cols-2 gap-3',
-                isDanilo ? 'xl:grid-cols-3' : 'xl:grid-cols-4',
+                isOwnMentoringOnly ? 'xl:grid-cols-3' : 'xl:grid-cols-4',
               )}
             >
               <div className="min-w-0 space-y-1.5">
@@ -2222,7 +2318,7 @@ function MentoriasPageContent() {
                 </Select>
               </div>
 
-              {!isDanilo ? (
+              {!isOwnMentoringOnly ? (
                 <div className="min-w-0 space-y-1.5">
                   <Label htmlFor="dash-filter-mentor" className="text-xs text-fg-muted">
                     Mentor responsable
@@ -2335,8 +2431,8 @@ function MentoriasPageContent() {
 
           {/* Grilla Interactiva Cross-Filtering (cero 1fr 1fr fijo en móvil) */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* 1. Mentor (oculto en vista individual de Danilo) */}
-            {!isDanilo ? (
+            {/* 1. Mentor (oculto en vista individual de Gestor de Mentoría) */}
+            {!isOwnMentoringOnly ? (
               <MetrikCrossFilterCard
                 eyebrow="EQUIPO EDITORIAL Y CIENTÍFICO"
                 title="Acciones por Mentor"
@@ -2515,10 +2611,10 @@ function MentoriasPageContent() {
           <div
             className={cn(
               'grid grid-cols-1 gap-4',
-              isDanilo ? 'lg:grid-cols-1' : 'lg:grid-cols-2',
+              isOwnMentoringOnly ? 'lg:grid-cols-1' : 'lg:grid-cols-2',
             )}
           >
-            {!isDanilo ? (
+            {!isOwnMentoringOnly ? (
               <MetrikSectionCard
                 eyebrow="DESEMPEÑO POR MENTOR"
                 title="Adopción Plataforma Metri-K por Mentor"
@@ -3096,13 +3192,19 @@ function MentoriasPageContent() {
                   <div className="min-w-0 space-y-1.5 sm:col-span-2">
                     <Label htmlFor="edit-mentor-name">Mentor responsable</Label>
                     <Select
-                      value={editForm.mentor_name || NONE_SENTINEL}
-                      onValueChange={(val) =>
+                      disabled={isOwnMentoringOnly}
+                      value={
+                        (isOwnMentoringOnly
+                          ? lockedOwnMentorName
+                          : editForm.mentor_name) || NONE_SENTINEL
+                      }
+                      onValueChange={(val) => {
+                        if (isOwnMentoringOnly) return;
                         setEditForm((prev) => ({
                           ...prev,
                           mentor_name: val === NONE_SENTINEL ? '' : val,
-                        }))
-                      }
+                        }));
+                      }}
                     >
                       <SelectTrigger id="edit-mentor-name">
                         <SelectValue placeholder="Seleccionar mentor..." />
@@ -3255,13 +3357,19 @@ function MentoriasPageContent() {
                 Mentor
               </Label>
               <Select
-                value={formData.mentor_name || NONE_SENTINEL}
-                onValueChange={(val) =>
+                disabled={isOwnMentoringOnly}
+                value={
+                  (isOwnMentoringOnly
+                    ? lockedOwnMentorName
+                    : formData.mentor_name) || NONE_SENTINEL
+                }
+                onValueChange={(val) => {
+                  if (isOwnMentoringOnly) return;
                   setFormData((prev) => ({
                     ...prev,
                     mentor_name: val === NONE_SENTINEL ? '' : val,
-                  }))
-                }
+                  }));
+                }}
               >
                 <SelectTrigger id="new-mentor-name">
                   <SelectValue placeholder="Seleccionar mentor..." />

@@ -164,9 +164,9 @@ export async function POST(req: NextRequest) {
         'admin_ojs',
         'director',
         'coord_proyectos',
+        'gestor_mentoria',
         'editor_libros',
         'editor_revista',
-        'coord_libros',
         'asistente',
         'editor_jefe',
       ]);

@@ -2,40 +2,162 @@ export type Role =
   | 'admin'
   | 'vicerrector'
   | 'director'
-  | 'decano_facultad'
+  | 'directora_metrik'
   | 'coord_proyectos'
   | 'gestor_firmas'
+  | 'dir_biblioteca'
+  | 'gestor_mentoria'
   | 'editor_libros'
   | 'editor_revista'
-  | 'editor_jefe'
   | 'admin_ojs'
-  | 'coord_libros'
-  | 'mentor'
   | 'asistente'
+  | 'editor_jefe'
+  | 'decano_facultad'
   | 'apoyo_metrik'
-  | 'apoyo_biblioteca'
-  | 'apoyo_aliado'
   | 'investigador';
+
+export const OFFICIAL_ROLES: readonly Role[] = [
+  'admin',
+  'vicerrector',
+  'director',
+  'directora_metrik',
+  'coord_proyectos',
+  'gestor_firmas',
+  'dir_biblioteca',
+  'gestor_mentoria',
+  'editor_libros',
+  'editor_revista',
+  'admin_ojs',
+  'asistente',
+  'editor_jefe',
+  'decano_facultad',
+  'apoyo_metrik',
+  'investigador',
+] as const;
+
+export const ROLE_LABELS: Record<Role, string> = {
+  admin: 'Administrador',
+  vicerrector: 'Vicerrectoría de Inv.',
+  director: 'Dirección de Investigación',
+  directora_metrik: 'Dirección Metri-K',
+  coord_proyectos: 'Coord. de Proyectos',
+  gestor_firmas: 'Firmas Vicerrectoría',
+  dir_biblioteca: 'Dir. Biblioteca · Scopus',
+  gestor_mentoria: 'Gestor de Mentoría',
+  editor_libros: 'Gestora Editorial',
+  editor_revista: 'Coeditor(a) Revista',
+  admin_ojs: 'Admin. OJS (5 Revistas)',
+  asistente: 'Apoyo Editorial',
+  editor_jefe: 'Editor(a) en Jefe',
+  decano_facultad: 'Decanatura / Facultad',
+  apoyo_metrik: 'Gestor Metri-K',
+  investigador: 'Docente Investigador',
+};
+
+const OFFICIAL_ROLES_SET = new Set<string>(OFFICIAL_ROLES);
+
+const LEGACY_ROLE_MAP: Record<string, Role> = {
+  coord_libros: 'coord_proyectos',
+  mentor: 'gestor_mentoria',
+  apoyo_biblioteca: 'dir_biblioteca',
+  apoyo_aliado: 'apoyo_metrik',
+};
+
+export function isOfficialRole(raw?: string | null): raw is Role {
+  return Boolean(raw && typeof raw === 'string' && OFFICIAL_ROLES_SET.has(raw));
+}
+
+export function normalizeAppRole(raw?: string | null): Role {
+  const cleaned = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (!cleaned) return 'investigador';
+  if (cleaned in LEGACY_ROLE_MAP) {
+    return LEGACY_ROLE_MAP[cleaned];
+  }
+  if (isOfficialRole(cleaned)) {
+    return cleaned;
+  }
+  return 'investigador';
+}
 
 // Matriz única de permisos por rol (compartida entre cliente y servidor)
 export const ACCESS_MATRIX: Record<Role, Record<string, 'full' | 'read' | false>> = {
-  // Jorge Armando Navarro Beltrán — Jefe del Departamento de Publicaciones
+  // Jefatura del Departamento de Publicaciones
   admin: {
     'mi-panel': 'full', solicitar: 'full', dashboard: 'full', scopus: 'full', articulos: 'full', similitud: 'full', planner: 'full', journals: 'full', books: 'full', finances: 'full',
     aprobaciones: 'full', certificates: 'full', 'solicitar-certificado': 'full', policies: 'full', 'editors-school': 'full', jornadas: 'full',
     reports: 'full', settings: 'full', team: 'full', mentorias: 'full', apc: 'full', traducciones: 'full', docentes: 'full', 'auditoria-retorno': 'full',
   },
-  // Dr. Luis Eduardo Ortiz Ospino (Vicerrector de Investigación, Extensión e Innovación) — Acceso a los 24 módulos (consulta ejecutiva + acción activa en Firmas/VoBo, Certificados y Panel Docente)
+  // Vicerrectoría de Investigación, Extensión e Innovación — Acceso a los 24 módulos (consulta ejecutiva + acción activa en Firmas/VoBo, Certificados y Panel Docente)
   vicerrector: {
     'mi-panel': 'full', solicitar: 'full', dashboard: 'read', scopus: 'read', articulos: 'full', similitud: 'read', planner: 'read', journals: 'read', books: 'read', finances: 'read',
     aprobaciones: 'full', certificates: 'read', 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'read', jornadas: 'read',
     reports: 'read', settings: 'read', team: 'read', mentorias: 'read', apc: 'read', traducciones: 'read', docentes: 'read', 'auditoria-retorno': 'read',
   },
-  // Dra. Nataly Galán (Directora de Investigación) e Ing. Ivon Romero (Metri-K) — Vista Ejecutiva + Planificador Colaborativo + Docente Investigadora (Revistas solo en vista general /journals)
+  // Dirección de Investigación — Vista Ejecutiva + Firmas/VoBo + Planificador Colaborativo + Docente Investigadora (Revistas solo en vista general /journals)
   director: {
     'mi-panel': 'full', solicitar: 'full', dashboard: 'read', scopus: 'read', articulos: 'full', similitud: 'read', planner: 'full', journals: 'read', books: 'read', finances: false,
-    aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: false, 'editors-school': false, jornadas: false,
+    aprobaciones: 'full', certificates: false, 'solicitar-certificado': 'full', policies: false, 'editors-school': false, jornadas: false,
     reports: false, settings: false, team: false, mentorias: false, apc: 'read', traducciones: 'read', docentes: 'read', 'auditoria-retorno': 'read',
+  },
+  // Dirección Metri-K — Seguimiento analítico transversal y Planificador (0 precios / 0 montos financieros)
+  directora_metrik: {
+    'mi-panel': 'full', solicitar: 'full', dashboard: false, scopus: 'read', articulos: 'full', similitud: false, planner: 'full', journals: 'read', books: 'read', finances: false,
+    aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: false, 'editors-school': false, jornadas: false,
+    reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false, 'auditoria-retorno': 'read',
+  },
+  // Coordinación de Proyectos — Bloque completo Artículos y Apoyos: Expedientes, Similitud, Traducciones ENAGO, Pagos APC, Docentes, Auditoría y Retorno y Producción Scopus
+  coord_proyectos: {
+    'mi-panel': false, solicitar: false, dashboard: false, scopus: 'full', articulos: 'full', similitud: 'full', planner: 'full', journals: false, books: false, finances: false,
+    aprobaciones: false, certificates: false, 'solicitar-certificado': false, policies: false, 'editors-school': false, jornadas: false,
+    reports: 'read', settings: false, team: false, mentorias: false, apc: 'full', traducciones: 'full', docentes: 'read', 'auditoria-retorno': 'full',
+  },
+  // Gestión de Firmas y Autorizaciones Vicerrectoría
+  gestor_firmas: {
+    'mi-panel': 'full', solicitar: 'read', dashboard: false, scopus: false, articulos: 'read', similitud: false, planner: false, journals: false, books: 'read', finances: false,
+    aprobaciones: 'full', certificates: 'full', 'solicitar-certificado': 'read', policies: 'read', 'editors-school': false, jornadas: false,
+    reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false, 'auditoria-retorno': false,
+  },
+  // Dirección de Biblioteca · Administrador Institucional Scopus — Portal docente + Auditoría y Retorno (2 pestañas Scopus sin montos)
+  dir_biblioteca: {
+    'mi-panel': 'full', solicitar: 'full', dashboard: false, scopus: false, articulos: false, similitud: false, planner: false, journals: false, books: false, finances: false,
+    aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: false, 'editors-school': false, jornadas: false,
+    reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false, 'auditoria-retorno': 'full',
+  },
+  // Gestor de Mentoría — 0 precios, acotado a su unidad académica y mentorías/servicios propios
+  gestor_mentoria: {
+    'mi-panel': 'full', solicitar: 'full', dashboard: false, scopus: false, articulos: 'full', similitud: 'full', planner: 'full', journals: false, books: false, finances: false,
+    aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: 'read', 'editors-school': false, jornadas: false,
+    reports: false, settings: false, team: false, mentorias: 'full', apc: 'read', traducciones: 'read', docentes: false, 'auditoria-retorno': false,
+  },
+  // Gestora Editorial (Libros, Revistas y Certificados)
+  editor_libros: {
+    'mi-panel': 'full', solicitar: 'full', dashboard: 'read', scopus: 'read', articulos: 'full', similitud: 'full', planner: 'full', journals: 'full', books: 'full', finances: false,
+    aprobaciones: 'full', certificates: 'full', 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'full', jornadas: 'full',
+    reports: false, settings: false, team: false, mentorias: 'full', apc: 'read', traducciones: 'read', docentes: false, 'auditoria-retorno': false,
+  },
+  // Coeditores de Revista y Gestores por Facultad
+  editor_revista: {
+    'mi-panel': 'full', solicitar: 'full', dashboard: 'read', scopus: 'read', articulos: 'full', similitud: 'full', planner: 'full', journals: 'full', books: 'read', finances: false,
+    aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'full', jornadas: 'full',
+    reports: false, settings: false, team: false, mentorias: 'full', apc: 'read', traducciones: 'read', docentes: false, 'auditoria-retorno': false,
+  },
+  // Administradora OJS Transversal (5 Revistas)
+  admin_ojs: {
+    'mi-panel': 'full', solicitar: 'full', dashboard: 'read', scopus: 'read', articulos: 'full', similitud: 'full', planner: 'full', journals: 'full', books: 'read', finances: false,
+    aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'full', jornadas: 'full',
+    reports: false, settings: false, team: false, mentorias: 'full', apc: 'read', traducciones: 'read', docentes: false, 'auditoria-retorno': false,
+  },
+  // Apoyo Editorial — Líder Transversal de Similitud Compilatio y Divulgación
+  asistente: {
+    'mi-panel': 'full', solicitar: 'full', dashboard: 'read', scopus: 'read', articulos: 'full', similitud: 'full', planner: 'full', journals: 'read', books: 'read', finances: false,
+    aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'full', jornadas: 'full',
+    reports: false, settings: false, team: false, mentorias: 'full', apc: 'read', traducciones: 'read', docentes: false, 'auditoria-retorno': false,
+  },
+  // Editores en Jefe de las 5 Revistas Científicas
+  editor_jefe: {
+    'mi-panel': 'full', solicitar: 'full', dashboard: false, scopus: 'read', articulos: false, similitud: false, planner: 'full', journals: 'full', books: false, finances: false,
+    aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'read', jornadas: false,
+    reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false, 'auditoria-retorno': false,
   },
   // Decanatura / Dirección de las 6 Facultades y Departamento Oficiales (ve únicamente su facultad en Mi Panel 360°)
   decano_facultad: {
@@ -43,74 +165,13 @@ export const ACCESS_MATRIX: Record<Role, Record<string, 'full' | 'read' | false>
     aprobaciones: false, certificates: false, 'solicitar-certificado': false, policies: false, 'editors-school': false, jornadas: false,
     reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false, 'auditoria-retorno': false,
   },
-  // Fernando Alberto Peñaranda — Coordinador de Proyectos (Bloque completo Artículos y Apoyos: Expedientes, Similitud, Traducciones ENAGO, Pagos APC, Auditoría y Retorno y Producción Scopus)
-  coord_proyectos: {
-    'mi-panel': false, solicitar: false, dashboard: false, scopus: 'full', articulos: 'full', similitud: 'full', planner: 'full', journals: false, books: false, finances: false,
-    aprobaciones: false, certificates: false, 'solicitar-certificado': false, policies: false, 'editors-school': false, jornadas: false,
-    reports: 'read', settings: false, team: false, mentorias: false, apc: 'full', traducciones: 'full', docentes: false, 'auditoria-retorno': 'full',
-  },
-  // Lizyany Coronado Martínez — Gestión de Firmas y Autorizaciones Vicerrectoría
-  gestor_firmas: {
-    'mi-panel': 'full', solicitar: 'read', dashboard: false, scopus: false, articulos: 'read', similitud: false, planner: false, journals: false, books: 'read', finances: false,
-    aprobaciones: 'full', certificates: 'full', 'solicitar-certificado': 'read', policies: 'read', 'editors-school': false, jornadas: false,
-    reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false, 'auditoria-retorno': false,
-  },
-  // Yessica del Carmen Muñoz Reyes — Gestora Editorial
-  editor_libros: {
-    'mi-panel': 'full', solicitar: 'full', dashboard: 'read', scopus: 'read', articulos: 'full', similitud: 'full', planner: 'full', journals: 'full', books: 'full', finances: false,
-    aprobaciones: 'full', certificates: 'full', 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'full', jornadas: 'full',
-    reports: false, settings: false, team: false, mentorias: 'full', apc: 'read', traducciones: 'read', docentes: false, 'auditoria-retorno': false,
-  },
-  // Alejandro, Heidy, Jair, Wendy, Danilo y Sede Cúcuta — Coeditores de Revista y Gestores por Facultad
-  editor_revista: {
-    'mi-panel': 'full', solicitar: 'full', dashboard: 'read', scopus: 'read', articulos: 'full', similitud: 'full', planner: 'full', journals: 'full', books: 'read', finances: false,
-    aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'full', jornadas: 'full',
-    reports: false, settings: false, team: false, mentorias: 'full', apc: 'read', traducciones: 'read', docentes: false, 'auditoria-retorno': false,
-  },
-  // Sharon Andrea Benítez Ayala — Administradora OJS Transversal
-  admin_ojs: {
-    'mi-panel': 'full', solicitar: 'full', dashboard: 'read', scopus: 'read', articulos: 'full', similitud: 'full', planner: 'full', journals: 'full', books: 'read', finances: false,
-    aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'full', jornadas: 'full',
-    reports: false, settings: false, team: false, mentorias: 'full', apc: 'read', traducciones: 'read', docentes: false, 'auditoria-retorno': false,
-  },
-  // Ronald Prieto, Yurley Hernández, Paola Sánchez, Sandra Díaz, Wilmar Pineda — Editores en Jefe
-  editor_jefe: {
-    'mi-panel': 'full', solicitar: 'full', dashboard: false, scopus: 'read', articulos: false, similitud: false, planner: 'full', journals: 'full', books: false, finances: false,
-    aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'read', jornadas: false,
-    reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false, 'auditoria-retorno': false,
-  },
-  // Juan Fernando Piñerez — Líder Transversal de Similitud Compilatio y Divulgación
-  asistente: {
-    'mi-panel': 'full', solicitar: 'full', dashboard: 'read', scopus: 'read', articulos: 'full', similitud: 'full', planner: 'full', journals: 'read', books: 'read', finances: false,
-    aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'full', jornadas: 'full',
-    reports: false, settings: false, team: false, mentorias: 'full', apc: 'read', traducciones: 'read', docentes: false, 'auditoria-retorno': false,
-  },
-  // Equipo Aliado Metri-K (gestor1_metrik, gestor2_metrik, gestor3_metrik) — Producción Scopus, Evaluador Anti-Depredadoras y seguimiento de sus tareas asignadas en Planificador
+  // Equipo Aliado Metri-K — Producción Scopus, Evaluador Anti-Depredadoras y seguimiento de tareas asignadas en Planificador
   apoyo_metrik: {
     'mi-panel': false, solicitar: false, dashboard: false, scopus: 'read', articulos: false, similitud: false, planner: 'full', journals: false, books: false, finances: false,
     aprobaciones: false, certificates: false, 'solicitar-certificado': false, policies: false, 'editors-school': false, jornadas: false,
     reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false, 'auditoria-retorno': false,
   },
-  apoyo_biblioteca: {
-    'mi-panel': 'full', solicitar: false, dashboard: 'read', scopus: 'read', articulos: false, similitud: false, planner: 'full', journals: 'read', books: 'read', finances: false,
-    aprobaciones: false, certificates: false, 'solicitar-certificado': 'read', policies: 'read', 'editors-school': false, jornadas: 'read',
-    reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false, 'auditoria-retorno': false,
-  },
-  apoyo_aliado: {
-    'mi-panel': 'full', solicitar: false, dashboard: 'read', scopus: 'read', articulos: false, similitud: false, planner: 'full', journals: 'read', books: 'read', finances: false,
-    aprobaciones: false, certificates: false, 'solicitar-certificado': 'read', policies: 'read', 'editors-school': false, jornadas: 'read',
-    reports: false, settings: false, team: false, mentorias: false, apc: false, traducciones: false, docentes: false, 'auditoria-retorno': false,
-  },
-  coord_libros: {
-    'mi-panel': 'full', solicitar: 'full', dashboard: 'read', scopus: 'read', articulos: 'read', similitud: 'read', planner: 'full', journals: false, books: 'full', finances: false,
-    aprobaciones: false, certificates: 'full', 'solicitar-certificado': 'full', policies: 'read', 'editors-school': false, jornadas: 'read',
-    reports: false, settings: false, team: false, mentorias: 'full', apc: false, traducciones: false, docentes: false, 'auditoria-retorno': false,
-  },
-  mentor: {
-    'mi-panel': 'full', solicitar: false, dashboard: false, scopus: false, articulos: 'read', similitud: false, planner: false, journals: false, books: false, finances: false,
-    aprobaciones: false, certificates: false, 'solicitar-certificado': false, policies: false, 'editors-school': false, jornadas: false,
-    reports: false, settings: false, team: false, mentorias: 'full', apc: false, traducciones: false, docentes: false, 'auditoria-retorno': false,
-  },
+  // Docente Investigador
   investigador: {
     'mi-panel': 'full', solicitar: 'full', dashboard: false, scopus: false, articulos: false, similitud: false, planner: false, journals: false, books: false, finances: false,
     aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: false, 'editors-school': false, jornadas: false,
@@ -122,153 +183,115 @@ export const ALLOWED_REPORTS_BY_ROLE: Record<Role, string[]> = {
   admin: ['articulos', 'apc', 'translations', 'jornadas', 'books', 'journals', 'mentoring', 'finances', 'certificates', 'team', 'editors_school', 'executive', 'custom'],
   vicerrector: ['articulos', 'apc', 'translations', 'jornadas', 'books', 'journals', 'mentoring', 'finances', 'certificates', 'team', 'editors_school', 'executive', 'custom'],
   director: [],
-  decano_facultad: ['articulos', 'apc', 'translations', 'jornadas', 'mentoring'],
+  directora_metrik: [],
   coord_proyectos: ['articulos', 'apc', 'translations'],
   gestor_firmas: ['certificates'],
+  dir_biblioteca: [],
+  gestor_mentoria: [],
   editor_libros: ['articulos', 'books', 'journals', 'jornadas', 'certificates', 'mentoring'],
   editor_revista: ['articulos', 'journals', 'jornadas', 'mentoring'],
   admin_ojs: ['journals'],
-  editor_jefe: ['journals'],
   asistente: ['articulos', 'journals', 'books', 'jornadas', 'mentoring'],
+  editor_jefe: ['journals'],
+  decano_facultad: ['articulos', 'apc', 'translations', 'jornadas', 'mentoring'],
   apoyo_metrik: [],
-  apoyo_biblioteca: ['books', 'journals'],
-  apoyo_aliado: ['books', 'journals'],
-  coord_libros: ['books', 'jornadas', 'certificates'],
-  mentor: ['mentoring'],
   investigador: [],
 };
-
-/**
- * Mario Alfonso Bonfante Aldana (Director de Biblioteca — Cédula 73193163):
- * Opera con perfil `investigador` y recibe acceso adicional ÚNICAMENTE a `/auditoria-retorno`
- * restringido a las pestañas `tab=afid` y `tab=apc-watchlist` sin ningún monto financiero ($ COP / $ USD).
- */
-export function isMarioBonfanteScopusAuditor(
-  email?: string | null,
-  docId?: string | null,
-): boolean {
-  const cleanMail = (email || '').toLowerCase().trim();
-  const cleanDoc = String(docId || '').replace(/\D/g, '');
-  return (
-    cleanMail === 'mario.bonfante@unisimon.edu.co' ||
-    cleanMail === 'mbonfante@unisimon.edu.co' ||
-    cleanMail === 'cc.73193163@docentes.unisimon.edu.co' ||
-    cleanDoc === '73193163'
-  );
-}
-
-/**
- * Perfiles con acceso a `/auditoria-retorno` únicamente en modo Scopus sin inversión
- * (`tab=afid` Recuperación AF-ID + `tab=apc-watchlist` APC No Indexados, 0 montos $ COP / $ USD):
- *  - Mario Alfonso Bonfante Aldana (Director de Biblioteca)
- *  - Ing. Ivon Catherine Romero Pérez (Directora Metri-K / cuentas `director` no financieras)
- */
-export function isZeroPriceTwoTabAuditor(
-  role?: string | null,
-  email?: string | null,
-  docId?: string | null,
-): boolean {
-  if (isMarioBonfanteScopusAuditor(email, docId)) return true;
-  if (role === 'director' && !canViewProfessorFinancialInvestment(role, email)) {
-    return true;
-  }
-  return false;
-}
-
-const DANILO_RESTRICTED_MODULES = new Set<string>([
-  'dashboard',
-  'books',
-  'journals',
-  'jornadas',
-  'editors-school',
-  'scopus',
-]);
-
-/**
- * Danilo Valenzuela Luna (Gestor Metri-K · Responsable Depto. Ciencias Sociales y Humanas):
- * Perfil personalizado único sin acceso a Dashboard, Libros, Revistas, Jornadas de Capacitación,
- * Escuela de Editores ni Producción Scopus (ni módulos financieros de inversión por artículo).
- */
-export function isDaniloValenzuelaAccount(email?: string | null): boolean {
-  return (email || '').toLowerCase().trim() === 'danilo.valenzuela@unisimon.edu.co';
-}
 
 export function roleHasModuleAccess(
   role: string | null | undefined,
   moduleKey: string,
-  email?: string | null,
-  docId?: string | null,
+  _unusedEmail?: string | null,
+  _unusedDocId?: string | null,
 ): boolean {
-  const cleanMail = (email || '').toLowerCase().trim();
-  if (cleanMail === 'jorge.navarro@unisimon.edu.co' || cleanMail === 'luis.ortizo@unisimon.edu.co') {
-    return true;
-  }
-  if (isDaniloValenzuelaAccount(cleanMail) && DANILO_RESTRICTED_MODULES.has(moduleKey)) {
-    return false;
-  }
-  if (moduleKey === 'aprobaciones' && cleanMail === 'nataly.galan@unisimon.edu.co') {
-    return true;
-  }
-  if (moduleKey === 'auditoria-retorno' && isMarioBonfanteScopusAuditor(cleanMail, docId)) {
-    return true;
-  }
-  // Restricción estricta de inversión acumulada por docente (/docentes): solo para Luis Ortiz, Nataly Galán, Fernando Peñaranda y Jorge Navarro
-  if (
-    moduleKey === 'docentes' &&
-    !canViewProfessorFinancialInvestment(role, cleanMail)
-  ) {
-    return false;
-  }
-  if (
-    role === 'director' &&
-    (moduleKey === 'dashboard' ||
-      moduleKey === 'docentes' ||
-      moduleKey === 'similitud' ||
-      moduleKey === 'apc' ||
-      moduleKey === 'traducciones' ||
-      moduleKey === 'finances') &&
-    !canViewProfessorFinancialInvestment(role, cleanMail)
-  ) {
-    return false;
-  }
-  if (!role || !(role in ACCESS_MATRIX)) return false;
-  return Boolean(ACCESS_MATRIX[role as Role]?.[moduleKey]);
+  void _unusedEmail;
+  void _unusedDocId;
+  if (!role) return false;
+  const r = normalizeAppRole(role);
+  return Boolean(ACCESS_MATRIX[r]?.[moduleKey]);
+}
+
+/**
+ * Confidencialidad financiera institucional:
+ * La inversión financiera ($ COP / $ USD) por artículo o investigador es visible
+ * exclusivamente para `admin`, `vicerrector`, `director` y `coord_proyectos`.
+ */
+export function canViewProfessorFinancialInvestment(
+  role?: string | null,
+  _unusedEmail?: string | null,
+): boolean {
+  void _unusedEmail;
+  if (!role) return false;
+  const r = normalizeAppRole(role);
+  return r === 'admin' || r === 'vicerrector' || r === 'director' || r === 'coord_proyectos';
 }
 
 /**
  * Supervisión ejecutiva transversal de los 24 módulos (Jefatura de Publicaciones + Vicerrectoría de Investigación).
  * Nota: Las mutaciones críticas de administración técnica siguen exigiendo `role === 'admin'`.
  */
-export function isExecutiveSupervisorRole(role?: string | null, email?: string | null): boolean {
-  const cleanMail = (email || '').toLowerCase().trim();
-  if (cleanMail === 'jorge.navarro@unisimon.edu.co' || cleanMail === 'luis.ortizo@unisimon.edu.co') {
-    return true;
-  }
-  return role === 'admin' || role === 'vicerrector';
+export function isExecutiveSupervisorRole(
+  role?: string | null,
+  _unusedEmail?: string | null,
+): boolean {
+  void _unusedEmail;
+  if (!role) return false;
+  const r = normalizeAppRole(role);
+  return r === 'admin' || r === 'vicerrector';
 }
 
 /**
- * Regla institucional estricta de confidencialidad financiera:
- * La inversión financiera ($ COP / $ USD) de cada artículo/investigador es visible
- * EXCLUSIVAMENTE para:
- *  - Jorge Armando Navarro Beltrán (Jefe Depto. Publicaciones — jorge.navarro@unisimon.edu.co)
- *  - Dr. Luis Eduardo Ortiz Ospino (Vicerrector de Investigación — luis.ortizo@unisimon.edu.co)
- *  - Dra. Nataly Julieth Galán Freyle (Directora de Investigación — nataly.galan@unisimon.edu.co)
- *  - Fernando Alberto Peñaranda (Coordinador de Proyectos APC/ENAGO — fernando.penaranda@unisimon.edu.co)
+ * Perfiles con acceso a `/auditoria-retorno` únicamente en modo Scopus sin inversión
+ * (`tab=afid` Recuperación AF-ID + `tab=apc-watchlist` APC No Indexados, 0 montos $ COP / $ USD):
+ * `directora_metrik` y `dir_biblioteca`.
  */
-const ARTICLE_INVESTMENT_AUTHORIZED_EMAILS = new Set<string>([
-  'jorge.navarro@unisimon.edu.co',
-  'luis.ortizo@unisimon.edu.co',
-  'nataly.galan@unisimon.edu.co',
-  'fernando.penaranda@unisimon.edu.co',
-]);
+export function isZeroPriceTwoTabAuditor(
+  role?: string | null,
+  _unusedEmail?: string | null,
+  _unusedDocId?: string | null,
+): boolean {
+  void _unusedEmail;
+  void _unusedDocId;
+  if (!role) return false;
+  const r = normalizeAppRole(role);
+  return r === 'directora_metrik' || r === 'dir_biblioteca';
+}
 
-export function canViewProfessorFinancialInvestment(role?: string | null, email?: string | null): boolean {
-  const cleanMail = (email || '').toLowerCase().trim();
-  if (ARTICLE_INVESTMENT_AUTHORIZED_EMAILS.has(cleanMail)) {
-    return true;
-  }
-  return (role === 'admin' || role === 'coord_proyectos') && !cleanMail;
+/**
+ * Roles habilitados para gestionar radicados y seguimiento de tickets AF-ID ante Scopus Support.
+ */
+export function canManageScopusAfidTickets(role?: string | null): boolean {
+  if (!role) return false;
+  const r = normalizeAppRole(role);
+  return r === 'admin' || r === 'coord_proyectos' || r === 'dir_biblioteca';
+}
+
+export function isLibraryScopusDirectorRole(role?: string | null): boolean {
+  if (!role) return false;
+  return normalizeAppRole(role) === 'dir_biblioteca';
+}
+
+export function isUnitLockedOperationalRole(role?: string | null): boolean {
+  if (!role) return false;
+  const r = normalizeAppRole(role);
+  return r === 'gestor_mentoria' || r === 'decano_facultad';
+}
+
+export function isOwnMentoringOnlyRole(role?: string | null): boolean {
+  if (!role) return false;
+  return normalizeAppRole(role) === 'gestor_mentoria';
+}
+
+export function canAccessApprovalsInbox(role?: string | null): boolean {
+  if (!role) return false;
+  const r = normalizeAppRole(role);
+  return (
+    r === 'admin' ||
+    r === 'vicerrector' ||
+    r === 'director' ||
+    r === 'gestor_firmas' ||
+    r === 'editor_libros'
+  );
 }
 
 /**
@@ -319,29 +342,29 @@ export function sanitizeScientificArticleFinancials<T extends object>(art: T): T
   return clone as T;
 }
 
-const INTERNAL_PREDICTIVE_RADAR_ROLES = new Set<string>([
+const INTERNAL_PREDICTIVE_RADAR_ROLES = new Set<Role>([
   'admin',
   'vicerrector',
   'director',
+  'directora_metrik',
   'coord_proyectos',
   'gestor_firmas',
+  'dir_biblioteca',
+  'gestor_mentoria',
   'editor_libros',
   'editor_revista',
   'admin_ojs',
-  'coord_libros',
   'asistente',
   'apoyo_metrik',
-  'apoyo_biblioteca',
-  'apoyo_aliado',
 ]);
 
 /**
  * El Radar Predictivo del Portafolio Activo (`?tab=radar-activas` e Índice Predictivo 0–100)
  * es una metodología interna aún no aprobada formalmente por Vicerrectoría de Investigación,
- * por lo que permanece oculta para profesores (`investigador`, `mentor`, `editor_jefe`,
+ * por lo que permanece oculta para profesores (`investigador`, `editor_jefe`,
  * `decano_facultad`) y consultas públicas sin sesión iniciada.
  */
 export function canViewPredictiveJournalRadar(role?: string | null): boolean {
   if (!role) return false;
-  return INTERNAL_PREDICTIVE_RADAR_ROLES.has(role);
+  return INTERNAL_PREDICTIVE_RADAR_ROLES.has(normalizeAppRole(role));
 }

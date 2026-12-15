@@ -231,8 +231,16 @@ function resolveRoleDisplayLabel(role?: Role | null): string {
       return 'Vicerrectoría de Investigación, Extensión e Innovación';
     case 'director':
       return 'Dirección Institucional de Investigación';
+    case 'directora_metrik':
+      return 'Dirección Metri-K';
     case 'coord_proyectos':
       return 'Coordinación de Proyectos Editoriales';
+    case 'gestor_firmas':
+      return 'Gestión de Firmas y Avales — Vicerrectoría';
+    case 'dir_biblioteca':
+      return 'Dirección de Biblioteca · Administración Scopus';
+    case 'gestor_mentoria':
+      return 'Gestión de Mentoría Investigativa';
     case 'editor_libros':
       return 'Gestión Editorial — Libros y Certificación';
     case 'editor_revista':
@@ -243,12 +251,33 @@ function resolveRoleDisplayLabel(role?: Role | null): string {
       return 'Edición en Jefe de Revista Científica';
     case 'asistente':
       return 'Integridad Académica y Divulgación';
+    case 'decano_facultad':
+      return 'Decanatura / Dirección de Unidad Académica';
     case 'apoyo_metrik':
       return 'Analítica Editorial y Seguimiento';
-    case 'apoyo_biblioteca':
-      return 'Integración Biblioteca y Repositorio Bonga';
+    case 'investigador':
+      return 'Docente Investigador';
     default:
       return 'Equipo Editorial Unisimón';
+  }
+}
+
+function resolveNoDashboardRedirectRoute(role?: Role | null): string | null {
+  switch (role) {
+    case 'directora_metrik':
+    case 'gestor_mentoria':
+    case 'dir_biblioteca':
+    case 'gestor_firmas':
+    case 'editor_jefe':
+    case 'decano_facultad':
+    case 'investigador':
+      return '/mi-panel';
+    case 'coord_proyectos':
+      return '/articulos';
+    case 'apoyo_metrik':
+      return '/scopus';
+    default:
+      return null;
   }
 }
 
@@ -402,12 +431,22 @@ export default function DashboardPage() {
     [cacheKey],
   );
 
+  const fallbackNoDashboardRoute = resolveNoDashboardRedirectRoute(profile?.role);
+
   useEffect(() => {
+    if (fallbackNoDashboardRoute) {
+      router.replace(fallbackNoDashboardRoute);
+      return;
+    }
+    if (profile && !hasAccess('dashboard')) {
+      router.replace(hasAccess('mi-panel') ? '/mi-panel' : '/articulos');
+      return;
+    }
     const id = window.setTimeout(() => {
       void loadCommandCenter(false);
     }, 0);
     return () => window.clearTimeout(id);
-  }, [loadCommandCenter]);
+  }, [fallbackNoDashboardRoute, hasAccess, loadCommandCenter, profile, router]);
 
   const sc = data?.scopusLive;
   const bg = data?.budgets;
@@ -684,6 +723,10 @@ export default function DashboardPage() {
     showFinancialAmounts,
     sla,
   ]);
+
+  if (fallbackNoDashboardRoute || (profile && !hasAccess('dashboard'))) {
+    return null;
+  }
 
   if (loading && !data) {
     return (

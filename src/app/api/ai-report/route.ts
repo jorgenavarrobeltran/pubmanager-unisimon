@@ -1,7 +1,9 @@
 import { GoogleGenAI } from '@google/genai';
 import { NextRequest } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { createServerSupabaseClient } from '@/lib/supabase/server';
+import type { Role } from '@/lib/roleAccessMatrix';
+import { resolveServerCaller } from '@/lib/serverCallerAuth';
+import { PUBLICACIONES_TEAM_MASTER } from '@/lib/unisimonTeamMaster';
 import { loadArticlesStore } from '@/lib/articlesCloudStore';
 import {
   getLiveScopusBenchmark,
@@ -11,6 +13,13 @@ import {
   loadCompilatioStore,
   loadFinancesDatawaveStore,
 } from '@/lib/liveDataEngine';
+
+function resolveProjectsCoordinatorDescriptor(): string {
+  const coord = PUBLICACIONES_TEAM_MASTER.find((m) => m.active && m.appRole === 'coord_proyectos');
+  return coord
+    ? `${coord.canonicalName} (${coord.positionTitle} - ${coord.email})`
+    : 'Coordinación de Proyectos';
+}
 
 /* ─── Helpers to paginate past 1000-row PostgREST limit ─── */
 async function fetchAll(supabase: any, table: string, select: string) {
@@ -606,7 +615,7 @@ async function getAPCData(_supabase: any, yearFrom: number, yearTo: number) {
   });
 
   return {
-    coordinador_modulo: 'Fernando Alberto Peñaranda (Coordinador de Proyectos - fernando.penaranda@unisimon.edu.co)',
+    coordinador_modulo: resolveProjectsCoordinatorDescriptor(),
     resumen_periodo: {
       periodo: `${yearFrom}–${yearTo}`,
       total_articulos_apoyados: filtered.length,
@@ -786,7 +795,7 @@ async function getTranslationsData(_supabase: any, yearFrom: number, yearTo: num
   });
 
   return {
-    coordinador_modulo: 'Fernando Alberto Peñaranda (Coordinador de Proyectos - fernando.penaranda@unisimon.edu.co)',
+    coordinador_modulo: resolveProjectsCoordinatorDescriptor(),
     proveedor: 'ENAGO (membresía UNISIL)',
     modelo_de_contratacion: 'Paquetes PREPAGADOS en USD. La Universidad compra un paquete (depósito) y cada servicio confirmado se DESCUENTA del saldo. Las cifras de valor, fechas y palabras provienen exclusivamente del reporte oficial de ENAGO. Si el saldo de un año cierra en negativo significa que se consumió por encima de lo prepagado y la siguiente recarga cubrió esa diferencia.',
     fuente_datos: fuente,
@@ -1172,41 +1181,34 @@ export async function POST(req: NextRequest) {
 
   const { reportTypes, yearFrom, yearTo, reportLength, customPrompt } = await req.json();
 
-  // Create authenticated server Supabase client
-  const supabase = await createServerSupabaseClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) {
+  const caller = await resolveServerCaller();
+  if (!caller) {
     return Response.json({ error: 'No autenticado' }, { status: 401 });
   }
-  const { data: callerProfile } = await supabase
-    .from('user_profiles')
-    .select('role, active')
-    .eq('id', user.id)
-    .single();
-  if (!callerProfile || callerProfile.active === false) {
+  if (!caller.active) {
     return Response.json({ error: 'Sin permisos' }, { status: 403 });
   }
+  const supabase = caller.admin;
 
-  const allowedByRole: Record<string, string[]> = {
+  const allowedByRole: Record<Role, string[]> = {
     admin: ['articulos', 'apc', 'translations', 'jornadas', 'books', 'journals', 'mentoring', 'finances', 'certificates', 'team', 'editors_school', 'executive', 'custom'],
     vicerrector: ['articulos', 'apc', 'translations', 'jornadas', 'books', 'journals', 'mentoring', 'finances', 'certificates', 'team', 'editors_school', 'executive', 'custom'],
     director: ['articulos', 'apc', 'translations', 'jornadas', 'mentoring', 'team', 'executive'],
+    directora_metrik: [],
     coord_proyectos: ['articulos', 'apc', 'translations'],
     gestor_firmas: ['certificates'],
+    dir_biblioteca: [],
+    gestor_mentoria: ['mentoring'],
     editor_libros: ['articulos', 'books', 'journals', 'jornadas', 'certificates', 'mentoring'],
     editor_revista: ['articulos', 'journals', 'jornadas', 'mentoring'],
-    editor_jefe: ['journals'],
+    admin_ojs: ['journals'],
     asistente: ['articulos', 'journals', 'books', 'jornadas', 'mentoring'],
-    coord_libros: ['books', 'jornadas', 'certificates'],
-    mentor: ['mentoring'],
+    editor_jefe: ['journals'],
+    decano_facultad: ['articulos', 'apc', 'translations', 'jornadas', 'mentoring'],
+    apoyo_metrik: [],
+    investigador: [],
   };
-  const userEmail = (user.email || '').toLowerCase().trim();
-  const effectiveRole: string =
-    userEmail === 'jorge.navarro@unisimon.edu.co'
-      ? 'admin'
-      : userEmail === 'luis.ortizo@unisimon.edu.co'
-        ? 'vicerrector'
-        : (user.user_metadata?.app_role as string | undefined) || callerProfile.role;
+  const effectiveRole: Role = caller.role;
   const allowedForCaller = allowedByRole[effectiveRole] || [];
 
   // Support both legacy single type and new multi-type
@@ -1252,7 +1254,7 @@ export async function POST(req: NextRequest) {
   const isCustom = types.includes('custom');
   const isExecutive = types.includes('executive');
   const modulesToFetch = isExecutive
-    ? (effectiveRole === 'admin' || effectiveRole === 'vicerrector'
+    ? (caller.role === 'admin' || caller.role === 'vicerrector'
         ? ['articulos', 'books', 'journals', 'apc', 'translations', 'jornadas', 'editors_school', 'mentoring', 'finances', 'certificates', 'team']
         : ['articulos', 'apc', 'translations', 'jornadas', 'mentoring', 'books', 'journals', 'certificates', 'team'])
     : types.filter(t => t !== 'custom' && t !== 'executive');

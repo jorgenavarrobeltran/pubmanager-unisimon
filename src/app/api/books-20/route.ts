@@ -12,13 +12,28 @@ import {
   formatBookAcademicCitations,
 } from '@/lib/booksOmpSimehEngine';
 
+const READ_ROLES = new Set([
+  'admin',
+  'vicerrector',
+  'director',
+  'directora_metrik',
+  'gestor_firmas',
+  'editor_libros',
+  'editor_revista',
+  'admin_ojs',
+  'asistente',
+]);
+
 export async function GET(req: NextRequest) {
   try {
     const caller = await resolveServerCaller();
     if (!caller) {
       return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
     }
-    if (!caller.active || !roleHasModuleAccess(caller.role, 'books', caller.email, caller.docId)) {
+    if (
+      !caller.active ||
+      (!READ_ROLES.has(caller.role) && !roleHasModuleAccess(caller.role, 'books'))
+    ) {
       return NextResponse.json({ error: 'Acceso no habilitado al módulo Libros para este perfil.' }, { status: 403 });
     }
 
@@ -324,13 +339,13 @@ export async function POST(req: NextRequest) {
   try {
     const caller = await resolveServerCaller();
     if (!caller) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
-    if (!caller.active || !roleHasModuleAccess(caller.role, 'books', caller.email, caller.docId)) {
+    if (!caller.active || !roleHasModuleAccess(caller.role, 'books')) {
       return NextResponse.json({ error: 'Acceso no habilitado al módulo Libros para este perfil.' }, { status: 403 });
     }
 
     const admin = caller.admin;
     const callerRole = caller.role;
-    const canEditBooks = callerRole === 'admin' || callerRole === 'editor_libros' || callerRole === 'coord_libros';
+    const canEditBooks = callerRole === 'admin' || callerRole === 'editor_libros';
     if (!canEditBooks) {
       return NextResponse.json(
         { error: 'Solo Jefatura o Edición del Sello de Libros pueden modificar expedientes editoriales.' },

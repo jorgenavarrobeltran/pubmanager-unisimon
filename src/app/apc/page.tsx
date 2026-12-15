@@ -714,7 +714,9 @@ export default function APCPage() {
 
   // RBAC pre-filter for faculty-scoped editors without cascading useEffect setState
   const editorDefaultFaculty =
-    (profile?.role === 'editor_revista' || profile?.role === 'editor_libros') &&
+    (profile?.role === 'editor_revista' ||
+      profile?.role === 'editor_libros' ||
+      profile?.role === 'gestor_mentoria') &&
     profile?.canonical_faculty
       ? profile.canonical_faculty
       : null;

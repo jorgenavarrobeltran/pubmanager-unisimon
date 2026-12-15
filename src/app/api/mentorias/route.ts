@@ -1,15 +1,60 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveServerCaller, type ServerRole } from '@/lib/serverCallerAuth';
-import { isDaniloValenzuelaAccount } from '@/lib/roleAccessMatrix';
+import { isOwnMentoringOnlyRole } from '@/lib/roleAccessMatrix';
+import {
+  resolveCanonicalTeamMember,
+  type CanonicalTeamMember,
+} from '@/lib/unisimonTeamMaster';
 import { buildRelationalLookupMaps, getRelationalAdminClient } from '@/lib/docentesRelationalEngine';
 import { normalizeUnisimonFaculty } from '@/lib/unisimonFaculties';
 
-function isDaniloMentorMatch(mentorName: string | null | undefined): boolean {
-  const norm = String(mentorName || '')
+function normText(raw?: string | null): string {
+  return String(raw || '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-  return norm.includes('danilo') && norm.includes('valenzuela');
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function doesSessionBelongToMentor(
+  session: { mentor_name?: string | null; mentor_staff_id?: string | null },
+  member: CanonicalTeamMember | null,
+  fallbackFullName: string,
+): boolean {
+  if (member?.id && session.mentor_staff_id && session.mentor_staff_id === member.id) {
+    return true;
+  }
+  const rawSessionMentor = String(session.mentor_name || '').trim();
+  if (!rawSessionMentor) return false;
+
+  if (member) {
+    const resolvedSessionMember = resolveCanonicalTeamMember(rawSessionMentor);
+    if (resolvedSessionMember && resolvedSessionMember.id === member.id) {
+      return true;
+    }
+  }
+
+  const normSession = normText(rawSessionMentor);
+  const candidates = new Set<string>();
+  if (member) {
+    candidates.add(normText(member.canonicalName));
+    candidates.add(normText(member.shortName));
+    for (const alias of member.aliases) {
+      candidates.add(normText(alias));
+    }
+  }
+  if (fallbackFullName) {
+    candidates.add(normText(fallbackFullName));
+  }
+  candidates.delete('');
+
+  for (const cand of candidates) {
+    if (normSession === cand || (cand.length >= 6 && normSession.includes(cand))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 const MENTORING_WRITE_ROLES = new Set<ServerRole>([
@@ -18,8 +63,7 @@ const MENTORING_WRITE_ROLES = new Set<ServerRole>([
   'editor_revista',
   'admin_ojs',
   'asistente',
-  'coord_libros',
-  'mentor',
+  'gestor_mentoria',
 ]);
 
 export async function POST(req: NextRequest) {
@@ -36,11 +80,16 @@ export async function POST(req: NextRequest) {
     const admin = getRelationalAdminClient();
     const maps = await buildRelationalLookupMaps(admin);
 
-    const isDaniloCaller = isDaniloValenzuelaAccount(caller.email);
-    const callerName = String(caller.profile?.full_name || caller.user.user_metadata?.full_name || caller.email || '').trim();
+    const isOwnMentoringOnly = isOwnMentoringOnlyRole(caller.role);
+    const callerName = String(
+      caller.profile?.full_name || caller.user.user_metadata?.full_name || caller.email || '',
+    ).trim();
+    const callerMember =
+      resolveCanonicalTeamMember(caller.email) || resolveCanonicalTeamMember(callerName);
+    const lockedOwnMentorName = callerMember?.canonicalName || callerName || caller.email;
     const researcherName = String(body.researcher_name || '').trim();
-    const mentorName = isDaniloCaller
-      ? 'Danilo Valenzuela Luna'
+    const mentorName = isOwnMentoringOnly
+      ? lockedOwnMentorName
       : String(body.mentor_name || callerName || '').trim();
     if (!researcherName || !mentorName) {
       return NextResponse.json({ error: 'El nombre del investigador y del mentor son obligatorios.' }, { status: 400 });
@@ -116,8 +165,18 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: 'No se encontró la mentoría solicitada.' }, { status: 404 });
     }
 
-    const isDaniloCaller = isDaniloValenzuelaAccount(caller.email);
-    if (isDaniloCaller && !isDaniloMentorMatch(existing.mentor_name)) {
+    const isOwnMentoringOnly = isOwnMentoringOnlyRole(caller.role);
+    const callerName = String(
+      caller.profile?.full_name || caller.user.user_metadata?.full_name || caller.email || '',
+    ).trim();
+    const callerMember =
+      resolveCanonicalTeamMember(caller.email) || resolveCanonicalTeamMember(callerName);
+    const lockedOwnMentorName = callerMember?.canonicalName || callerName || caller.email;
+
+    if (
+      isOwnMentoringOnly &&
+      !doesSessionBelongToMentor(existing, callerMember, callerName)
+    ) {
       return NextResponse.json(
         { error: 'Solo puedes gestionar las mentorías registradas a tu cargo.' },
         { status: 403 },
@@ -127,8 +186,8 @@ export async function PATCH(req: NextRequest) {
     const nextAction = body.action !== undefined ? String(body.action) : existing.action;
     const nextDate = body.session_date !== undefined ? String(body.session_date) : existing.session_date;
     const nextMethod = body.contact_method !== undefined ? (body.contact_method || null) : existing.contact_method;
-    const nextMentor = isDaniloCaller
-      ? 'Danilo Valenzuela Luna'
+    const nextMentor = isOwnMentoringOnly
+      ? lockedOwnMentorName
       : body.mentor_name !== undefined
         ? String(body.mentor_name)
         : existing.mentor_name;

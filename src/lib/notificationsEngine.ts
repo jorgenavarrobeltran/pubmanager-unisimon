@@ -1,7 +1,14 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { getRelationalAdminClient, fetchAllPgRows } from './docentesRelationalEngine';
 import { loadApcCloudStore, loadTranslationsCloudStore, loadCompilatioStore } from './liveDataEngine';
 import { loadArticlesStore } from './articlesCloudStore';
-import { computeSlaAnalytics, type SlaPolicyRow } from './slaAndEvaluationEngine';
+import {
+  computeSlaAnalytics,
+  type SlaCertificateInput,
+  type SlaPolicyRow,
+  type SlaTranslationOrderInput,
+} from './slaAndEvaluationEngine';
+import { normalizeAppRole, type Role } from './roleAccessMatrix';
 import { PUBLICACIONES_TEAM_MASTER } from './unisimonTeamMaster';
 
 export type NotificationCategory =
@@ -21,7 +28,7 @@ export type NotificationSeverity = 'info' | 'success' | 'warning' | 'critical';
 
 export interface EmitNotificationInput {
   recipientEmail?: string | null;
-  recipientRole?: string | null;
+  recipientRole?: Role | string | null;
   category: NotificationCategory;
   severity?: NotificationSeverity;
   title: string;
@@ -31,7 +38,7 @@ export interface EmitNotificationInput {
   actorName?: string | null;
   actorEmail?: string | null;
   sendEmail?: boolean;
-  metadata?: Record<string, any>;
+  metadata?: Record<string, unknown>;
 }
 
 function buildInstitutionalEmailHtml(input: EmitNotificationInput): string {
@@ -65,16 +72,36 @@ function buildInstitutionalEmailHtml(input: EmitNotificationInput): string {
   `.trim();
 }
 
-async function resolveTargetEmails(input: EmitNotificationInput): Promise<string[]> {
+async function resolveTargetEmails(
+  input: EmitNotificationInput,
+  admin: SupabaseClient,
+): Promise<string[]> {
   const emails = new Set<string>();
   if (input.recipientEmail && input.recipientEmail.includes('@')) {
     emails.add(input.recipientEmail.trim().toLowerCase());
   }
   if (input.recipientRole) {
+    const targetRole = normalizeAppRole(input.recipientRole);
     for (const m of PUBLICACIONES_TEAM_MASTER) {
-      if (m.active && m.appRole === input.recipientRole && m.email) {
-        emails.add(m.email.toLowerCase());
+      if (m.active && m.appRole === targetRole && m.email && m.email.includes('@')) {
+        emails.add(m.email.trim().toLowerCase());
       }
+    }
+    try {
+      const { data: profileRows } = await admin
+        .from('user_profiles')
+        .select('email')
+        .eq('role', targetRole)
+        .neq('active', false);
+      if (Array.isArray(profileRows)) {
+        for (const row of profileRows as Array<{ email?: string | null }>) {
+          if (typeof row?.email === 'string' && row.email.includes('@')) {
+            emails.add(row.email.trim().toLowerCase());
+          }
+        }
+      }
+    } catch {
+      // Fallback silencioso a PUBLICACIONES_TEAM_MASTER ante error transitorio de red
     }
   }
   return Array.from(emails);
@@ -82,7 +109,7 @@ async function resolveTargetEmails(input: EmitNotificationInput): Promise<string
 
 async function dispatchTransactionalEmail(
   toEmails: string[],
-  input: EmitNotificationInput
+  input: EmitNotificationInput,
 ): Promise<{ status: 'sent' | 'queued_no_provider' | 'skipped' | 'failed'; error?: string }> {
   if (input.sendEmail === false || toEmails.length === 0) {
     return { status: 'skipped' };
@@ -111,8 +138,9 @@ async function dispatchTransactionalEmail(
       if (res.ok) return { status: 'sent' };
       const errTxt = await res.text().catch(() => `HTTP ${res.status}`);
       return { status: 'failed', error: errTxt.slice(0, 300) };
-    } catch (err: any) {
-      return { status: 'failed', error: String(err?.message || err).slice(0, 300) };
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return { status: 'failed', error: msg.slice(0, 300) };
     }
   }
 
@@ -131,8 +159,9 @@ async function dispatchTransactionalEmail(
       });
       if (res.ok) return { status: 'sent' };
       return { status: 'failed', error: `Webhook HTTP ${res.status}` };
-    } catch (err: any) {
-      return { status: 'failed', error: String(err?.message || err).slice(0, 300) };
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return { status: 'failed', error: msg.slice(0, 300) };
     }
   }
 
@@ -142,12 +171,12 @@ async function dispatchTransactionalEmail(
 export async function emitInstitutionalNotification(input: EmitNotificationInput): Promise<void> {
   try {
     const admin = getRelationalAdminClient();
-    const toEmails = await resolveTargetEmails(input);
+    const toEmails = await resolveTargetEmails(input, admin);
     const emailRes = await dispatchTransactionalEmail(toEmails, input);
 
     await admin.from('app_notifications').insert({
       recipient_email: input.recipientEmail ? input.recipientEmail.trim().toLowerCase() : null,
-      recipient_role: input.recipientRole || null,
+      recipient_role: input.recipientRole ? normalizeAppRole(input.recipientRole) : null,
       category: input.category,
       severity: input.severity || 'info',
       title: input.title,
@@ -174,6 +203,20 @@ export async function emitBulkNotifications(items: EmitNotificationInput[]): Pro
   await Promise.all(items.map((item) => emitInstitutionalNotification(item)));
 }
 
+export async function emitRoleNotifications(
+  roles: Role[],
+  payload: Omit<EmitNotificationInput, 'recipientRole'>,
+): Promise<void> {
+  await Promise.all(
+    roles.map((r) =>
+      emitInstitutionalNotification({
+        ...payload,
+        recipientRole: r,
+      }),
+    ),
+  );
+}
+
 /**
  * Detecta trámites abiertos que superaron el umbral amarillo/rojo de SLA y registra alertas idempotentes
  * en `public.app_notifications` (máximo 1 aviso cada 48h por expediente vencido).
@@ -183,16 +226,24 @@ export async function syncSlaBreachNotifications(): Promise<{ emittedCount: numb
   const [slaPoliciesDb, articlesStore, transStore, apcStore, compStore, certs] = await Promise.all([
     fetchAllPgRows<SlaPolicyRow>(admin, 'editorial_sla_policies', '*').catch(() => []),
     loadArticlesStore().catch(() => ({ articles: [] })),
-    loadTranslationsCloudStore().catch(() => ({ orders: [] })),
+    loadTranslationsCloudStore().catch(() => ({ orders: [] as SlaTranslationOrderInput[] })),
     loadApcCloudStore().catch(() => ({ payments: [] })),
     loadCompilatioStore().catch(() => ({ records: [] })),
-    fetchAllPgRows<any>(admin, 'certificates', 'id, status, issue_date, created_at, issued_by, consecutive_number, title_reference, recipient_name').catch(() => []),
+    fetchAllPgRows<SlaCertificateInput>(
+      admin,
+      'certificates',
+      'id, status, issue_date, created_at, issued_by, consecutive_number, title_reference, recipient_name',
+    ).catch(() => []),
   ]);
+
+  const activeTranslationOrders = ((transStore.orders || []) as SlaTranslationOrderInput[]).filter(
+    (o) => o.status !== 'Cancelado',
+  );
 
   const sla = computeSlaAnalytics({
     slaPolicies: slaPoliciesDb,
     tracedArticles: articlesStore.articles || [],
-    translationOrders: (transStore.orders || []).filter((o: any) => o.status !== 'Cancelado'),
+    translationOrders: activeTranslationOrders,
     apcPayments: apcStore.payments || [],
     certificates: certs,
     compilatioRecords: compStore.records || [],
@@ -210,7 +261,11 @@ export async function syncSlaBreachNotifications(): Promise<{ emittedCount: numb
     .eq('category', 'sla')
     .gte('created_at', cutoffIso);
 
-  const recentCodes = new Set((recentSlaNotifs || []).map((r: any) => String(r.entity_code || '')));
+  const recentCodes = new Set(
+    ((recentSlaNotifs || []) as Array<{ entity_code?: string | null }>).map((r) =>
+      String(r.entity_code || ''),
+    ),
+  );
   let emittedCount = 0;
 
   for (const alert of overdueAlerts.slice(0, 12)) {
@@ -218,11 +273,13 @@ export async function syncSlaBreachNotifications(): Promise<{ emittedCount: numb
     if (!code || recentCodes.has(code)) continue;
 
     const matchedStaff = PUBLICACIONES_TEAM_MASTER.find(
-      (m) => alert.assignedStaffName && m.canonicalName.toLowerCase() === alert.assignedStaffName.toLowerCase()
+      (m) =>
+        alert.assignedStaffName &&
+        m.canonicalName.toLowerCase() === alert.assignedStaffName.toLowerCase(),
     );
 
     await emitInstitutionalNotification({
-      recipientEmail: matchedStaff?.email || 'jorge.navarro@unisimon.edu.co',
+      recipientEmail: matchedStaff?.email || null,
       recipientRole: matchedStaff ? undefined : 'admin',
       category: 'sla',
       severity: alert.elapsedDays > alert.maxDays + 3 ? 'critical' : 'warning',

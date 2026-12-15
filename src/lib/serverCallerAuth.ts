@@ -1,45 +1,9 @@
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
+import { normalizeAppRole, type Role } from '@/lib/roleAccessMatrix';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { resolveCanonicalTeamMember, resolveFacultyAccount } from '@/lib/unisimonTeamMaster';
 
-export type ServerRole =
-  | 'admin'
-  | 'vicerrector'
-  | 'director'
-  | 'decano_facultad'
-  | 'coord_proyectos'
-  | 'gestor_firmas'
-  | 'editor_libros'
-  | 'editor_revista'
-  | 'editor_jefe'
-  | 'admin_ojs'
-  | 'coord_libros'
-  | 'mentor'
-  | 'asistente'
-  | 'apoyo_metrik'
-  | 'apoyo_biblioteca'
-  | 'apoyo_aliado'
-  | 'investigador';
-
-const VALID_ROLES = new Set<string>([
-  'admin',
-  'vicerrector',
-  'director',
-  'decano_facultad',
-  'coord_proyectos',
-  'gestor_firmas',
-  'editor_libros',
-  'editor_revista',
-  'editor_jefe',
-  'admin_ojs',
-  'coord_libros',
-  'mentor',
-  'asistente',
-  'apoyo_metrik',
-  'apoyo_biblioteca',
-  'apoyo_aliado',
-  'investigador',
-]);
+export type ServerRole = Role;
 
 export function getServerAdminClient(): SupabaseClient {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -50,24 +14,10 @@ export function getServerAdminClient(): SupabaseClient {
 }
 
 /**
- * Maps any logical PubManager role to a PostgreSQL-safe `user_profiles.role` enum/check value.
+ * Normaliza cualquier rol lógico a uno de los 16 roles oficiales de `public.user_profiles.role`.
  */
-export function toDbSafeProfileRole(appRole: string): string {
-  const allowedDbRoles = new Set([
-    'admin',
-    'director',
-    'editor_libros',
-    'editor_revista',
-    'coord_libros',
-    'mentor',
-    'asistente',
-  ]);
-  if (allowedDbRoles.has(appRole)) return appRole;
-  if (appRole === 'coord_proyectos') return 'coord_libros';
-  if (appRole === 'editor_jefe') return 'editor_revista';
-  if (appRole === 'decano_facultad' || appRole === 'vicerrector') return 'director';
-  // gestor_firmas, apoyo_aliado, investigador -> 'asistente' in DB (actual appRole lives in user_metadata.app_role)
-  return 'asistente';
+export function toDbSafeProfileRole(appRole: string): Role {
+  return normalizeAppRole(appRole);
 }
 
 /**
@@ -92,6 +42,9 @@ export interface ServerUserProfileRow {
   email?: string | null;
   full_name?: string | null;
   role?: string | null;
+  app_role?: string | null;
+  doc_id?: string | null;
+  canonical_faculty?: string | null;
   journal_id?: string | null;
   active?: boolean | null;
   [key: string]: unknown;
@@ -111,7 +64,7 @@ export interface ResolvedServerCaller {
 
 /**
  * Safely authenticates and resolves the caller's exact `ServerRole`, `canonicalFaculty`, and `journalId`
- * without ever querying non-existent columns on `user_profiles` or confusing `user_metadata` vs `app_metadata`.
+ * prioritizing the authoritative PostgreSQL `public.user_profiles.role`.
  */
 export async function resolveServerCaller(existingAdmin?: SupabaseClient): Promise<ResolvedServerCaller | null> {
   const supabase = await createServerSupabaseClient();
@@ -132,36 +85,45 @@ export async function resolveServerCaller(existingAdmin?: SupabaseClient): Promi
     .maybeSingle();
 
   const email = (user.email || profile?.email || '').toLowerCase().trim();
-  const metaRoleRaw = (user.user_metadata?.app_role || user.app_metadata?.app_role || '') as string;
   const teamMember = email ? resolveCanonicalTeamMember(email) : null;
   const facultyAccount = email ? resolveFacultyAccount(email) : null;
 
-  let resolvedRole: ServerRole = 'investigador';
-  if (email === 'jorge.navarro@unisimon.edu.co') {
-    resolvedRole = 'admin';
-  } else if (teamMember?.appRole && VALID_ROLES.has(teamMember.appRole)) {
-    resolvedRole = teamMember.appRole as ServerRole;
+  const rawRoleSource =
+    (typeof profile?.role === 'string' && profile.role.trim()) ||
+    (typeof profile?.app_role === 'string' && profile.app_role.trim()) ||
+    (typeof user.app_metadata?.app_role === 'string' && user.app_metadata.app_role.trim()) ||
+    (typeof user.user_metadata?.app_role === 'string' && user.user_metadata.app_role.trim()) ||
+    '';
+
+  let resolvedRole: ServerRole;
+  if (rawRoleSource) {
+    resolvedRole = normalizeAppRole(rawRoleSource);
+  } else if (teamMember?.appRole) {
+    resolvedRole = normalizeAppRole(teamMember.appRole);
   } else if (facultyAccount) {
     resolvedRole = 'decano_facultad';
-  } else if (metaRoleRaw && VALID_ROLES.has(metaRoleRaw)) {
-    resolvedRole = metaRoleRaw as ServerRole;
-  } else if (profile?.role && VALID_ROLES.has(profile.role)) {
-    // Prevent accidental privilege escalation when a docente was saved with DB fallback role 'asistente'
-    if (profile.role === 'asistente' && !teamMember) {
-      resolvedRole = 'investigador';
-    } else {
-      resolvedRole = profile.role as ServerRole;
-    }
+  } else {
+    resolvedRole = 'investigador';
   }
 
   const canonicalFaculty =
-    (user.user_metadata?.canonical_faculty as string | undefined) ||
+    (typeof profile?.canonical_faculty === 'string' && profile.canonical_faculty.trim()
+      ? profile.canonical_faculty.trim()
+      : undefined) ||
+    (typeof user.user_metadata?.canonical_faculty === 'string' && user.user_metadata.canonical_faculty.trim()
+      ? user.user_metadata.canonical_faculty.trim()
+      : undefined) ||
     facultyAccount?.facultyName ||
     teamMember?.assignedFaculty ||
     null;
 
   const docId =
-    (user.user_metadata?.doc_id as string | undefined) ||
+    (typeof profile?.doc_id === 'string' && profile.doc_id.trim()
+      ? profile.doc_id.trim()
+      : undefined) ||
+    (typeof user.user_metadata?.doc_id === 'string' && user.user_metadata.doc_id.trim()
+      ? user.user_metadata.doc_id.trim()
+      : undefined) ||
     teamMember?.cedula ||
     null;
 
@@ -172,7 +134,7 @@ export async function resolveServerCaller(existingAdmin?: SupabaseClient): Promi
     email,
     docId,
     canonicalFaculty,
-    journalId: profile?.journal_id || null,
+    journalId: (profile?.journal_id as string | null) || null,
     active: profile?.active !== false,
     admin,
   };

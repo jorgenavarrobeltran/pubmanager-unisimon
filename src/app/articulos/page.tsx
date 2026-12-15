@@ -34,7 +34,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import {
   canViewProfessorFinancialInvestment,
-  isDaniloValenzuelaAccount,
+  isUnitLockedOperationalRole,
 } from '@/lib/roleAccessMatrix';
 import {
   Alert,
@@ -3998,27 +3998,29 @@ export default function ArticulosTraceabilityPage() {
   const canSeeConsolidadoMetrik =
     role === 'admin' ||
     role === 'coord_proyectos' ||
+    role === 'directora_metrik' ||
     hasAccess('mentorias') ||
     Boolean(myAssignment);
   const canSeeJournalEvaluator = true;
   const canPublicationsEdit = [
     'admin',
     'coord_proyectos',
+    'gestor_mentoria',
     'editor_libros',
     'editor_revista',
     'admin_ojs',
     'asistente',
   ].includes(role);
   const canProjectsEdit = ['admin', 'coord_proyectos'].includes(role);
-  const canSeeMoney = canViewProfessorFinancialInvestment(role, myEmail);
-  const isDanilo = isDaniloValenzuelaAccount(myEmail);
-  const daniloLockedFaculty = 'Departamento de Ciencias Sociales y Humanas';
-  const canDirectorApprove =
-    role === 'admin' || myEmail === 'nataly.galan@unisimon.edu.co';
+  const canSeeMoney = canViewProfessorFinancialInvestment(profile?.role);
+  const isUnitLockedGestor = isUnitLockedOperationalRole(profile?.role);
+  const unitLockedFaculty =
+    isUnitLockedGestor && profile?.canonical_faculty
+      ? normalizeCanonicalFaculty(profile.canonical_faculty)
+      : null;
+  const canDirectorApprove = role === 'admin' || role === 'director';
   const canVicerrectoriaAuth =
-    role === 'admin' ||
-    role === 'gestor_firmas' ||
-    myEmail === 'luis.ortizo@unisimon.edu.co';
+    role === 'admin' || role === 'vicerrector' || role === 'gestor_firmas';
 
   // Estado derivado limpio para evitar setState síncrono en useEffect
   const resolvedTab: MainTab = useMemo(() => {
@@ -4033,8 +4035,8 @@ export default function ArticulosTraceabilityPage() {
       ? onlyMyAssignedOverride
       : Boolean((role === 'editor_revista' || role === 'editor_libros') && myAssignment);
 
-  const facultyFilter = isDanilo
-    ? daniloLockedFaculty
+  const facultyFilter = unitLockedFaculty
+    ? unitLockedFaculty
     : facultyFilterOverride !== null
       ? facultyFilterOverride
       : (role === 'editor_revista' || role === 'editor_libros') &&
@@ -4138,27 +4140,28 @@ export default function ArticulosTraceabilityPage() {
 
   const scopedArticles = useMemo(
     () =>
-      isDanilo
+      isUnitLockedGestor && unitLockedFaculty
         ? articles.filter(
             (a) =>
               (Boolean(a.faculty) &&
-                normalizeCanonicalFaculty(a.faculty) === daniloLockedFaculty) ||
-              a.assignedProfessionalEmail?.toLowerCase() === myEmail,
+                normalizeCanonicalFaculty(a.faculty) === unitLockedFaculty) ||
+              (Boolean(myEmail) &&
+                a.assignedProfessionalEmail?.toLowerCase() === myEmail),
           )
         : articles,
-    [articles, isDanilo, myEmail],
+    [articles, isUnitLockedGestor, unitLockedFaculty, myEmail],
   );
 
   const scopedDossiers360 = useMemo(
     () =>
-      isDanilo
+      isUnitLockedGestor && unitLockedFaculty
         ? dossiers360.filter(
             (d) =>
               Boolean(d.faculty) &&
-              normalizeCanonicalFaculty(d.faculty || '') === daniloLockedFaculty,
+              normalizeCanonicalFaculty(d.faculty || '') === unitLockedFaculty,
           )
         : dossiers360,
-    [dossiers360, isDanilo],
+    [dossiers360, isUnitLockedGestor, unitLockedFaculty],
   );
 
   // Chips de la barra fija multi-año VIGENCIA adaptados al universo de la pestaña activa
@@ -4553,24 +4556,24 @@ export default function ArticulosTraceabilityPage() {
 
   const handleResetFilters = useCallback(() => {
     setSelectedYears([]);
-    setFacultyFilterOverride(isDanilo ? null : 'all');
+    setFacultyFilterOverride(isUnitLockedGestor ? null : 'all');
     setCampusFilter('all');
     setStageFilter('all');
     setServiceFilter('all');
     setQuartileFilter('all');
     setCutoffFilter('all');
     setOnlyMyAssignedOverride(false);
-  }, [isDanilo]);
+  }, [isUnitLockedGestor]);
 
   const hasActiveFilters =
     selectedYears.length > 0 ||
-    (!isDanilo && facultyFilter !== 'all') ||
+    (!isUnitLockedGestor && facultyFilter !== 'all') ||
     campusFilter !== 'all' ||
     stageFilter !== 'all' ||
     serviceFilter !== 'all' ||
     quartileFilter !== 'all' ||
     cutoffFilter !== 'all' ||
-    (!isDanilo && onlyMyAssigned);
+    (!isUnitLockedGestor && onlyMyAssigned);
 
   // Exportación bajo demanda de Excel 40 columnas (bundle-conditional)
   const handleExportMetrikExcel = useCallback(async () => {
@@ -5351,13 +5354,14 @@ export default function ArticulosTraceabilityPage() {
               setSelectedYears((prev) => toggleVigenciaYear(prev, val))
             }
             hideInternalYearBar={true}
+            hideFacultyDistribution={isUnitLockedGestor}
           />
         </TabsContent>
 
         {/* ==================== PESTAÑA 2: VENTANILLA OPERATIVA EN CURSO ==================== */}
         <TabsContent value="expedientes" className="mt-0 space-y-4 sm:space-y-5">
-          {/* Tarjetas interactivas de Cross-Filtering (ocultas en perfil unidepartamental de Danilo) */}
-          {!isDanilo && !loading && scopedArticles.length > 0 ? (
+          {/* Tarjetas interactivas de Cross-Filtering (ocultas en perfiles acotados a una unidad académica) */}
+          {!isUnitLockedGestor && !loading && scopedArticles.length > 0 ? (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <MetrikCrossFilterCard
                 eyebrow="FILTRO INTERACTIVO · LINEAMIENTO 2026"
@@ -5392,12 +5396,12 @@ export default function ArticulosTraceabilityPage() {
             eyebrow="GESTIÓN DE VENTANILLA"
             title="Expedientes de Artículos en Curso"
             description={
-              isDanilo
+              isUnitLockedGestor
                 ? 'Filtre por sede, etapa o servicio institucional y abra cualquier expediente de su departamento para gestionarlo.'
                 : 'Filtre por facultad, sede, etapa o servicio institucional y abra cualquier expediente para gestionar sus 7 módulos.'
             }
             actions={
-              myAssignment && !isDanilo ? (
+              myAssignment && !isUnitLockedGestor ? (
                 <div className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface-muted/50 px-3 py-1.5">
                   <Switch
                     id="only-my-assigned-switch"
@@ -5419,10 +5423,10 @@ export default function ArticulosTraceabilityPage() {
               <div
                 className={cn(
                   'grid grid-cols-1 sm:grid-cols-2 gap-3',
-                  isDanilo ? 'lg:grid-cols-4' : 'lg:grid-cols-5',
+                  isUnitLockedGestor ? 'lg:grid-cols-4' : 'lg:grid-cols-5',
                 )}
               >
-                {!isDanilo ? (
+                {!isUnitLockedGestor ? (
                   <div className="space-y-1 min-w-0">
                     <Label className="text-xs text-fg-muted">Facultad</Label>
                     <Select
@@ -5534,14 +5538,14 @@ export default function ArticulosTraceabilityPage() {
                     {selectedYears.length > 0
                       ? ` · Vigencia: ${formatVigenciaSelectionLabel(selectedYears)}`
                       : ''}
-                    {!isDanilo && facultyFilter !== 'all' ? ` · ${facultyFilter}` : ''}
+                    {!isUnitLockedGestor && facultyFilter !== 'all' ? ` · ${facultyFilter}` : ''}
                     {campusFilter !== 'all' ? ` · ${campusFilter}` : ''}
                     {stageFilter !== 'all'
                       ? ` · Etapa: ${stageFilter === 'ACCEPTED_PLUS' ? 'Acept./Index.' : STAGE_LABELS[stageFilter as ArticleStage] || stageFilter}`
                       : ''}
                     {serviceFilter !== 'all' ? ` · Servicio: ${serviceFilter}` : ''}
                     {quartileFilter !== 'all' ? ` · ${quartileFilter}` : ''}
-                    {!isDanilo && onlyMyAssigned ? ' · Solo mis asignados' : ''}
+                    {!isUnitLockedGestor && onlyMyAssigned ? ' · Solo mis asignados' : ''}
                   </span>
                 }
               />
@@ -5875,10 +5879,10 @@ export default function ArticulosTraceabilityPage() {
                 <div
                   className={cn(
                     'grid grid-cols-1 gap-3',
-                    isDanilo ? 'sm:grid-cols-2' : 'sm:grid-cols-3',
+                    isUnitLockedGestor ? 'sm:grid-cols-2' : 'sm:grid-cols-3',
                   )}
                 >
-                  {!isDanilo ? (
+                  {!isUnitLockedGestor ? (
                     <div className="space-y-1 min-w-0">
                       <Label className="text-xs text-fg-muted">Facultad</Label>
                       <Select
@@ -5936,7 +5940,7 @@ export default function ArticulosTraceabilityPage() {
                 <MetrikActiveFilterBar
                   visible={
                     selectedYears.length > 0 ||
-                    (!isDanilo && facultyFilter !== 'all') ||
+                    (!isUnitLockedGestor && facultyFilter !== 'all') ||
                     campusFilter !== 'all' ||
                     cutoffFilter !== 'all'
                   }

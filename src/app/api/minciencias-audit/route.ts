@@ -8,13 +8,40 @@ function cleanIsbn(raw?: string | null): string {
   return String(raw || '').replace(/[^0-9Xx]/g, '').toUpperCase();
 }
 
+const READ_ROLES = new Set([
+  'admin',
+  'vicerrector',
+  'director',
+  'directora_metrik',
+  'coord_proyectos',
+  'gestor_firmas',
+  'dir_biblioteca',
+  'gestor_mentoria',
+  'editor_libros',
+  'editor_revista',
+  'admin_ojs',
+  'asistente',
+  'editor_jefe',
+  'decano_facultad',
+  'apoyo_metrik',
+]);
+
+const WRITE_ROLES = new Set([
+  'admin',
+  'vicerrector',
+  'director',
+  'editor_libros',
+  'coord_proyectos',
+  'apoyo_metrik',
+]);
+
 export async function GET(req: NextRequest) {
   try {
     const caller = await resolveServerCaller();
     if (!caller) {
       return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
     }
-    if (caller.role === 'investigador') {
+    if (!caller.active || !READ_ROLES.has(caller.role)) {
       return NextResponse.json({ error: 'Módulo exclusivo de auditoría institucional.' }, { status: 403 });
     }
 
@@ -315,7 +342,7 @@ export async function POST(req: NextRequest) {
     if (!caller) {
       return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
     }
-    if (!['admin', 'vicerrector', 'director', 'editor_libros', 'coord_proyectos', 'apoyo_aliado'].includes(caller.role)) {
+    if (!caller.active || !WRITE_ROLES.has(caller.role)) {
       return NextResponse.json({ error: 'Sin permisos para registrar validaciones de auditoría Minciencias.' }, { status: 403 });
     }
 

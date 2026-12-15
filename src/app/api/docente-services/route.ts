@@ -1,12 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { resolveAssignedProfessional } from '@/lib/articlesTypesAndConstants';
 import { normalizeUnisimonFaculty } from '@/lib/unisimonFaculties';
-import { resolveCanonicalTeamMember, resolveFacultyAccount } from '@/lib/unisimonTeamMaster';
+import {
+  PUBLICACIONES_TEAM_MASTER,
+  resolveCanonicalTeamMember,
+} from '@/lib/unisimonTeamMaster';
 import {
   canViewProfessorFinancialInvestment,
+  isExecutiveSupervisorRole,
   sanitizeScientificArticleFinancials,
 } from '@/lib/roleAccessMatrix';
+import { resolveServerCaller } from '@/lib/serverCallerAuth';
 import { loadArticlesStore } from '@/lib/articlesCloudStore';
 import {
   buildRelationalLookupMaps,
@@ -159,28 +163,18 @@ interface BookSubmissionDbRow extends Record<string, unknown> {
 
 export async function GET(req: NextRequest) {
   try {
-    const supabase = await createServerSupabaseClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+    const caller = await resolveServerCaller();
+    if (!caller) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
 
+    const { user } = caller;
     const admin = getRelationalAdminClient();
     const url = new URL(req.url);
-    const teamCanonical = user.email ? resolveCanonicalTeamMember(user.email) : null;
-    const facCanonical = user.email ? resolveFacultyAccount(user.email) : null;
-    const appRole =
-      user.email?.toLowerCase() === 'jorge.navarro@unisimon.edu.co'
-        ? 'admin'
-        : teamCanonical?.appRole ||
-          (facCanonical ? 'decano_facultad' : null) ||
-          user.user_metadata?.app_role ||
-          'investigador';
+    const appRole = caller.role;
     const isInternalStaff =
       appRole !== 'investigador' ||
-      user.email === 'jorge.navarro@unisimon.edu.co' ||
-      user.email === 'luis.ortizo@unisimon.edu.co';
-    const canSeeMoney = canViewProfessorFinancialInvestment(appRole, user.email);
+      isExecutiveSupervisorRole(caller.role) ||
+      caller.role === 'admin';
+    const canSeeMoney = canViewProfessorFinancialInvestment(caller.role);
 
     const paramDocId = isInternalStaff && url.searchParams.get('docId')
       ? String(url.searchParams.get('docId')).trim()
@@ -192,7 +186,7 @@ export async function GET(req: NextRequest) {
 
     const requestedDocId = isDelegatingLookup
       ? paramDocId
-      : String(user.user_metadata?.doc_id || '').trim();
+      : String(caller.docId || user.user_metadata?.doc_id || '').trim();
     const reqDigits = cleanDigits(requestedDocId);
     const cleanEmail = isDelegatingLookup
       ? paramEmail
@@ -402,11 +396,10 @@ interface DocenteServicesPostBody {
 
 export async function POST(req: NextRequest) {
   try {
-    const supabase = await createServerSupabaseClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) return NextResponse.json({ error: 'Debes iniciar sesión.' }, { status: 401 });
+    const caller = await resolveServerCaller();
+    if (!caller) return NextResponse.json({ error: 'Debes iniciar sesión.' }, { status: 401 });
+
+    const { user } = caller;
 
     const rawBody: unknown = await req.json();
     const body: DocenteServicesPostBody =
@@ -503,6 +496,11 @@ export async function POST(req: NextRequest) {
       );
       const code = `LIB-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}`;
 
+      const activeBooksEditor =
+        PUBLICACIONES_TEAM_MASTER.find(
+          (m) => m.active && m.appRole === 'editor_libros',
+        ) || null;
+
       const { data: insertedSub, error } = await admin
         .from('book_submissions')
         .insert({
@@ -522,7 +520,7 @@ export async function POST(req: NextRequest) {
           endorsement_letter_url: body.endorsementLetterUrl || null,
           compilatio_pct: body.compilatioPct ? Number(body.compilatioPct) : null,
           status: 'radicado',
-          assigned_editor_email: 'yessica.munoz@unisimon.edu.co',
+          assigned_editor_email: activeBooksEditor?.email || null,
         })
         .select('*')
         .single();
@@ -531,10 +529,8 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: `No se pudo radicar la obra: ${error.message}` }, { status: 500 });
       }
 
-      const { emitInstitutionalNotification } = await import('@/lib/notificationsEngine');
-      await emitInstitutionalNotification({
-        recipientEmail: 'yessica.munoz@unisimon.edu.co',
-        recipientRole: 'admin',
+      const { emitRoleNotifications } = await import('@/lib/notificationsEngine');
+      await emitRoleNotifications(['editor_libros', 'admin'], {
         category: 'libros',
         severity: 'info',
         title: `📚 Nueva Postulación de Obra (${code}) — Sello Editorial`,

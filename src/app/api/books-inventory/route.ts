@@ -13,15 +13,16 @@ const READ_ROLES = new Set([
   'admin',
   'vicerrector',
   'director',
+  'directora_metrik',
+  'gestor_firmas',
   'editor_libros',
   'editor_revista',
-  'coord_libros',
+  'admin_ojs',
   'asistente',
-  'apoyo_aliado',
   'coord_proyectos',
 ]);
 
-const WRITE_ROLES = new Set(['admin', 'editor_libros', 'coord_libros', 'asistente', 'editor_revista']);
+const WRITE_ROLES = new Set(['admin', 'editor_libros', 'asistente', 'editor_revista']);
 
 export async function GET(req: NextRequest) {
   try {
@@ -33,7 +34,7 @@ export async function GET(req: NextRequest) {
     if (
       !caller.active ||
       !READ_ROLES.has(callerRole) ||
-      !roleHasModuleAccess(callerRole, 'books', caller.email, caller.docId)
+      !roleHasModuleAccess(callerRole, 'books')
     ) {
       return NextResponse.json({ error: 'Sin acceso al inventario físico interno.' }, { status: 403 });
     }
@@ -170,7 +171,7 @@ export async function POST(req: NextRequest) {
     if (
       !caller.active ||
       !WRITE_ROLES.has(callerRole) ||
-      !roleHasModuleAccess(callerRole, 'books', caller.email, caller.docId)
+      !roleHasModuleAccess(callerRole, 'books')
     ) {
       return NextResponse.json(
         { error: 'Tu rol no tiene permisos de conteo o movimiento de inventario físico.' },

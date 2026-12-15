@@ -42,7 +42,10 @@ import {
   cn,
   type MetrikBadgeTone,
 } from '@/components/ui/metrik-patterns';
-import { isExecutiveSupervisorRole } from '@/lib/roleAccessMatrix';
+import {
+  canAccessApprovalsInbox,
+  isExecutiveSupervisorRole,
+} from '@/lib/roleAccessMatrix';
 import { useSigedTheme } from '@/lib/sigedTheme';
 import { useAuth } from '@/contexts/AuthContext';
 
@@ -160,12 +163,12 @@ export default function GlobalCommandPalette() {
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  const isNatalyDirector =
-    (profile?.email || '').toLowerCase().trim() === 'nataly.galan@unisimon.edu.co';
-
   const canModule = useCallback(
-    (mod: string) => (mod === 'aprobaciones' && isNatalyDirector ? true : hasAccess(mod)),
-    [hasAccess, isNatalyDirector],
+    (mod: string) =>
+      mod === 'aprobaciones'
+        ? Boolean(hasAccess('aprobaciones') || canAccessApprovalsInbox(profile?.role))
+        : hasAccess(mod),
+    [hasAccess, profile?.role],
   );
 
   const handleClose = useCallback(() => {
@@ -305,7 +308,7 @@ export default function GlobalCommandPalette() {
     const tokens = normalizeSearchText(query).split(/\s+/).filter(Boolean);
     if (tokens.length === 0) return results;
 
-    const isAdminUser = isExecutiveSupervisorRole(profile?.role, profile?.email);
+    const isAdminUser = isExecutiveSupervisorRole(profile?.role);
 
     const localMatches: CommandCenterResult[] = [];
     for (const cmd of UNIVERSAL_COMMAND_ROUTES) {
@@ -328,7 +331,7 @@ export default function GlobalCommandPalette() {
     if (localMatches.length === 0) return results;
     const seenHrefs = new Set(localMatches.map((m) => m.href));
     return [...localMatches, ...results.filter((r) => !seenHrefs.has(r.href))];
-  }, [isSearching, query, results, profile?.role, profile?.email]);
+  }, [isSearching, query, results, profile?.role]);
 
   const groupedResults = useMemo(() => {
     const groupMap = new Map<

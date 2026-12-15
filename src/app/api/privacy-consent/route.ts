@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   buildCanonicalPolicyPlainText,
   CURRENT_PRIVACY_POLICY_VERSION,
-  isPrivacyPilotAdminEmail,
+  isPrivacyAdminRole,
   resolvePrivacyConsentScope,
 } from '@/lib/privacyPolicyMaster';
 import { resolveServerCaller } from '@/lib/serverCallerAuth';
@@ -88,7 +88,7 @@ export async function POST(req: NextRequest) {
     };
 
     if (body.action === 'reset_pilot_preview') {
-      if (!isPrivacyPilotAdminEmail(caller.email)) {
+      if (!isPrivacyAdminRole(caller.role)) {
         return NextResponse.json(
           { error: 'Acción exclusiva del modo piloto de Jefatura.' },
           { status: 403, headers: PRIVATE_NO_STORE_HEADERS }

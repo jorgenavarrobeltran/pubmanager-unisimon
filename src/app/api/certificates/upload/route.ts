@@ -1,49 +1,32 @@
 import { NextRequest } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
-import { createServerSupabaseClient } from '@/lib/supabase/server';
+import { resolveServerCaller } from '@/lib/serverCallerAuth';
 import { emitInstitutionalNotification } from '@/lib/notificationsEngine';
 import { invalidateServerCache } from '@/lib/fastModuleCache';
 import { appendCertificateWorkflowEvent } from '@/lib/certificateHistory';
 import { resolveCanonicalTeamMember } from '@/lib/unisimonTeamMaster';
 
-const ALLOWED_CERT_UPLOAD_ROLES = new Set([
+const ALLOWED_CERT_UPLOAD_ROLES = new Set<string>([
   'admin',
+  'vicerrector',
+  'director',
   'editor_libros',
-  'coord_libros',
   'gestor_firmas',
+  'coord_proyectos',
 ]);
-
-function getServiceClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
-  return createClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-}
 
 export async function POST(request: NextRequest) {
   try {
-    const serverSupabase = await createServerSupabaseClient();
-    const { data: { user } } = await serverSupabase.auth.getUser();
-    if (!user) {
+    const caller = await resolveServerCaller();
+    if (!caller) {
       return Response.json({ error: 'No autenticado' }, { status: 401 });
     }
 
-    const adminSupabase = getServiceClient();
-    const { data: profile } = await adminSupabase
-      .from('user_profiles')
-      .select('role, email, full_name, active')
-      .eq('id', user.id)
-      .single();
-
-    const effectiveRole =
-      (user.user_metadata?.app_role as string) ||
-      (profile?.email?.toLowerCase() === 'lizyany.coronado@unisimon.edu.co' ? 'gestor_firmas' : profile?.role) ||
-      '';
-
-    if (!profile || profile.active === false || !ALLOWED_CERT_UPLOAD_ROLES.has(effectiveRole)) {
+    if (!caller.active || !ALLOWED_CERT_UPLOAD_ROLES.has(caller.role)) {
       return Response.json({ error: 'No tienes permisos para gestionar archivos de certificados.' }, { status: 403 });
     }
+
+    const adminSupabase = caller.admin;
+    const effectiveRole = caller.role;
 
     const form = await request.formData();
     const certId = String(form.get('certificate_id') || '').trim();
@@ -88,17 +71,19 @@ export async function POST(request: NextRequest) {
 
       const currentGd = existing?.generated_data || {};
       const nowIso = new Date().toISOString();
+      const profileFullName =
+        typeof caller.profile?.full_name === 'string' ? caller.profile.full_name.trim() : '';
       const actorDisplay =
-        profile.full_name ||
-        resolveCanonicalTeamMember(user.email)?.shortName ||
-        user.email ||
+        profileFullName ||
+        resolveCanonicalTeamMember(caller.email)?.shortName ||
+        caller.email ||
         'Departamento de Publicaciones';
 
       if (uploadKind === 'signed') {
         const updatedGd = {
           ...currentGd,
           workflow_status: 'firmado',
-          signed_by_user: user.email,
+          signed_by_user: caller.email,
           signed_by_name: actorDisplay,
           signed_at: nowIso,
           signed_file_name: file.name,
@@ -135,7 +120,7 @@ export async function POST(request: NextRequest) {
           actionUrl: '/solicitar-certificado',
           entityCode: `CERT-${existing?.consecutive_number || certId.slice(0, 6)}`,
           actorName: actorDisplay,
-          actorEmail: user.email || null,
+          actorEmail: caller.email || null,
         });
       } else if (uploadKind === 'projected') {
         const updatedGd = {
@@ -143,7 +128,7 @@ export async function POST(request: NextRequest) {
           projected_docx_url: publicUrl,
           projected_docx_path: storagePath,
           projected_docx_name: file.name,
-          projected_by_user: user.email,
+          projected_by_user: caller.email,
           projected_at: nowIso,
         };
         await adminSupabase

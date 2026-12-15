@@ -23,7 +23,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import {
   canViewProfessorFinancialInvestment,
-  isDaniloValenzuelaAccount,
+  isUnitLockedOperationalRole,
 } from '@/lib/roleAccessMatrix';
 import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 import {
@@ -141,6 +141,7 @@ export interface UnifiedArticleLifecycleExplorerProps {
   externalSelectedYears?: readonly string[];
   onToggleExternalYear?: (val: string) => void;
   hideInternalYearBar?: boolean;
+  hideFacultyDistribution?: boolean;
 }
 
 const JOURNEY_LABELS: Record<string, string> = {
@@ -241,13 +242,18 @@ export default function UnifiedArticleLifecycleExplorer({
   externalSelectedYears,
   onToggleExternalYear,
   hideInternalYearBar = false,
+  hideFacultyDistribution = false,
 }: UnifiedArticleLifecycleExplorerProps) {
   const { hasAccess, profile } = useAuth();
-  const canSeeMoney = canViewProfessorFinancialInvestment(profile?.role, profile?.email);
-  const isDanilo = isDaniloValenzuelaAccount(profile?.email);
-  const lockedSingleFaculty = isDanilo
-    ? 'Departamento de Ciencias Sociales y Humanas'
-    : null;
+  const canSeeMoney = canViewProfessorFinancialInvestment(profile?.role);
+  const isUnitLockedGestor =
+    profile?.role === 'gestor_mentoria' || isUnitLockedOperationalRole(profile?.role);
+  const lockedSingleFaculty =
+    isUnitLockedGestor && profile?.canonical_faculty
+      ? profile.canonical_faculty
+      : null;
+  const hideMultiFacultyControls =
+    hideFacultyDistribution || isUnitLockedGestor || Boolean(lockedSingleFaculty);
   const hasExternalYears = externalSelectedYears !== undefined;
 
   // Prefiltro automático por facultad para coeditores / gestores sin setState en useEffect
@@ -589,7 +595,7 @@ export default function UnifiedArticleLifecycleExplorer({
 
   const hasFilters =
     hasYearFilter ||
-    (!lockedSingleFaculty && facultyFilter !== 'ALL') ||
+    (!hideMultiFacultyControls && facultyFilter !== 'ALL') ||
     journeyFilter !== 'ALL' ||
     quartileFilter !== 'ALL' ||
     activeInitialQuery !== '';
@@ -600,7 +606,7 @@ export default function UnifiedArticleLifecycleExplorer({
     } else {
       setYearFilter('ALL');
     }
-    setManualFacultyFilter(lockedSingleFaculty ? null : 'ALL');
+    setManualFacultyFilter(hideMultiFacultyControls ? null : 'ALL');
     setJourneyFilter('ALL');
     setQuartileFilter('ALL');
     if (trimmedInitialQuery.length > 0) {
@@ -949,7 +955,7 @@ export default function UnifiedArticleLifecycleExplorer({
 
   const activeFilterParts: string[] = [];
   if (activeYearLabel) activeFilterParts.push(`Vigencia: ${activeYearLabel}`);
-  if (!lockedSingleFaculty && facultyFilter !== 'ALL') {
+  if (!hideMultiFacultyControls && facultyFilter !== 'ALL') {
     activeFilterParts.push(facultyFilter);
   }
   if (quartileFilter !== 'ALL') {
@@ -996,8 +1002,8 @@ export default function UnifiedArticleLifecycleExplorer({
         />
       </Card>
 
-      {/* 3. Tarjetas Analíticas de Cross-Filtering (ocultas en perfil unidepartamental de Danilo) */}
-      {!lockedSingleFaculty ? (
+      {/* 3. Tarjetas Analíticas de Cross-Filtering (ocultas en perfiles acotados a una unidad académica) */}
+      {!hideMultiFacultyControls ? (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 min-w-0">
           <MetrikCrossFilterCard
             eyebrow="FILTRO CRUZADO POR UNIDAD ACADÉMICA"
@@ -1048,7 +1054,7 @@ export default function UnifiedArticleLifecycleExplorer({
         <div
           className={cn(
             'grid grid-cols-1 gap-3 mb-4 min-w-0',
-            lockedSingleFaculty ? 'sm:grid-cols-2' : 'sm:grid-cols-3',
+            hideMultiFacultyControls ? 'sm:grid-cols-2' : 'sm:grid-cols-3',
           )}
         >
           <div className="space-y-1.5 min-w-0">
@@ -1091,7 +1097,7 @@ export default function UnifiedArticleLifecycleExplorer({
             </Select>
           </div>
 
-          {!lockedSingleFaculty ? (
+          {!hideMultiFacultyControls ? (
             <div className="space-y-1.5 min-w-0">
               <Label htmlFor="lifecycle-faculty-select" className="text-xs">
                 Facultad Oficial

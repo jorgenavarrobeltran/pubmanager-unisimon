@@ -394,10 +394,8 @@ export async function POST(request: NextRequest) {
 
     invalidateServerCache();
 
-    const { emitInstitutionalNotification } = await import('@/lib/notificationsEngine');
-    await emitInstitutionalNotification({
-      recipientEmail: 'yessica.munoz@unisimon.edu.co',
-      recipientRole: 'admin',
+    const { emitRoleNotifications } = await import('@/lib/notificationsEngine');
+    await emitRoleNotifications(['editor_libros', 'admin'], {
       category: 'certificados',
       severity: 'info',
       title: `📥 Nueva Solicitud de Certificado (${trackingCode}) — ${fullName}`,

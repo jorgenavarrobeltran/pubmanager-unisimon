@@ -982,12 +982,12 @@ function AprobacionesInner() {
   const [uploadingBulk, setUploadingBulk] = useState(false);
   const [bulkUploadResults, setBulkUploadResults] = useState<BulkUploadResultItem[]>([]);
 
-  // RBAC estricto
-  const isNatalyDirector =
-    (profile?.email || '').toLowerCase().trim() === 'nataly.galan@unisimon.edu.co';
+  // RBAC estricto 100% por rol
+  const isDirectorRole = profile?.role === 'director';
   const canUploadCerts =
-    ['admin', 'gestor_firmas', 'editor_libros'].includes(profile?.role || '') &&
-    !isNatalyDirector;
+    profile?.role === 'admin' ||
+    profile?.role === 'gestor_firmas' ||
+    profile?.role === 'editor_libros';
 
   const effectiveTab: AprobacionesTab =
     activeTab === 'carga-masiva' && !canUploadCerts ? 'cola' : activeTab;
@@ -1199,7 +1199,7 @@ function AprobacionesInner() {
       },
     ];
 
-    if (isNatalyDirector) {
+    if (isDirectorRole) {
       return [
         ...common,
         {
@@ -1234,10 +1234,10 @@ function AprobacionesInner() {
         },
       },
     ];
-  }, [kpiStats, effectiveTab, filterScope, scopeCounts, isNatalyDirector]);
+  }, [kpiStats, effectiveTab, filterScope, scopeCounts, isDirectorRole]);
 
   const chipFilterItems = useMemo<MetrikChipFilterItem<FilterScope>[]>(() => {
-    if (isNatalyDirector) {
+    if (isDirectorRole) {
       return [
         { value: 'MINE', label: 'Mis Pendientes', count: scopeCounts.mine },
         { value: 'ALL', label: 'Todos', count: scopeCounts.total },
@@ -1292,7 +1292,7 @@ function AprobacionesInner() {
           ]
         : []),
     ];
-  }, [isNatalyDirector, profile?.role, scopeCounts]);
+  }, [isDirectorRole, profile?.role, scopeCounts]);
 
   const focusedItem = useMemo(
     () =>
@@ -1707,23 +1707,23 @@ function AprobacionesInner() {
       {/* ─── CABECERA EJECUTIVA UNIFICADA ─────────────────────────────────── */}
       <MetrikPageHeader
         eyebrow={
-          isNatalyDirector
+          isDirectorRole
             ? 'Dirección de Investigación · VoBo Ejecutivo'
             : 'Ventanilla Ejecutiva Unificada · 1-Clic'
         }
         badgeText={
-          isNatalyDirector
+          isDirectorRole
             ? 'Traducciones INQ y Pagos APC'
             : 'Cero descargas manuales'
         }
         badgeTone="primary"
         title={
-          isNatalyDirector
+          isDirectorRole
             ? 'Aprobación Ejecutiva de Traducciones (INQ) y Pagos APC'
             : 'Bandeja Rápida de Firmas, VoBo en Lote y Carga Masiva PDF'
         }
         description={
-          isNatalyDirector
+          isDirectorRole
             ? 'Consulta la ficha técnica verificada por el mentor (categoría, grupo, similitud Compilatio, vigencia Scopus y cotización INQ) junto con sus soportes PDF para aprobar u observar en 1 clic.'
             : 'Revisa soportes PDF sin descargas manuales, aprueba cotizaciones ENAGO, facturas APC y pases a firma en 1 clic, o arrastra lotes de certificados firmados para publicarlos y notificar al autor.'
         }
@@ -1752,7 +1752,7 @@ function AprobacionesInner() {
             >
               Relación (.xlsx)
             </Button>
-            {!isNatalyDirector ? (
+            {!isDirectorRole ? (
               <Button
                 asChild
                 variant="secondary"

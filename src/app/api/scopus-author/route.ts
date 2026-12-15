@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { getArticlesServiceClient } from '@/lib/articlesCloudStore';
 import { cleanDigits } from '@/lib/docentesRelationalEngine';
 import { invalidateServerCache } from '@/lib/fastModuleCache';
 import { emitInstitutionalNotification } from '@/lib/notificationsEngine';
+import { isExecutiveSupervisorRole } from '@/lib/roleAccessMatrix';
+import {
+  resolveServerCaller,
+  type ResolvedServerCaller,
+} from '@/lib/serverCallerAuth';
 import {
   auditExistingResearcherWorksViaDoiOjs,
   computeBibliometricIndices,
@@ -20,19 +24,23 @@ import {
 
 const SYNC_TTL_MS = 3 * 24 * 60 * 60 * 1000; // 3 días
 
-async function resolveTargetDocente(reqUser: any, rawQueryId: string, admin: any) {
-  const appRole = reqUser.user_metadata?.app_role;
+async function resolveTargetDocente(
+  caller: ResolvedServerCaller,
+  rawQueryId: string,
+  admin: any,
+) {
   const isSupervisor =
-    appRole === 'admin' ||
-    appRole === 'vicerrector' ||
-    appRole === 'director' ||
-    reqUser.email === 'jorge.navarro@unisimon.edu.co' ||
-    reqUser.email === 'luis.ortizo@unisimon.edu.co';
+    isExecutiveSupervisorRole(caller.role) ||
+    caller.role === 'director' ||
+    caller.role === 'coord_proyectos' ||
+    caller.role === 'directora_metrik' ||
+    caller.role === 'dir_biblioteca' ||
+    caller.role === 'decano_facultad';
 
   const effectiveTarget =
     isSupervisor && rawQueryId
       ? rawQueryId
-      : reqUser.user_metadata?.doc_id || reqUser.email || rawQueryId;
+      : caller.docId || caller.email || rawQueryId;
 
   const cleanTarget = String(effectiveTarget || '').trim().toLowerCase();
   const targetDigits = cleanDigits(cleanTarget);
@@ -91,20 +99,20 @@ async function resolveTargetDocente(reqUser: any, rawQueryId: string, admin: any
 
 export async function GET(req: NextRequest) {
   try {
-    const supabase = await createServerSupabaseClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) {
+    const admin = getArticlesServiceClient();
+    const caller = await resolveServerCaller(admin);
+    if (!caller) {
       return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+    }
+    if (!caller.active) {
+      return NextResponse.json({ error: 'Cuenta inactiva' }, { status: 403 });
     }
 
     const url = new URL(req.url);
     const forceRefresh = url.searchParams.get('refresh') === '1';
     const rawQueryId = (url.searchParams.get('docId') || '').trim();
-    const admin = getArticlesServiceClient();
 
-    const docente = await resolveTargetDocente(user, rawQueryId, admin);
+    const docente = await resolveTargetDocente(caller, rawQueryId, admin);
     if (!docente || !docente.doc_id) {
       return NextResponse.json({
         found: false,
@@ -376,18 +384,19 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const supabase = await createServerSupabaseClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) {
+    const admin = getArticlesServiceClient();
+    const caller = await resolveServerCaller(admin);
+    if (!caller) {
       return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
     }
+    if (!caller.active) {
+      return NextResponse.json({ error: 'Cuenta inactiva' }, { status: 403 });
+    }
+    const { user } = caller;
 
     const body = await req.json();
     const action = String(body?.action || '').trim();
     const rawDocId = String(body?.docId || '').trim();
-    const admin = getArticlesServiceClient();
 
     if (action === 'complete_onboarding') {
       const nowIso = new Date().toISOString();
@@ -402,7 +411,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, onboardingCompletedAt: nowIso });
     }
 
-    const docente = await resolveTargetDocente(user, rawDocId, admin);
+    const docente = await resolveTargetDocente(caller, rawDocId, admin);
     if (!docente || !docente.doc_id) {
       return NextResponse.json(
         { error: 'No se encontró registro de investigador asociado a tu perfil.' },
@@ -410,14 +419,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Security check: only self or exclusive Administrator (Jorge Navarro) can mutate a researcher's curation/works
-    const appRole = user.user_metadata?.app_role;
-    const isAdmin =
-      appRole === 'admin' ||
-      (user.email || '').toLowerCase().trim() === 'jorge.navarro@unisimon.edu.co';
+    // Security check: only self or Administrator role can mutate a researcher's curation/works
+    const isAdmin = caller.role === 'admin';
     const isSelf =
-      (docente.email && user.email && docente.email.toLowerCase() === user.email.toLowerCase()) ||
-      (user.user_metadata?.doc_id && String(user.user_metadata.doc_id) === String(docente.doc_id));
+      Boolean(
+        docente.email &&
+          caller.email &&
+          docente.email.toLowerCase() === caller.email.toLowerCase(),
+      ) ||
+      Boolean(caller.docId && String(caller.docId) === String(docente.doc_id));
 
     if (!isAdmin && !isSelf) {
       return NextResponse.json({ error: 'Solo el titular del perfil o Administración puede modificar la curaduría.' }, { status: 403 });
@@ -514,15 +524,15 @@ export async function POST(req: NextRequest) {
 
         if (effectiveDecision === 'PENDING_EXCLUSION') {
           await emitInstitutionalNotification({
-            recipientEmail: 'jorge.navarro@unisimon.edu.co',
+            recipientRole: 'admin',
             category: 'sistema',
             severity: 'warning',
             title: `Validar reporte «No es mía» — ${docente.name}`,
-            message: `El investigador ${docente.name} (CC ${docId}) solicitó desvincular la obra "${itemTitle || itemKey}" (${itemKind.toUpperCase()}).${cleanReason ? ` Motivo reportado: ${cleanReason}.` : ''} Pendiente de tu validación exclusiva en Firmas y VoBo.`,
+            message: `El investigador ${docente.name} (CC ${docId}) solicitó desvincular la obra "${itemTitle || itemKey}" (${itemKind.toUpperCase()}).${cleanReason ? ` Motivo reportado: ${cleanReason}.` : ''} Pendiente de validación administrativa en Firmas y VoBo.`,
             actionUrl: '/aprobaciones?scope=CURACION_OBRA_DOCENTE',
             entityCode: `CC-${docId}`,
             actorName: docente.name,
-            actorEmail: user.email || docente.email || null,
+            actorEmail: caller.email || docente.email || null,
             sendEmail: false,
           }).catch(() => {});
 

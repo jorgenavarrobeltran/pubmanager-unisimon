@@ -1,9 +1,9 @@
 import {
-  isMarioBonfanteScopusAuditor,
   isZeroPriceTwoTabAuditor,
+  normalizeAppRole,
   roleHasModuleAccess,
+  type Role,
 } from '@/lib/roleAccessMatrix';
-import { resolveCanonicalTeamMember } from '@/lib/unisimonTeamMaster';
 
 export const MAX_MOBILE_DOCK_ITEMS = 4;
 
@@ -285,9 +285,9 @@ export const MOBILE_DOCK_CATALOG: Record<string, MobileDockOption> = Object.from
 function formatDockOptionForRole(
   option: MobileDockOption,
   role: string | null | undefined,
-  email?: string | null,
 ): MobileDockOption {
-  if (option.key === 'mi-panel' && role === 'decano_facultad') {
+  const normalizedRole = role ? normalizeAppRole(role) : null;
+  if (option.key === 'mi-panel' && normalizedRole === 'decano_facultad') {
     return {
       ...option,
       label: 'Facultad',
@@ -295,7 +295,7 @@ function formatDockOptionForRole(
   }
   if (
     option.key === 'auditoria-retorno' &&
-    isZeroPriceTwoTabAuditor(role, email)
+    isZeroPriceTwoTabAuditor(normalizedRole)
   ) {
     return {
       ...option,
@@ -310,16 +310,18 @@ function formatDockOptionForRole(
 export function isDockOptionAllowed(
   option: MobileDockOption | undefined | null,
   role: string | null | undefined,
-  email?: string | null,
+  _unusedEmail?: string | null,
   hasAccess?: ((module: string) => boolean) | null,
 ): boolean {
+  void _unusedEmail;
   if (!option || !role) return false;
   if (!option.module) {
     return true;
   }
 
+  const normalizedRole = normalizeAppRole(role);
   const checkModule = (mod: string): boolean => {
-    if (roleHasModuleAccess(role, mod, email)) return true;
+    if (roleHasModuleAccess(normalizedRole, mod)) return true;
     if (hasAccess && hasAccess(mod)) return true;
     return false;
   };
@@ -331,70 +333,44 @@ export function isDockOptionAllowed(
   return checkModule(option.module);
 }
 
+export const DEFAULT_DOCK_BY_ROLE: Record<Role, string[]> = {
+  admin: ['books', 'journals', 'planner', 'team'],
+  vicerrector: ['dashboard', 'aprobaciones', 'auditoria-retorno', 'reports'],
+  director: ['aprobaciones', 'auditoria-retorno', 'scopus', 'mi-panel'],
+  directora_metrik: ['mi-panel', 'articulos', 'auditoria-retorno', 'scopus'],
+  coord_proyectos: ['articulos', 'apc', 'traducciones', 'auditoria-retorno'],
+  gestor_firmas: ['aprobaciones', 'certificates', 'books', 'articulos'],
+  dir_biblioteca: ['mi-panel', 'solicitar', 'auditoria-retorno', 'solicitar-certificado'],
+  gestor_mentoria: ['mi-panel', 'articulos', 'similitud', 'mentorias'],
+  editor_libros: ['books', 'certificates', 'journals', 'articulos'],
+  editor_revista: ['journals', 'articulos', 'similitud', 'mentorias'],
+  admin_ojs: ['journals', 'planner', 'mentorias', 'articulos'],
+  asistente: ['similitud', 'articulos', 'jornadas', 'planner'],
+  editor_jefe: ['journals', 'mi-panel', 'solicitar', 'planner'],
+  decano_facultad: ['mi-panel', 'verificar-revista', 'perfil', 'ayuda'],
+  apoyo_metrik: ['scopus', 'verificar-revista', 'planner', 'perfil'],
+  investigador: ['mi-panel', 'solicitar', 'mis-tramites', 'solicitar-certificado'],
+};
+
 export function getDefaultMobileDockKeys(
   role: string | null | undefined,
-  email?: string | null,
+  _unusedEmail?: string | null,
 ): string[] {
-  const cleanMail = (email || '').toLowerCase().trim();
-
-  switch (role) {
-    case 'admin':
-      return ['books', 'journals', 'planner', 'team'];
-    case 'vicerrector':
-      return ['dashboard', 'aprobaciones', 'auditoria-retorno', 'reports'];
-    case 'coord_proyectos':
-      return ['articulos', 'apc', 'traducciones', 'auditoria-retorno'];
-    case 'director':
-      if (cleanMail === 'nataly.galan@unisimon.edu.co') {
-        return ['aprobaciones', 'auditoria-retorno', 'scopus', 'mi-panel'];
-      }
-      return ['mi-panel', 'planner', 'auditoria-retorno', 'scopus'];
-    case 'gestor_firmas':
-      return ['aprobaciones', 'certificates', 'books', 'articulos'];
-    case 'editor_libros':
-      return ['books', 'certificates', 'journals', 'articulos'];
-    case 'coord_libros':
-      return ['books', 'certificates', 'planner', 'mentorias'];
-    case 'editor_revista': {
-      const member = resolveCanonicalTeamMember(cleanMail);
-      if (member?.journalName) {
-        return ['journals', 'articulos', 'similitud', 'mentorias'];
-      }
-      return ['similitud', 'traducciones', 'apc', 'mentorias'];
-    }
-    case 'admin_ojs':
-      return ['journals', 'planner', 'mentorias', 'articulos'];
-    case 'asistente':
-      return ['similitud', 'articulos', 'jornadas', 'planner'];
-    case 'editor_jefe':
-      return ['journals', 'mi-panel', 'solicitar', 'planner'];
-    case 'decano_facultad':
-      return ['mi-panel', 'verificar-revista', 'perfil', 'ayuda'];
-    case 'apoyo_metrik':
-      return ['scopus', 'verificar-revista', 'planner', 'perfil'];
-    case 'apoyo_biblioteca':
-    case 'apoyo_aliado':
-      return ['books', 'journals', 'scopus', 'planner'];
-    case 'mentor':
-      return ['mentorias', 'articulos', 'mi-panel', 'ayuda'];
-    case 'investigador':
-    default:
-      if (isMarioBonfanteScopusAuditor(cleanMail)) {
-        return ['mi-panel', 'auditoria-retorno', 'solicitar', 'solicitar-certificado'];
-      }
-      return ['mi-panel', 'solicitar', 'mis-tramites', 'solicitar-certificado'];
-  }
+  void _unusedEmail;
+  const normalizedRole = normalizeAppRole(role);
+  return [...DEFAULT_DOCK_BY_ROLE[normalizedRole]];
 }
 
 export function getAllowedMobileDockOptions(
   role: string | null | undefined,
-  email?: string | null,
+  _unusedEmail?: string | null,
   hasAccess?: ((module: string) => boolean) | null,
 ): MobileDockOption[] {
+  void _unusedEmail;
   if (!role) return [];
   return MOBILE_DOCK_OPTIONS.filter((option) =>
-    isDockOptionAllowed(option, role, email, hasAccess),
-  ).map((option) => formatDockOptionForRole(option, role, email));
+    isDockOptionAllowed(option, role, null, hasAccess),
+  ).map((option) => formatDockOptionForRole(option, role));
 }
 
 export interface ResolveMobileDockParams {
@@ -410,6 +386,7 @@ export function resolveEffectiveMobileDockOptions({
   email,
   hasAccess,
 }: ResolveMobileDockParams): MobileDockOption[] {
+  void email;
   if (!role) return [];
 
   if (Array.isArray(customKeys) && customKeys.length > 0) {
@@ -420,9 +397,9 @@ export function resolveEffectiveMobileDockOptions({
       const key = rawKey.trim();
       if (!key || seen.has(key)) continue;
       const option = MOBILE_DOCK_CATALOG[key];
-      if (option && isDockOptionAllowed(option, role, email, hasAccess)) {
+      if (option && isDockOptionAllowed(option, role, null, hasAccess)) {
         seen.add(key);
-        resolvedCustom.push(formatDockOptionForRole(option, role, email));
+        resolvedCustom.push(formatDockOptionForRole(option, role));
         if (resolvedCustom.length >= MAX_MOBILE_DOCK_ITEMS) break;
       }
     }
@@ -431,15 +408,15 @@ export function resolveEffectiveMobileDockOptions({
     }
   }
 
-  const defaultKeys = getDefaultMobileDockKeys(role, email);
+  const defaultKeys = getDefaultMobileDockKeys(role);
   const seenDefaults = new Set<string>();
   const resolvedDefaults: MobileDockOption[] = [];
   for (const key of defaultKeys) {
     if (seenDefaults.has(key)) continue;
     const option = MOBILE_DOCK_CATALOG[key];
-    if (option && isDockOptionAllowed(option, role, email, hasAccess)) {
+    if (option && isDockOptionAllowed(option, role, null, hasAccess)) {
       seenDefaults.add(key);
-      resolvedDefaults.push(formatDockOptionForRole(option, role, email));
+      resolvedDefaults.push(formatDockOptionForRole(option, role));
       if (resolvedDefaults.length >= MAX_MOBILE_DOCK_ITEMS) break;
     }
   }

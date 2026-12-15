@@ -13,10 +13,12 @@ import {
 } from '@/lib/unisimonFaculties';
 import { resolveServerCaller } from '@/lib/serverCallerAuth';
 import {
+  canManageScopusAfidTickets,
   canViewProfessorFinancialInvestment,
-  isMarioBonfanteScopusAuditor,
+  isLibraryScopusDirectorRole,
   isZeroPriceTwoTabAuditor,
 } from '@/lib/roleAccessMatrix';
+import { PUBLICACIONES_TEAM_MASTER } from '@/lib/unisimonTeamMaster';
 import {
   getOrComputeServerCache,
   invalidateServerCache,
@@ -44,11 +46,12 @@ import {
 const READ_ROLES = new Set([
   'admin',
   'vicerrector',
-  'coord_proyectos',
   'director',
+  'directora_metrik',
+  'coord_proyectos',
+  'dir_biblioteca',
 ]);
 const EDIT_ROLES = new Set(['admin', 'coord_proyectos']);
-const AFID_EDIT_ROLES = new Set(['admin', 'coord_proyectos']);
 const AFID_ALLOWED_POST_ACTIONS = new Set([
   'update_afid_recovery',
   'update_recovery',
@@ -56,7 +59,7 @@ const AFID_ALLOWED_POST_ACTIONS = new Set([
   'verify_live_scopus',
   'hunt_global_afid_leaks',
 ]);
-const MARIO_ALLOWED_POST_ACTIONS = new Set([
+const LIBRARY_DIRECTOR_ALLOWED_POST_ACTIONS = new Set([
   'update_afid_recovery',
   'update_recovery',
   'verify_live_afid',
@@ -563,21 +566,11 @@ export async function GET(req: NextRequest) {
     if (!caller.active) {
       return NextResponse.json({ error: 'Cuenta inactiva' }, { status: 403 });
     }
-    const isMarioAuditor = isMarioBonfanteScopusAuditor(
-      caller.email,
-      caller.docId
-    );
-    const isTwoTabZeroPrice = isZeroPriceTwoTabAuditor(
-      caller.role,
-      caller.email,
-      caller.docId
-    );
-    const canSeePrices = canViewProfessorFinancialInvestment(
-      caller.role,
-      caller.email
-    );
+    const isLibraryDirector = isLibraryScopusDirectorRole(caller.role);
+    const isTwoTabZeroPrice = isZeroPriceTwoTabAuditor(caller.role);
+    const canSeePrices = canViewProfessorFinancialInvestment(caller.role);
 
-    if (!READ_ROLES.has(caller.role) && !isMarioAuditor) {
+    if (!READ_ROLES.has(caller.role)) {
       return NextResponse.json(
         { error: 'Acceso restringido a Dirección y Coordinación de Publicaciones.' },
         { status: 403 }
@@ -826,6 +819,10 @@ export async function GET(req: NextRequest) {
         }
 
         // 1. Casos de Recuperación AF-ID (APC Financiado + Producción General sin APC)
+        const defaultCoordProyectosEmail =
+          PUBLICACIONES_TEAM_MASTER.find(
+            (m) => m.active && m.appRole === 'coord_proyectos'
+          )?.email || '';
         const afidRecoveries = recoveriesAll
           .map((r) => {
             const st = r.assigned_staff_id ? staffMap.get(r.assigned_staff_id) : null;
@@ -889,7 +886,7 @@ export async function GET(req: NextRequest) {
               assigned_staff_name:
                 st?.short_name || st?.canonical_name || 'Coordinación APC',
               assigned_staff_email:
-                st?.email || 'fernando.penaranda@unisimon.edu.co',
+                st?.email || defaultCoordProyectosEmail,
               scopus_author_id: resolvedAuId,
               scopus_afid_audit: effectiveAfidAudit,
               isMdpi: cleanDoi.startsWith('10.3390/'),
@@ -2441,10 +2438,11 @@ export async function GET(req: NextRequest) {
 
     if (isTwoTabZeroPrice) {
       const sanitized = buildPriceSanitizedPayload();
+      const canEditScopusTickets = canManageScopusAfidTickets(caller.role);
       return NextResponse.json({
         canEdit: false,
-        canEditAfid: isMarioAuditor,
-        canEditWatchlist: isMarioAuditor,
+        canEditAfid: canEditScopusTickets,
+        canEditWatchlist: isLibraryDirector,
         hidePrices: true,
         marioTwoTabMode: true,
         restrictedTabs: ['afid', 'apc-watchlist'],
@@ -2462,8 +2460,8 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       canEdit: EDIT_ROLES.has(caller.role),
-      canEditAfid: AFID_EDIT_ROLES.has(caller.role),
-      canEditWatchlist: EDIT_ROLES.has(caller.role),
+      canEditAfid: canManageScopusAfidTickets(caller.role),
+      canEditWatchlist: canManageScopusAfidTickets(caller.role),
       hidePrices: !canSeePrices,
       marioTwoTabMode: false,
       afidOnlyMode: false,
@@ -2497,14 +2495,12 @@ export async function POST(req: NextRequest) {
     const actorEmail = caller.email || 'staff';
     const body = (await req.json()) as PostRequestBody;
     const action = String(body?.action || '').trim();
-    const isMarioAuditor = isMarioBonfanteScopusAuditor(
-      caller.email,
-      caller.docId
-    );
+    const isLibraryDirector = isLibraryScopusDirectorRole(caller.role);
     const canPerformAction =
       EDIT_ROLES.has(caller.role) ||
-      (AFID_EDIT_ROLES.has(caller.role) && AFID_ALLOWED_POST_ACTIONS.has(action)) ||
-      (isMarioAuditor && MARIO_ALLOWED_POST_ACTIONS.has(action));
+      (canManageScopusAfidTickets(caller.role) &&
+        AFID_ALLOWED_POST_ACTIONS.has(action)) ||
+      (isLibraryDirector && LIBRARY_DIRECTOR_ALLOWED_POST_ACTIONS.has(action));
 
     if (!canPerformAction) {
       return NextResponse.json(

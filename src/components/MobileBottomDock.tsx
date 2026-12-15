@@ -30,6 +30,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { canAccessApprovalsInbox } from '@/lib/roleAccessMatrix';
 import {
   resolveEffectiveMobileDockOptions,
   type MobileDockIconName,
@@ -59,8 +60,6 @@ const DOCK_ICON_MAP: Record<MobileDockIconName, LucideIcon> = {
   User,
   HelpCircle,
 };
-
-const APPROVAL_ROLES = new Set(['admin', 'vicerrector', 'gestor_firmas', 'editor_libros']);
 
 function ActiveQuerySync({ onSync }: { onSync: (query: string) => void }) {
   const searchParams = useSearchParams();
@@ -117,16 +116,12 @@ export default function MobileBottomDock({
           ? liveDockOverride
           : profile.mobile_dock_keys,
       role: profile.role,
-      email: profile.email,
       hasAccess,
     });
   }, [user, profile, liveDockOverride, hasAccess]);
 
-  const isNatalyDirector =
-    (profile?.email || '').toLowerCase().trim() ===
-    'nataly.galan@unisimon.edu.co';
   const canApprovals = Boolean(
-    (profile?.role && APPROVAL_ROLES.has(profile.role)) || isNatalyDirector,
+    canAccessApprovalsInbox(profile?.role) || hasAccess('aprobaciones'),
   );
   const hasVoBoDockItem = useMemo(
     () => options.some((option) => option.supportsVoBoBadge === true),

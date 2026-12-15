@@ -23,6 +23,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import {
   canViewProfessorFinancialInvestment,
+  isUnitLockedOperationalRole,
   scrubMonetaryMentions,
 } from '@/lib/roleAccessMatrix';
 import {
@@ -242,10 +243,12 @@ export default function OperationalServiceInboxPanel({
   const { profile } = useAuth();
   const role = profile?.role || 'investigador';
   const myEmail = (profile?.email || '').toLowerCase().trim();
-  const canSeeMoney = canViewProfessorFinancialInvestment(role, myEmail);
+  const canSeeMoney = canViewProfessorFinancialInvestment(profile?.role);
+  const isUnitLocked = isUnitLockedOperationalRole(profile?.role);
   const canRespond = [
     'admin',
     'coord_proyectos',
+    'gestor_mentoria',
     'editor_libros',
     'editor_revista',
     'admin_ojs',
@@ -253,7 +256,8 @@ export default function OperationalServiceInboxPanel({
   ].includes(role);
 
   const hasPersonalFacultyScope = Boolean(
-    (role === 'editor_revista' || role === 'editor_libros') &&
+    !isUnitLocked &&
+      (role === 'editor_revista' || role === 'editor_libros') &&
       (profile?.canonical_faculty || myEmail),
   );
 
@@ -379,7 +383,9 @@ export default function OperationalServiceInboxPanel({
         const isMine = matchesMyUnit(a);
         if (isMine) mineCounter += 1;
 
-        if (scope === 'mine' && hasPersonalFacultyScope) {
+        if (isUnitLocked) {
+          if (myCanonicalFaculty && !isMine) continue;
+        } else if (scope === 'mine' && hasPersonalFacultyScope) {
           if (!isMine) continue;
         } else if (extFacNorm) {
           const artFac = normText(normalizeCanonicalFaculty(a.faculty)).replace(
@@ -430,7 +436,9 @@ export default function OperationalServiceInboxPanel({
       articles,
       externalFacultyFilter,
       hasPersonalFacultyScope,
+      isUnitLocked,
       matchesMyUnit,
+      myCanonicalFaculty,
       scope,
       selectedYears,
       service,
@@ -442,7 +450,7 @@ export default function OperationalServiceInboxPanel({
       {
         id: 'inbox-total',
         label:
-          scope === 'mine' && hasPersonalFacultyScope
+          isUnitLocked || (scope === 'mine' && hasPersonalFacultyScope)
             ? 'Solicitudes de Mi Unidad'
             : 'Solicitudes en Bandeja',
         value: counts.total.toLocaleString('es-CO'),
@@ -487,7 +495,7 @@ export default function OperationalServiceInboxPanel({
           setStageFilter((prev) => (prev === 'en_curso' ? 'all' : 'en_curso')),
       },
     ],
-    [counts, hasPersonalFacultyScope, scope, selectedYears, service, stageFilter],
+    [counts, hasPersonalFacultyScope, isUnitLocked, scope, selectedYears, service, stageFilter],
   );
 
   const scopeChips = useMemo<MetrikChipFilterItem<InboxScope>[]>(

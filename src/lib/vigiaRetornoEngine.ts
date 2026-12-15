@@ -20,7 +20,10 @@ import {
   type ConfirmedScopusMeta,
   type TranslationOrderLike,
 } from '@/lib/translationBilingualMatcher';
-import { emitInstitutionalNotification } from '@/lib/notificationsEngine';
+import {
+  emitInstitutionalNotification,
+  emitRoleNotifications,
+} from '@/lib/notificationsEngine';
 import { invalidateServerCache } from '@/lib/fastModuleCache';
 
 const VIGIA_JOB_NAME = 'vigia-retorno-semanal';
@@ -937,9 +940,7 @@ export async function runWeeklyVigiaRetorno(
       summary.translationsConsolidatedInScopus +
       summary.translationsDetectedWithoutAfid;
 
-    await emitInstitutionalNotification({
-      recipientEmail: 'jorge.navarro@unisimon.edu.co',
-      recipientRole: 'coord_proyectos',
+    await emitRoleNotifications(['admin', 'coord_proyectos'], {
       category: 'cron',
       severity: totalChanges > 0 ? 'success' : 'info',
       title: `Vigía Semanal de Retorno Científico (${dateKey})`,

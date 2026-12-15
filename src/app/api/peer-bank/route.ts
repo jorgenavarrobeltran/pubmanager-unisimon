@@ -6,13 +6,14 @@ const READ_ROLES = new Set([
   'admin',
   'vicerrector',
   'director',
+  'directora_metrik',
   'editor_libros',
   'editor_revista',
+  'admin_ojs',
   'editor_jefe',
   'coord_proyectos',
-  'coord_libros',
   'asistente',
-  'apoyo_aliado',
+  'apoyo_metrik',
 ]);
 
 const WRITE_ROLES = new Set(['admin', 'editor_libros', 'editor_revista', 'editor_jefe']);

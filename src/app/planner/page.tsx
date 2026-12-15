@@ -120,6 +120,7 @@ const FULL_BOARD_PLANNER_ROLES = new Set<string>([
   'admin',
   'vicerrector',
   'director',
+  'directora_metrik',
   'coord_proyectos',
   'editor_libros',
 ]);
@@ -650,7 +651,7 @@ export default function PlannerPage() {
   const openNew = () => {
     const isMetrikCaller =
       profile?.role === 'apoyo_metrik' ||
-      (profile?.email || '').toLowerCase().trim() === 'ivon.romero@unisimon.edu.co';
+      profile?.role === 'directora_metrik';
     setEditTask(null);
     setTitle('');
     setDescription('');

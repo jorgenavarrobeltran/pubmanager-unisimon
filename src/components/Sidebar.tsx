@@ -48,7 +48,11 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { isMarioBonfanteScopusAuditor } from '@/lib/roleAccessMatrix';
+import {
+  ROLE_LABELS,
+  canAccessApprovalsInbox,
+  isLibraryScopusDirectorRole,
+} from '@/lib/roleAccessMatrix';
 import { useSigedTheme } from '@/lib/sigedTheme';
 import { createClient } from '@/lib/supabase/client';
 import SigedLogo from '@/components/SigedLogo';
@@ -180,7 +184,7 @@ interface NavLinkItem {
   module?: string;
   badge?: '360°' | 'VoBo' | '1-Clic';
   dualDocenteOnly?: boolean;
-  natalyOnly?: boolean;
+  directorOnly?: boolean;
   alwaysVisible?: boolean;
 }
 
@@ -218,7 +222,7 @@ const NAV_ITEMS: NavEntry[] = [
   { key: 'certificado-dual', label: 'Solicitar Certificado', icon: 'Award', href: '/solicitar-certificado', module: 'solicitar-certificado', dualDocenteOnly: true },
 
   { section: 'Artículos y Apoyos' },
-  { key: 'aprobaciones-nataly', label: 'Aprobar APC y Traducciones', icon: 'ShieldCheck', href: '/aprobaciones', badge: 'VoBo', natalyOnly: true },
+  { key: 'aprobaciones-director', label: 'Aprobar APC y Traducciones', icon: 'ShieldCheck', href: '/aprobaciones', badge: 'VoBo', directorOnly: true },
   { key: 'solicitar', label: 'Ventanilla de Servicios', icon: 'Sparkles', href: '/solicitar', module: 'solicitar' },
   { key: 'articulos', label: 'Expedientes Artículos', icon: 'GitBranch', href: '/articulos', module: 'articulos' },
   { key: 'verificar-revista', label: 'Verificador de Revistas', icon: 'ShieldCheck', href: '/verificar-revista', alwaysVisible: true },
@@ -247,28 +251,6 @@ const NAV_ITEMS: NavEntry[] = [
   { key: 'settings', label: 'Configuración', icon: 'Settings', href: '/settings', module: 'settings' },
   { key: 'ayuda', label: 'Ayuda y Metodología', icon: 'HelpCircle', href: '/ayuda', alwaysVisible: true },
 ];
-
-const ROLE_LABELS: Record<string, string> = {
-  admin: 'Administrador',
-  vicerrector: 'Vicerrectoría de Inv.',
-  director: 'Vista Ejecutiva',
-  decano_facultad: 'Decanatura / Facultad',
-  coord_proyectos: 'Coord. de Proyectos',
-  gestor_firmas: 'Firmas Vicerrectoría',
-  editor_libros: 'Gestora Editorial',
-  editor_revista: 'Coeditor(a) Revista',
-  admin_ojs: 'Admin. OJS (5 Revistas)',
-  editor_jefe: 'Editor(a) en Jefe',
-  coord_libros: 'Coord. de Libros',
-  mentor: 'Mentor(a)',
-  asistente: 'Apoyo Editorial',
-  apoyo_metrik: 'Gestor Metri-K',
-  apoyo_biblioteca: 'Dir. Biblioteca · Scopus',
-  apoyo_aliado: 'Equipo Aliado',
-  investigador: 'Docente Investigador',
-};
-
-const APPROVAL_ROLES = new Set(['admin', 'vicerrector', 'gestor_firmas', 'editor_libros']);
 
 export interface SidebarProps {
   mobileOpen?: boolean;
@@ -320,13 +302,7 @@ export default function Sidebar({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [mobileOpen, onCloseMobile]);
 
-  const isNatalyDirector =
-    (profile?.email || '').toLowerCase().trim() === 'nataly.galan@unisimon.edu.co';
-  const canApprovals = Boolean(
-    (profile?.role && APPROVAL_ROLES.has(profile.role)) ||
-      isNatalyDirector ||
-      hasAccess('aprobaciones'),
-  );
+  const canApprovals = canAccessApprovalsInbox(profile?.role);
 
   useEffect(() => {
     if (!user || !canApprovals) return;
@@ -385,58 +361,59 @@ export default function Sidebar({
   }, []);
 
   const filteredItems = useMemo<NavEntry[]>(() => {
-    const isMarioAuditor = isMarioBonfanteScopusAuditor(
-      profile?.email,
-      profile?.doc_id,
-    );
+    const isLibScopusDirector = isLibraryScopusDirectorRole(profile?.role);
     const supportSectionIdx = DOCENTE_NAV_ITEMS.findIndex(
       (entry) => isSectionHeader(entry) && entry.section.startsWith('Soporte'),
     );
     const splitIdx = supportSectionIdx >= 0 ? supportSectionIdx : DOCENTE_NAV_ITEMS.length;
-    const docenteItemsForCaller: NavEntry[] = isMarioAuditor
-      ? [
-          ...DOCENTE_NAV_ITEMS.slice(0, splitIdx),
-          { section: 'Auditoría Scopus' },
-          {
-            key: 'mario-auditoria-retorno',
-            label: 'Auditoría y Retorno',
-            icon: 'ShieldCheck',
-            href: '/auditoria-retorno',
-          },
-          ...DOCENTE_NAV_ITEMS.slice(splitIdx),
-        ]
-      : DOCENTE_NAV_ITEMS;
+    const biblioNavItems: NavEntry[] = [
+      ...DOCENTE_NAV_ITEMS.slice(0, splitIdx),
+      { section: 'Auditoría Scopus' },
+      {
+        key: 'biblio-auditoria-retorno',
+        label: 'Auditoría y Retorno',
+        icon: 'ShieldCheck',
+        href: '/auditoria-retorno',
+      },
+      ...DOCENTE_NAV_ITEMS.slice(splitIdx),
+    ];
 
     const visibleItems: NavEntry[] =
       profile?.role === 'investigador'
-        ? docenteItemsForCaller
-        : NAV_ITEMS.filter((item) => {
-            if (isSectionHeader(item)) return true;
-            if (loading || !profile) return item.key === 'mi-panel';
-            const isDualDocente =
-              profile.role === 'editor_jefe' ||
-              profile.role === 'director' ||
-              profile.role === 'vicerrector';
-            if (item.natalyOnly) {
-              return isNatalyDirector;
-            }
-            if (item.dualDocenteOnly && !isDualDocente) {
+        ? DOCENTE_NAV_ITEMS
+        : isLibScopusDirector
+          ? biblioNavItems
+          : NAV_ITEMS.filter((item) => {
+              if (isSectionHeader(item)) return true;
+              if (loading || !profile) return item.key === 'mi-panel';
+              const isDualDocente =
+                profile.role === 'editor_jefe' ||
+                profile.role === 'director' ||
+                profile.role === 'directora_metrik' ||
+                profile.role === 'vicerrector';
+              if (item.directorOnly) {
+                return profile.role === 'director';
+              }
+              if (item.key === 'aprobaciones' && profile.role === 'director') {
+                return false;
+              }
+              if (item.dualDocenteOnly && !isDualDocente) {
+                return false;
+              }
+              if (
+                item.key === 'solicitar-certificado' &&
+                (hasAccess('certificates') || isDualDocente)
+              ) {
+                return false;
+              }
+              if (item.alwaysVisible) {
+                return true;
+              }
+              if (item.module) {
+                return hasAccess(item.module);
+              }
               return false;
-            }
-            if (
-              item.key === 'solicitar-certificado' &&
-              (hasAccess('certificates') || isDualDocente)
-            ) {
-              return false;
-            }
-            if (item.alwaysVisible) {
-              return true;
-            }
-            if (item.module) {
-              return hasAccess(item.module);
-            }
-            return false;
-          });
+            });
 
     return visibleItems.filter((item, i) => {
       if (isSectionHeader(item)) {
@@ -445,7 +422,7 @@ export default function Sidebar({
       }
       return true;
     });
-  }, [profile, loading, isNatalyDirector, hasAccess]);
+  }, [profile, loading, hasAccess]);
 
   const sectionGroups = useMemo<NavSectionGroup[]>(() => {
     const groups: NavSectionGroup[] = [];
@@ -724,7 +701,7 @@ export default function Sidebar({
                       const Icon = iconMap[item.icon];
                       const isApprovalItem =
                         item.key === 'aprobaciones' ||
-                        item.key === 'aprobaciones-nataly';
+                        item.key === 'aprobaciones-director';
 
                       const linkElement = (
                         <Link

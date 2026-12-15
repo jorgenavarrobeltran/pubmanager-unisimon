@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   CURRENT_PRIVACY_POLICY_VERSION,
-  isPrivacyPilotAdminEmail,
+  isPrivacyAdminRole,
 } from '@/lib/privacyPolicyMaster';
 import { resolveServerCaller } from '@/lib/serverCallerAuth';
 
@@ -147,11 +147,7 @@ export async function GET() {
       );
     }
 
-    if (
-      !caller.active ||
-      caller.role !== 'admin' ||
-      !isPrivacyPilotAdminEmail(caller.email)
-    ) {
+    if (!caller.active || !isPrivacyAdminRole(caller.role)) {
       return NextResponse.json(
         {
           error:

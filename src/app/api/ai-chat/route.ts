@@ -13,8 +13,6 @@ const PRIVATE_NO_STORE_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
 };
 
-const EXCLUSIVE_OWNER_EMAIL = 'jorge.navarro@unisimon.edu.co';
-
 type ToolArgs = Record<string, unknown>;
 
 function strArg(args: ToolArgs, key: string): string {
@@ -1324,7 +1322,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Candado exclusivo: únicamente Jorge Armando Navarro Beltrán (admin activo)
+  // Candado exclusivo por rol: únicamente Jefatura del Departamento de Publicaciones (rol admin activo)
   const caller = await resolveServerCaller();
   if (!caller) {
     return Response.json(
@@ -1332,11 +1330,7 @@ export async function POST(req: NextRequest) {
       { status: 401, headers: PRIVATE_NO_STORE_HEADERS }
     );
   }
-  if (
-    !caller.active ||
-    caller.role !== 'admin' ||
-    caller.email.toLowerCase().trim() !== EXCLUSIVE_OWNER_EMAIL
-  ) {
+  if (!caller.active || caller.role !== 'admin') {
     return Response.json(
       { error: 'Acceso exclusivo para el Jefe del Departamento de Publicaciones.' },
       { status: 403, headers: PRIVATE_NO_STORE_HEADERS }

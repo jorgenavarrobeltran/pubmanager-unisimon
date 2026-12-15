@@ -776,17 +776,18 @@ function SolicitarServiciosContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { profile, hasAccess } = useAuth();
-  const canSeeMoney = canViewProfessorFinancialInvestment(profile?.role, profile?.email);
+  const canSeeMoney = canViewProfessorFinancialInvestment(profile?.role);
   const isStaffGestor = Boolean(
     profile?.role &&
       [
         'admin',
+        'directora_metrik',
         'coord_proyectos',
+        'gestor_mentoria',
         'editor_revista',
         'editor_libros',
         'admin_ojs',
         'asistente',
-        'coord_libros',
       ].includes(profile.role),
   );
 

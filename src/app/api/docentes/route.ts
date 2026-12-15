@@ -7,15 +7,17 @@ const COMPACT_ALLOWED_ROLES = new Set([
   'admin',
   'vicerrector',
   'director',
+  'directora_metrik',
   'coord_proyectos',
+  'gestor_firmas',
+  'dir_biblioteca',
+  'gestor_mentoria',
   'editor_libros',
   'editor_revista',
-  'coord_libros',
+  'admin_ojs',
   'asistente',
-  'apoyo_aliado',
+  'apoyo_metrik',
 ]);
-
-const FULL_360_ALLOWED_ROLES = new Set(['admin', 'vicerrector', 'director']);
 
 export async function GET(req: NextRequest) {
   try {
@@ -29,7 +31,10 @@ export async function GET(req: NextRequest) {
 
     const url = new URL(req.url);
     if (url.searchParams.get('compact') === '1') {
-      if (!COMPACT_ALLOWED_ROLES.has(caller.role)) {
+      if (
+        !canViewProfessorFinancialInvestment(caller.role) &&
+        !COMPACT_ALLOWED_ROLES.has(caller.role)
+      ) {
         return NextResponse.json(
           { error: 'Sin permisos para consultar el directorio interno de investigadores.' },
           { status: 403 }
@@ -44,12 +49,9 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    if (
-      !FULL_360_ALLOWED_ROLES.has(caller.role) ||
-      !canViewProfessorFinancialInvestment(caller.role, caller.email)
-    ) {
+    if (!canViewProfessorFinancialInvestment(caller.role)) {
       return NextResponse.json(
-        { error: 'Acceso a Docentes 360° (Gastos) restringido exclusivamente a Vicerrectoría, Dirección de Investigación y Jefatura de Publicaciones.' },
+        { error: 'Acceso a Docentes 360° (Gastos) restringido exclusivamente a Vicerrectoría, Dirección de Investigación, Coordinación de Proyectos y Jefatura de Publicaciones.' },
         { status: 403 }
       );
     }

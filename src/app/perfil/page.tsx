@@ -41,7 +41,7 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import { useAuth, ACCESS_MATRIX } from '@/contexts/AuthContext';
+import { useAuth, ACCESS_MATRIX, type Role } from '@/contexts/AuthContext';
 import {
   MAX_MOBILE_DOCK_ITEMS,
   getAllowedMobileDockOptions,
@@ -55,7 +55,7 @@ import {
   CURRENT_PRIVACY_POLICY_VERSION,
   UNISIMON_HABEAS_DATA_EMAIL,
   getPrivacyPolicyDocument,
-  isPrivacyPilotAdminEmail,
+  isPrivacyAdminRole,
   resolvePrivacyConsentScope,
 } from '@/lib/privacyPolicyMaster';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
@@ -96,23 +96,22 @@ type ProfileTab = (typeof PROFILE_TABS)[number];
 
 const TRANSVERSAL_FACULTY_SENTINEL = '__TRANSVERSAL__';
 
-const ROLE_LABELS: Record<string, string> = {
+const ROLE_LABELS: Record<Role, string> = {
   admin: 'Administrador — Jefatura de Publicaciones',
   vicerrector: 'Vicerrector de Investigación, Extensión e Innovación',
-  director: 'Vista Ejecutiva — Dirección de Investigación',
-  decano_facultad: 'Decanatura / Dirección de Facultad',
+  director: 'Dirección de Investigación — Vista Ejecutiva',
+  directora_metrik: 'Dirección Metri-K — Seguimiento Analítico sin Precios',
   coord_proyectos: 'Coordinación de Proyectos (APC y Traducciones)',
-  gestor_firmas: 'Gestión de Firmas y Autorizaciones',
+  gestor_firmas: 'Gestión de Firmas y Autorizaciones — Vicerrectoría',
+  dir_biblioteca: 'Dirección de Biblioteca · Administrador Institucional Scopus',
+  gestor_mentoria: 'Gestor de Mentoría y Servicios de Unidad Académica',
   editor_libros: 'Gestora Editorial (Libros, Certificados y Revista)',
   editor_revista: 'Coeditor(a) de Revista Científica y Gestor(a) de Facultad',
   admin_ojs: 'Administradora OJS Transversal (5 Revistas)',
+  asistente: 'Apoyo Editorial — Similitud Compilatio y Divulgación',
   editor_jefe: 'Editor(a) en Jefe de Revista Científica',
-  coord_libros: 'Coordinación de Libros',
-  mentor: 'Mentor(a) Investigativo(a)',
-  asistente: 'Líder de Similitud Compilatio y Divulgación',
+  decano_facultad: 'Decanatura / Dirección de Facultad',
   apoyo_metrik: 'Gestor Metri-K — Producción Scopus, Evaluador y Planificador',
-  apoyo_biblioteca: 'Equipo Biblioteca — Libros, Bonga y Revistas',
-  apoyo_aliado: 'Equipo Institucional Aliado',
   investigador: 'Docente Investigador — Universidad Simón Bolívar',
 };
 
@@ -2651,7 +2650,7 @@ export default function MiPerfilPage() {
                       .
                     </p>
 
-                    {isPrivacyPilotAdminEmail(profile?.email) ? (
+                    {isPrivacyAdminRole(profile?.role) ? (
                       <div className="pt-2 border-t border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                         <span className="text-xs text-fg-muted">
                           Modo piloto activo únicamente en tu perfil para revisión de textos jurídicos.

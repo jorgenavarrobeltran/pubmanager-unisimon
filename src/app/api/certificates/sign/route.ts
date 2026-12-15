@@ -1,62 +1,46 @@
 import { NextRequest } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
-import { createServerSupabaseClient } from '@/lib/supabase/server';
+import { resolveServerCaller } from '@/lib/serverCallerAuth';
 import { emitInstitutionalNotification } from '@/lib/notificationsEngine';
 import { invalidateServerCache } from '@/lib/fastModuleCache';
 import { appendCertificateWorkflowEvent } from '@/lib/certificateHistory';
+import { resolveCanonicalTeamMember } from '@/lib/unisimonTeamMaster';
 
-const ALLOWED_SIGN_ROLES = new Set(['admin', 'vicerrector', 'gestor_firmas', 'director']);
+const ALLOWED_SIGN_ROLES = new Set<string>([
+  'admin',
+  'vicerrector',
+  'gestor_firmas',
+  'editor_libros',
+]);
 const PRIVATE_SIG_BUCKET = 'private_signatures';
 const SIG_PATH = 'vicerrector/firma_luis_ortiz.png';
 
-function getServiceClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
-  return createClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-}
-
 async function authorizeSignatureCaller() {
-  const serverSupabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await serverSupabase.auth.getUser();
-  if (!user) {
-    return { error: Response.json({ error: 'No autenticado' }, { status: 401 }), user: null, adminSupabase: null };
-  }
-
-  const adminSupabase = getServiceClient();
-  const { data: profile } = await adminSupabase
-    .from('user_profiles')
-    .select('role, email, full_name, active')
-    .eq('id', user.id)
-    .maybeSingle();
-
-  const cleanMail = (profile?.email || user.email || '').toLowerCase().trim();
-  const effectiveRole =
-    cleanMail === 'jorge.navarro@unisimon.edu.co'
-      ? 'admin'
-      : cleanMail === 'lizyany.coronado@unisimon.edu.co'
-        ? 'gestor_firmas'
-        : (user.user_metadata?.app_role as string) || profile?.role || '';
-
-  if ((profile && profile.active === false) || !ALLOWED_SIGN_ROLES.has(effectiveRole)) {
+  const caller = await resolveServerCaller();
+  if (!caller) {
     return {
-      error: Response.json({ error: 'No tienes permisos para acceder a la firma digital de Vicerrectoría.' }, { status: 403 }),
-      user: null,
-      adminSupabase: null,
+      error: Response.json({ error: 'No autenticado' }, { status: 401 }),
+      caller: null,
     };
   }
 
-  return { error: null, user, profile, effectiveRole, adminSupabase };
+  if (!caller.active || !ALLOWED_SIGN_ROLES.has(caller.role)) {
+    return {
+      error: Response.json(
+        { error: 'No tienes permisos para acceder a la firma digital de Vicerrectoría.' },
+        { status: 403 },
+      ),
+      caller: null,
+    };
+  }
+
+  return { error: null, caller };
 }
 
 export async function GET() {
-  const { error, adminSupabase } = await authorizeSignatureCaller();
-  if (error || !adminSupabase) return error!;
+  const { error, caller } = await authorizeSignatureCaller();
+  if (error || !caller) return error!;
 
-  const { data: blob, error: dlErr } = await adminSupabase.storage
+  const { data: blob, error: dlErr } = await caller.admin.storage
     .from(PRIVATE_SIG_BUCKET)
     .download(SIG_PATH);
 
@@ -80,8 +64,16 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const { error, user, profile, effectiveRole, adminSupabase } = await authorizeSignatureCaller();
-  if (error || !user || !adminSupabase) return error!;
+  const { error, caller } = await authorizeSignatureCaller();
+  if (error || !caller) return error!;
+
+  const adminSupabase = caller.admin;
+  const { user, profile } = caller;
+  const effectiveRole = caller.role;
+  const profileFullName =
+    typeof profile?.full_name === 'string' && profile.full_name.trim()
+      ? profile.full_name.trim()
+      : resolveCanonicalTeamMember(caller.email)?.shortName || '';
 
   const form = await request.formData();
   const kind = String(form.get('kind') || 'publish_signed').trim();
@@ -156,7 +148,7 @@ export async function POST(request: NextRequest) {
 
   const currentGd = existing?.generated_data || {};
   const nowIso = new Date().toISOString();
-  const signerActor = profile?.full_name || user.email || 'Vicerrectoría de Investigación';
+  const signerActor = profileFullName || caller.email || 'Vicerrectoría de Investigación';
   const finalVerificationCode =
     verificationCode ||
     (typeof currentGd.verification_code === 'string' ? currentGd.verification_code : '');
@@ -168,8 +160,8 @@ export async function POST(request: NextRequest) {
     workflow_status: 'firmado',
     digital_signature_applied: true,
     validated_and_confirmed: true,
-    signed_by_user: user.email,
-    signed_by_name: profile?.full_name || user.email,
+    signed_by_user: caller.email || user.email,
+    signed_by_name: signerActor,
     signer_authority: 'Dr. Luis Eduardo Ortiz Ospino — Vicerrector de Investigación, Extensión e Innovación',
     signed_at: nowIso,
     signed_file_name: `${safeCode}_Firmado.pdf`,
@@ -211,8 +203,8 @@ export async function POST(request: NextRequest) {
     message: `El certificado de "${existing?.title_reference || existing?.recipient_name || 'Obra Unisimón'}" fue firmado por Vicerrectoría y ya puede descargarse con código QR.`,
     actionUrl: '/solicitar-certificado',
     entityCode: `CERT-${existing?.consecutive_number || certId.slice(0, 6)}`,
-    actorName: profile?.full_name || user.email || 'Vicerrectoría de Investigación',
-    actorEmail: user.email || null,
+    actorName: signerActor,
+    actorEmail: caller.email || user.email || null,
   });
 
   return Response.json({

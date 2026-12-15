@@ -16,7 +16,7 @@ import {
   SlidersHorizontal,
   Award,
 } from 'lucide-react';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth, type Role } from '@/contexts/AuthContext';
 import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
 import {
@@ -104,13 +104,12 @@ export interface MincienciasPreventiveAuditorProps {
   defaultKind?: AuditProductKind;
 }
 
-const VERIFIER_ROLES = new Set([
+const VERIFIER_ROLES = new Set<Role>([
   'admin',
   'director',
   'editor_libros',
   'coord_proyectos',
   'apoyo_metrik',
-  'apoyo_aliado',
 ]);
 
 const SEMAPHORE_WEIGHT: Record<SemaphoreStatus, number> = {
@@ -158,7 +157,7 @@ export default function MincienciasPreventiveAuditor({
   defaultKind = 'ALL',
 }: MincienciasPreventiveAuditorProps) {
   const { profile } = useAuth();
-  const canVerify = VERIFIER_ROLES.has(profile?.role || '');
+  const canVerify = Boolean(profile?.role && VERIFIER_ROLES.has(profile.role));
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);

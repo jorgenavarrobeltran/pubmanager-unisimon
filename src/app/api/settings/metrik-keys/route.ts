@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { getArticlesServiceClient } from '@/lib/articlesCloudStore';
+import { isExecutiveSupervisorRole } from '@/lib/roleAccessMatrix';
+import { resolveServerCaller } from '@/lib/serverCallerAuth';
 import {
   ALL_METRIK_API_SCOPES,
   generatePlaintextMetrikApiKey,
@@ -10,18 +11,12 @@ import {
 } from '@/lib/metrikInteropEngine';
 
 async function requireAdminSession(allowExecutiveRead = false) {
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
-  const role = user.user_metadata?.app_role;
-  const mail = user.email?.toLowerCase();
-  const isAdmin =
-    role === 'admin' ||
-    mail === 'jorge.navarro@unisimon.edu.co' ||
-    (allowExecutiveRead && (role === 'vicerrector' || mail === 'luis.ortizo@unisimon.edu.co'));
-  return isAdmin ? user : null;
+  const caller = await resolveServerCaller();
+  if (!caller || !caller.active) return null;
+  const isAuthorized = allowExecutiveRead
+    ? isExecutiveSupervisorRole(caller.role)
+    : caller.role === 'admin';
+  return isAuthorized ? caller.user : null;
 }
 
 export async function GET() {

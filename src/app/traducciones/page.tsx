@@ -385,7 +385,9 @@ export default function TraduccionesPage() {
   );
 
   const isFacultyEditor =
-    (profile?.role === 'editor_revista' || profile?.role === 'editor_libros') &&
+    (profile?.role === 'editor_revista' ||
+      profile?.role === 'editor_libros' ||
+      profile?.role === 'gestor_mentoria') &&
     Boolean(profile?.canonical_faculty);
 
   const rawResolvedTab: TabKey =

@@ -4,20 +4,30 @@ import { elsevierFetchJson } from '@/lib/liveDataEngine';
 import { OFFICIAL_UNISIMON_FACULTIES } from '@/lib/unisimonFaculties';
 import { resolveServerCaller } from '@/lib/serverCallerAuth';
 import { getOrComputeServerCache, invalidateServerCache } from '@/lib/fastModuleCache';
+import { PUBLICACIONES_TEAM_MASTER } from '@/lib/unisimonTeamMaster';
 
 const READ_ROLES = new Set([
   'admin',
   'vicerrector',
   'director',
+  'directora_metrik',
   'coord_proyectos',
+  'dir_biblioteca',
   'editor_libros',
   'editor_revista',
-  'coord_libros',
+  'admin_ojs',
   'asistente',
-  'apoyo_aliado',
+  'apoyo_metrik',
   'decano_facultad',
 ]);
-const EDIT_ROLES = new Set(['admin', 'coord_proyectos', 'editor_libros', 'editor_revista', 'coord_libros', 'asistente']);
+const EDIT_ROLES = new Set([
+  'admin',
+  'coord_proyectos',
+  'dir_biblioteca',
+  'editor_libros',
+  'editor_revista',
+  'asistente',
+]);
 
 function isExcludedApc(status?: string | null): boolean {
   if (!status) return false;
@@ -110,6 +120,10 @@ export async function GET(req: NextRequest) {
       ? dossiersAll.filter((d) => d.faculty_name === facultyScope)
       : dossiersAll;
 
+    const defaultCoordProyectosEmail =
+      PUBLICACIONES_TEAM_MASTER.find(
+        (m) => m.active && m.appRole === 'coord_proyectos',
+      )?.email || null;
     const apcScopedRecoveries = recoveriesAll.filter(
       (r) => r.origin_scope !== 'PRODUCCION_SIN_APC'
     );
@@ -138,7 +152,7 @@ export async function GET(req: NextRequest) {
           paid_cop: Number(r.paid_cop || 0),
           citations: Number(r.citations || 0),
           assigned_staff_name: st?.short_name || st?.canonical_name || 'Coordinación APC',
-          assigned_staff_email: st?.email || 'fernando.penaranda@unisimon.edu.co',
+          assigned_staff_email: st?.email || defaultCoordProyectosEmail,
           scopus_author_id: afidAudit?.scopusAuthorId || linkedApc?.payload?.scopus_author_id || null,
           scopus_afid_audit: afidAudit,
           isMdpi: cleanDoi.startsWith('10.3390/'),

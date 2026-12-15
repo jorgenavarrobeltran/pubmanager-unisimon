@@ -621,3 +621,33 @@ Se implementó y verificó (`tsc --noEmit` = `0`, `eslint` = `0`) la arquitectur
   - `src/app/traducciones/page.tsx`
   - `src/app/mi-panel/page.tsx`
   - `docs/BITACORA-ENTRE-EQUIPOS.md`
+
+---
+
+## Sesión: 2026-12-15 (Continuación) — Equipo: PC Oficina Windows (`jorge.navarro`)
+
+### 1. Simplificación Arquitectónica Total RBAC: 16 Roles Oficiales y Cero Parches por Correo
+
+Siguiendo la directriz de Jefatura (*"debemos trabajar es por roles... revisar toda la app si hay parches de este tipo, la idea es simplificar la app"*), se eliminó la deuda histórica del `CHECK` heredado de 6 roles en PostgreSQL y se migró toda la aplicación (Base de Datos + Núcleo RBAC + Navegación + Módulos + Rutas API + Notificaciones) a **16 roles oficiales de primera clase**, con **0 roles huérfanos** y **0 excepciones de permisos quemadas por correo personal o cédula**:
+
+1. **Migración en Vivo en Supabase PostgreSQL (`yonklzparwtjdwzltivr` · migración `unify_16_official_rbac_roles`):**
+   - Actualizada la restricción `user_profiles_role_check` y `user_profiles_app_role_check` con los **16 roles canónicos** (`DEFAULT 'investigador'`):
+     `admin`, `vicerrector`, `director`, `directora_metrik`, `coord_proyectos`, `gestor_firmas`, `dir_biblioteca`, `gestor_mentoria`, `editor_libros`, `editor_revista`, `admin_ojs`, `asistente`, `editor_jefe`, `decano_facultad`, `apoyo_metrik`, `investigador`.
+   - Sincronizadas las **34 cuentas existentes** en `public.user_profiles` (`role = app_role`), `auth.users` (`raw_user_meta_data` y `raw_app_meta_data`) y `public.editorial_staff`:
+     - **Ing. Ivon Catherine Romero Pérez** (`ivon.romero@unisimon.edu.co`) -> `directora_metrik` (nuevo rol ejecutivo sin exposición financiera, vista de 2 pestañas `afid` + `apc-watchlist` en `/auditoria-retorno`).
+     - **Mario Alfonso Bonfante Aldana** (`mario.bonfante@unisimon.edu.co`) -> `dir_biblioteca` (nuevo rol: portal docente completo + gestión activa de tickets de reclamación AF-ID/watchlist en `/auditoria-retorno` con 0 montos financieros).
+     - **Danilo Valenzuela Luna** (`danilo.valenzuela@unisimon.edu.co`) -> `gestor_mentoria` (nuevo rol operativo sin precios, acotado a su unidad `canonical_faculty`, histórico propio en Traducciones UNISIL, mentorías propias en `/mentorias`, bandejas de 2 submenús en `/similitud` y `/traducciones`, y sin `dashboard`, `books`, `journals`, `jornadas`, `editors-school` ni `scopus`).
+     - **Dra. Nataly Julieth Galán Freyle** (`nataly.galan@unisimon.edu.co`) -> única titular de `director` (`aprobaciones: 'full'` nativamente en matriz RBAC + acceso financiero).
+     - **Dr. Luis Eduardo Ortiz Ospino** -> `vicerrector`; **Fernando Alberto Peñaranda** -> `coord_proyectos` (con `docentes: 'read'` nativo); **Lizyany Coronado** -> `gestor_firmas`; **Sharon Benítez** -> `admin_ojs`; **5 Editores en Jefe** -> `editor_jefe`; **6 Decanaturas** -> `decano_facultad`; **3 Gestores Metri-K** -> `apoyo_metrik`; cuentas docentes que habían caído en `'asistente'` -> `investigador`.
+     - **Nota operativa:** **Wendy Johana Almendrales Escobar** se conserva temporalmente activa como `editor_revista` (`Ciencias de la Salud`) hasta que se contrate su reemplazo oficial.
+   - Actualizadas `public.current_app_role()` (leyendo `user_profiles.role` en vivo antes del JWT cacheado), `public.handle_new_user()` y **22 políticas RLS** eliminando `'coord_libros'`, `'mentor'` y correos quemados.
+
+2. **Núcleo RBAC, Autenticación, Navegación y Notificaciones por Rol (66 archivos refactorizados):**
+   - Eliminados los 4 roles huérfanos (`coord_libros`, `mentor`, `apoyo_biblioteca`, `apoyo_aliado`, conservando mapeo defensivo `normalizeAppRole` para JWT antiguos en caché) y eliminadas las funciones por persona (`isMarioBonfanteScopusAuditor`, `isDaniloValenzuelaAccount`, `isPrivacyPilotAdminEmail`).
+   - Centralizadas en `src/lib/roleAccessMatrix.ts` funciones puras basadas **únicamente en `role`**: `roleHasModuleAccess`, `canViewProfessorFinancialInvestment` (`admin | vicerrector | director | coord_proyectos`), `isExecutiveSupervisorRole`, `isZeroPriceTwoTabAuditor`, `canManageScopusAfidTickets`, `isLibraryScopusDirectorRole`, `isUnitLockedOperationalRole`, `isOwnMentoringOnlyRole`, `canAccessApprovalsInbox` y `canViewPredictiveJournalRadar`.
+   - `src/lib/notificationsEngine.ts` ahora resuelve destinatarios activos directamente desde `public.user_profiles` + `PUBLICACIONES_TEAM_MASTER` por `recipientRole` (`emitRoleNotifications`), eliminando todos los `recipientEmail` personales quemados en `/api/articles`, `/api/approvals-inbox`, `/api/certificates/*`, `/api/docente-services`, `/api/public/*`, `/api/cron/editorial-sync`, `/api/help-center` y `vigiaRetornoEngine.ts`.
+   - Corregido también un bug de orden de Hooks React (`react-hooks/rules-of-hooks`) en `src/app/page.tsx`.
+   - **Verificación:** `tsc --noEmit` = `0` errores; `eslint --max-warnings=0` = `0` errores / `0` advertencias.
+
+### 2. Pendientes Abiertos
+- Cuando Jefatura informe la contratación del reemplazo de **Wendy Almendrales** (`Ciencias de la Salud` / Coedición *Justicia*), crear su cuenta oficial y pasar a Wendy a `historico_inactivo`.

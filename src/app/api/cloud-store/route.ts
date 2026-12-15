@@ -28,18 +28,71 @@ const CLOUD_STORE_TO_MATRIX_MODULE: Record<string, string> = {
 };
 
 const READ_ROLES_BY_MODULE: Record<string, Set<ServerRole>> = {
-  apc: new Set(['admin', 'vicerrector', 'director', 'coord_proyectos', 'editor_libros', 'editor_revista', 'admin_ojs', 'asistente']),
-  traducciones: new Set(['admin', 'vicerrector', 'director', 'coord_proyectos', 'editor_libros', 'editor_revista', 'admin_ojs', 'asistente']),
-  'editors-school': new Set(['admin', 'vicerrector', 'director', 'editor_libros', 'editor_revista', 'editor_jefe', 'asistente', 'apoyo_aliado']),
-  compilatio: new Set(['admin', 'vicerrector', 'director', 'coord_proyectos', 'editor_libros', 'editor_revista', 'admin_ojs', 'coord_libros', 'asistente', 'apoyo_aliado']),
+  apc: new Set([
+    'admin',
+    'vicerrector',
+    'director',
+    'coord_proyectos',
+    'gestor_mentoria',
+    'editor_libros',
+    'editor_revista',
+    'admin_ojs',
+    'asistente',
+  ]),
+  traducciones: new Set([
+    'admin',
+    'vicerrector',
+    'director',
+    'coord_proyectos',
+    'gestor_mentoria',
+    'editor_libros',
+    'editor_revista',
+    'admin_ojs',
+    'asistente',
+  ]),
+  'editors-school': new Set([
+    'admin',
+    'vicerrector',
+    'director',
+    'editor_libros',
+    'editor_revista',
+    'admin_ojs',
+    'editor_jefe',
+    'asistente',
+  ]),
+  compilatio: new Set([
+    'admin',
+    'vicerrector',
+    'director',
+    'coord_proyectos',
+    'gestor_mentoria',
+    'editor_libros',
+    'editor_revista',
+    'admin_ojs',
+    'asistente',
+  ]),
   'finances-datawave': new Set(['admin', 'vicerrector', 'director']),
 };
 
 const WRITE_ROLES_BY_MODULE: Record<string, Set<ServerRole>> = {
   apc: new Set(['admin', 'coord_proyectos']),
   traducciones: new Set(['admin', 'coord_proyectos']),
-  'editors-school': new Set(['admin', 'editor_libros', 'editor_revista', 'asistente']),
-  compilatio: new Set(['admin', 'coord_proyectos', 'editor_libros', 'editor_revista', 'admin_ojs', 'asistente']),
+  'editors-school': new Set([
+    'admin',
+    'editor_libros',
+    'editor_revista',
+    'admin_ojs',
+    'asistente',
+  ]),
+  compilatio: new Set([
+    'admin',
+    'coord_proyectos',
+    'gestor_mentoria',
+    'editor_libros',
+    'editor_revista',
+    'admin_ojs',
+    'asistente',
+  ]),
   'finances-datawave': new Set(['admin']),
 };
 
@@ -56,7 +109,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: `Módulo desconocido: ${moduleName}` }, { status: 400 });
     }
     const matrixMod = CLOUD_STORE_TO_MATRIX_MODULE[moduleName];
-    if (matrixMod && !roleHasModuleAccess(caller.role, matrixMod, caller.email, caller.docId)) {
+    if (matrixMod && !roleHasModuleAccess(caller.role, matrixMod)) {
       return NextResponse.json({ error: 'Acceso no habilitado para este perfil.' }, { status: 403 });
     }
     if (!allowedRead.has(caller.role)) {
@@ -68,12 +121,12 @@ export async function GET(req: NextRequest) {
         moduleName === 'traducciones' ||
         moduleName === 'compilatio' ||
         moduleName === 'finances-datawave') &&
-      !canViewProfessorFinancialInvestment(caller.role, caller.email)
+      !canViewProfessorFinancialInvestment(caller.role)
     ) {
       return NextResponse.json({ error: 'Acceso no habilitado para este perfil.' }, { status: 403 });
     }
 
-    const canSeeMoney = canViewProfessorFinancialInvestment(caller.role, caller.email);
+    const canSeeMoney = canViewProfessorFinancialInvestment(caller.role);
 
     if (moduleName === 'apc') {
       const store = await loadApcCloudStore();
@@ -185,7 +238,7 @@ export async function POST(req: NextRequest) {
     const matrixWriteMod = CLOUD_STORE_TO_MATRIX_MODULE[moduleName];
     if (
       matrixWriteMod &&
-      !roleHasModuleAccess(caller.role, matrixWriteMod, caller.email, caller.docId)
+      !roleHasModuleAccess(caller.role, matrixWriteMod)
     ) {
       return NextResponse.json({ error: 'Acceso no habilitado para este perfil.' }, { status: 403 });
     }

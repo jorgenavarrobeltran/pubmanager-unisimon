@@ -11,6 +11,7 @@ import GlobalCommandPalette from '@/components/GlobalCommandPalette';
 import NotificationBellBar from '@/components/NotificationBellBar';
 import MobileBottomDock from '@/components/MobileBottomDock';
 import PrivacyConsentGateModal from '@/components/PrivacyConsentGateModal';
+import { canAccessApprovalsInbox } from '@/lib/roleAccessMatrix';
 import { shouldEnforcePrivacyConsent } from '@/lib/privacyPolicyMaster';
 import { fetchAndCacheJson, readInstantClientCache } from '@/lib/clientFastCache';
 import {
@@ -62,7 +63,7 @@ function ProtectedLayout({ children }: { children: ReactNode }) {
     profile &&
       profile.active !== false &&
       shouldEnforcePrivacyConsent({
-        email: profile.email,
+        role: profile.role,
         acceptedVersion: profile.privacy_policy_version,
       })
   );
@@ -212,16 +213,13 @@ function ProtectedLayout({ children }: { children: ReactNode }) {
 
   const isJournalEvaluatorBlocked = false;
 
-  const isNatalyDirector =
-    (profile?.email || '').toLowerCase().trim() === 'nataly.galan@unisimon.edu.co';
-
   // Allow any authenticated user to access /solicitar-certificado even if they also have /certificates,
-  // and allow Dra. Nataly Galán (Directora de Investigación) to access /aprobaciones for ENAGO & APC VoBo
+  // and allow roles enabled in canAccessApprovalsInbox to access /aprobaciones
   const effectiveAccess =
     requiredModule === 'solicitar-certificado'
       ? Boolean(hasAccess('solicitar-certificado') || hasAccess('certificates'))
       : requiredModule === 'aprobaciones'
-        ? Boolean(hasAccess('aprobaciones') || isNatalyDirector)
+        ? Boolean(hasAccess('aprobaciones') || canAccessApprovalsInbox(profile?.role))
         : requiredModule !== null
           ? hasAccess(requiredModule)
           : true;
@@ -306,9 +304,7 @@ function ProtectedLayout({ children }: { children: ReactNode }) {
           onDeclineSignOut={signOut}
         />
       ) : null}
-      {profile?.role === 'admin' &&
-      !requiresPrivacyConsent &&
-      (profile?.email || '').toLowerCase().trim() === 'jorge.navarro@unisimon.edu.co' ? (
+      {profile?.role === 'admin' && !requiresPrivacyConsent ? (
         <AIChatWidget />
       ) : null}
     </div>

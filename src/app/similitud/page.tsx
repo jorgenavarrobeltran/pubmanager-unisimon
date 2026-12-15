@@ -610,7 +610,10 @@ export default function SimilitudModulePage() {
     [myEmail],
   );
   const defaultOnlyMyAssigned = Boolean(
-    myAssignment && (profile?.role === 'editor_revista' || profile?.role === 'editor_libros'),
+    myAssignment &&
+      (profile?.role === 'editor_revista' ||
+        profile?.role === 'editor_libros' ||
+        profile?.role === 'gestor_mentoria'),
   );
   const [onlyMyAssignedOverride, setOnlyMyAssignedOverride] = useState<boolean | null>(null);
   const onlyMyAssigned = onlyMyAssignedOverride ?? defaultOnlyMyAssigned;

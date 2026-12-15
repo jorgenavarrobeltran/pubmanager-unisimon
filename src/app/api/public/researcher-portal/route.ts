@@ -30,6 +30,7 @@ import {
   canViewProfessorFinancialInvestment,
   sanitizeScientificArticleFinancials,
 } from '@/lib/roleAccessMatrix';
+import { resolveCanonicalTeamMember } from '@/lib/unisimonTeamMaster';
 
 interface PortalResearcherDbRow {
   id: string;
@@ -193,7 +194,7 @@ async function linkTranslationOrderBestEffort(
 export async function GET(request: NextRequest) {
   const caller = await resolveServerCaller().catch(() => null);
   const canSeeMoney = caller
-    ? canViewProfessorFinancialInvestment(caller.role, caller.email)
+    ? canViewProfessorFinancialInvestment(caller.role)
     : false;
 
   const url = request.nextUrl;
@@ -476,7 +477,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const caller = await resolveServerCaller().catch(() => null);
   const canSeeMoney = caller
-    ? canViewProfessorFinancialInvestment(caller.role, caller.email)
+    ? canViewProfessorFinancialInvestment(caller.role)
     : false;
   const contentType = request.headers.get('content-type') || '';
 
@@ -1500,14 +1501,17 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    const assignedTeamMember = assignedMailLower
+      ? resolveCanonicalTeamMember(assignedMailLower)
+      : null;
+
     if (
       wasSubsanacion &&
       (service === 'APC' || service === 'TRADUCCION') &&
-      assignedMailLower !== 'fernando.penaranda@unisimon.edu.co'
+      assignedTeamMember?.appRole !== 'coord_proyectos'
     ) {
       await emitInstitutionalNotification({
         recipientRole: 'coord_proyectos',
-        recipientEmail: 'fernando.penaranda@unisimon.edu.co',
         category: notifCategory,
         severity: 'info',
         title: notifTitle,

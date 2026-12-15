@@ -121,7 +121,6 @@ async function runEditorialScheduledPipeline(opts: {
 
       await emitInstitutionalNotification({
         recipientRole: 'admin',
-        recipientEmail: 'jorge.navarro@unisimon.edu.co',
         category: 'cron',
         severity: 'info',
         title: `📊 Corte Ejecutivo Semanal SIGED (${dateKey})`,

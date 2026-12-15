@@ -15,7 +15,6 @@ const ALLOWED_OBSERVE_ROLES = new Set<string>([
   'gestor_firmas',
   'director',
   'editor_libros',
-  'coord_libros',
 ]);
 
 const ALLOWED_DB_CERT_STATUSES = new Set<string>([
@@ -275,7 +274,6 @@ export async function POST(request: NextRequest) {
 
       const notifPromises: Promise<void>[] = [
         emitInstitutionalNotification({
-          recipientEmail: 'jorge.navarro@unisimon.edu.co',
           recipientRole: 'admin',
           category: 'certificados',
           severity: 'warning',
@@ -458,7 +456,6 @@ export async function POST(request: NextRequest) {
             : ' Ajustes aplicados y documento regenerado.';
           await emitInstitutionalNotification({
             recipientRole: 'gestor_firmas',
-            recipientEmail: 'lizyany.coronado@unisimon.edu.co',
             category: 'certificados',
             severity: 'info',
             title: `Certificado #${cert.consecutive_number} corregido y reenviado a Firma`,
@@ -471,7 +468,6 @@ export async function POST(request: NextRequest) {
         } else {
           await emitInstitutionalNotification({
             recipientRole: 'gestor_firmas',
-            recipientEmail: 'lizyany.coronado@unisimon.edu.co',
             category: 'certificados',
             severity: 'info',
             title: `Certificado #${cert.consecutive_number} enviado a Firma Vicerrectoría`,
@@ -592,7 +588,6 @@ export async function POST(request: NextRequest) {
         const recipientSuffix = cert.recipient_name ? ` (${cert.recipient_name})` : '';
         await emitInstitutionalNotification({
           recipientRole: 'gestor_firmas',
-          recipientEmail: 'lizyany.coronado@unisimon.edu.co',
           category: 'certificados',
           severity: 'info',
           title: `Certificado #${cert.consecutive_number} enviado a Firma Vicerrectoría`,

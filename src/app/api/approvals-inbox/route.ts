@@ -25,6 +25,7 @@ import {
   canViewProfessorFinancialInvestment,
   scrubMonetaryMentions,
 } from '@/lib/roleAccessMatrix';
+import { resolveCanonicalTeamMember } from '@/lib/unisimonTeamMaster';
 
 const ALLOWED_INBOX_ROLES = new Set([
   'admin',
@@ -43,31 +44,25 @@ type ApprovalItemKind =
   | 'CERT_EN_FIRMA'
   | 'CURACION_OBRA_DOCENTE';
 
-function canActOnKind(role: string, email: string, kind: ApprovalItemKind): boolean {
-  const cleanMail = (email || '').toLowerCase().trim();
+function canActOnKind(role: string, kind: ApprovalItemKind): boolean {
   if (kind === 'CURACION_OBRA_DOCENTE') {
-    return role === 'admin' || cleanMail === 'jorge.navarro@unisimon.edu.co';
+    return role === 'admin';
   }
-  if (role === 'admin') return true;
   if (kind === 'ENAGO_VOBO_DIRECCION' || kind === 'APC_VOBO_DIRECCION') {
-    return cleanMail === 'nataly.galan@unisimon.edu.co';
+    return role === 'admin' || role === 'director';
   }
   if (kind === 'APC_PROYECTOS') {
-    return role === 'coord_proyectos';
+    return role === 'admin' || role === 'coord_proyectos';
   }
   if (kind === 'APC_AUTH_VICERRECTORIA') {
-    return (
-      role === 'vicerrector' ||
-      role === 'gestor_firmas' ||
-      cleanMail === 'luis.ortizo@unisimon.edu.co'
-    );
+    return role === 'admin' || role === 'vicerrector' || role === 'gestor_firmas';
   }
   if (kind === 'CERT_EN_FIRMA') {
     return (
+      role === 'admin' ||
       role === 'vicerrector' ||
       role === 'gestor_firmas' ||
-      role === 'editor_libros' ||
-      cleanMail === 'luis.ortizo@unisimon.edu.co'
+      role === 'editor_libros'
     );
   }
   return false;
@@ -111,6 +106,8 @@ async function notifyUniqueInternalTargets(
 
     if (normMail) {
       if (seenEmails.has(normMail)) continue;
+      const memberRole = resolveCanonicalTeamMember(normMail)?.appRole;
+      if (memberRole && seenRolesOnly.has(memberRole)) continue;
       seenEmails.add(normMail);
     } else if (normRole) {
       if (seenRolesOnly.has(normRole)) continue;
@@ -841,17 +838,9 @@ export async function GET(req: NextRequest) {
       ),
     ]);
 
-    const callerEmailLower = caller.email.toLowerCase().trim();
-    const canSeeFinancials = canViewProfessorFinancialInvestment(
-      caller.role,
-      caller.email,
-    );
-    const isJorgeExclusiveAdmin =
-      caller.role === 'admin' || callerEmailLower === 'jorge.navarro@unisimon.edu.co';
-    const isNatalyDirector = callerEmailLower === 'nataly.galan@unisimon.edu.co';
-    if (caller.role === 'director' && !isNatalyDirector) {
-      return NextResponse.json({ error: 'Bandeja rápida de VoBo habilitada para Dirección de Investigación.' }, { status: 403 });
-    }
+    const canSeeFinancials = canViewProfessorFinancialInvestment(caller.role);
+    const isAdminRole = caller.role === 'admin';
+    const isDirectorRole = caller.role === 'director';
 
     const items: ApprovalInboxItem[] = [];
     const allArticles = articlesStore.articles || [];
@@ -974,7 +963,7 @@ export async function GET(req: NextRequest) {
           amountLabel: art.translationService.quotedAmountUSD ? `USD $${art.translationService.quotedAmountUSD.toLocaleString('en-US')}` : 'Por cotizar',
           requestedAt: art.translationService.quotedAt || art.updatedAt || art.createdAt,
           assignedMentorName: art.assignedProfessionalName,
-          canApprove: canActOnKind(caller.role, caller.email, kind),
+          canApprove: canActOnKind(caller.role, kind),
           mentorSheet,
           supports,
           policyAlerts: art.translationService.policyAlerts || [],
@@ -987,13 +976,13 @@ export async function GET(req: NextRequest) {
       if (art.apcService?.active) {
         let kind: ApprovalItemKind | null = null;
         let kindLabel = '';
-        if (art.apcService.status === 'EN_REVISION_PROYECTOS' && !isNatalyDirector) {
+        if (art.apcService.status === 'EN_REVISION_PROYECTOS' && !isDirectorRole) {
           kind = 'APC_PROYECTOS';
           kindLabel = 'Verificación Proyectos · Factura APC';
         } else if (art.apcService.status === 'PENDIENTE_VOBO_DIRECCION') {
           kind = 'APC_VOBO_DIRECCION';
           kindLabel = 'VoBo Dirección · Pago APC';
-        } else if (art.apcService.status === 'PENDIENTE_AUTORIZACION_VICERRECTORIA' && !isNatalyDirector) {
+        } else if (art.apcService.status === 'PENDIENTE_AUTORIZACION_VICERRECTORIA' && !isDirectorRole) {
           kind = 'APC_AUTH_VICERRECTORIA';
           kindLabel = 'Autorización Vicerrectoría · Pago APC';
         }
@@ -1050,7 +1039,7 @@ export async function GET(req: NextRequest) {
             amountLabel: amt,
             requestedAt: art.updatedAt || art.createdAt,
             assignedMentorName: art.assignedProfessionalName,
-            canApprove: canActOnKind(caller.role, caller.email, kind),
+            canApprove: canActOnKind(caller.role, kind),
             mentorSheet,
             projectsReview: art.apcService.projectsReview || null,
             supports,
@@ -1063,7 +1052,7 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const pendingCerts = isNatalyDirector
+    const pendingCerts = isDirectorRole
       ? []
       : certs.filter((c) => c.status === 'en_firma' || c.status === 'generado');
     for (const c of pendingCerts) {
@@ -1100,7 +1089,7 @@ export async function GET(req: NextRequest) {
         quartile: null,
         amountLabel: `Consecutivo #${c.consecutive_number}`,
         requestedAt: c.created_at,
-        canApprove: canActOnKind(caller.role, caller.email, kind),
+        canApprove: canActOnKind(caller.role, kind),
         supports,
         policyAlerts: [],
         resubmissionCount: certEnrichment.resubmissionCount,
@@ -1110,9 +1099,9 @@ export async function GET(req: NextRequest) {
     }
 
     /* ----------------------------------------------------------------------
-     * CURADURÍA «NO ES MÍA» DE PRODUCCIÓN DOCENTE (EXCLUSIVO JORGE NAVARRO)
+     * CURADURÍA «NO ES MÍA» DE PRODUCCIÓN DOCENTE (EXCLUSIVO ADMIN)
      * ---------------------------------------------------------------------- */
-    if (isJorgeExclusiveAdmin) {
+    if (isAdminRole) {
       const { data: pendingCurations } = await caller.admin
         .from('researcher_production_curation')
         .select('id, researcher_id, doc_id, item_kind, item_key, item_title, reason, decided_by_email, updated_at')
@@ -1512,7 +1501,7 @@ export async function POST(req: NextRequest) {
       ).trim();
       const safeCommentsNoMoney = scrubMonetaryMentions(comments);
 
-      if (!id || !canActOnKind(caller.role, caller.email, kind)) continue;
+      if (!id || !canActOnKind(caller.role, kind)) continue;
 
       if (kind === 'CURACION_OBRA_DOCENTE') {
         const { data: curRow } = await admin
@@ -1668,7 +1657,6 @@ export async function POST(req: NextRequest) {
             .eq('id', id);
           await emitInstitutionalNotification({
             recipientRole: 'gestor_firmas',
-            recipientEmail: 'lizyany.coronado@unisimon.edu.co',
             category: 'certificados',
             severity: 'info',
             title: `✍️ Certificado #${cert.consecutive_number} enviado a Firma Vicerrectoría`,
@@ -1736,7 +1724,6 @@ export async function POST(req: NextRequest) {
 
           await emitInstitutionalNotification({
             recipientRole: 'admin',
-            recipientEmail: 'jorge.navarro@unisimon.edu.co',
             category: 'certificados',
             severity: 'warning',
             title: certNotifTitle,
@@ -1799,7 +1786,7 @@ export async function POST(req: NextRequest) {
           const enagoApprovedMsg = `Dirección aprobó la cotización ${art.translationService.inquiryCode || 'INQ'} de "${art.title}" (${art.authorName}). Confirme el servicio ante ENAGO para que generen el código UNISIL y regístrelo en el expediente.`;
           await notifyUniqueInternalTargets(
             [
-              { email: 'fernando.penaranda@unisimon.edu.co', role: 'coord_proyectos' },
+              { role: 'coord_proyectos' },
               { email: art.assignedProfessionalEmail },
             ],
             {
@@ -1823,8 +1810,8 @@ export async function POST(req: NextRequest) {
 
           await notifyUniqueInternalTargets(
             [
-              { email: 'fernando.penaranda@unisimon.edu.co', role: 'coord_proyectos' },
-              { email: 'jorge.navarro@unisimon.edu.co', role: 'admin' },
+              { role: 'coord_proyectos' },
+              { role: 'admin' },
               { email: art.assignedProfessionalEmail, messageOverride: mentorMsg },
             ],
             {
@@ -1927,7 +1914,6 @@ export async function POST(req: NextRequest) {
         if (approved) {
           await emitInstitutionalNotification({
             recipientRole: 'director',
-            recipientEmail: 'nataly.galan@unisimon.edu.co',
             category: 'apc',
             severity: 'info',
             title: `APC verificado por Proyectos (Pendiente VoBo Dirección) — ${art.articleCode}`,
@@ -1941,7 +1927,7 @@ export async function POST(req: NextRequest) {
           const isReject = disposition === 'RECHAZAR';
           await notifyUniqueInternalTargets(
             [
-              { email: 'jorge.navarro@unisimon.edu.co', role: 'admin' },
+              { role: 'admin' },
               {
                 email: art.assignedProfessionalEmail,
                 messageOverride: `"${art.title}" (${art.authorName}): ${safeCommentsNoMoney}`,
@@ -2031,7 +2017,6 @@ export async function POST(req: NextRequest) {
         if (approved) {
           await emitInstitutionalNotification({
             recipientRole: 'gestor_firmas',
-            recipientEmail: 'lizyany.coronado@unisimon.edu.co',
             category: 'apc',
             severity: 'info',
             title: `APC con VoBo Dirección (Por Autorizar en Vicerrectoría) — ${art.articleCode}`,
@@ -2045,8 +2030,8 @@ export async function POST(req: NextRequest) {
           const isReject = disposition === 'RECHAZAR';
           await notifyUniqueInternalTargets(
             [
-              { email: 'jorge.navarro@unisimon.edu.co', role: 'admin' },
-              { email: 'fernando.penaranda@unisimon.edu.co', role: 'coord_proyectos' },
+              { role: 'admin' },
+              { role: 'coord_proyectos' },
               {
                 email: art.assignedProfessionalEmail,
                 messageOverride: `Decisión de Dirección sobre APC de "${art.title}" (${art.authorName}): ${safeCommentsNoMoney}`,
@@ -2120,7 +2105,6 @@ export async function POST(req: NextRequest) {
         if (approved) {
           await emitInstitutionalNotification({
             recipientRole: 'coord_proyectos',
-            recipientEmail: 'fernando.penaranda@unisimon.edu.co',
             category: 'apc',
             severity: 'success',
             title: `Pago APC Autorizado por Vicerrectoría — ${art.articleCode}`,
@@ -2134,9 +2118,9 @@ export async function POST(req: NextRequest) {
           const isReject = disposition === 'RECHAZAR';
           await notifyUniqueInternalTargets(
             [
-              { email: 'jorge.navarro@unisimon.edu.co', role: 'admin' },
-              { email: 'fernando.penaranda@unisimon.edu.co', role: 'coord_proyectos' },
-              { email: 'nataly.galan@unisimon.edu.co', role: 'director' },
+              { role: 'admin' },
+              { role: 'coord_proyectos' },
+              { role: 'director' },
               {
                 email: art.assignedProfessionalEmail,
                 messageOverride: `Decisión de Vicerrectoría sobre APC de "${art.title}" (${art.authorName}): ${safeCommentsNoMoney}`,

@@ -1,14 +1,16 @@
+import { normalizeAppRole } from '@/lib/roleAccessMatrix';
+
 export const CURRENT_PRIVACY_POLICY_VERSION = '2026.1' as const;
 
 /**
  * Interruptor de despliegue gradual:
- * - `true`: el bloqueo obligatorio de aceptación solo se activa en el perfil de Jefatura
- *   (`jorge.navarro@unisimon.edu.co`) para revisión y validación piloto en vivo.
+ * - `true`: el bloqueo obligatorio de aceptación solo se activa para el rol `admin`
+ *   durante revisión y validación piloto en vivo.
  * - `false`: activa la exigencia obligatoria de aceptación para todos los usuarios autenticados de SIGED.
  */
-export const PRIVACY_PILOT_ONLY_JORGE = false;
+export const PRIVACY_PILOT_ONLY_ADMIN = false;
+export const PRIVACY_PILOT_ONLY_JORGE = PRIVACY_PILOT_ONLY_ADMIN;
 
-export const PRIVACY_PILOT_ADMIN_EMAIL = 'jorge.navarro@unisimon.edu.co' as const;
 export const UNISIMON_HABEAS_DATA_EMAIL = 'habeasdata@unisimon.edu.co' as const;
 export const UNISIMON_OFFICIAL_PRIVACY_URL = 'https://www.unisimon.edu.co' as const;
 export const UNISIMON_LEGAL_ENTITY = 'Universidad Simón Bolívar · NIT 890.104.633-9' as const;
@@ -39,23 +41,35 @@ export interface PrivacyPolicyDocument {
 }
 
 export function resolvePrivacyConsentScope(role?: string | null): PrivacyConsentScope {
-  if (!role || role === 'investigador') {
+  if (!role || normalizeAppRole(role) === 'investigador') {
     return 'titular_docente';
   }
   return 'titular_y_encargado_confidencialidad';
 }
 
-export function isPrivacyPilotAdminEmail(email?: string | null): boolean {
-  return (email || '').toLowerCase().trim() === PRIVACY_PILOT_ADMIN_EMAIL;
+export function isPrivacyAdminRole(role?: string | null): boolean {
+  return Boolean(role && normalizeAppRole(role) === 'admin');
+}
+
+export function isPrivacyConsentGateApplicableForUser(role?: string | null): boolean {
+  if (!role) return false;
+  if (PRIVACY_PILOT_ONLY_ADMIN) {
+    return isPrivacyAdminRole(role);
+  }
+  return Boolean(role);
 }
 
 export function shouldEnforcePrivacyConsent(params: {
-  email?: string | null;
+  role?: string | null;
   acceptedVersion?: string | null;
+  email?: string | null;
 }): boolean {
-  const cleanEmail = (params.email || '').toLowerCase().trim();
-  if (!cleanEmail) return false;
-  if (PRIVACY_PILOT_ONLY_JORGE && cleanEmail !== PRIVACY_PILOT_ADMIN_EMAIL) {
+  void params.email;
+  if (params.role !== undefined) {
+    if (!isPrivacyConsentGateApplicableForUser(params.role)) {
+      return false;
+    }
+  } else if (PRIVACY_PILOT_ONLY_ADMIN) {
     return false;
   }
   return params.acceptedVersion !== CURRENT_PRIVACY_POLICY_VERSION;

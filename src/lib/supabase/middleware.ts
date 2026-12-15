@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+import { normalizeAppRole, type Role } from '@/lib/roleAccessMatrix';
 import {
   SIGED_ACTIVITY_COOKIE,
   SIGED_ACTIVITY_COOKIE_MAX_AGE_SEC,
@@ -118,22 +119,30 @@ export async function updateSession(request: NextRequest) {
     }
   }
 
-  const metaAppRole = user?.user_metadata?.app_role;
+  const rawMetaRole = (user?.app_metadata?.app_role || user?.user_metadata?.app_role) as
+    | string
+    | undefined;
+  const metaAppRole: Role | null = rawMetaRole ? normalizeAppRole(rawMetaRole) : null;
 
-  // Redirect legacy /portal-investigador to /solicitar for docentes, or /articulos for staff
+  // Redirect legacy /portal-investigador to /solicitar for docentes / dir_biblioteca, or /articulos for staff
   if (user && pathname.startsWith('/portal-investigador')) {
     const url = request.nextUrl.clone();
-    url.pathname = metaAppRole === 'investigador' ? '/solicitar' : '/articulos';
+    url.pathname =
+      metaAppRole === 'investigador' || metaAppRole === 'dir_biblioteca'
+        ? '/solicitar'
+        : '/articulos';
     return NextResponse.redirect(url);
   }
 
   // If logged in and on login page, redirect to their personalized panel, articulos, or dashboard
-  const rolesWithoutGlobalDashboard = new Set([
+  const rolesWithoutGlobalDashboard = new Set<Role>([
     'investigador',
     'decano_facultad',
     'gestor_firmas',
     'editor_jefe',
-    'mentor',
+    'gestor_mentoria',
+    'dir_biblioteca',
+    'directora_metrik',
   ]);
   if (user && request.nextUrl.pathname.startsWith('/login')) {
     const url = request.nextUrl.clone();
@@ -148,8 +157,12 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  // Block individual journal profile (/journals/[id]) for director role (only general overview /journals allowed)
-  if (user && metaAppRole === 'director' && /^\/journals\/[^/]+/.test(pathname)) {
+  // Block individual journal profile (/journals/[id]) for director and directora_metrik roles (only general overview /journals allowed)
+  if (
+    user &&
+    (metaAppRole === 'director' || metaAppRole === 'directora_metrik') &&
+    /^\/journals\/[^/]+/.test(pathname)
+  ) {
     const url = request.nextUrl.clone();
     url.pathname = '/journals';
     return NextResponse.redirect(url);

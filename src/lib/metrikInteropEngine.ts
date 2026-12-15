@@ -1,11 +1,13 @@
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { getArticlesServiceClient } from '@/lib/articlesCloudStore';
 import { cleanDigits, fetchAllPgRows } from '@/lib/docentesRelationalEngine';
+import { isExecutiveSupervisorRole } from '@/lib/roleAccessMatrix';
+import { resolveServerCaller } from '@/lib/serverCallerAuth';
 import { OFFICIAL_17_SDGS } from '@/lib/sdgAndCnaEngine';
 import { normalizeUnisimonFaculty } from '@/lib/unisimonFaculties';
+import { PUBLICACIONES_TEAM_MASTER } from '@/lib/unisimonTeamMaster';
 
 export type MetrikApiScope =
   | 'read:books'
@@ -169,26 +171,19 @@ export async function authenticateMetrikApiRequest(
 
   // 2. Interactive Admin Session fallback (for testing directly from SIGED /settings/metrik-api)
   try {
-    const supabase = await createServerSupabaseClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    const appRole = user?.user_metadata?.app_role;
+    const sessionCaller = await resolveServerCaller(admin);
     const isAdmin =
-      Boolean(user) &&
-      (appRole === 'admin' ||
-        appRole === 'vicerrector' ||
-        appRole === 'director' ||
-        user?.email?.toLowerCase() === 'jorge.navarro@unisimon.edu.co' ||
-        user?.email?.toLowerCase() === 'luis.ortizo@unisimon.edu.co');
+      Boolean(sessionCaller?.active) &&
+      (isExecutiveSupervisorRole(sessionCaller?.role) ||
+        sessionCaller?.role === 'director');
 
-    if (isAdmin) {
+    if (isAdmin && sessionCaller) {
       return {
         ok: true,
         admin,
         authMode: 'admin_session',
         apiKeyId: null,
-        partnerName: `Sesión Admin SIGED (${user?.email || 'admin'})`,
+        partnerName: `Sesión Admin SIGED (${sessionCaller.email || sessionCaller.role})`,
         scopes: ALL_METRIK_API_SCOPES,
       };
     }
@@ -1297,6 +1292,9 @@ export async function queryMetrikPublicationsCatalog(
  * ============================================================================ */
 export function buildSigedMetrikOpenApiSpec(origin: string) {
   const baseUrl = origin.replace(/\/$/, '');
+  const adminContactEmail =
+    PUBLICACIONES_TEAM_MASTER.find((m) => m.active && m.appRole === 'admin')
+      ?.email || '';
   return {
     openapi: '3.1.0',
     info: {
@@ -1308,7 +1306,7 @@ export function buildSigedMetrikOpenApiSpec(origin: string) {
         'API RESTful M2M para intercambio certificado de producción editorial (Libros, Capítulos, 5 Revistas Científicas OJS, Apoyos APC/ENAGO/Compilatio y Certificados QR) e ingesta bidireccional de maestros institucionales desde Metri-K / SI2 orientados a calidad maestra de datos.',
       contact: {
         name: 'Jefatura Departamento de Publicaciones — Universidad Simón Bolívar',
-        email: 'jorge.navarro@unisimon.edu.co',
+        email: adminContactEmail,
       },
     },
     servers: [{ url: baseUrl, description: 'Servidor Oficial SIGED Unisimón' }],

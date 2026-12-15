@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { normalizeAppRole, type Role } from '@/lib/roleAccessMatrix';
 import { PUBLICACIONES_TEAM_MASTER } from '@/lib/unisimonTeamMaster';
 import {
   Alert,
@@ -61,7 +62,7 @@ import {
 import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
 
 interface RoleOptionItem {
-  value: string;
+  value: Role;
   label: string;
   desc: string;
   tone: MetrikBadgeTone;
@@ -82,20 +83,20 @@ const ROLE_OPTIONS: RoleOptionItem[] = [
   },
   {
     value: 'director',
-    label: 'Vista Ejecutiva (Dirección de Investigación)',
-    desc: 'Menú ejecutivo limpio + Bandeja de Firmas/VoBo (sin Finanzas ni evaluación interna del equipo)',
+    label: 'Dirección de Investigación (Vista Ejecutiva)',
+    desc: 'Menú ejecutivo limpio + Bandeja de Firmas/VoBo, Planificador y Panel Docente (sin Finanzas ni evaluación interna del equipo)',
     tone: 'accent',
   },
   {
-    value: 'decano_facultad',
-    label: 'Decanatura / Dirección de Facultad',
-    desc: 'Panel 360° exclusivo de su propia facultad asignada',
+    value: 'directora_metrik',
+    label: 'Dirección Metri-K (Auditoría sin Precios)',
+    desc: 'Seguimiento analítico transversal, Planificador, Expedientes, Scopus y Auditoría AF-ID / Watchlist sin montos financieros',
     tone: 'info',
   },
   {
     value: 'coord_proyectos',
     label: 'Coordinador de Proyectos',
-    desc: 'Edición total en todo el bloque Artículos y Apoyos (Expedientes, Similitud Compilatio, Traducciones ENAGO, Pagos APC y Producción Scopus / AF-ID)',
+    desc: 'Edición total en todo el bloque Artículos y Apoyos (Expedientes, Similitud Compilatio, Traducciones ENAGO, Pagos APC, Auditoría y Producción Scopus)',
     tone: 'primary',
   },
   {
@@ -103,6 +104,18 @@ const ROLE_OPTIONS: RoleOptionItem[] = [
     label: 'Gestión de Firmas (Vicerrectoría)',
     desc: 'Bandeja 1-Clic, carga masiva de certificados firmados y consulta de Libros/Expedientes',
     tone: 'warning',
+  },
+  {
+    value: 'dir_biblioteca',
+    label: 'Dirección de Biblioteca · Admin Scopus',
+    desc: 'Portal Docente + Auditoría Scopus (Recuperación AF-ID con gestión de radicados y APC No Indexados sin montos)',
+    tone: 'primary',
+  },
+  {
+    value: 'gestor_mentoria',
+    label: 'Gestor de Mentoría y Servicios de Unidad',
+    desc: 'Acompañamiento acotado a su unidad académica, mentorías propias y radicación de servicios sin visibilidad de precios',
+    tone: 'info',
   },
   {
     value: 'editor_libros',
@@ -123,56 +136,48 @@ const ROLE_OPTIONS: RoleOptionItem[] = [
     tone: 'info',
   },
   {
-    value: 'editor_jefe',
-    label: 'Editor(a) en Jefe de Revista',
-    desc: 'Vista dual: gestión exclusiva de su propia revista + su panel y ventanilla como Docente Investigador',
-    tone: 'success',
-  },
-  {
     value: 'asistente',
     label: 'Apoyo Editorial',
     desc: 'Edición en Planificador, Similitud, Mentorías y Escuela; consulta en Revistas y Libros',
     tone: 'neutral',
   },
   {
-    value: 'apoyo_metrik',
-    label: 'Equipo Metri-K',
-    desc: 'Vista exclusiva de Producción Scopus y Verificador de Revistas Científicas / Radar CSAB',
+    value: 'editor_jefe',
+    label: 'Editor(a) en Jefe de Revista',
+    desc: 'Vista dual: gestión exclusiva de su propia revista + su panel y ventanilla como Docente Investigador',
+    tone: 'success',
+  },
+  {
+    value: 'decano_facultad',
+    label: 'Decanatura / Dirección de Facultad',
+    desc: 'Panel 360° exclusivo de su propia facultad o departamento asignado',
     tone: 'info',
   },
   {
-    value: 'apoyo_biblioteca',
-    label: 'Apoyo Biblioteca',
-    desc: 'Consulta de Libros, Bonga, Revistas y Scopus publicados (sin acceso a manuscritos inéditos en trámite)',
-    tone: 'primary',
+    value: 'apoyo_metrik',
+    label: 'Equipo Metri-K',
+    desc: 'Producción Scopus, Verificador de Revistas Científicas / Radar CSAB y seguimiento de tareas en Planificador',
+    tone: 'info',
   },
   {
     value: 'investigador',
     label: 'Investigador(a) Docente',
-    desc: 'Acceso personal por Cédula a Mi Producción 360° y Ventanilla Docente de 7 servicios',
+    desc: 'Acceso personal por Cédula a Mi Producción 360° y Ventanilla Docente de servicios',
     tone: 'success',
   },
 ];
 
-const LEGACY_ROLE_META: Record<string, { label: string; tone: MetrikBadgeTone }> = {
-  coord_libros: { label: 'Coordinador(a) de Libros', tone: 'warning' },
-  mentor: { label: 'Mentor(a)', tone: 'info' },
-  apoyo_aliado: { label: 'Equipo Aliado', tone: 'neutral' },
-};
-
 function getRoleLabel(role: string): string {
-  const found = ROLE_OPTIONS.find((r) => r.value === role);
-  if (found) return found.label;
-  return LEGACY_ROLE_META[role]?.label ?? role;
+  const normalized = normalizeAppRole(role);
+  return ROLE_OPTIONS.find((r) => r.value === normalized)?.label ?? normalized;
 }
 
 function getRoleTone(role: string): MetrikBadgeTone {
-  const found = ROLE_OPTIONS.find((r) => r.value === role);
-  if (found) return found.tone;
-  return LEGACY_ROLE_META[role]?.tone ?? 'neutral';
+  const normalized = normalizeAppRole(role);
+  return ROLE_OPTIONS.find((r) => r.value === normalized)?.tone ?? 'neutral';
 }
 
-const SCOPED_JOURNAL_ROLES = ['editor_revista', 'editor_libros', 'editor_jefe'];
+const SCOPED_JOURNAL_ROLES: readonly Role[] = ['editor_revista', 'editor_libros', 'editor_jefe'];
 
 interface PendingRosterMember {
   email: string;
@@ -194,7 +199,8 @@ interface UserProfileRow {
   id: string;
   email: string;
   full_name: string | null;
-  role: string;
+  role: Role;
+  app_role?: string | null;
   journal_id: string | null;
   avatar_url: string | null;
   active: boolean;
@@ -252,7 +258,7 @@ export default function UsersPage() {
   const [email, setEmail] = useState('');
   const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
-  const [role, setRole] = useState('asistente');
+  const [role, setRole] = useState<Role>('asistente');
   const [journalId, setJournalId] = useState('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
@@ -277,20 +283,13 @@ export default function UsersPage() {
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null),
     ]);
-    const overrides: Record<string, string> = cfgRes?.roleOverrides || {};
-    const mergedUsers: UserProfileRow[] = (uRes.data || []).map((u: UserProfileRow) => {
-      const mail = u.email?.toLowerCase()?.trim();
-      const fallbackRole =
-        mail === 'fernando.penaranda@unisimon.edu.co'
-          ? 'coord_proyectos'
-          : mail === 'lizyany.coronado@unisimon.edu.co'
-            ? 'gestor_firmas'
-            : u.role;
-      return {
-        ...u,
-        role: overrides[u.id] || fallbackRole,
-      };
-    });
+    const roleOverrides: Record<string, string> = cfgRes?.roleOverrides || {};
+    const mergedUsers: UserProfileRow[] = (uRes.data || []).map(
+      (p: Omit<UserProfileRow, 'role'> & { role?: string | null }) => ({
+        ...p,
+        role: normalizeAppRole(roleOverrides[p.id] || p.app_role || p.role),
+      }),
+    );
     setUsers(mergedUsers);
     setJournals((jRes.data || []) as JournalOption[]);
     if (cfgRes && typeof cfgRes.hasServiceRoleKey === 'boolean') {
@@ -313,7 +312,7 @@ export default function UsersPage() {
       setEmail(pending.email);
       setFullName(pending.full_name);
       setPassword('Unisimon2026*');
-      setRole(pending.role);
+      setRole(normalizeAppRole(pending.role));
       const matchedJournal = pending.journal_name
         ? journals.find(
             (j) => j.name?.toLowerCase()?.trim() === pending.journal_name?.toLowerCase()?.trim(),
@@ -346,7 +345,7 @@ export default function UsersPage() {
     setEmail(u.email || '');
     setFullName(u.full_name || '');
     setPassword('');
-    setRole(u.role || 'asistente');
+    setRole(normalizeAppRole(u.role));
     setJournalId(u.journal_id || '');
     setFormError('');
     setAvatarFile(null);
@@ -447,7 +446,7 @@ export default function UsersPage() {
 
   const toggleActive = useCallback(
     async (u: UserProfileRow) => {
-      if (u.id === profile?.id) return;
+      if (u.id === profile?.id || u.role === 'admin') return;
       const nextActive = !u.active;
       const res = await fetch('/api/admin/users', {
         method: 'PATCH',
@@ -804,7 +803,7 @@ export default function UsersPage() {
                 >
                   <Pencil className="size-4" aria-hidden="true" />
                 </Button>
-                {r.id !== profile?.id ? (
+                {r.id !== profile?.id && r.role !== 'admin' ? (
                   <Button
                     type="button"
                     variant="ghost"
@@ -1003,7 +1002,7 @@ export default function UsersPage() {
         </div>
       </MetrikSectionCard>
 
-      {/* Sheet 1: Crear / Editar Usuario (13 roles RBAC) */}
+      {/* Sheet 1: Crear / Editar Usuario (16 roles RBAC) */}
       <MetrikResponsiveSheet
         open={showModal}
         onOpenChange={(next) => {
@@ -1011,7 +1010,7 @@ export default function UsersPage() {
         }}
         eyebrow={editUser ? 'Edición de cuenta RBAC' : 'Alta institucional'}
         title={editUser ? 'Editar Usuario y Permisos' : 'Nuevo Usuario'}
-        description="Configura datos de identificación, fotografía de perfil, clave de acceso y rol dentro de los 13 perfiles institucionales."
+        description="Configura datos de identificación, fotografía de perfil, clave de acceso y rol dentro de los 16 roles RBAC institucionales."
         desktopClassName="sm:max-w-xl"
         footer={
           <>
@@ -1141,7 +1140,7 @@ export default function UsersPage() {
         ) : null}
 
         <div className="space-y-2">
-          <Label required>Perfil de acceso (13 roles RBAC)</Label>
+          <Label required>Perfil de acceso (16 roles RBAC)</Label>
           <div role="radiogroup" aria-label="Perfil de acceso RBAC" className="space-y-2">
             {ROLE_OPTIONS.map((r) => {
               const selected = role === r.value;
@@ -1190,7 +1189,7 @@ export default function UsersPage() {
         }}
         eyebrow="Aprovisionamiento masivo RBAC"
         title={`Configurar Equipo Oficial (${OFFICIAL_ROSTER_PREVIEW.length} Perfiles)`}
-        description="Crea automáticamente las cuentas faltantes (Dr. Luis Ortiz, Dra. Nataly Galán, Fernando Peñaranda y los 5 Editores en Jefe) y sincroniza los roles y revistas de todo el equipo según la matriz aprobada, sin modificar tu cuenta de Administrador."
+        description="Crea automáticamente las cuentas institucionales faltantes y sincroniza los 16 roles RBAC y revistas asignadas de todo el equipo según la matriz oficial aprobada, sin modificar las cuentas de Administrador."
         desktopClassName="sm:max-w-2xl"
         footer={
           <>

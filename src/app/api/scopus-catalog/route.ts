@@ -15,14 +15,15 @@ const ALLOWED_ROLES = new Set([
   'admin',
   'vicerrector',
   'director',
+  'directora_metrik',
   'coord_proyectos',
+  'dir_biblioteca',
   'editor_libros',
   'editor_revista',
-  'coord_libros',
+  'admin_ojs',
   'editor_jefe',
   'asistente',
   'apoyo_metrik',
-  'apoyo_aliado',
   'decano_facultad',
 ]);
 
@@ -320,11 +321,11 @@ export async function GET(req: NextRequest) {
     }
 
     const effectiveRole = caller.role;
-    const canSeePrices = canViewProfessorFinancialInvestment(caller.role, caller.email);
+    const canSeePrices = canViewProfessorFinancialInvestment(caller.role);
 
     if (
-      !ALLOWED_ROLES.has(effectiveRole) ||
-      !roleHasModuleAccess(caller.role, 'scopus', caller.email, caller.docId)
+      !ALLOWED_ROLES.has(effectiveRole) &&
+      !roleHasModuleAccess(caller.role, 'scopus')
     ) {
       return NextResponse.json({ error: 'Acceso restringido al equipo directivo, decanaturas y editorial.' }, { status: 403 });
     }

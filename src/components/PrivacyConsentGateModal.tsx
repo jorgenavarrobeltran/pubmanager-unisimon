@@ -15,12 +15,12 @@ import SigedLogo from '@/components/SigedLogo';
 import type { UserProfile } from '@/contexts/AuthContext';
 import {
   CURRENT_PRIVACY_POLICY_VERSION,
-  PRIVACY_PILOT_ONLY_JORGE,
+  PRIVACY_PILOT_ONLY_ADMIN,
   UNISIMON_HABEAS_DATA_EMAIL,
   UNISIMON_LEGAL_ENTITY,
   UNISIMON_OFFICIAL_PRIVACY_URL,
   getPrivacyPolicyDocument,
-  isPrivacyPilotAdminEmail,
+  isPrivacyAdminRole,
   resolvePrivacyConsentScope,
   type PrivacyConsentScope,
 } from '@/lib/privacyPolicyMaster';
@@ -53,7 +53,7 @@ export default function PrivacyConsentGateModal({
   onDeclineSignOut,
 }: PrivacyConsentGateModalProps) {
   const actualScope = resolvePrivacyConsentScope(profile.role);
-  const isPilotAdmin = isPrivacyPilotAdminEmail(profile.email);
+  const isPilotAdmin = isPrivacyAdminRole(profile.role);
   const [previewScope, setPreviewScope] = useState<PrivacyConsentScope>(actualScope);
   const [showDetail, setShowDetail] = useState(false);
   const [checked, setChecked] = useState(false);
@@ -168,7 +168,7 @@ export default function PrivacyConsentGateModal({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              {isPilotAdmin && PRIVACY_PILOT_ONLY_JORGE ? (
+              {isPilotAdmin && PRIVACY_PILOT_ONLY_ADMIN ? (
                 <button
                   type="button"
                   onClick={() =>
