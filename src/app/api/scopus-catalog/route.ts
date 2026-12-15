@@ -5,7 +5,10 @@ import { OFFICIAL_UNISIMON_FACULTIES, normalizeUnisimonFaculty } from '@/lib/uni
 import { classifyTextIntoSdgs, OFFICIAL_17_SDGS } from '@/lib/sdgAndCnaEngine';
 import { lookupJournalInScimago } from '@/lib/scimagoEngine';
 import { resolveServerCaller } from '@/lib/serverCallerAuth';
-import { canViewProfessorFinancialInvestment } from '@/lib/roleAccessMatrix';
+import {
+  canViewProfessorFinancialInvestment,
+  roleHasModuleAccess,
+} from '@/lib/roleAccessMatrix';
 import { getOrComputeServerCache, invalidateServerCache } from '@/lib/fastModuleCache';
 
 const ALLOWED_ROLES = new Set([
@@ -319,7 +322,10 @@ export async function GET(req: NextRequest) {
     const effectiveRole = caller.role;
     const canSeePrices = canViewProfessorFinancialInvestment(caller.role, caller.email);
 
-    if (!ALLOWED_ROLES.has(effectiveRole)) {
+    if (
+      !ALLOWED_ROLES.has(effectiveRole) ||
+      !roleHasModuleAccess(caller.role, 'scopus', caller.email, caller.docId)
+    ) {
       return NextResponse.json({ error: 'Acceso restringido al equipo directivo, decanaturas y editorial.' }, { status: 403 });
     }
 
