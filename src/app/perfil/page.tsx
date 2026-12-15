@@ -201,6 +201,7 @@ interface ProfileApiPayload {
     researchLines?: string[];
     orcid?: string;
     scopusAuthorId?: string;
+    scopusAuthorIds?: string[];
     cvlacUrl?: string;
     googleScholarUrl?: string;
     researchgateUrl?: string;
@@ -216,6 +217,31 @@ interface ProfileApiPayload {
     mincienciasCategory?: string;
     mobileDockKeys?: string[] | null;
   };
+}
+
+function parseScopusIdsFromInput(raw: string): string[] {
+  if (!raw || !raw.trim()) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+
+  const urlMatches = raw.matchAll(/authorId\s*=\s*(\d{6,14})/gi);
+  for (const m of urlMatches) {
+    if (m[1] && !seen.has(m[1])) {
+      seen.add(m[1]);
+      out.push(m[1]);
+    }
+  }
+
+  const withoutUrls = raw.replace(/https?:\/\/\S+/gi, ' ');
+  const digitMatches = withoutUrls.matchAll(/\b(\d{6,14})\b/g);
+  for (const m of digitMatches) {
+    if (m[1] && !seen.has(m[1])) {
+      seen.add(m[1]);
+      out.push(m[1]);
+    }
+  }
+
+  return out;
 }
 
 async function compressAvatarImage(file: File): Promise<File> {
@@ -334,7 +360,8 @@ export default function MiPerfilPage() {
 
   // Academic Social Networks & Scientific IDs
   const [orcid, setOrcid] = useState('');
-  const [scopusAuthorId, setScopusAuthorId] = useState('');
+  const [scopusAuthorIds, setScopusAuthorIds] = useState<string[]>([]);
+  const [scopusDraft, setScopusDraft] = useState('');
   const [cvlacUrl, setCvlacUrl] = useState('');
   const [googleScholarUrl, setGoogleScholarUrl] = useState('');
   const [researchgateUrl, setResearchgateUrl] = useState('');
@@ -405,7 +432,12 @@ export default function MiPerfilPage() {
         setResearchGroup(p.researchGroup || '');
         setResearchLines(Array.isArray(p.researchLines) ? p.researchLines : []);
         setOrcid(p.orcid || '');
-        setScopusAuthorId(p.scopusAuthorId || '');
+        const initialScopusList =
+          Array.isArray(p.scopusAuthorIds) && p.scopusAuthorIds.length > 0
+            ? p.scopusAuthorIds
+            : parseScopusIdsFromInput(p.scopusAuthorId || '');
+        setScopusAuthorIds(initialScopusList);
+        setScopusDraft('');
         setCvlacUrl(p.cvlacUrl || '');
         setGoogleScholarUrl(p.googleScholarUrl || '');
         setResearchgateUrl(p.researchgateUrl || '');
@@ -464,7 +496,8 @@ export default function MiPerfilPage() {
       checks.push(
         Boolean(
           orcid.trim() ||
-            scopusAuthorId.trim() ||
+            scopusAuthorIds.length > 0 ||
+            scopusDraft.trim() ||
             googleScholarUrl.trim() ||
             cvlacUrl.trim(),
         ),
@@ -485,7 +518,8 @@ export default function MiPerfilPage() {
     canonicalFaculty,
     researchLines,
     orcid,
-    scopusAuthorId,
+    scopusAuthorIds,
+    scopusDraft,
     googleScholarUrl,
     cvlacUrl,
     isStaffProfile,
@@ -527,9 +561,14 @@ export default function MiPerfilPage() {
         : `https://orcid.org/${orcid.trim()}`;
       lines.push(`ORCID: ${orcidHref}`);
     }
-    if (scopusAuthorId.trim()) {
+    if (scopusAuthorIds.length > 0) {
       lines.push(
-        `Scopus Author ID: ${scopusAuthorId.trim()} (https://www.scopus.com/authid/detail.uri?authorId=${encodeURIComponent(scopusAuthorId.trim())})`,
+        `Scopus Author ID(s): ${scopusAuthorIds
+          .map(
+            (id) =>
+              `${id} (https://www.scopus.com/authid/detail.uri?authorId=${encodeURIComponent(id)})`,
+          )
+          .join(' · ')}`,
       );
     }
     if (googleScholarUrl.trim()) {
@@ -551,7 +590,7 @@ export default function MiPerfilPage() {
     mincienciasCategory,
     email,
     orcid,
-    scopusAuthorId,
+    scopusAuthorIds,
     googleScholarUrl,
     cvlacUrl,
   ]);
@@ -586,6 +625,32 @@ export default function MiPerfilPage() {
       setResearchLines([...researchLines, clean]);
     }
     setCustomLineDraft('');
+  };
+
+  const addScopusDraftIds = () => {
+    const parsed = parseScopusIdsFromInput(scopusDraft);
+    if (parsed.length === 0) {
+      if (scopusDraft.trim()) {
+        toast.error(
+          'Ingresa un Scopus Author ID numérico válido (6 a 14 dígitos) o pega la URL completa de tu perfil Scopus.',
+        );
+      }
+      return;
+    }
+    const merged = Array.from(new Set([...scopusAuthorIds, ...parsed])).slice(0, 12);
+    setScopusAuthorIds(merged);
+    setScopusDraft('');
+  };
+
+  const removeScopusAuthorId = (targetId: string) => {
+    setScopusAuthorIds((prev) => prev.filter((id) => id !== targetId));
+  };
+
+  const promotePrimaryScopusId = (targetId: string) => {
+    setScopusAuthorIds((prev) => [
+      targetId,
+      ...prev.filter((id) => id !== targetId),
+    ]);
   };
 
   const addCustomSpecialty = () => {
@@ -674,6 +739,22 @@ export default function MiPerfilPage() {
       return;
     }
 
+    const pendingDraftIds = parseScopusIdsFromInput(scopusDraft);
+    if (scopusDraft.trim() && pendingDraftIds.length === 0) {
+      const errText =
+        'El Scopus Author ID escrito no tiene un formato válido (ingresa dígitos ej. 57192267481 o la URL del perfil en Scopus).';
+      setFeedbackMsg({ type: 'err', text: errText });
+      toast.error(errText);
+      return;
+    }
+    const finalScopusIds = Array.from(
+      new Set([...scopusAuthorIds, ...pendingDraftIds]),
+    ).slice(0, 12);
+    if (pendingDraftIds.length > 0) {
+      setScopusAuthorIds(finalScopusIds);
+      setScopusDraft('');
+    }
+
     setSavingProfile(true);
     try {
       const res = await fetch('/api/profile', {
@@ -697,7 +778,8 @@ export default function MiPerfilPage() {
           researchGroup,
           researchLines,
           orcid,
-          scopusAuthorId,
+          scopusAuthorId: finalScopusIds[0] || '',
+          scopusAuthorIds: finalScopusIds,
           cvlacUrl,
           googleScholarUrl,
           researchgateUrl,
@@ -1846,17 +1928,6 @@ export default function MiPerfilPage() {
                         </div>
 
                         <div className="space-y-1.5 min-w-0">
-                          <Label htmlFor="pf-scopus">Scopus Author ID (Elsevier)</Label>
-                          <Input
-                            id="pf-scopus"
-                            value={scopusAuthorId}
-                            onChange={(e) => setScopusAuthorId(e.target.value)}
-                            placeholder="Ej. 57210123456"
-                            className="font-mono tabular-nums"
-                          />
-                        </div>
-
-                        <div className="space-y-1.5 min-w-0">
                           <Label htmlFor="pf-wos">Web of Science ResearcherID</Label>
                           <Input
                             id="pf-wos"
@@ -1865,6 +1936,123 @@ export default function MiPerfilPage() {
                             placeholder="Ej. A-1234-2024"
                             className="font-mono"
                           />
+                        </div>
+
+                        <div className="space-y-2 min-w-0 sm:col-span-2 rounded-xl border border-border bg-surface-muted/40 p-3.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <Label htmlFor="pf-scopus">
+                              Scopus Author ID(s) — Elsevier (puedes vincular uno o varios perfiles)
+                            </Label>
+                            {scopusAuthorIds.length > 0 ? (
+                              <Badge tone="primary" size="sm" className="tabular-nums">
+                                {scopusAuthorIds.length}{' '}
+                                {scopusAuthorIds.length === 1 ? 'AU-ID activo' : 'AU-IDs consolidados'}
+                              </Badge>
+                            ) : null}
+                          </div>
+
+                          <p className="text-xs text-fg-muted leading-relaxed">
+                            Si tienes publicaciones divididas en más de un perfil de autor en Scopus,
+                            agrega aquí todos tus códigos <strong className="text-fg">AU-ID</strong>{' '}
+                            (separados por coma o pegando la URL de Scopus).{' '}
+                            <strong className="text-fg">Mi Panel 360°</strong> unificará
+                            automáticamente los artículos de todos tus IDs sin duplicados.
+                          </p>
+
+                          {scopusAuthorIds.length > 0 ? (
+                            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                              {scopusAuthorIds.map((auid, idx) => (
+                                <div
+                                  key={auid}
+                                  className={cn(
+                                    'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-mono tabular-nums',
+                                    idx === 0
+                                      ? 'border-primary/40 bg-primary-soft/40 text-fg'
+                                      : 'border-border bg-surface text-fg',
+                                  )}
+                                >
+                                  <span className="font-semibold">{auid}</span>
+                                  {idx === 0 ? (
+                                    <Badge tone="primary" size="sm">
+                                      Principal
+                                    </Badge>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => promotePrimaryScopusId(auid)}
+                                      title="Marcar como AU-ID principal"
+                                      className="font-sans text-[11px] font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded px-1"
+                                    >
+                                      Hacer principal
+                                    </button>
+                                  )}
+                                  <a
+                                    href={`https://www.scopus.com/authid/detail.uri?authorId=${encodeURIComponent(auid)}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    title={`Abrir AU-ID ${auid} en Scopus`}
+                                    aria-label={`Abrir perfil Scopus ${auid}`}
+                                    className="inline-flex items-center text-fg-muted hover:text-primary transition-colors p-0.5"
+                                  >
+                                    <ExternalLink className="size-3.5" aria-hidden="true" />
+                                  </a>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeScopusAuthorId(auid)}
+                                    title={`Quitar AU-ID ${auid}`}
+                                    aria-label={`Quitar Scopus Author ID ${auid}`}
+                                    className="inline-flex items-center text-fg-muted hover:text-danger transition-colors p-0.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  >
+                                    <X className="size-3.5" aria-hidden="true" />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          ) : null}
+
+                          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-0.5">
+                            <Input
+                              id="pf-scopus"
+                              value={scopusDraft}
+                              onChange={(e) => setScopusDraft(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ',') {
+                                  e.preventDefault();
+                                  addScopusDraftIds();
+                                }
+                              }}
+                              placeholder="Ej. 57192267481, 58900112200 o pega URL https://www.scopus.com/authid/detail.uri?authorId=..."
+                              className="font-mono tabular-nums flex-1 bg-surface"
+                            />
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              leftIcon={<Plus className="size-3.5" aria-hidden="true" />}
+                              onClick={addScopusDraftIds}
+                              className="shrink-0 bg-surface"
+                            >
+                              Agregar AU-ID
+                            </Button>
+                          </div>
+
+                          {scopusAuthorIds.length > 1 ? (
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-fg-muted">
+                              <span>
+                                Sugerencia: también puedes solicitarle a Elsevier fusionar tus{' '}
+                                {scopusAuthorIds.length} perfiles en uno solo.
+                              </span>
+                              <a
+                                href="https://www.scopus.com/feedback/author/home.uri"
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                              >
+                                <span>Abrir Scopus Author Feedback Wizard</span>
+                                <ExternalLink className="size-3" aria-hidden="true" />
+                              </a>
+                            </div>
+                          ) : null}
                         </div>
 
                         <div className="space-y-1.5 min-w-0">
@@ -1936,24 +2124,27 @@ export default function MiPerfilPage() {
                         </div>
                       </div>
 
-                      {scopusAuthorId || orcid ? (
+                      {scopusAuthorIds.length > 0 || orcid ? (
                         <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/70">
-                          {scopusAuthorId ? (
+                          {scopusAuthorIds.map((auid, idx) => (
                             <Button
+                              key={auid}
                               asChild
                               variant="outline"
                               size="sm"
                               rightIcon={<ExternalLink className="size-3.5" aria-hidden="true" />}
                             >
                               <a
-                                href={`https://www.scopus.com/authid/detail.uri?authorId=${encodeURIComponent(scopusAuthorId)}`}
+                                href={`https://www.scopus.com/authid/detail.uri?authorId=${encodeURIComponent(auid)}`}
                                 target="_blank"
                                 rel="noreferrer"
                               >
-                                Abrir mi perfil en Scopus
+                                {scopusAuthorIds.length === 1
+                                  ? `Abrir mi perfil en Scopus (${auid})`
+                                  : `Perfil Scopus #${idx + 1} (${auid})`}
                               </a>
                             </Button>
-                          ) : null}
+                          ))}
 
                           {orcid ? (
                             <Button

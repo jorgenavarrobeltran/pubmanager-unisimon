@@ -486,6 +486,10 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
      - Migración aplicada en Supabase (`allow_pending_exclusion_curation_decision`) habilitando `decision = 'PENDING_EXCLUSION'` en `public.researcher_production_curation`.
      - Cuando cualquier docente o investigador (incluido Mario Bonfante) pulsa **`No es mía`** en `Mi Panel 360°` o en `DocenteFirstLoginWizard`, se abre un diálogo de confirmación con selección de motivo (*Homonimia*, *No coautor*, *Otra institución*), la obra **permanece visible y contabilizada** con etiqueta **`En validación Admin`** (con opción de *Cancelar* si fue un clic accidental) y se emite notificación en tiempo real **exclusivamente a `jorge.navarro@unisimon.edu.co`**.
      - Integrado el tipo `CURACION_OBRA_DOCENTE` en `/api/approvals-inbox` y `/aprobaciones` (**visible y accionable únicamente para `role === 'admin' / jorge.navarro@unisimon.edu.co`**), así como botones directos `Aprobar retiro` / `Conservar` al inspeccionar la ficha del docente en `/mi-panel?inspectDocId=...`, notificando al docente una vez resuelto.
+  4. **Soporte Multi-Perfil `Scopus Author ID(s)` en `Mi Perfil` (`src/app/perfil/page.tsx`, `src/app/api/profile/route.ts`, `src/lib/unisimonProductionVerifier.ts`, `src/app/api/scopus-author/route.ts`):**
+     - Nuevo extractor canónico `extractScopusAuthorIds` que separa códigos múltiples por coma/espacio o extrae `authorId=...` desde URLs completas de Scopus (`scopus.com/authid/detail.uri?authorId=...`), evitando cualquier concatenación accidental de dígitos.
+     - En `/perfil?tab=redes`, reemplazado el campo simple por un gestor interactivo de múltiples **`Scopus Author ID(s)`** con píldoras individuales, designación de `Principal`, enlaces directos de verificación en Scopus, enlace al *Scopus Author Feedback Wizard* cuando hay `> 1` ID, y sincronización bidireccional tanto con `user_profiles.scopus_author_id` como con `researchers.scopus_author_id` + `researchers.scopus_author_ids` (`text[]`).
+
 
 
 

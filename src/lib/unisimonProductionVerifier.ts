@@ -1182,6 +1182,52 @@ function checkOpenAlexWorkForResearcher(
  * conservando ESTRICTAMENTE las publicaciones con filiación verificada Universidad Simón Bolívar (Colombia),
  * descubriendo automáticamente nuevos Scopus Author IDs por cruce de DOI y separando Scopus, Preprints y No-Scopus.
  */
+export function extractScopusAuthorIds(inputs: unknown, maxItems = 12): string[] {
+  const rawChunks: string[] = [];
+  if (Array.isArray(inputs)) {
+    for (const item of inputs) {
+      if (Array.isArray(item)) {
+        for (const sub of item) {
+          if (sub !== null && sub !== undefined) rawChunks.push(String(sub));
+        }
+      } else if (item !== null && item !== undefined) {
+        rawChunks.push(String(item));
+      }
+    }
+  } else if (inputs !== null && inputs !== undefined) {
+    rawChunks.push(String(inputs));
+  }
+
+  const seen = new Set<string>();
+  const out: string[] = [];
+
+  for (const chunk of rawChunks) {
+    if (!chunk) continue;
+    const urlParamMatches = chunk.matchAll(/authorId\s*=\s*(\d{6,14})/gi);
+    for (const m of urlParamMatches) {
+      const id = m[1];
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+        if (out.length >= maxItems) return out;
+      }
+    }
+
+    const withoutUrls = chunk.replace(/https?:\/\/\S+/gi, ' ');
+    const digitMatches = withoutUrls.matchAll(/\b(\d{6,14})\b/g);
+    for (const m of digitMatches) {
+      const id = m[1];
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+        if (out.length >= maxItems) return out;
+      }
+    }
+  }
+
+  return out;
+}
+
 export async function syncResearcherUnisimonProduction(params: {
   admin: SupabaseClient;
   docente: {
@@ -1205,12 +1251,10 @@ export async function syncResearcherUnisimonProduction(params: {
   const docId = String(docente.doc_id || '').trim();
 
   const knownScopusIds = new Set<string>(
-    [
-      ...(Array.isArray(docente.scopus_author_ids) ? docente.scopus_author_ids : []),
+    extractScopusAuthorIds([
       docente.scopus_author_id,
-    ]
-      .map((x) => String(x || '').replace(/\D/g, ''))
-      .filter((x) => x.length >= 6)
+      ...(Array.isArray(docente.scopus_author_ids) ? docente.scopus_author_ids : []),
+    ])
   );
   const initialScopusCount = knownScopusIds.size;
 

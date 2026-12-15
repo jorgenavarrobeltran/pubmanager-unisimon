@@ -7,6 +7,7 @@ import { emitInstitutionalNotification } from '@/lib/notificationsEngine';
 import {
   auditExistingResearcherWorksViaDoiOjs,
   computeBibliometricIndices,
+  extractScopusAuthorIds,
   fetchAndPersistAuthorImpactMetrics,
   normalizeTextPlain,
   recomputeResearcherUnisimonMetricsFromDb,
@@ -286,16 +287,10 @@ export async function GET(req: NextRequest) {
 
     const nonScopusWorks = confirmedActiveWorks.filter((w) => w.category === 'non_scopus_unisimon');
 
-    const scopusIds: string[] = Array.from(
-      new Set(
-        [
-          ...(Array.isArray(docente.scopus_author_ids) ? docente.scopus_author_ids : []),
-          docente.scopus_author_id,
-        ]
-          .map((x) => String(x || '').replace(/\D/g, ''))
-          .filter(Boolean)
-      )
-    );
+    const scopusIds: string[] = extractScopusAuthorIds([
+      docente.scopus_author_id,
+      ...(Array.isArray(docente.scopus_author_ids) ? docente.scopus_author_ids : []),
+    ]);
 
     const totalCitations = scopusPublications.reduce((sum, p) => sum + (p.citedByCount || 0), 0);
     const oaCount = scopusPublications.filter((p) => p.openAccess).length;

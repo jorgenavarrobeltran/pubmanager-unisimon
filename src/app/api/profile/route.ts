@@ -5,6 +5,7 @@ import { resolveCanonicalTeamMember, resolveFacultyAccount } from '@/lib/unisimo
 import { OFFICIAL_UNISIMON_FACULTIES, normalizeUnisimonFaculty } from '@/lib/unisimonFaculties';
 import { invalidateServerCache } from '@/lib/fastModuleCache';
 import { ACCESS_MATRIX, type Role } from '@/lib/roleAccessMatrix';
+import { extractScopusAuthorIds } from '@/lib/unisimonProductionVerifier';
 import {
   MAX_MOBILE_DOCK_ITEMS,
   MOBILE_DOCK_CATALOG,
@@ -23,6 +24,7 @@ interface ResearcherLookupRow {
   group_name: string | null;
   orcid: string | null;
   scopus_author_id: string | null;
+  scopus_author_ids: string[] | null;
   research_lines: string[] | null;
   phone: string | null;
 }
@@ -107,7 +109,7 @@ export async function GET() {
     if (effectiveCedula) {
       const { data: rByDoc } = await admin
         .from('researchers')
-        .select('id, doc_id, name, email, faculty, program, campus, category_2024, group_name, orcid, scopus_author_id, research_lines, phone')
+        .select('id, doc_id, name, email, faculty, program, campus, category_2024, group_name, orcid, scopus_author_id, scopus_author_ids, research_lines, phone')
         .eq('doc_id', String(effectiveCedula).trim())
         .maybeSingle();
       researcherRow = (rByDoc as ResearcherLookupRow | null) ?? null;
@@ -115,7 +117,7 @@ export async function GET() {
     if (!researcherRow && cleanEmail && !cleanEmail.endsWith('@docentes.unisimon.local')) {
       const { data: rByMail } = await admin
         .from('researchers')
-        .select('id, doc_id, name, email, faculty, program, campus, category_2024, group_name, orcid, scopus_author_id, research_lines, phone')
+        .select('id, doc_id, name, email, faculty, program, campus, category_2024, group_name, orcid, scopus_author_id, scopus_author_ids, research_lines, phone')
         .ilike('email', cleanEmail)
         .maybeSingle();
       researcherRow = (rByMail as ResearcherLookupRow | null) ?? null;
@@ -193,6 +195,14 @@ export async function GET() {
       ? (rawDockKeys as unknown[]).filter((x): x is string => typeof x === 'string')
       : null;
 
+    const mergedScopusAuthorIds = extractScopusAuthorIds([
+      profileRow?.scopus_author_id,
+      researcherRow?.scopus_author_id,
+      ...(Array.isArray(researcherRow?.scopus_author_ids)
+        ? researcherRow.scopus_author_ids
+        : []),
+    ]);
+
     return NextResponse.json({
       officialFaculties: OFFICIAL_UNISIMON_FACULTIES,
       profile: {
@@ -221,7 +231,8 @@ export async function GET() {
         researchLines: savedLines,
         mincienciasCategory: researcherRow?.category_2024 || '',
         orcid: profileRow?.orcid || researcherRow?.orcid || '',
-        scopusAuthorId: profileRow?.scopus_author_id || researcherRow?.scopus_author_id || '',
+        scopusAuthorId: mergedScopusAuthorIds[0] || '',
+        scopusAuthorIds: mergedScopusAuthorIds,
         cvlacUrl: profileRow?.cvlac_url || '',
         googleScholarUrl: profileRow?.google_scholar_url || '',
         researchgateUrl: profileRow?.researchgate_url || '',
@@ -359,7 +370,16 @@ export async function PATCH(req: NextRequest) {
     const researchLines = sanitizeStringArray(body.researchLines, 20, 110);
 
     const orcid = sanitizeText(body.orcid, 60);
-    const scopusAuthorId = sanitizeText(body.scopusAuthorId, 60);
+    const hasScopusPayload =
+      body.scopusAuthorIds !== undefined || body.scopusAuthorId !== undefined;
+    const parsedScopusIds = extractScopusAuthorIds(
+      body.scopusAuthorIds !== undefined
+        ? [body.scopusAuthorIds, body.scopusAuthorId]
+        : body.scopusAuthorId,
+      12,
+    );
+    const scopusAuthorId =
+      parsedScopusIds.length > 0 ? parsedScopusIds.join(', ').slice(0, 240) : null;
     const cvlacUrl = sanitizeText(body.cvlacUrl, 280);
     const googleScholarUrl = sanitizeText(body.googleScholarUrl, 280);
     const researchgateUrl = sanitizeText(body.researchgateUrl, 280);
@@ -481,8 +501,10 @@ export async function PATCH(req: NextRequest) {
       researcherPatch.orcid = orcid;
       hasResearcherUpdates = true;
     }
-    if (scopusAuthorId) {
-      researcherPatch.scopus_author_id = scopusAuthorId;
+    if (hasScopusPayload) {
+      researcherPatch.scopus_author_id = parsedScopusIds[0] || null;
+      researcherPatch.scopus_author_ids = parsedScopusIds;
+      researcherPatch.author_metrics_synced_at = null;
       hasResearcherUpdates = true;
     }
     if (googleScholarUrl !== undefined) {
