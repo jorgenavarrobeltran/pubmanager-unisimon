@@ -56,7 +56,7 @@ Cada entidad tiene una **única fuente maestra** para sus indicadores críticos.
 Los **3 servicios institucionales de apoyo** convergen en el expediente maestro de **Trazabilidad de Artículos** (`src/app/articulos/page.tsx` y `/api/articles`):
 
 1. **Revisión de Similitud e Integridad Científica — Compilatio Magister+ / iThenticate (`/similitud`):**
-   - **Consolidado oficial Compilatio (`state/compilatio_store.json` y `src/lib/compilatio-initial-data.json`):** Integra los reportes CSV exportados por el equipo desde **Compilatio** (`ID del documento` SHA-1, `Nombre del fichero`, `Depositante`, `Porcentaje de textos sospechosos`, `Similitudes`, `Textos potencialmente generados por la IA` e `Idiomas no reconocidos`) cubriendo tanto artículos/capítulos científicos como tesis doctorales, de maestría y trabajos de investigación.
+   - **Consolidado oficial Compilatio (`public.similarity_reviews` y `public.similarity_metadata` en Supabase PostgreSQL):** Integra los reportes CSV exportados por el equipo desde **Compilatio** (`ID del documento` SHA-1, `Nombre del fichero`, `Depositante`, `Porcentaje de textos sospechosos`, `Similitudes`, `Textos potencialmente generados por la IA` e `Idiomas no reconocidos`) cubriendo tanto artículos/capítulos científicos como tesis doctorales, de maestría y trabajos de investigación.
    - **Equivalencia oficial de cuentas depositantes en Compilatio:**
      - `Usb Psicologia-Revista Psicogente` -> **Heidy Milena Borja Vargas** (*Facultad de Ciencias Jurídicas y Sociales*).
      - `Revista De Educacion Y Humanismo` -> **Jair Antonio Padilla García** (*Facultad de Ciencias Básicas y Biomédicas*).
@@ -73,7 +73,7 @@ Los **3 servicios institucionales de apoyo** convergen en el expediente maestro 
 
 ### E. Gestión Presupuestal y Compras (`/finances` — DataWave Bodega Financiera)
 - **Centro de Costo oficial:** `340201008` — `DEPARTAMENTO DE PUBLICACIONES` (Sucursal `Barranquilla`).
-- **Fuente maestra contable y contractual (`state/finances_datawave_store.json` y `src/lib/finances-datawave-initial-data.json`):**
+- **Fuente maestra contable y contractual (`public.finance_datawave_snapshots` y `public.finance_purchase_orders` en Supabase PostgreSQL):**
   1. **Reporte de Ejecución Presupuestal DataWave:** Trazabilidad mensual (`Enero` a `Diciembre`) por cuenta contable (`52111901 PUBLICACIONES`, `52111902 SUSCRIPCIONES Y AFILIACIONES`, movilidad, suministros y `GASTOS DE PERSONAL`), contrastando *Presupuesto aprobado* frente a *Total ejecutado*.
   2. **Órdenes de Compra DataWave (`2021–2026`):** Registro nominal por `Número de orden de compra`, `NIT`, `Proveedor`, cuenta contable y estado (`CERRADO / TOTALMENTE UTILIZADA` vs `APLICADO / NO UTILIZADA` para compromisos en tránsito), alimentando también el directorio maestro en `providers`.
   3. **Coherencia con Acceso Abierto:** *Ediciones Unisimón* no tiene operación comercial de venta de libros; únicamente registra convenios interinstitucionales de coedición (ej. *ASCUN*) o liquidaciones puntuales de estands colectivos gremiales (*ASEUC*).
