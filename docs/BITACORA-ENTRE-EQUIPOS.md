@@ -667,6 +667,20 @@ Se auditó y sincronizó sin pérdida de enriquecimientos históricos (`scopus_e
 5. **Depuración de 9 Archivos JSON Semilla Heredados (`~5,48 MB` retirados de `src/lib/`):**
    - Verificado que el 100 % de las tablas en Supabase PostgreSQL son la única fuente de verdad activa y que ningún módulo o ruta de `src/` los importaba, se eliminaron del repositorio `apc-initial-data.json`, `compilatio-initial-data.json`, `editors-school-initial-data.json`, `finances-datawave-initial-data.json`, `jornadas-initial-data.json`, `scopus-benchmark.json`, `translations-initial-data.json`, `unisimon-authors-scopus.json` y `unisimon-docentes-master.json`.
 
-### 3. Pendientes Abiertos
+### 3. Sincronización Quirúrgica de Traducciones ENAGO Cierre 2026 (`TRAD ENAGO` — Fernando Peñaranda)
+
+Se auditó el Excel actualizado de traducciones ENAGO (`114` filas `2024–2026`) contra `public.translation_orders` y `public.translation_deposits`, preservando intactas las `246` órdenes previas conciliadas con el portal corporativo ENAGO (`UNISIL-1` a `UNISIL-436`) e incorporando los **11 nuevos registros de cierre octubre–diciembre 2026** (omitiendo la fila 106 por estar tachada `strikethrough` como primera cotización descartada de `UNISIL-437`):
+
+1. **9 nuevos encargos completados con cargo a bolsa prepagada (`UNISIL-437` a `UNISIL-445` · \$5.430,31 USD · `57.218` palabras):**
+   - **`UNISIL-437` a `UNISIL-440` (\$2.039,10 USD · `24.340` palabras):** 4 artículos editoriales entregados en octubre de 2026 para la *Revista Investigación e Innovación en Ingenierías* (*Alejandro Corrales Barrera*), clasificados automáticamente con `scopeOverride: 'PROPIA_REVISTA_OJS'` en `/auditoria-retorno`.
+   - **`UNISIL-441` (\$1.102,42 USD · `8.601` palabras):** artículo editorial de la *Revista Desarrollo Gerencial* (*Yessica del Carmen Muñoz Reyes*), clasificado automáticamente como `PROPIA_REVISTA_OJS`.
+   - **`UNISIL-442` a `UNISIL-445` (\$2.288,79 USD · `24.277` palabras):** 4 manuscritos docentes completados (*Mostapha Ahmad* `UNISIL-442`, *Myriam Esther Ortiz Padilla* `UNISIL-443`, *Adriana Marcela Cáceres Martelo* `UNISIL-444` y *Viviana Cervantes Atia* `UNISIL-445`), creando simultáneamente sus expedientes `HIST-2026-0700` a `HIST-2026-0703` (`TRADUCCION_ENTREGADA`) en `public.manuscript_dossiers` para continuidad inmediata en `/solicitar`.
+2. **2 solicitudes en cotización / revisión (`status = 'En proceso'`, `charged_to_deposit = false`):**
+   - `INQ-9152808826` (*Ingrith Dayana Rodríguez Gutiérrez*, `8.819` palabras, cotizado en **\$1.190,56 USD** sin descontar aún de bolsa hasta confirmación de código `UNISIL`).
+   - `INQ-8154903526` (*Yessica del Carmen Muñoz Reyes*, recién enviada a cotización en diciembre de 2026).
+3. **Saldo actualizado de la bolsa prepagada ENAGO:**
+   - Total depositado (4 bolsas): **\$209.317,68 USD** · Total consumido (`257` registros históricos, `33` en vigencia 2026): **\$190.684,40 USD** · **Saldo disponible en bolsa: \$18.633,28 USD**.
+
+### 4. Pendientes Abiertos
 - Cuando Jefatura informe la contratación del reemplazo de **Wendy Almendrales** (`Ciencias de la Salud` / Coedición *Justicia*), crear su cuenta oficial y pasar a Wendy a `historico_inactivo`.
-- Seguimiento de Tesorería al único giro pendiente de cierre 2026 (`apc-2026-078`, `2.400 CHF`, *Brain Sciences*) y definición final de `apc-2026-081` (`REVISAR`).
+- Seguimiento de Tesorería al único giro APC pendiente de cierre 2026 (`apc-2026-078`, `2.400 CHF`, *Brain Sciences*), definición final de `apc-2026-081` (`REVISAR`), y confirmación en bolsa ENAGO de las cotizaciones `INQ-9152808826` e `INQ-8154903526`.
