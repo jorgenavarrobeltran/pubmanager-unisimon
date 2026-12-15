@@ -41,6 +41,8 @@ interface PortalResearcherDbRow {
   campus?: string | null;
   faculty?: string | null;
   program?: string | null;
+  group_name?: string | null;
+  group_code?: string | null;
   category_2024?: string | null;
 }
 
@@ -195,9 +197,18 @@ export async function GET(request: NextRequest) {
     : false;
 
   const url = request.nextUrl;
-  const docId = cleanStr(url.searchParams.get('doc_id')).replace(/\D/g, '');
-  const email = cleanStr(url.searchParams.get('email')).toLowerCase();
+  const rawSearch = cleanStr(url.searchParams.get('search'));
+  let docId = cleanStr(url.searchParams.get('doc_id')).replace(/\D/g, '');
+  let email = cleanStr(url.searchParams.get('email')).toLowerCase();
   const code = cleanStr(url.searchParams.get('code')).toUpperCase();
+
+  if (rawSearch && !docId && !email) {
+    if (rawSearch.includes('@')) {
+      email = rawSearch.toLowerCase();
+    } else if (/^\d[\d.\-\s]{3,}$/.test(rawSearch)) {
+      docId = rawSearch.replace(/\D/g, '');
+    }
+  }
 
   const admin = getArticlesServiceClient();
   const store = await loadArticlesStore();
@@ -214,13 +225,120 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  if (!docId && !email) {
+  // Case 1B: Staff lookup by researcher name or research group name (?search=...)
+  let matchedByStaffNameSearch: PortalResearcherDbRow | null = null;
+  let staffSearchCandidates: Array<{
+    id: string;
+    docId: string;
+    name: string;
+    email: string;
+    campus: 'Barranquilla' | 'Cúcuta';
+    faculty: string;
+    program: string;
+    groupCode: string;
+    groupName: string;
+    mincienciasCategory: string;
+    assignedProfessionalName: string;
+    assignedProfessionalEmail: string;
+  }> = [];
+
+  if (rawSearch && !docId && !email) {
+    const isInternalStaff = Boolean(caller && caller.role !== 'investigador');
+    if (!isInternalStaff) {
+      return Response.json(
+        {
+          error:
+            'Ingresa el número de cédula (sin puntos) o el correo institucional @unisimon.edu.co.',
+        },
+        { status: 400 },
+      );
+    }
+    const tokens = normKey(rawSearch)
+      .split(' ')
+      .map((t) => t.trim())
+      .filter((t) => t.length >= 2);
+    if (tokens.length === 0) {
+      return Response.json(
+        { error: 'Ingresa al menos 2 caracteres para buscar al investigador.' },
+        { status: 400 },
+      );
+    }
+    const { data: allResRows } = await admin
+      .from('researchers')
+      .select(
+        'id, doc_id, doc_id_alt, name, legal_name, email, campus, faculty, program, group_name, group_code, category_2024',
+      )
+      .order('name', { ascending: true });
+
+    const matches = ((allResRows || []) as PortalResearcherDbRow[]).filter((r) => {
+      const hay = normKey(
+        [r.name, r.legal_name, r.email, r.doc_id, r.doc_id_alt, r.group_name, r.group_code]
+          .filter(Boolean)
+          .join(' '),
+      );
+      return tokens.every((tok) => hay.includes(tok));
+    });
+
+    staffSearchCandidates = matches.slice(0, 12).map((r) => {
+      const rCampus: 'Barranquilla' | 'Cúcuta' =
+        r.campus?.toLowerCase()?.includes('cucuta') ||
+        r.campus?.toLowerCase()?.includes('cúcuta')
+          ? 'Cúcuta'
+          : 'Barranquilla';
+      const rFac = r.faculty
+        ? normalizeCanonicalFaculty(r.faculty)
+        : 'Ciencias de la Salud';
+      const rAssigned = resolveAssignedProfessional(rFac, rCampus);
+      return {
+        id: r.id,
+        docId: cleanStr(r.doc_id || r.doc_id_alt),
+        name: cleanStr(r.name || r.legal_name),
+        email: cleanStr(r.email).toLowerCase(),
+        campus: rCampus,
+        faculty: rFac,
+        program: cleanStr(r.program),
+        groupCode: cleanStr(r.group_code),
+        groupName: cleanStr(r.group_name),
+        mincienciasCategory: cleanStr(r.category_2024),
+        assignedProfessionalName: rAssigned.professionalName,
+        assignedProfessionalEmail: rAssigned.professionalEmail,
+      };
+    });
+
+    if (matches.length === 0) {
+      return Response.json(
+        {
+          error: `No se encontraron investigadores ni grupos que coincidan con "${rawSearch}". Puedes ingresar su cédula o correo institucional.`,
+          candidates: [],
+        },
+        { status: 404 },
+      );
+    }
+
+    if (matches.length > 1) {
+      return Response.json({
+        researcher: null,
+        candidates: staffSearchCandidates,
+        articles: [],
+        previousManuscripts: [],
+      });
+    }
+
+    matchedByStaffNameSearch = matches[0];
+    docId = cleanStr(matchedByStaffNameSearch.doc_id || matchedByStaffNameSearch.doc_id_alt).replace(
+      /\D/g,
+      '',
+    );
+    email = cleanStr(matchedByStaffNameSearch.email).toLowerCase();
+  }
+
+  if (!docId && !email && !matchedByStaffNameSearch) {
     return Response.json({ error: 'Ingrese su número de cédula o correo @unisimon.edu.co.' }, { status: 400 });
   }
 
-  // Query researchers table (334 official researchers)
-  let researcherRow: PortalResearcherDbRow | null = null;
-  if (docId) {
+  // Query researchers table (official researchers)
+  let researcherRow: PortalResearcherDbRow | null = matchedByStaffNameSearch;
+  if (!researcherRow && docId) {
     const { data } = await admin
       .from('researchers')
       .select('*')
@@ -234,10 +352,10 @@ export async function GET(request: NextRequest) {
     if (data) researcherRow = data as PortalResearcherDbRow;
   }
 
-  // Enrich research group from mentoring_sessions if available
-  let groupCode = '';
-  let groupName = '';
-  if (researcherRow?.id) {
+  // Enrich research group from researchers row first, then mentoring_sessions if available
+  let groupCode = cleanStr(researcherRow?.group_code);
+  let groupName = cleanStr(researcherRow?.group_name);
+  if (researcherRow?.id && !groupName) {
     const { data: ms } = await admin
       .from('mentoring_sessions')
       .select('group_code, group_name')
@@ -246,7 +364,7 @@ export async function GET(request: NextRequest) {
       .limit(1)
       .maybeSingle();
     if (ms) {
-      groupCode = ms.group_code || '';
+      groupCode = groupCode || ms.group_code || '';
       groupName = ms.group_name || '';
     }
   }

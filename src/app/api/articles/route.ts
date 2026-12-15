@@ -221,6 +221,7 @@ const ARTICLES_STAFF_ROLES = new Set([
   'coord_proyectos',
   'editor_libros',
   'editor_revista',
+  'admin_ojs',
   'coord_libros',
   'asistente',
   'apoyo_aliado',
@@ -489,17 +490,26 @@ export async function POST(request: NextRequest) {
 
   const canPublicationsEdit = ['admin', 'editor_libros', 'editor_revista', 'admin_ojs', 'asistente'].includes(caller.role);
   const canProjectsEdit = ['admin', 'coord_proyectos'].includes(caller.role);
+  const canSeeMoney = canViewProfessorFinancialInvestment(caller.role, caller.email);
 
-  // Case B0: Crear internamente una nueva Solicitud de Similitud (crea el expediente ART-YYYY-XXXX + activa Similitud intento 1)
-  if (action === 'create_internal_similarity_request') {
+  // Case B0: Crear internamente un Expediente ART-YYYY-XXXX activando Similitud, Traducción ENAGO o Pago APC
+  if (action === 'create_internal_similarity_request' || action === 'create_internal_article_request') {
     if (!canPublicationsEdit && !canProjectsEdit) {
-      return Response.json({ error: 'Sin permisos para crear solicitudes de similitud.' }, { status: 403 });
+      return Response.json({ error: 'Sin permisos para radicar expedientes internos.' }, { status: 403 });
     }
     const title = cleanStr(body.title);
     const authorName = cleanStr(body.authorName);
     if (!title || !authorName) {
       return Response.json({ error: 'El título del manuscrito y el nombre del investigador son obligatorios.' }, { status: 400 });
     }
+
+    const rawInitialService = cleanStr(body.initialService).toUpperCase();
+    const initialService: 'SIMILITUD' | 'TRADUCCION' | 'APC' =
+      rawInitialService === 'TRADUCCION'
+        ? 'TRADUCCION'
+        : rawInitialService === 'APC'
+          ? 'APC'
+          : 'SIMILITUD';
 
     const campus: 'Barranquilla' | 'Cúcuta' = body.campus === 'Cúcuta' ? 'Cúcuta' : 'Barranquilla';
     const faculty = normalizeCanonicalFaculty(cleanStr(body.faculty) || 'Ciencias de la Salud');
@@ -519,6 +529,37 @@ export async function POST(request: NextRequest) {
     if (hasInitialReview) {
       checklist['L5_SIMILITUD'] = passed ? 'CUMPLE' : 'NO_CUMPLE';
     }
+
+    const obsClean = cleanStr(body.observations);
+    const manuscriptUrl = cleanStr(body.manuscriptUrl) || undefined;
+    const manuscriptName = cleanStr(body.manuscriptName) || undefined;
+    const activateSim = initialService === 'SIMILITUD' || hasInitialReview;
+
+    const initialAuditAction =
+      initialService === 'TRADUCCION'
+        ? `Solicitud interna de Traducción / Edición ENAGO radicada por ${caller.fullName}`
+        : initialService === 'APC'
+          ? `Solicitud interna de Pago APC radicada por ${caller.fullName}`
+          : hasInitialReview
+            ? `Solicitud de Similitud creada y evaluada en intento 1/3 (${initialPctRaw}% — ${passed ? 'APROBADO' : 'REQUIERE AJUSTES'})`
+            : 'Solicitud de Similitud radicada internamente (Intento 1/3)';
+
+    const rawTransType = cleanStr(body.translationServiceType);
+    const validTransType: ScientificArticle['translationService']['serviceType'] =
+      rawTransType === 'Corrección de estilo' ||
+      rawTransType === 'Edición sustantiva' ||
+      rawTransType === 'Servicios varios'
+        ? rawTransType
+        : 'Traducción + Edición';
+
+    const rawCurrency = cleanStr(body.currency).toUpperCase();
+    const validCurrency: 'USD' | 'EUR' | 'GBP' | 'CHF' | 'COP' =
+      rawCurrency === 'EUR' ||
+      rawCurrency === 'GBP' ||
+      rawCurrency === 'CHF' ||
+      rawCurrency === 'COP'
+        ? rawCurrency
+        : 'USD';
 
     const newArt: ScientificArticle = recomputeArticleCosts({
       id: crypto.randomUUID(),
@@ -550,6 +591,7 @@ export async function POST(request: NextRequest) {
       title,
       language: VALID_ARTICLE_LANGUAGES.has(body.language) ? body.language : 'Inglés',
       journalName: cleanStr(body.journalName) || 'Por definir',
+      publisher: cleanStr(body.publisher) || undefined,
       issn: cleanStr(body.issn),
       indexing: VALID_ARTICLE_INDEXING.has(body.indexing) ? body.indexing : 'Scopus',
       quartile: VALID_ARTICLE_QUARTILES.has(body.quartile) ? body.quartile : 'Q1',
@@ -560,48 +602,87 @@ export async function POST(request: NextRequest) {
       assignedArea: assigned.assignedArea,
       complianceChecklist: checklist,
       suggestedAffiliation: buildSuggestedAffiliation(faculty, undefined, campus),
-      similarityService: {
-        active: true,
-        status: hasInitialReview ? (passed ? 'APROBADO' : 'REQUIERE_AJUSTES') : 'SOLICITADO',
-        requestedAt: now,
-        currentAttempt: 1,
-        latestPercentage: hasInitialReview ? initialPctRaw : null,
-        attempts: [
-          {
-            attemptNumber: 1,
-            submittedAt: now,
-            manuscriptUrl: cleanStr(body.manuscriptUrl) || undefined,
-            manuscriptName: cleanStr(body.manuscriptName) || undefined,
-            authorNotes: cleanStr(body.authorNotes) || undefined,
-            ...(hasInitialReview
-              ? {
-                  reviewedAt: now,
-                  reviewedBy: caller.fullName,
-                  similarityPct: initialPctRaw,
-                  passed,
-                  reportPdfUrl: cleanStr(body.reportPdfUrl) || undefined,
-                  reportPdfName: cleanStr(body.reportPdfName) || undefined,
-                  observations: cleanStr(body.observations) || undefined,
-                }
-              : {}),
+      internalComments: obsClean || undefined,
+      similarityService: activateSim
+        ? {
+            active: true,
+            status: hasInitialReview ? (passed ? 'APROBADO' : 'REQUIERE_AJUSTES') : 'SOLICITADO',
+            requestedAt: now,
+            currentAttempt: 1,
+            latestPercentage: hasInitialReview ? initialPctRaw : null,
+            attempts: [
+              {
+                attemptNumber: 1,
+                submittedAt: now,
+                manuscriptUrl: initialService === 'SIMILITUD' ? manuscriptUrl : undefined,
+                manuscriptName: initialService === 'SIMILITUD' ? manuscriptName : undefined,
+                authorNotes: cleanStr(body.authorNotes) || obsClean || undefined,
+                ...(hasInitialReview
+                  ? {
+                      reviewedAt: now,
+                      reviewedBy: caller.fullName,
+                      similarityPct: initialPctRaw,
+                      passed,
+                      reportPdfUrl: cleanStr(body.reportPdfUrl) || undefined,
+                      reportPdfName: cleanStr(body.reportPdfName) || undefined,
+                      observations: obsClean || undefined,
+                    }
+                  : {}),
+              },
+            ],
+          }
+        : {
+            active: false,
+            status: 'NO_SOLICITADO',
+            currentAttempt: 0,
+            latestPercentage: null,
+            attempts: [],
           },
-        ],
-      },
-      translationService: {
-        active: false,
-        status: 'NO_SOLICITADO',
-        serviceType: 'Traducción + Edición',
-        policyAlerts: [],
-      },
-      apcService: {
-        active: false,
-        status: 'NO_SOLICITADO',
-        policyAlerts: [],
-      },
+      translationService:
+        initialService === 'TRADUCCION'
+          ? {
+              active: true,
+              status: 'SOLICITADO',
+              requestedAt: now,
+              serviceType: validTransType,
+              manuscriptUrl,
+              manuscriptName,
+              wordCount:
+                body.wordCount !== undefined && body.wordCount !== ''
+                  ? Number(body.wordCount)
+                  : undefined,
+              policyAlerts: [],
+            }
+          : {
+              active: false,
+              status: 'NO_SOLICITADO',
+              serviceType: 'Traducción + Edición',
+              policyAlerts: [],
+            },
+      apcService:
+        initialService === 'APC'
+          ? {
+              active: true,
+              status: 'SOLICITADO',
+              requestedAt: now,
+              beneficiaryPublisher: cleanStr(body.publisher) || undefined,
+              invoiceNumber: cleanStr(body.invoiceNumber) || undefined,
+              currency: validCurrency,
+              acceptanceLetterUrl: cleanStr(body.acceptanceLetterUrl) || undefined,
+              acceptanceLetterName: cleanStr(body.acceptanceLetterName) || undefined,
+              invoiceFileUrl: cleanStr(body.invoiceFileUrl) || undefined,
+              invoiceFileName: cleanStr(body.invoiceFileName) || undefined,
+              policyAlerts: [],
+            }
+          : {
+              active: false,
+              status: 'NO_SOLICITADO',
+              policyAlerts: [],
+            },
       publicationReport: {
         active: false,
         status: 'NO_REPORTADO',
-        articleStage: 'EN_PREPARACION',
+        articleStage: initialService === 'APC' ? 'ACEPTADO' : 'EN_PREPARACION',
       },
       translationCostUSD: 0,
       apcCostCOP: 0,
@@ -612,17 +693,55 @@ export async function POST(request: NextRequest) {
           actorName: caller.fullName,
           actorEmail: caller.email,
           actorRole: caller.role,
-          service: 'SIMILITUD',
-          action: hasInitialReview
-            ? `Solicitud de Similitud creada y evaluada en intento 1/3 (${initialPctRaw}% — ${passed ? 'APROBADO' : 'REQUIERE AJUSTES'})`
-            : 'Solicitud de Similitud radicada desde el módulo de Similitud (Intento 1/3)',
+          service: initialService,
+          action: initialAuditAction,
+          detail: obsClean || undefined,
         },
       ],
     });
 
+    if (initialService === 'TRADUCCION') {
+      newArt.translationService.policyAlerts = buildPolicyAlertsForService(newArt, 'TRADUCCION');
+    } else if (initialService === 'APC') {
+      newArt.apcService.policyAlerts = buildPolicyAlertsForService(newArt, 'APC');
+    }
+
     store.articles.unshift(newArt);
     await saveArticlesStore(store, caller.email);
-    return Response.json({ ok: true, article: newArt });
+
+    if (initialService === 'TRADUCCION' || initialService === 'APC') {
+      const cat = initialService === 'TRADUCCION' ? 'traduccion' : 'apc';
+      const labelSvc = initialService === 'TRADUCCION' ? 'Traducción ENAGO' : 'Pago APC';
+      await Promise.all([
+        emitInstitutionalNotification({
+          recipientRole: 'coord_proyectos',
+          category: cat,
+          severity: 'info',
+          title: `Nueva solicitud interna de ${labelSvc} — ${newArt.articleCode}`,
+          message: `${caller.fullName} radicó expediente de ${labelSvc} para "${newArt.title}" (${newArt.authorName} · ${newArt.faculty}).`,
+          actionUrl: `/articulos?tab=expedientes`,
+          entityCode: newArt.articleCode,
+          actorName: caller.fullName,
+          actorEmail: caller.email,
+        }),
+        emitInstitutionalNotification({
+          recipientRole: 'admin',
+          category: cat,
+          severity: 'info',
+          title: `Nueva solicitud interna de ${labelSvc} — ${newArt.articleCode}`,
+          message: `${caller.fullName} radicó expediente de ${labelSvc} para "${newArt.title}" (${newArt.authorName} · ${newArt.faculty}).`,
+          actionUrl: `/articulos?tab=expedientes`,
+          entityCode: newArt.articleCode,
+          actorName: caller.fullName,
+          actorEmail: caller.email,
+        }),
+      ]);
+    }
+
+    return Response.json({
+      ok: true,
+      article: canSeeMoney ? newArt : sanitizeScientificArticleFinancials(newArt),
+    });
   }
 
   const articleId = cleanStr(body.articleId);
@@ -974,10 +1093,97 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  // 4. Servicio 2 (Paso A): Mentor registra Ficha Técnica + Cotización inicial ENAGO (Código INQ) y envía a Dra. Nataly
-  else if (action === 'quote_translation') {
+  // 4B. Servicio 2 (Ficha Técnica del Mentor sin monto USD): Mentor verifica lineamientos y remite a Coordinación de Proyectos para cotización INQ
+  else if (action === 'save_translation_mentor_sheet') {
     if (!canPublicationsEdit && !canProjectsEdit) {
-      return Response.json({ error: 'Sin permisos para registrar cotización ENAGO.' }, { status: 403 });
+      return Response.json({ error: 'Sin permisos para registrar la ficha técnica de traducción.' }, { status: 403 });
+    }
+    const ms = body.mentorSheet || {};
+    const simPct =
+      ms.similarityPctVerified !== undefined && ms.similarityPctVerified !== '' && ms.similarityPctVerified !== null
+        ? Number(ms.similarityPctVerified)
+        : art.similarityService?.latestPercentage ?? null;
+
+    if (ms.verifiedIssn) art.issn = cleanStr(ms.verifiedIssn);
+    if (ms.verifiedPublisher) art.publisher = cleanStr(ms.verifiedPublisher);
+    if (ms.quartileScopus && ['Q1', 'Q2', 'Q3', 'Q4', 'S/C'].includes(ms.quartileScopus)) {
+      art.quartile = ms.quartileScopus;
+    }
+    if (ms.mincienciasCategory) art.mincienciasCategory = cleanStr(ms.mincienciasCategory);
+    if (ms.groupNameVerified) art.groupName = cleanStr(ms.groupNameVerified);
+
+    if (art.translationService.publicationsReview && art.translationService.publicationsReview.approved === false) {
+      const prevPr = art.translationService.publicationsReview;
+      art.translationService.decisionHistory = pushDecisionHistory(art.translationService.decisionHistory, {
+        stage: 'Departamento de Publicaciones',
+        decidedBy: prevPr.reviewedBy,
+        decidedByEmail: prevPr.reviewedByEmail,
+        decidedAt: prevPr.reviewedAt,
+        disposition: prevPr.disposition || 'DEVUELTA_CORRECCION',
+        comments: prevPr.comments,
+      });
+    }
+
+    art.translationService.active = true;
+    art.translationService.requestedAt = art.translationService.requestedAt || now;
+    if (body.serviceType) {
+      art.translationService.serviceType = body.serviceType;
+    }
+    if (body.wordCount !== undefined && body.wordCount !== '') {
+      art.translationService.wordCount = Number(body.wordCount);
+    }
+    if (!art.translationService.inquiryCode) {
+      art.translationService.status = 'COTIZANDO_ENAGO';
+    }
+    art.translationService.publicationsReview = {
+      reviewedBy: caller.fullName,
+      reviewedByEmail: caller.email,
+      reviewedAt: now,
+      approved: true,
+      disposition: 'APROBADO',
+      comments: cleanStr(ms.mentorNotesForDirector) || 'Ficha técnica editorial verificada por el mentor; habilitada para cotización ENAGO (INQ).',
+    };
+    art.translationService.mentorSheet = {
+      mincienciasCategory: cleanStr(ms.mincienciasCategory) || art.mincienciasCategory || 'En verificación',
+      groupNameVerified: cleanStr(ms.groupNameVerified) || art.groupName || 'Por verificar',
+      groupCategory: cleanStr(ms.groupCategory) || 'Reconocido',
+      cvlacGruplacLinked: cleanStr(ms.cvlacGruplacLinked) || 'Sí',
+      priorSupportsSummary: cleanStr(ms.priorSupportsSummary) || countPriorSupportsText(),
+      correspondingAuthorUsb: cleanStr(ms.correspondingAuthorUsb) || (art.correspondingAuthorIsUSB ? 'Sí' : 'No'),
+      institutionalAffiliationOk: cleanStr(ms.institutionalAffiliationOk) || 'Sí',
+      verifiedJournal: cleanStr(ms.verifiedJournal) || art.journalName,
+      verifiedIssn: cleanStr(ms.verifiedIssn) || art.issn || 'Por verificar',
+      verifiedPublisher: cleanStr(ms.verifiedPublisher) || art.publisher || 'Por verificar',
+      scopusCoverageStatus: cleanStr(ms.scopusCoverageStatus) || (art.journalActiveCoverage ? 'Vigente Activa' : 'En revisión'),
+      quartileScopus: cleanStr(ms.quartileScopus) || art.quartile || 'S/C',
+      quartileWosOrPublindex: cleanStr(ms.quartileWosOrPublindex) || art.indexing || 'N/A',
+      openAccessModality: cleanStr(ms.openAccessModality) || (art.isOpenAccess ? 'Open Access Gold' : 'Híbrida / Vía Verde Bonga'),
+      predatoryVerdict:
+        cleanStr(ms.predatoryVerdict) ||
+        (art.predatoryCheck?.completed ? `EVALUADA (${art.predatoryCheck.verdict})` : 'IDÓNEA — Lista Blanca Scopus'),
+      similarityPctVerified: simPct,
+      mentorRecommendation: cleanStr(ms.mentorRecommendation) || 'FAVORABLE — Cumple criterios editoriales',
+      mentorNotesForDirector: cleanStr(ms.mentorNotesForDirector),
+      completedBy: caller.fullName,
+      completedAt: now,
+    };
+
+    art.auditTrail.unshift({
+      id: crypto.randomUUID(),
+      at: now,
+      actorName: caller.fullName,
+      actorEmail: caller.email,
+      actorRole: caller.role,
+      service: 'TRADUCCION',
+      action: 'Ficha técnica del mentor verificada y remitida a Coordinación de Proyectos para cotización ENAGO (INQ)',
+      detail: cleanStr(ms.mentorNotesForDirector) || undefined,
+    });
+  }
+
+  // 4. Servicio 2 (Paso A): Mentor/Proyectos registra Ficha Técnica + Cotización inicial ENAGO (Código INQ) y envía a Dra. Nataly
+  else if (action === 'quote_translation') {
+    if (!canSeeMoney || (!canPublicationsEdit && !canProjectsEdit)) {
+      return Response.json({ error: 'La cotización financiera en USD es gestionada por Coordinación de Proyectos o Jefatura.' }, { status: 403 });
     }
     const rawInq = cleanStr(body.inquiryCode).toUpperCase();
     const inquiryCode = rawInq && !rawInq.startsWith('INQ-') && /^\d+$/.test(rawInq) ? `INQ-${rawInq}` : rawInq;
@@ -1151,7 +1357,7 @@ export async function POST(request: NextRequest) {
         art.translationService.unisilConfirmedAt = now;
       }
     }
-    if (body.quotedAmountUSD !== undefined && body.quotedAmountUSD !== '') {
+    if (canSeeMoney && body.quotedAmountUSD !== undefined && body.quotedAmountUSD !== '') {
       art.translationService.quotedAmountUSD = Number(body.quotedAmountUSD);
     }
     if (body.wordCount !== undefined && body.wordCount !== '') {
@@ -1199,7 +1405,10 @@ export async function POST(request: NextRequest) {
         actorEmail: caller.email,
       });
     }
-    return Response.json({ ok: true, article: updatedArt });
+    return Response.json({
+      ok: true,
+      article: canSeeMoney ? updatedArt : sanitizeScientificArticleFinancials(updatedArt),
+    });
   }
 
   // 7. Servicio 3 (Paso A): Profesional/Mentor revisa lineamientos de APC, registra ficha técnica y remite a Fernando (Proyectos)
@@ -1576,7 +1785,10 @@ export async function POST(request: NextRequest) {
       actorName: caller.fullName,
       actorEmail: caller.email,
     });
-    return Response.json({ ok: true, article: updatedArt });
+    return Response.json({
+      ok: true,
+      article: canSeeMoney ? updatedArt : sanitizeScientificArticleFinancials(updatedArt),
+    });
   }
 
   // 12. Servicio 4: Validación y cierre hacia Metri-K de Notificación de Publicación
@@ -2078,6 +2290,32 @@ export async function POST(request: NextRequest) {
         }
       }
     },
+    save_translation_mentor_sheet: async () => {
+      await Promise.all([
+        emitInstitutionalNotification({
+          recipientRole: 'coord_proyectos',
+          category: 'traduccion',
+          severity: 'info',
+          title: `Ficha de mentor lista para cotizar ENAGO — ${art.articleCode}`,
+          message: `${caller.fullName} completó la verificación técnica de "${art.title}" (${art.authorName}). Pendiente registrar cotización INQ.`,
+          actionUrl: `/articulos?tab=expedientes`,
+          entityCode: art.articleCode,
+          actorName: caller.fullName,
+          actorEmail: caller.email,
+        }),
+        emitInstitutionalNotification({
+          recipientRole: 'admin',
+          category: 'traduccion',
+          severity: 'info',
+          title: `Ficha de mentor lista para cotizar ENAGO — ${art.articleCode}`,
+          message: `${caller.fullName} completó la verificación técnica de "${art.title}" (${art.authorName}). Pendiente registrar cotización INQ.`,
+          actionUrl: `/articulos?tab=expedientes`,
+          entityCode: art.articleCode,
+          actorName: caller.fullName,
+          actorEmail: caller.email,
+        }),
+      ]);
+    },
     validate_publication_report: async () => {
       if (!art.authorEmail) return;
       const repStatus = art.publicationReport.status;
@@ -2114,5 +2352,10 @@ export async function POST(request: NextRequest) {
     await notifMap[action]();
   }
 
-  return Response.json({ ok: true, article: store.articles[idx] });
+  return Response.json({
+    ok: true,
+    article: canSeeMoney
+      ? store.articles[idx]
+      : sanitizeScientificArticleFinancials(store.articles[idx]),
+  });
 }

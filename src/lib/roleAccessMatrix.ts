@@ -59,13 +59,13 @@ export const ACCESS_MATRIX: Record<Role, Record<string, 'full' | 'read' | false>
   editor_libros: {
     'mi-panel': 'full', solicitar: 'full', dashboard: 'read', scopus: 'read', articulos: 'full', similitud: 'full', planner: 'full', journals: 'full', books: 'full', finances: false,
     aprobaciones: 'full', certificates: 'full', 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'full', jornadas: 'full',
-    reports: false, settings: false, team: false, mentorias: 'full', apc: 'read', traducciones: 'read', docentes: false, 'auditoria-retorno': false,
+    reports: false, settings: false, team: false, mentorias: 'full', apc: false, traducciones: false, docentes: false, 'auditoria-retorno': false,
   },
   // Alejandro, Heidy, Jair, Wendy, Danilo y Sede Cúcuta — Coeditores de Revista y Gestores por Facultad
   editor_revista: {
     'mi-panel': 'full', solicitar: 'full', dashboard: 'read', scopus: 'read', articulos: 'full', similitud: 'full', planner: 'full', journals: 'full', books: 'read', finances: false,
     aprobaciones: false, certificates: false, 'solicitar-certificado': 'full', policies: 'read', 'editors-school': 'full', jornadas: 'full',
-    reports: false, settings: false, team: false, mentorias: 'full', apc: 'read', traducciones: 'read', docentes: false, 'auditoria-retorno': false,
+    reports: false, settings: false, team: false, mentorias: 'full', apc: false, traducciones: false, docentes: false, 'auditoria-retorno': false,
   },
   // Sharon Andrea Benítez Ayala — Administradora OJS Transversal
   admin_ojs: {
@@ -191,9 +191,9 @@ export function roleHasModuleAccess(
   if (moduleKey === 'auditoria-retorno' && isMarioBonfanteScopusAuditor(cleanMail, docId)) {
     return true;
   }
-  // Restricción estricta de inversión por artículo/docente: solo para Luis Ortiz, Nataly Galán y Jorge Navarro
+  // Restricción estricta de inversión por artículo/docente: solo para Luis Ortiz, Nataly Galán, Fernando Peñaranda y Jorge Navarro
   if (
-    moduleKey === 'docentes' &&
+    (moduleKey === 'docentes' || moduleKey === 'apc' || moduleKey === 'traducciones') &&
     !canViewProfessorFinancialInvestment(role, cleanMail)
   ) {
     return false;
@@ -283,6 +283,7 @@ export function sanitizeScientificArticleFinancials<T extends object>(art: T): T
     clone.apcService = {
       ...(rec.apcService as Record<string, unknown>),
       paidAmountCOP: undefined,
+      withholdingCOP: undefined,
       invoiceAmountOriginal: undefined,
     };
   }
@@ -290,6 +291,7 @@ export function sanitizeScientificArticleFinancials<T extends object>(art: T): T
     clone.auditTrail = (rec.auditTrail as Array<Record<string, unknown>>).map((entry) => ({
       ...entry,
       action: typeof entry?.action === 'string' ? scrubMonetaryMentions(entry.action) : entry?.action,
+      detail: typeof entry?.detail === 'string' ? scrubMonetaryMentions(entry.detail) : entry?.detail,
       note: typeof entry?.note === 'string' ? scrubMonetaryMentions(entry.note) : entry?.note,
     }));
   }

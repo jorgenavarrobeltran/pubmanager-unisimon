@@ -215,11 +215,11 @@ const NAV_ITEMS: NavEntry[] = [
   { key: 'journals', label: 'Revistas', icon: 'BookOpen', href: '/journals', module: 'journals' },
 
   { section: 'Servicios como Docente' },
-  { key: 'solicitar-jefe', label: 'Ventanilla Docente', icon: 'Sparkles', href: '/solicitar', module: 'solicitar', dualDocenteOnly: true },
   { key: 'certificado-dual', label: 'Solicitar Certificado', icon: 'Award', href: '/solicitar-certificado', module: 'solicitar-certificado', dualDocenteOnly: true },
 
   { section: 'Artículos y Apoyos' },
   { key: 'aprobaciones-nataly', label: 'Aprobar APC y Traducciones', icon: 'ShieldCheck', href: '/aprobaciones', badge: 'VoBo', natalyOnly: true },
+  { key: 'solicitar', label: 'Ventanilla de Servicios', icon: 'Sparkles', href: '/solicitar', module: 'solicitar' },
   { key: 'articulos', label: 'Expedientes Artículos', icon: 'GitBranch', href: '/articulos', module: 'articulos' },
   { key: 'verificar-revista', label: 'Verificador de Revistas', icon: 'ShieldCheck', href: '/verificar-revista', alwaysVisible: true },
   { key: 'similitud', label: 'Similitud Compilatio', icon: 'FileSearch', href: '/similitud', module: 'similitud' },

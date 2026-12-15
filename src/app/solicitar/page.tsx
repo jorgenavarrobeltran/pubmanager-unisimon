@@ -235,6 +235,21 @@ interface DocenteServicesGetResponse {
   error?: string;
 }
 
+interface ResearcherCandidateOption {
+  id: string;
+  docId: string;
+  name: string;
+  email: string;
+  campus: 'Barranquilla' | 'Cúcuta';
+  faculty: string;
+  program: string;
+  groupCode: string;
+  groupName: string;
+  mincienciasCategory: string;
+  assignedProfessionalName: string;
+  assignedProfessionalEmail: string;
+}
+
 interface ResearcherLookupResponse {
   researcher?: {
     foundInDb?: boolean;
@@ -250,6 +265,7 @@ interface ResearcherLookupResponse {
     assignedProfessionalName?: string;
     assignedProfessionalEmail?: string;
   } | null;
+  candidates?: ResearcherCandidateOption[];
   articles?: ScientificArticle[];
   previousManuscripts?: PreviousManuscriptItem[];
   error?: string;
@@ -761,6 +777,18 @@ function SolicitarServiciosContent() {
   const searchParams = useSearchParams();
   const { profile, hasAccess } = useAuth();
   const canSeeMoney = canViewProfessorFinancialInvestment(profile?.role, profile?.email);
+  const isStaffGestor = Boolean(
+    profile?.role &&
+      [
+        'admin',
+        'coord_proyectos',
+        'editor_revista',
+        'editor_libros',
+        'admin_ojs',
+        'asistente',
+        'coord_libros',
+      ].includes(profile.role),
+  );
 
   const urlQueryKey = searchParams.toString();
   const rawSvc = searchParams.get('servicio');
@@ -808,10 +836,11 @@ function SolicitarServiciosContent() {
   const [certificatesList, setCertificatesList] = useState<CertificateSummaryItem[]>([]);
   const [bookSubmissionsList, setBookSubmissionsList] = useState<BookSubmissionItem[]>([]);
 
-  // Autocompletado manual o de respaldo por cédula / correo (/api/public/researcher-portal)
+  // Autocompletado manual o de respaldo por nombre / grupo / cédula / correo (/api/public/researcher-portal)
   const [lookupDocOrEmail, setLookupDocOrEmail] = useState('');
   const [lookingUpResearcher, setLookingUpResearcher] = useState(false);
   const [showIdentityLookup, setShowIdentityLookup] = useState(false);
+  const [lookupCandidates, setLookupCandidates] = useState<ResearcherCandidateOption[]>([]);
 
   // Campos de postulación de libro / capítulo (OMP)
   const [bookSubType, setBookSubType] = useState('libro_investigacion');
@@ -1059,7 +1088,17 @@ function SolicitarServiciosContent() {
     }) => {
       setLoading(true);
       try {
-        const res = await fetch('/api/docente-services', { cache: 'no-store' });
+        const fbDoc = options?.fallbackIdentity?.docId?.trim() || '';
+        const fbEmail = options?.fallbackIdentity?.email?.trim() || '';
+        const staffParams = new URLSearchParams();
+        if (fbDoc) staffParams.set('docId', fbDoc);
+        if (fbEmail) staffParams.set('email', fbEmail);
+        const dsUrl =
+          staffParams.toString().length > 0
+            ? `/api/docente-services?${staffParams.toString()}`
+            : '/api/docente-services';
+
+        const res = await fetch(dsUrl, { cache: 'no-store' });
         if (res.ok) {
           const data = (await res.json()) as DocenteServicesGetResponse;
           const nextArticles = data.articles || [];
@@ -1070,6 +1109,9 @@ function SolicitarServiciosContent() {
           setMentoringList(data.mentoring || []);
           setCertificatesList(data.certificates || []);
           setBookSubmissionsList(data.bookSubmissions || []);
+          if (!data.docente?.docId && !fbDoc && !fbEmail) {
+            setShowIdentityLookup(true);
+          }
 
           if (options?.preferredArticleId) {
             const preferred = nextPrev.find(
@@ -1088,8 +1130,6 @@ function SolicitarServiciosContent() {
         }
 
         // Respaldo cuando el investigador consultó por cédula/correo sin sesión iniciada
-        const fbDoc = options?.fallbackIdentity?.docId?.trim() || '';
-        const fbEmail = options?.fallbackIdentity?.email?.trim() || '';
         if (fbDoc || fbEmail) {
           const query = fbDoc
             ? `doc_id=${encodeURIComponent(fbDoc)}`
@@ -1346,6 +1386,17 @@ function SolicitarServiciosContent() {
     ],
   );
 
+  const handleSelectLookupCandidate = async (cand: ResearcherCandidateOption) => {
+    setLookupCandidates([]);
+    setShowIdentityLookup(false);
+    setLookupDocOrEmail('');
+    await loadWorkspace({
+      targetService: activeService,
+      fallbackIdentity: { docId: cand.docId, email: cand.email },
+    });
+    toast.success(`Investigador seleccionado: ${cand.name}`);
+  };
+
   const handleLookupResearcherIdentity = async (e?: FormEvent) => {
     if (e) e.preventDefault();
     const raw = lookupDocOrEmail.trim();
@@ -1353,17 +1404,30 @@ function SolicitarServiciosContent() {
     setLookingUpResearcher(true);
     setErrorMsg(null);
     try {
-      const isEmail = raw.includes('@');
-      const query = isEmail
-        ? `email=${encodeURIComponent(raw)}`
-        : `doc_id=${encodeURIComponent(raw)}`;
-      const res = await fetch(`/api/public/researcher-portal?${query}`);
+      const res = await fetch(
+        `/api/public/researcher-portal?search=${encodeURIComponent(raw)}`,
+      );
       const data = (await res.json()) as ResearcherLookupResponse;
+      if (Array.isArray(data.candidates) && data.candidates.length > 1 && !data.researcher) {
+        setLookupCandidates(data.candidates);
+        return;
+      }
       if (!res.ok || !data.researcher) {
+        setLookupCandidates([]);
         setErrorMsg(data.error || 'No fue posible consultar el perfil del investigador.');
         return;
       }
+      setLookupCandidates([]);
       const r = data.researcher;
+      if (isStaffGestor && (r.docId || r.email)) {
+        setShowIdentityLookup(false);
+        await loadWorkspace({
+          targetService: activeService,
+          fallbackIdentity: { docId: r.docId, email: r.email },
+        });
+        toast.success(`Perfil institucional cargado: ${r.name}`);
+        return;
+      }
       setDocente((prev) => ({
         docId: r.docId || prev?.docId || '',
         name: r.name || prev?.name || 'Investigador Unisimón',
@@ -1869,6 +1933,7 @@ function SolicitarServiciosContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'request_mentoring',
+          docId: docente.docId,
           researcherName: docente.name,
           researcherEmail: docente.email,
           faculty: docente.faculty,
@@ -2522,12 +2587,12 @@ function SolicitarServiciosContent() {
       {/* 3. Franja de identidad verificada del investigador + autocompletado por cédula/correo */}
       <Card className="w-full max-w-full min-w-0 rounded-xl border border-border bg-surface">
         <CardContent className="px-4 py-3.5 sm:px-5 sm:py-4 space-y-3">
-          {docente ? (
+          {docente && (docente.docId || !isStaffGestor) ? (
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone="success" size="sm" dot>
-                    Perfil docente activo
+                    {isStaffGestor ? 'Investigador seleccionado' : 'Perfil docente activo'}
                   </Badge>
                   <span className="font-display text-sm sm:text-base font-semibold text-fg">
                     {docente.name}
@@ -2538,10 +2603,15 @@ function SolicitarServiciosContent() {
                   <Badge tone="neutral" size="sm">
                     {docente.faculty}
                   </Badge>
+                  {docente.groupName ? (
+                    <Badge tone="info" size="sm">
+                      {docente.groupName}
+                    </Badge>
+                  ) : null}
                 </div>
                 <p className="text-xs text-fg-muted">
-                  Datos institucionales precargados automáticamente ({docente.campus}). Atiende tu
-                  facultad:{' '}
+                  Datos institucionales precargados automáticamente ({docente.campus}). Atiende{' '}
+                  {isStaffGestor ? 'esta facultad' : 'tu facultad'}:{' '}
                   <strong className="text-fg font-semibold">
                     {docente.assignedProfessionalName}
                   </strong>{' '}
@@ -2553,12 +2623,16 @@ function SolicitarServiciosContent() {
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant={isStaffGestor ? 'secondary' : 'ghost'}
                   size="sm"
                   leftIcon={<Search aria-hidden="true" />}
                   onClick={() => setShowIdentityLookup((prev) => !prev)}
                 >
-                  {showIdentityLookup ? 'Ocultar búsqueda' : 'Validar otra cédula'}
+                  {showIdentityLookup
+                    ? 'Ocultar búsqueda'
+                    : isStaffGestor
+                      ? 'Cambiar investigador'
+                      : 'Validar otra cédula'}
                 </Button>
                 <Button
                   type="button"
@@ -2579,43 +2653,82 @@ function SolicitarServiciosContent() {
           ) : (
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <div className="space-y-0.5 min-w-0">
-                <div className="flex items-center gap-2 text-sm font-semibold text-fg">
+                <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-fg">
                   <UserCheck className="size-4 text-primary shrink-0" aria-hidden="true" />
-                  <span>Identificación rápida del investigador</span>
+                  <span>
+                    {isStaffGestor
+                      ? 'Modo Gestor Editorial: selecciona al investigador titular'
+                      : 'Identificación rápida del investigador'}
+                  </span>
+                  {isStaffGestor ? (
+                    <Badge tone="info" size="sm">
+                      Radicación asistida a grupos e investigadores
+                    </Badge>
+                  ) : null}
                 </div>
                 <p className="text-xs text-fg-muted">
-                  Ingresa tu número de cédula o correo @unisimon.edu.co para autocompletar tu
-                  facultad, grupo de investigación y profesional asignado.
+                  {isStaffGestor
+                    ? 'Busca por nombre del profesor, grupo de investigación, número de cédula o correo @unisimon.edu.co para radicar similitud, traducción ENAGO, pago APC o mentoría en su nombre.'
+                    : 'Ingresa tu número de cédula o correo @unisimon.edu.co para autocompletar tu facultad, grupo de investigación y profesional asignado.'}
                 </p>
               </div>
             </div>
           )}
 
-          {(!docente || showIdentityLookup) ? (
-            <form
-              onSubmit={(e) => {
-                void handleLookupResearcherIdentity(e);
-              }}
-              className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-1"
-            >
-              <Input
-                value={lookupDocOrEmail}
-                onChange={(e) => setLookupDocOrEmail(e.target.value)}
-                placeholder="Número de cédula (sin puntos) o correo @unisimon.edu.co"
-                aria-label="Cédula o correo institucional para autocompletar"
-                className="flex-1 min-w-0 font-mono"
-              />
-              <Button
-                type="submit"
-                variant="secondary"
-                size="sm"
-                loading={lookingUpResearcher}
-                leftIcon={<Sparkles aria-hidden="true" />}
-                className="shrink-0"
+          {(!docente || (isStaffGestor && !docente.docId) || showIdentityLookup) ? (
+            <div className="space-y-2.5 pt-1">
+              <form
+                onSubmit={(e) => {
+                  void handleLookupResearcherIdentity(e);
+                }}
+                className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
               >
-                Autocompletar perfil
-              </Button>
-            </form>
+                <Input
+                  value={lookupDocOrEmail}
+                  onChange={(e) => setLookupDocOrEmail(e.target.value)}
+                  placeholder={
+                    isStaffGestor
+                      ? 'Nombre del investigador, grupo de investigación, cédula o correo @unisimon.edu.co'
+                      : 'Número de cédula (sin puntos) o correo @unisimon.edu.co'
+                  }
+                  aria-label="Buscar investigador institucional"
+                  className={cn('flex-1 min-w-0', !isStaffGestor && 'font-mono')}
+                />
+                <Button
+                  type="submit"
+                  variant="secondary"
+                  size="sm"
+                  loading={lookingUpResearcher}
+                  leftIcon={<Sparkles aria-hidden="true" />}
+                  className="shrink-0"
+                >
+                  {isStaffGestor ? 'Buscar investigador' : 'Autocompletar perfil'}
+                </Button>
+              </form>
+
+              {lookupCandidates.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-1 max-h-56 overflow-y-auto">
+                  {lookupCandidates.map((cand) => (
+                    <button
+                      key={`${cand.id}-${cand.docId}`}
+                      type="button"
+                      onClick={() => void handleSelectLookupCandidate(cand)}
+                      className="rounded-lg border border-border bg-surface-muted/40 hover:border-primary hover:bg-surface px-3 py-2 text-left transition-colors duration-fast space-y-0.5"
+                    >
+                      <div className="text-xs font-semibold text-fg truncate">
+                        {cand.name}
+                      </div>
+                      <div className="font-mono text-[11px] text-fg-muted truncate tabular-nums">
+                        CC {cand.docId || '—'} · {cand.campus}
+                      </div>
+                      <div className="text-[11px] text-primary truncate">
+                        {cand.groupName || cand.faculty}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
           ) : null}
         </CardContent>
       </Card>
@@ -3359,15 +3472,15 @@ function SolicitarServiciosContent() {
                     </div>
 
                     <div className="space-y-1.5 min-w-0">
-                      <Label htmlFor="apc-invoice-num" required>
+                      <Label htmlFor="apc-invoice-num" required={!isStaffGestor}>
                         N.º de Factura / Invoice
                       </Label>
                       <Input
                         id="apc-invoice-num"
-                        required
+                        required={!isStaffGestor}
                         value={invoiceNumber}
                         onChange={(e) => setInvoiceNumber(e.target.value)}
-                        placeholder="Código de Invoice"
+                        placeholder={isStaffGestor ? 'Código Invoice (opcional)' : 'Código de Invoice'}
                         className="font-mono"
                       />
                     </div>
@@ -3391,17 +3504,17 @@ function SolicitarServiciosContent() {
                     </div>
 
                     <div className="space-y-1.5 min-w-0">
-                      <Label htmlFor="apc-amount" required>
+                      <Label htmlFor="apc-amount" required={!isStaffGestor}>
                         Valor Total Factura
                       </Label>
                       <Input
                         id="apc-amount"
                         type="number"
                         step="0.01"
-                        required
+                        required={!isStaffGestor}
                         value={invoiceAmount}
                         onChange={(e) => setInvoiceAmount(e.target.value)}
-                        placeholder="Ej: 2200"
+                        placeholder={isStaffGestor ? 'Opcional si aún no llega invoice' : 'Ej: 2200'}
                         className="tabular-nums"
                       />
                     </div>

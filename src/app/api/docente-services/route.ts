@@ -176,19 +176,29 @@ export async function GET(req: NextRequest) {
           (facCanonical ? 'decano_facultad' : null) ||
           user.user_metadata?.app_role ||
           'investigador';
-    const isSupervisor =
-      appRole === 'admin' ||
-      appRole === 'vicerrector' ||
-      appRole === 'director' ||
+    const isInternalStaff =
+      appRole !== 'investigador' ||
       user.email === 'jorge.navarro@unisimon.edu.co' ||
       user.email === 'luis.ortizo@unisimon.edu.co';
     const canSeeMoney = canViewProfessorFinancialInvestment(appRole, user.email);
 
-    const requestedDocId = isSupervisor && url.searchParams.get('docId')
+    const paramDocId = isInternalStaff && url.searchParams.get('docId')
       ? String(url.searchParams.get('docId')).trim()
+      : '';
+    const paramEmail = isInternalStaff && url.searchParams.get('email')
+      ? String(url.searchParams.get('email')).trim().toLowerCase()
+      : '';
+    const isDelegatingLookup = Boolean(paramDocId || paramEmail);
+
+    const requestedDocId = isDelegatingLookup
+      ? paramDocId
       : String(user.user_metadata?.doc_id || '').trim();
     const reqDigits = cleanDigits(requestedDocId);
-    const cleanEmail = user.email && !user.email.endsWith('@docentes.unisimon.edu.co') ? user.email.toLowerCase() : '';
+    const cleanEmail = isDelegatingLookup
+      ? paramEmail
+      : user.email && !user.email.endsWith('@docentes.unisimon.edu.co')
+        ? user.email.toLowerCase()
+        : '';
 
     let matchedDocente: ResearcherDbRow | null = null;
     if (reqDigits) {
@@ -211,7 +221,9 @@ export async function GET(req: NextRequest) {
     }
 
     const docId = matchedDocente?.doc_id || requestedDocId || '';
-    const fullName = matchedDocente?.name || user.user_metadata?.full_name || '';
+    const fullName =
+      matchedDocente?.name ||
+      (isDelegatingLookup ? cleanEmail : user.user_metadata?.full_name || '');
     const faculty = normalizeUnisimonFaculty(
       matchedDocente?.faculty || user.user_metadata?.canonical_faculty || 'Ciencias de la Salud',
       matchedDocente?.program || ''
@@ -324,6 +336,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       docente: {
         docId,
+        isMatchedResearcher: Boolean(matchedDocente),
         name: fullName,
         email: matchedDocente?.email || cleanEmail || '',
         campus,
@@ -419,7 +432,7 @@ export async function POST(req: NextRequest) {
       const assigned = resolveAssignedProfessional(faculty, campus);
       const maps = await buildRelationalLookupMaps(admin);
       const resMatch = maps.findResearcher({
-        cedula: user.user_metadata?.doc_id,
+        cedula: body.docId || user.user_metadata?.doc_id,
         email: researcherEmail,
         name: researcherName,
       });

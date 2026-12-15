@@ -28,9 +28,11 @@ import {
   ClipboardCheck,
   History,
   Layers,
+  Search,
   Users,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { canViewProfessorFinancialInvestment } from '@/lib/roleAccessMatrix';
 import {
   Alert,
   AlertDescription,
@@ -524,6 +526,7 @@ interface ExpedienteDrawerContentProps {
   canDirectorApprove: boolean;
   canVicerrectoriaAuth: boolean;
   canSeeJournalEvaluator: boolean;
+  canSeeMoney: boolean;
   busyAction: boolean;
   uploadingKind: string | null;
   onUploadSupport: (
@@ -546,6 +549,7 @@ function ExpedienteDrawerContent({
   canDirectorApprove,
   canVicerrectoriaAuth,
   canSeeJournalEvaluator,
+  canSeeMoney,
   busyAction,
   uploadingKind,
   onUploadSupport,
@@ -926,8 +930,8 @@ function ExpedienteDrawerContent({
           <AlertTitle>Regla Lineamiento 2026 y Procedimiento Compilatio Magister+</AlertTitle>
           <AlertDescription>
             Porcentaje de similitud obligatorio menor o igual al 20%. Se admiten máximo 3
-            intentos de revisión sobre el mismo manuscrito. Impacto financiero en costo
-            acumulado: $0.
+            intentos de revisión sobre el mismo manuscrito.
+            {canSeeMoney ? ' Impacto financiero en costo acumulado: $0.' : ''}
           </AlertDescription>
         </Alert>
 
@@ -1317,13 +1321,14 @@ function ExpedienteDrawerContent({
             <CardContent className="p-4 space-y-4">
               <div>
                 <h4 className="font-display text-sm font-semibold text-fg">
-                  Paso 1 (Mentor): Ficha Técnica de Verificación + Cotización Inicial ENAGO
-                  (INQ)
+                  {canSeeMoney
+                    ? 'Paso 1 (Mentor / Proyectos): Ficha Técnica de Verificación + Cotización Inicial ENAGO (INQ)'
+                    : 'Paso 1 (Mentor): Ficha Técnica de Verificación Editorial ENAGO'}
                 </h4>
                 <p className="text-xs text-fg-muted mt-1">
-                  Diligencie la información técnica verificada (categoría, grupo, revista,
-                  % Compilatio y cotización INQ). Dirección de Investigación leerá esta
-                  ficha completa para decidir el VoBo.
+                  {canSeeMoney
+                    ? 'Diligencie la información técnica verificada (categoría, grupo, revista, % Compilatio y cotización INQ). Dirección de Investigación leerá esta ficha completa para decidir el VoBo.'
+                    : 'Diligencie la verificación técnica (categoría, grupo, revista, vigencia Scopus y % Compilatio) y remítala a Coordinación de Proyectos para cotización ENAGO.'}
                 </p>
               </div>
 
@@ -1609,111 +1614,172 @@ function ExpedienteDrawerContent({
                 </div>
               </div>
 
-              <div className="space-y-3">
-                <div className="font-mono text-[11px] uppercase tracking-widest text-info font-semibold">
-                  B. Cotización Inicial ENAGO bajo Código INQ (Antes de generar UNISIL)
+              {canSeeMoney ? (
+                <div className="space-y-3">
+                  <div className="font-mono text-[11px] uppercase tracking-widest text-info font-semibold">
+                    B. Cotización Inicial ENAGO bajo Código INQ (Antes de generar UNISIL)
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <Label required>Código Cotización (INQ)</Label>
+                      <Input
+                        value={inqCodeInput}
+                        onChange={(e) => setInqCodeInput(e.target.value)}
+                        placeholder="Ej: INQ-298451"
+                        className="font-mono"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label>N.º de Palabras</Label>
+                      <Input
+                        type="number"
+                        value={inqWordsInput}
+                        onChange={(e) => setInqWordsInput(e.target.value)}
+                        placeholder="Ej: 6400"
+                        className="tabular-nums"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label required>Valor Cotizado (USD)</Label>
+                      <Input
+                        type="number"
+                        step="0.01"
+                        value={inqAmountInput}
+                        onChange={(e) => setInqAmountInput(e.target.value)}
+                        placeholder="Ej: 412.50"
+                        className="tabular-nums"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label>Servicio ENAGO</Label>
+                      <Select value={inqServiceType} onValueChange={setInqServiceType}>
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="Traducción + Edición">
+                            Traducción + Edición
+                          </SelectItem>
+                          <SelectItem value="Corrección de estilo">
+                            Corrección de estilo
+                          </SelectItem>
+                          <SelectItem value="Edición sustantiva">
+                            Edición sustantiva
+                          </SelectItem>
+                          <SelectItem value="Servicios varios">Servicios varios</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="sm:col-span-2 space-y-1">
+                      <Label>Adjuntar Soporte Cotización ENAGO PDF (Opcional)</Label>
+                      <Input
+                        type="file"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) {
+                            void onUploadSupport(
+                              article.articleCode,
+                              'enago_quote',
+                              f,
+                              setInqQuoteFile,
+                            );
+                          }
+                        }}
+                        className="cursor-pointer file:mr-2.5 file:rounded-md file:border-0 file:bg-primary-soft file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-fg"
+                      />
+                      {inqQuoteFile ? (
+                        <div className="text-xs text-primary font-semibold truncate">
+                          Cotización adjunta: {inqQuoteFile.fileName}
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    loading={busyAction || uploadingKind === 'enago_quote'}
+                    disabled={Boolean(uploadingKind)}
+                    onClick={() => {
+                      void onRunAction(
+                        {
+                          articleId: article.id,
+                          action: 'quote_translation',
+                          inquiryCode: inqCodeInput,
+                          wordCount: inqWordsInput,
+                          quotedAmountUSD: inqAmountInput,
+                          serviceType: inqServiceType,
+                          quoteFileUrl: inqQuoteFile?.url,
+                          quoteFileName: inqQuoteFile?.fileName,
+                          mentorSheet: mentorSheetForm,
+                        },
+                        'Ficha del mentor y cotización INQ enviadas a VoBo de Dirección',
+                      );
+                    }}
+                  >
+                    Enviar Ficha del Mentor + Cotización INQ a VoBo Dirección
+                  </Button>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <Label required>Código Cotización (INQ)</Label>
-                    <Input
-                      value={inqCodeInput}
-                      onChange={(e) => setInqCodeInput(e.target.value)}
-                      placeholder="Ej: INQ-298451"
-                      className="font-mono"
-                    />
+              ) : (
+                <div className="space-y-3">
+                  <div className="font-mono text-[11px] uppercase tracking-widest text-info font-semibold">
+                    B. Alcance Técnico del Manuscrito para Coordinación de Proyectos
                   </div>
-                  <div className="space-y-1">
-                    <Label>N.º de Palabras</Label>
-                    <Input
-                      type="number"
-                      value={inqWordsInput}
-                      onChange={(e) => setInqWordsInput(e.target.value)}
-                      placeholder="Ej: 6400"
-                      className="tabular-nums"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <Label>N.º de Palabras Estimadas</Label>
+                      <Input
+                        type="number"
+                        value={inqWordsInput}
+                        onChange={(e) => setInqWordsInput(e.target.value)}
+                        placeholder="Ej: 6400"
+                        className="tabular-nums"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label>Modalidad de Servicio ENAGO</Label>
+                      <Select value={inqServiceType} onValueChange={setInqServiceType}>
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="Traducción + Edición">
+                            Traducción + Edición
+                          </SelectItem>
+                          <SelectItem value="Corrección de estilo">
+                            Corrección de estilo
+                          </SelectItem>
+                          <SelectItem value="Edición sustantiva">
+                            Edición sustantiva
+                          </SelectItem>
+                          <SelectItem value="Servicios varios">Servicios varios</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
                   </div>
-                  <div className="space-y-1">
-                    <Label required>Valor Cotizado (USD)</Label>
-                    <Input
-                      type="number"
-                      step="0.01"
-                      value={inqAmountInput}
-                      onChange={(e) => setInqAmountInput(e.target.value)}
-                      placeholder="Ej: 412.50"
-                      className="tabular-nums"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label>Servicio ENAGO</Label>
-                    <Select value={inqServiceType} onValueChange={setInqServiceType}>
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="Traducción + Edición">
-                          Traducción + Edición
-                        </SelectItem>
-                        <SelectItem value="Corrección de estilo">
-                          Corrección de estilo
-                        </SelectItem>
-                        <SelectItem value="Edición sustantiva">
-                          Edición sustantiva
-                        </SelectItem>
-                        <SelectItem value="Servicios varios">Servicios varios</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="sm:col-span-2 space-y-1">
-                    <Label>Adjuntar Soporte Cotización ENAGO PDF (Opcional)</Label>
-                    <Input
-                      type="file"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) {
-                          void onUploadSupport(
-                            article.articleCode,
-                            'enago_quote',
-                            f,
-                            setInqQuoteFile,
-                          );
-                        }
-                      }}
-                      className="cursor-pointer file:mr-2.5 file:rounded-md file:border-0 file:bg-primary-soft file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-fg"
-                    />
-                    {inqQuoteFile ? (
-                      <div className="text-xs text-primary font-semibold truncate">
-                        Cotización adjunta: {inqQuoteFile.fileName}
-                      </div>
-                    ) : null}
-                  </div>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    leftIcon={<CheckCircle2 aria-hidden="true" />}
+                    loading={busyAction}
+                    onClick={() => {
+                      void onRunAction(
+                        {
+                          articleId: article.id,
+                          action: 'save_translation_mentor_sheet',
+                          wordCount: inqWordsInput,
+                          serviceType: inqServiceType,
+                          mentorSheet: mentorSheetForm,
+                        },
+                        'Ficha técnica del mentor guardada y remitida a Proyectos (Fernando) para cotización ENAGO',
+                      );
+                    }}
+                  >
+                    Avalar Ficha del Mentor y Remitir a Proyectos (Fernando)
+                  </Button>
                 </div>
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  loading={busyAction || uploadingKind === 'enago_quote'}
-                  disabled={Boolean(uploadingKind)}
-                  onClick={() => {
-                    void onRunAction(
-                      {
-                        articleId: article.id,
-                        action: 'quote_translation',
-                        inquiryCode: inqCodeInput,
-                        wordCount: inqWordsInput,
-                        quotedAmountUSD: inqAmountInput,
-                        serviceType: inqServiceType,
-                        quoteFileUrl: inqQuoteFile?.url,
-                        quoteFileName: inqQuoteFile?.fileName,
-                        mentorSheet: mentorSheetForm,
-                      },
-                      'Ficha del mentor y cotización INQ enviadas a VoBo de Dirección',
-                    );
-                  }}
-                >
-                  Enviar Ficha del Mentor + Cotización INQ a VoBo Dirección
-                </Button>
-              </div>
+              )}
 
               <div className="rounded-lg border border-warning/40 bg-warning-soft/25 p-3.5 space-y-2.5">
                 <div className="font-mono text-[11px] uppercase tracking-widest text-fg font-semibold">
@@ -1815,8 +1881,10 @@ function ExpedienteDrawerContent({
                   Paso 2: Visto Bueno Dirección de Investigación (Dra. Nataly Galán)
                 </h4>
                 <Badge tone="info" size="sm" className="font-mono tabular-nums">
-                  {article.translationService.inquiryCode} ·{' '}
-                  {usd(article.translationService.quotedAmountUSD || 0)}
+                  {article.translationService.inquiryCode}
+                  {canSeeMoney
+                    ? ` · ${usd(article.translationService.quotedAmountUSD || 0)}`
+                    : ''}
                 </Badge>
               </div>
 
@@ -3099,6 +3167,26 @@ function QuickCreateSheetContent({
   const [createMode, setCreateMode] = useState<'express' | 'portal'>('express');
   const [submitting, setSubmitting] = useState(false);
 
+  const [initialService, setInitialService] = useState<'SIMILITUD' | 'TRADUCCION' | 'APC'>(
+    'SIMILITUD',
+  );
+  const [researcherQuery, setResearcherQuery] = useState('');
+  const [searchingResearcher, setSearchingResearcher] = useState(false);
+  const [researcherCandidates, setResearcherCandidates] = useState<
+    Array<{
+      id: string;
+      docId: string;
+      name: string;
+      email: string;
+      campus: 'Barranquilla' | 'Cúcuta';
+      faculty: string;
+      program: string;
+      groupCode: string;
+      groupName: string;
+      mincienciasCategory: string;
+    }>
+  >([]);
+
   const [title, setTitle] = useState('');
   const [authorName, setAuthorName] = useState('');
   const [docId, setDocId] = useState('');
@@ -3111,14 +3199,143 @@ function QuickCreateSheetContent({
       : CANONICAL_FACULTIES[0],
   );
   const [program, setProgram] = useState('');
+  const [groupCode, setGroupCode] = useState('');
   const [groupName, setGroupName] = useState('');
+  const [mincienciasCategory, setMincienciasCategory] = useState('');
   const [journalName, setJournalName] = useState('');
+  const [publisher, setPublisher] = useState('');
   const [issn, setIssn] = useState('');
   const [quartile, setQuartile] = useState<QuartileType>('Q1');
   const [indexing, setIndexing] = useState<string>('Scopus');
   const [language, setLanguage] = useState<string>('Inglés');
   const [similarityPct, setSimilarityPct] = useState('');
+  const [translationServiceType, setTranslationServiceType] =
+    useState<string>('Traducción + Edición');
+  const [wordCount, setWordCount] = useState('');
+  const [invoiceNumber, setInvoiceNumber] = useState('');
+  const [currency, setCurrency] = useState<string>('USD');
+  const [manuscriptFile, setManuscriptFile] = useState<{
+    url: string;
+    fileName: string;
+  } | null>(null);
+  const [acceptanceFile, setAcceptanceFile] = useState<{
+    url: string;
+    fileName: string;
+  } | null>(null);
+  const [invoiceFile, setInvoiceFile] = useState<{
+    url: string;
+    fileName: string;
+  } | null>(null);
+  const [uploadingQuickFile, setUploadingQuickFile] = useState<string | null>(null);
   const [observations, setObservations] = useState('');
+
+  const applyResearcherCandidate = (cand: {
+    docId: string;
+    name: string;
+    email: string;
+    campus: 'Barranquilla' | 'Cúcuta';
+    faculty: string;
+    program: string;
+    groupCode?: string;
+    groupName: string;
+    mincienciasCategory?: string;
+  }) => {
+    setAuthorName(cand.name || '');
+    setDocId(cand.docId || '');
+    setAuthorEmail(cand.email || '');
+    setCampus(cand.campus === 'Cúcuta' ? 'Cúcuta' : 'Barranquilla');
+    if ((CANONICAL_FACULTIES as readonly string[]).includes(cand.faculty)) {
+      setFaculty(cand.faculty);
+    }
+    if (cand.program) setProgram(cand.program);
+    if (cand.groupCode) setGroupCode(cand.groupCode);
+    if (cand.groupName) setGroupName(cand.groupName);
+    if (cand.mincienciasCategory) setMincienciasCategory(cand.mincienciasCategory);
+    setResearcherCandidates([]);
+    toast.success(`Datos institucionales cargados: ${cand.name}`);
+  };
+
+  const handleQuickResearcherLookup = async () => {
+    const q = researcherQuery.trim();
+    if (!q) return;
+    setSearchingResearcher(true);
+    try {
+      const res = await fetch(
+        `/api/public/researcher-portal?search=${encodeURIComponent(q)}`,
+      );
+      const data = (await res.json()) as {
+        error?: string;
+        researcher?: {
+          docId: string;
+          name: string;
+          email: string;
+          campus: 'Barranquilla' | 'Cúcuta';
+          faculty: string;
+          program: string;
+          groupCode: string;
+          groupName: string;
+          mincienciasCategory: string;
+          foundInDb?: boolean;
+        } | null;
+        candidates?: Array<{
+          id: string;
+          docId: string;
+          name: string;
+          email: string;
+          campus: 'Barranquilla' | 'Cúcuta';
+          faculty: string;
+          program: string;
+          groupCode: string;
+          groupName: string;
+          mincienciasCategory: string;
+        }>;
+      };
+      if (!res.ok) {
+        toast.warning(data.error || 'No se encontraron coincidencias.');
+        setResearcherCandidates([]);
+        return;
+      }
+      if (data.researcher && data.researcher.name) {
+        applyResearcherCandidate(data.researcher);
+        return;
+      }
+      if (Array.isArray(data.candidates) && data.candidates.length > 0) {
+        setResearcherCandidates(data.candidates);
+        return;
+      }
+      toast.info('No se encontraron investigadores con ese criterio.');
+    } catch {
+      toast.error('Error al consultar el directorio de investigadores.');
+    } finally {
+      setSearchingResearcher(false);
+    }
+  };
+
+  const handleQuickUpload = async (
+    kind: string,
+    file: File,
+    setter: (v: { url: string; fileName: string }) => void,
+  ) => {
+    setUploadingQuickFile(kind);
+    try {
+      const fd = new FormData();
+      fd.append('article_code', 'radicacion');
+      fd.append('kind', kind);
+      fd.append('file', file);
+      const res = await fetch('/api/articles', { method: 'POST', body: fd });
+      const data = (await res.json()) as ArticlesApiResponse;
+      if (!res.ok || !data.url || !data.fileName) {
+        toast.error(data.error || 'No se pudo cargar el soporte.');
+        return;
+      }
+      setter({ url: data.url, fileName: data.fileName });
+      toast.success(`Soporte adjunto: ${data.fileName}`);
+    } catch {
+      toast.error('Error de conexión al cargar el soporte.');
+    } finally {
+      setUploadingQuickFile(null);
+    }
+  };
 
   const handleExpressSubmit = async () => {
     if (!title.trim() || !authorName.trim()) {
@@ -3127,13 +3344,18 @@ function QuickCreateSheetContent({
       );
       return;
     }
+    if (initialService === 'APC' && !journalName.trim()) {
+      toast.warning('Indique la revista destino para radicar la solicitud de Pago APC.');
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetch('/api/articles', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          action: 'create_internal_similarity_request',
+          action: 'create_internal_article_request',
+          initialService,
           title: title.trim(),
           authorName: authorName.trim(),
           docId: docId.trim(),
@@ -3141,13 +3363,26 @@ function QuickCreateSheetContent({
           campus,
           faculty,
           program: program.trim(),
+          groupCode: groupCode.trim(),
           groupName: groupName.trim(),
+          mincienciasCategory: mincienciasCategory.trim(),
           journalName: journalName.trim() || 'Por definir',
+          publisher: publisher.trim(),
           issn: issn.trim(),
           quartile,
           indexing,
           language,
           similarityPct: similarityPct.trim(),
+          translationServiceType,
+          wordCount: wordCount.trim(),
+          invoiceNumber: invoiceNumber.trim(),
+          currency,
+          manuscriptUrl: manuscriptFile?.url,
+          manuscriptName: manuscriptFile?.fileName,
+          acceptanceLetterUrl: acceptanceFile?.url,
+          acceptanceLetterName: acceptanceFile?.fileName,
+          invoiceFileUrl: invoiceFile?.url,
+          invoiceFileName: invoiceFile?.fileName,
           observations: observations.trim(),
         }),
       });
@@ -3186,11 +3421,125 @@ function QuickCreateSheetContent({
         <Alert tone="info">
           <AlertTitle>Creación inmediata de Expediente Único (ART-YYYY-XXXX)</AlertTitle>
           <AlertDescription>
-            Asigna automáticamente el gestor de facultad según el Lineamiento 2026 y
-            habilita la trazabilidad de similitud, traducción ENAGO, pago APC y reporte
-            Metri-K.
+            Seleccione el servicio inicial recibido del profesor (Similitud, Traducción
+            ENAGO o Pago APC) y autocompletará su facultad, grupo y gestor asignado.
           </AlertDescription>
         </Alert>
+
+        <div className="space-y-2">
+          <div className="font-mono text-[11px] uppercase tracking-widest text-fg-subtle">
+            1. Servicio Inicial a Radicar
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            {(
+              [
+                {
+                  key: 'SIMILITUD',
+                  label: 'Revisión de Similitud',
+                  sub: 'Compilatio Magister+ (≤ 20%)',
+                  Icon: FileSearch,
+                },
+                {
+                  key: 'TRADUCCION',
+                  label: 'Traducción / Estilo',
+                  sub: 'Solicitud ENAGO',
+                  Icon: Languages,
+                },
+                {
+                  key: 'APC',
+                  label: 'Solicitud Pago APC',
+                  sub: 'Financiación Q1–Q4',
+                  Icon: Receipt,
+                },
+              ] as const
+            ).map((svc) => {
+              const Icon = svc.Icon;
+              const active = initialService === svc.key;
+              return (
+                <button
+                  key={svc.key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setInitialService(svc.key)}
+                  className={cn(
+                    'rounded-xl border p-3 text-left transition-colors duration-fast flex items-start gap-2.5',
+                    active
+                      ? 'border-primary bg-primary-soft/35'
+                      : 'border-border bg-surface hover:bg-surface-muted/60',
+                  )}
+                >
+                  <Icon
+                    className={cn(
+                      'size-4 shrink-0 mt-0.5',
+                      active ? 'text-primary' : 'text-fg-muted',
+                    )}
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0">
+                    <div className="text-xs sm:text-sm font-semibold text-fg">
+                      {svc.label}
+                    </div>
+                    <div className="text-[11px] text-fg-muted">{svc.sub}</div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-border bg-surface-muted/35 p-3.5 space-y-2.5">
+          <div className="font-mono text-[11px] uppercase tracking-widest text-primary font-semibold">
+            2. Buscar Investigador(a) por Nombre, Grupo, Cédula o Correo
+          </div>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <Input
+              value={researcherQuery}
+              onChange={(e) => setResearcherQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void handleQuickResearcherLookup();
+                }
+              }}
+              placeholder="Ej: Neida Albornoz, grupo de investigación, cédula o correo..."
+              aria-label="Buscar investigador institucional"
+              className="flex-1 min-w-0"
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              loading={searchingResearcher}
+              leftIcon={<Search aria-hidden="true" />}
+              onClick={() => void handleQuickResearcherLookup()}
+              className="shrink-0"
+            >
+              Buscar docente
+            </Button>
+          </div>
+          {researcherCandidates.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 max-h-48 overflow-y-auto">
+              {researcherCandidates.map((cand) => (
+                <button
+                  key={`${cand.id}-${cand.docId}`}
+                  type="button"
+                  onClick={() => applyResearcherCandidate(cand)}
+                  className="rounded-lg border border-border bg-surface hover:border-primary px-3 py-2 text-left transition-colors duration-fast space-y-0.5"
+                >
+                  <div className="text-xs font-semibold text-fg truncate">
+                    {cand.name}
+                  </div>
+                  <div className="font-mono text-[11px] text-fg-muted truncate">
+                    CC {cand.docId || '—'} · {cand.campus}
+                  </div>
+                  <div className="text-[11px] text-primary truncate">
+                    {cand.groupName || cand.faculty}
+                  </div>
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="sm:col-span-2 space-y-1">
@@ -3362,9 +3711,9 @@ function QuickCreateSheetContent({
             </Select>
           </div>
 
-          <div className="sm:col-span-2 space-y-1">
+          <div className="space-y-1">
             <Label htmlFor="qc-sim">
-              % Similitud Inicial Compilatio (Opcional si ya fue evaluado)
+              % Similitud Compilatio (Opcional si ya fue evaluado)
             </Label>
             <Input
               id="qc-sim"
@@ -3378,6 +3727,143 @@ function QuickCreateSheetContent({
               className="tabular-nums"
             />
           </div>
+
+          {initialService === 'TRADUCCION' ? (
+            <>
+              <div className="space-y-1">
+                <Label>Modalidad ENAGO</Label>
+                <Select
+                  value={translationServiceType}
+                  onValueChange={setTranslationServiceType}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Traducción + Edición">
+                      Traducción + Edición
+                    </SelectItem>
+                    <SelectItem value="Corrección de estilo">
+                      Corrección de estilo
+                    </SelectItem>
+                    <SelectItem value="Edición sustantiva">
+                      Edición sustantiva
+                    </SelectItem>
+                    <SelectItem value="Servicios varios">Servicios varios</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="qc-words">N.º de Palabras Estimadas (Opcional)</Label>
+                <Input
+                  id="qc-words"
+                  type="number"
+                  value={wordCount}
+                  onChange={(e) => setWordCount(e.target.value)}
+                  placeholder="Ej: 6200"
+                  className="tabular-nums"
+                />
+              </div>
+            </>
+          ) : null}
+
+          {initialService === 'APC' ? (
+            <>
+              <div className="space-y-1">
+                <Label htmlFor="qc-publisher">Editorial / Beneficiario APC</Label>
+                <Input
+                  id="qc-publisher"
+                  value={publisher}
+                  onChange={(e) => setPublisher(e.target.value)}
+                  placeholder="Ej: Elsevier, Springer Nature, MDPI..."
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="qc-inv">N.º Factura / Invoice (Opcional)</Label>
+                <Input
+                  id="qc-inv"
+                  value={invoiceNumber}
+                  onChange={(e) => setInvoiceNumber(e.target.value)}
+                  placeholder="Ej: INV-2026-..."
+                  className="font-mono"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label>Divisa de la Revista</Label>
+                <Select value={currency} onValueChange={setCurrency}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="USD">USD</SelectItem>
+                    <SelectItem value="EUR">EUR</SelectItem>
+                    <SelectItem value="GBP">GBP</SelectItem>
+                    <SelectItem value="CHF">CHF</SelectItem>
+                    <SelectItem value="COP">COP</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="qc-acc-file">Carta de Aceptación PDF (Opcional)</Label>
+                <Input
+                  id="qc-acc-file"
+                  type="file"
+                  accept=".pdf,.doc,.docx"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) {
+                      void handleQuickUpload('acceptance_letter', f, setAcceptanceFile);
+                    }
+                  }}
+                  className="cursor-pointer file:mr-2.5 file:rounded-md file:border-0 file:bg-primary-soft file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-fg"
+                />
+                {acceptanceFile ? (
+                  <div className="text-xs text-primary font-semibold truncate">
+                    Cargado: {acceptanceFile.fileName}
+                  </div>
+                ) : null}
+              </div>
+              <div className="sm:col-span-2 space-y-1">
+                <Label htmlFor="qc-inv-file">Factura / Invoice APC PDF (Opcional)</Label>
+                <Input
+                  id="qc-inv-file"
+                  type="file"
+                  accept=".pdf,.doc,.docx"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void handleQuickUpload('apc_invoice', f, setInvoiceFile);
+                  }}
+                  className="cursor-pointer file:mr-2.5 file:rounded-md file:border-0 file:bg-primary-soft file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-fg"
+                />
+                {invoiceFile ? (
+                  <div className="text-xs text-primary font-semibold truncate">
+                    Cargado: {invoiceFile.fileName}
+                  </div>
+                ) : null}
+              </div>
+            </>
+          ) : (
+            <div className="space-y-1">
+              <Label htmlFor="qc-ms-file">
+                Adjuntar Manuscrito Word / PDF (Opcional)
+              </Label>
+              <Input
+                id="qc-ms-file"
+                type="file"
+                accept=".doc,.docx,.pdf"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void handleQuickUpload('manuscript', f, setManuscriptFile);
+                }}
+                className="cursor-pointer file:mr-2.5 file:rounded-md file:border-0 file:bg-primary-soft file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-fg"
+              />
+              {manuscriptFile ? (
+                <div className="text-xs text-primary font-semibold truncate">
+                  Cargado: {manuscriptFile.fileName}
+                </div>
+              ) : null}
+            </div>
+          )}
 
           <div className="sm:col-span-2 space-y-1">
             <Label htmlFor="qc-obs">Notas u Observaciones Iniciales</Label>
@@ -3397,7 +3883,8 @@ function QuickCreateSheetContent({
             variant="primary"
             size="sm"
             leftIcon={<Plus aria-hidden="true" />}
-            loading={submitting}
+            loading={submitting || Boolean(uploadingQuickFile)}
+            disabled={Boolean(uploadingQuickFile)}
             onClick={() => void handleExpressSubmit()}
           >
             Crear y Abrir Expediente
@@ -3516,9 +4003,11 @@ export default function ArticulosTraceabilityPage() {
     'coord_proyectos',
     'editor_libros',
     'editor_revista',
+    'admin_ojs',
     'asistente',
   ].includes(role);
   const canProjectsEdit = ['admin', 'coord_proyectos'].includes(role);
+  const canSeeMoney = canViewProfessorFinancialInvestment(role, myEmail);
   const canDirectorApprove =
     role === 'admin' || myEmail === 'nataly.galan@unisimon.edu.co';
   const canVicerrectoriaAuth =
@@ -3696,7 +4185,9 @@ export default function ArticulosTraceabilityPage() {
           id: `${a.id}-TRADUCCION_DIRECCION`,
           article: a,
           kind: 'TRADUCCION_DIRECCION',
-          label: `Cotización ENAGO ${a.translationService.inquiryCode || ''} (${usd(a.translationService.quotedAmountUSD || 0)})`,
+          label: canSeeMoney
+            ? `Cotización ENAGO ${a.translationService.inquiryCode || ''} (${usd(a.translationService.quotedAmountUSD || 0)})`
+            : `Cotización ENAGO ${a.translationService.inquiryCode || ''}`.trim(),
           responsible: 'Dirección de Investigación (Dra. Nataly Galán)',
         });
       }
@@ -3705,7 +4196,10 @@ export default function ArticulosTraceabilityPage() {
           id: `${a.id}-APC_PROYECTOS`,
           article: a,
           kind: 'APC_PROYECTOS',
-          label: `Verificación Bancaria APC (${a.apcService.invoiceAmountOriginal || ''} ${a.apcService.currency || ''})`,
+          label:
+            canSeeMoney && a.apcService.invoiceAmountOriginal
+              ? `Verificación Bancaria APC (${a.apcService.invoiceAmountOriginal} ${a.apcService.currency || ''})`
+              : 'Verificación Bancaria APC',
           responsible: 'Coordinación de Proyectos (Fernando Peñaranda)',
         });
       }
@@ -3714,7 +4208,10 @@ export default function ArticulosTraceabilityPage() {
           id: `${a.id}-APC_DIRECCION`,
           article: a,
           kind: 'APC_DIRECCION',
-          label: `Visto Bueno APC (${a.apcService.invoiceAmountOriginal || ''} ${a.apcService.currency || ''})`,
+          label:
+            canSeeMoney && a.apcService.invoiceAmountOriginal
+              ? `Visto Bueno APC (${a.apcService.invoiceAmountOriginal} ${a.apcService.currency || ''})`
+              : 'Visto Bueno APC',
           responsible: 'Dirección de Investigación (Dra. Nataly Galán)',
         });
       }
@@ -3739,7 +4236,7 @@ export default function ArticulosTraceabilityPage() {
       }
     }
     return items;
-  }, [articlesByVigencia]);
+  }, [articlesByVigencia, canSeeMoney]);
 
   // Expedientes filtrados
   const filteredExpedientes = useMemo(() => {
@@ -3778,7 +4275,10 @@ export default function ArticulosTraceabilityPage() {
       if (serviceFilter === 'reporte' && !a.publicationReport?.active) return false;
       if (
         serviceFilter === 'organico' &&
-        (a.translationCostUSD > 0 || a.apcCostCOP > 0)
+        (a.translationService?.active ||
+          a.apcService?.active ||
+          a.translationCostUSD > 0 ||
+          a.apcCostCOP > 0)
       ) {
         return false;
       }
@@ -3825,7 +4325,14 @@ export default function ArticulosTraceabilityPage() {
       ) {
         publishedOrIndexed += 1;
       }
-      if (a.translationCostUSD === 0 && a.apcCostCOP === 0) organicZeroCost += 1;
+      if (
+        !a.translationService?.active &&
+        !a.apcService?.active &&
+        a.translationCostUSD === 0 &&
+        a.apcCostCOP === 0
+      ) {
+        organicZeroCost += 1;
+      }
       totalUSD += a.translationCostUSD || 0;
       totalCOP += a.apcCostCOP || 0;
       if (a.hasStudentCoauthors) studentCoauthored += 1;
@@ -3890,7 +4397,11 @@ export default function ArticulosTraceabilityPage() {
         label: q === 'S/C' ? 'Sin cuartil (S/C)' : `Cuartil ${q}`,
         primaryMetric: `${item.count}`,
         secondaryLeft: `${((item.count / denomFiltered) * 100).toFixed(0)}% del corte`,
-        secondaryRight: item.copSum > 0 ? cop(item.copSum) : '$0 APC',
+        secondaryRight: canSeeMoney
+          ? item.copSum > 0
+            ? cop(item.copSum)
+            : '$0 APC'
+          : `${item.count} art.`,
         sharePct: (item.count / denomFiltered) * 100,
         tone:
           q === 'Q1'
@@ -3927,7 +4438,7 @@ export default function ArticulosTraceabilityPage() {
       },
       {
         id: 'org',
-        label: 'Orgánicos ($0 inversión)',
+        label: canSeeMoney ? 'Orgánicos ($0 inversión)' : 'Sin apoyo ENAGO / APC',
         value: organicZeroCost,
         tone: 'neutral',
         detail: `${organicZeroCost}`,
@@ -3952,7 +4463,7 @@ export default function ArticulosTraceabilityPage() {
       quartileRows: builtQuartileRows,
       facultyRows: builtFacultyRows,
     };
-  }, [filteredExpedientes, articlesByVigencia]);
+  }, [filteredExpedientes, articlesByVigencia, canSeeMoney]);
 
   // Consolidado Metri-K por Facultad y Sede Oficial
   const consolidadoFacultyRows = useMemo<FacultyConsolidadoRow[]>(() => {
@@ -4039,6 +4550,7 @@ export default function ArticulosTraceabilityPage() {
         articles: filteredExpedientes,
         facultyFilter: facultyFilter === 'all' ? 'Todas' : facultyFilter,
         campusFilter: campusFilter === 'all' ? 'Todas' : campusFilter,
+        includeFinancials: canSeeMoney,
         cutoffFilter:
           cutoffFilter === 'all'
             ? selectedYears.length > 0
@@ -4052,7 +4564,7 @@ export default function ArticulosTraceabilityPage() {
     } finally {
       setExportingExcel(false);
     }
-  }, [filteredExpedientes, facultyFilter, campusFilter, cutoffFilter, selectedYears]);
+  }, [filteredExpedientes, facultyFilter, campusFilter, cutoffFilter, selectedYears, canSeeMoney]);
 
   const uploadInternalSupport = useCallback(
     async (
@@ -4220,7 +4732,9 @@ export default function ArticulosTraceabilityPage() {
         id: 'traduccion',
         label: 'Paso 2 · Traducción ENAGO',
         value: stats.transActive.toLocaleString('es-CO'),
-        hint: `${usd(stats.totalUSD)} USD estimados/ejecutados`,
+        hint: canSeeMoney
+          ? `${usd(stats.totalUSD)} USD estimados/ejecutados`
+          : 'Solicitudes activas en edición ENAGO',
         icon: <Languages aria-hidden="true" />,
         active: serviceFilter === 'traduccion',
         onClick: () => {
@@ -4232,7 +4746,9 @@ export default function ArticulosTraceabilityPage() {
         id: 'apc',
         label: 'Paso 3 · Pagos APC',
         value: stats.apcActive.toLocaleString('es-CO'),
-        hint: `${cop(stats.totalCOP)} en gestión/desembolso`,
+        hint: canSeeMoney
+          ? `${cop(stats.totalCOP)} en gestión/desembolso`
+          : 'Solicitudes de apoyo APC en trámite',
         icon: <Receipt aria-hidden="true" />,
         active: serviceFilter === 'apc',
         onClick: () => {
@@ -4264,6 +4780,7 @@ export default function ArticulosTraceabilityPage() {
     serviceFilter,
     stageFilter,
     resolvedTab,
+    canSeeMoney,
   ]);
 
   // Buscador multicolumna diferido para MetrikDataTable de Expedientes
@@ -4461,32 +4978,36 @@ export default function ArticulosTraceabilityPage() {
           );
         },
       },
-      {
-        id: 'costo_acumulado',
-        header: 'Costo Acumulado',
-        accessorFn: (row) =>
-          (row.apcCostCOP || 0) + (row.translationCostUSD || 0) * 4000,
-        cell: ({ row }) => {
-          const a = row.original;
-          if (a.apcCostCOP === 0 && a.translationCostUSD === 0) {
-            return (
-              <div className="text-right font-mono text-xs text-fg-subtle tabular-nums">
-                $0
-              </div>
-            );
-          }
-          return (
-            <div className="text-right font-mono text-xs font-semibold tabular-nums space-y-0.5 sm:whitespace-nowrap">
-              {a.translationCostUSD > 0 ? (
-                <div className="text-info">{usd(a.translationCostUSD)}</div>
-              ) : null}
-              {a.apcCostCOP > 0 ? (
-                <div className="text-primary">{cop(a.apcCostCOP)}</div>
-              ) : null}
-            </div>
-          );
-        },
-      },
+      ...(canSeeMoney
+        ? ([
+            {
+              id: 'costo_acumulado',
+              header: 'Costo Acumulado',
+              accessorFn: (row) =>
+                (row.apcCostCOP || 0) + (row.translationCostUSD || 0) * 4000,
+              cell: ({ row }) => {
+                const a = row.original;
+                if (a.apcCostCOP === 0 && a.translationCostUSD === 0) {
+                  return (
+                    <div className="text-right font-mono text-xs text-fg-subtle tabular-nums">
+                      $0
+                    </div>
+                  );
+                }
+                return (
+                  <div className="text-right font-mono text-xs font-semibold tabular-nums space-y-0.5 sm:whitespace-nowrap">
+                    {a.translationCostUSD > 0 ? (
+                      <div className="text-info">{usd(a.translationCostUSD)}</div>
+                    ) : null}
+                    {a.apcCostCOP > 0 ? (
+                      <div className="text-primary">{cop(a.apcCostCOP)}</div>
+                    ) : null}
+                  </div>
+                );
+              },
+            },
+          ] as ColumnDef<ScientificArticle>[])
+        : []),
       {
         id: 'accion',
         header: 'Acción',
@@ -4509,7 +5030,7 @@ export default function ArticulosTraceabilityPage() {
         ),
       },
     ],
-    [openArticleDrawer],
+    [openArticleDrawer, canSeeMoney],
   );
 
   // Columnas oficiales de Consolidado Metri-K por Facultad y Sede
@@ -4583,28 +5104,32 @@ export default function ArticulosTraceabilityPage() {
           </div>
         ),
       },
-      {
-        id: 'traduccion_usd',
-        header: 'Inversión Traducción (USD)',
-        accessorFn: (row) => row.traduccionUsd,
-        cell: ({ row }) => (
-          <div className="text-right font-mono font-semibold text-info tabular-nums sm:whitespace-nowrap">
-            {usd(row.original.traduccionUsd)}
-          </div>
-        ),
-      },
-      {
-        id: 'apc_cop',
-        header: 'Inversión APC (COP)',
-        accessorFn: (row) => row.apcCop,
-        cell: ({ row }) => (
-          <div className="text-right font-mono font-semibold text-primary tabular-nums sm:whitespace-nowrap">
-            {cop(row.original.apcCop)}
-          </div>
-        ),
-      },
+      ...(canSeeMoney
+        ? ([
+            {
+              id: 'traduccion_usd',
+              header: 'Inversión Traducción (USD)',
+              accessorFn: (row) => row.traduccionUsd,
+              cell: ({ row }) => (
+                <div className="text-right font-mono font-semibold text-info tabular-nums sm:whitespace-nowrap">
+                  {usd(row.original.traduccionUsd)}
+                </div>
+              ),
+            },
+            {
+              id: 'apc_cop',
+              header: 'Inversión APC (COP)',
+              accessorFn: (row) => row.apcCop,
+              cell: ({ row }) => (
+                <div className="text-right font-mono font-semibold text-primary tabular-nums sm:whitespace-nowrap">
+                  {cop(row.original.apcCop)}
+                </div>
+              ),
+            },
+          ] as ColumnDef<FacultyConsolidadoRow>[])
+        : []),
     ],
-    [],
+    [canSeeMoney],
   );
 
   // Vista exclusiva para sesión autenticada de Investigador(a) (Decisión A1)
@@ -4923,7 +5448,11 @@ export default function ArticulosTraceabilityPage() {
                       <SelectItem value="traduccion">Con Traducción ENAGO</SelectItem>
                       <SelectItem value="apc">Con Pago APC</SelectItem>
                       <SelectItem value="reporte">Con Reporte Publicación</SelectItem>
-                      <SelectItem value="organico">Orgánicos ($0 inversión)</SelectItem>
+                      <SelectItem value="organico">
+                        {canSeeMoney
+                          ? 'Orgánicos ($0 inversión)'
+                          : 'Sin apoyo ENAGO / APC'}
+                      </SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -5282,7 +5811,11 @@ export default function ArticulosTraceabilityPage() {
             <MetrikSectionCard
               eyebrow="REPORTE SEMESTRAL OFICIAL · 40 COLUMNAS"
               title="Consolidador Semestral de Producción Científica para Metri-K"
-              description="Cruza artículos con servicios financiados (Similitud, Traducción ENAGO, APC) y artículos orgánicos con inversión $0 para metas docentes (Cortes Mayo y Noviembre)."
+              description={
+                canSeeMoney
+                  ? 'Cruza artículos con servicios financiados (Similitud, Traducción ENAGO, APC) y artículos orgánicos con inversión $0 para metas docentes (Cortes Mayo y Noviembre).'
+                  : 'Cruza artículos con servicios de apoyo editorial (Similitud, Traducción ENAGO, APC) y artículos sin apoyo adicional para metas docentes (Cortes Mayo y Noviembre).'
+              }
               actions={
                 <Button
                   type="button"
@@ -5402,7 +5935,9 @@ export default function ArticulosTraceabilityPage() {
         desktopClassName="sm:max-w-4xl"
         eyebrow={
           selectedArticle
-            ? `${selectedArticle.articleCode} · COSTO ACUMULADO: ${usd(selectedArticle.translationCostUSD)} + ${cop(selectedArticle.apcCostCOP)}`
+            ? canSeeMoney
+              ? `${selectedArticle.articleCode} · COSTO ACUMULADO: ${usd(selectedArticle.translationCostUSD)} + ${cop(selectedArticle.apcCostCOP)}`
+              : `${selectedArticle.articleCode} · EXPEDIENTE EDITORIAL ÚNICO 360°`
             : undefined
         }
         title={selectedArticle ? selectedArticle.title : 'Expediente de Artículo'}
@@ -5456,6 +5991,7 @@ export default function ArticulosTraceabilityPage() {
             canDirectorApprove={canDirectorApprove}
             canVicerrectoriaAuth={canVicerrectoriaAuth}
             canSeeJournalEvaluator={canSeeJournalEvaluator}
+            canSeeMoney={canSeeMoney}
             busyAction={busyAction}
             uploadingKind={uploadingKind}
             onUploadSupport={uploadInternalSupport}
@@ -5481,7 +6017,14 @@ export default function ArticulosTraceabilityPage() {
           onCreated={(newArt) => {
             setArticles((prev) => [newArt, ...prev]);
             setShowQuickCreate(false);
-            openArticleDrawer(newArt.id, 'ficha');
+            const initialTab: DrawerTab = newArt.apcService?.active
+              ? 'apc'
+              : newArt.translationService?.active
+                ? 'traduccion'
+                : newArt.similarityService?.active
+                  ? 'similitud'
+                  : 'ficha';
+            openArticleDrawer(newArt.id, initialTab);
           }}
           onReloadAll={() => void loadArticles()}
         />

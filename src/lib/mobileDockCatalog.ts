@@ -360,7 +360,7 @@ export function getDefaultMobileDockKeys(
       if (member?.journalName) {
         return ['journals', 'articulos', 'similitud', 'mentorias'];
       }
-      return ['articulos', 'mentorias', 'similitud', 'planner'];
+      return ['solicitar', 'articulos', 'mentorias', 'similitud'];
     }
     case 'admin_ojs':
       return ['journals', 'planner', 'mentorias', 'articulos'];

@@ -21,8 +21,15 @@ export function exportMetrikArticlesExcel(params: {
   facultyFilter?: string;
   campusFilter?: string;
   cutoffFilter?: string;
+  includeFinancials?: boolean;
 }) {
-  const { articles, facultyFilter = 'Todas', campusFilter = 'Todas', cutoffFilter = 'Todos' } = params;
+  const {
+    articles,
+    facultyFilter = 'Todas',
+    campusFilter = 'Todas',
+    cutoffFilter = 'Todos',
+    includeFinancials = true,
+  } = params;
 
   // 40 columnas exactas de la hoja `Articulos` enviada semestralmente a Metri-K
   const headers40 = [
@@ -76,16 +83,25 @@ export function exportMetrikArticlesExcel(params: {
 
     const servicesUsed: string[] = [];
     if (a.similarityService?.active) servicesUsed.push(`Similitud (${simPct})`);
-    if (a.translationService?.active && a.translationCostUSD > 0) {
-      servicesUsed.push(`Traducción ENAGO (${a.translationService.unisilCode || a.translationService.inquiryCode || 'USD'} $${a.translationCostUSD} USD)`);
+    if (a.translationService?.active) {
+      if (includeFinancials && a.translationCostUSD > 0) {
+        servicesUsed.push(`Traducción ENAGO (${a.translationService.unisilCode || a.translationService.inquiryCode || 'USD'} $${a.translationCostUSD} USD)`);
+      } else {
+        servicesUsed.push(`Traducción ENAGO (${a.translationService.unisilCode || a.translationService.inquiryCode || 'Activo'})`);
+      }
     }
-    if (a.apcService?.active && a.apcCostCOP > 0) {
-      servicesUsed.push(`APC ($${a.apcCostCOP.toLocaleString('es-CO')} COP)`);
+    if (a.apcService?.active) {
+      if (includeFinancials && a.apcCostCOP > 0) {
+        servicesUsed.push(`APC ($${a.apcCostCOP.toLocaleString('es-CO')} COP)`);
+      } else {
+        servicesUsed.push('APC');
+      }
     }
 
-    // Columna [35] Valor: Costo acumulado (APC en COP + referencia USD si hubo traducción; 0 si es orgánico sin apoyo)
-    const valorDisplay =
-      a.apcCostCOP > 0 && a.translationCostUSD > 0
+    // Columna [35] Valor: Costo acumulado solo para las 4 cuentas financieras autorizadas
+    const valorDisplay = !includeFinancials
+      ? 'Reservado'
+      : a.apcCostCOP > 0 && a.translationCostUSD > 0
         ? `${a.apcCostCOP} COP + ${a.translationCostUSD} USD`
         : a.apcCostCOP > 0
           ? a.apcCostCOP
@@ -112,7 +128,11 @@ export function exportMetrikArticlesExcel(params: {
 
     const obsParts = [
       `Código: ${a.articleCode}`,
-      servicesUsed.length > 0 ? `Servicios USB: ${servicesUsed.join(' | ')}` : 'Publicación reportada sin uso de servicios financieros ($0)',
+      servicesUsed.length > 0
+        ? `Servicios USB: ${servicesUsed.join(' | ')}`
+        : includeFinancials
+          ? 'Publicación reportada sin uso de servicios financieros ($0)'
+          : 'Publicación reportada sin uso de servicios de apoyo',
       a.predatoryCheck?.completed ? `Idoneidad revista: ${a.predatoryCheck.verdict}` : '',
       a.publicationReport?.observations || a.internalComments || '',
     ].filter(Boolean);
@@ -210,44 +230,83 @@ export function exportMetrikArticlesExcel(params: {
     if (a.similarityService?.active) rec.conSimilitud++;
     if (a.translationService?.active) rec.conTraduccion++;
     if (a.apcService?.active) rec.conApc++;
-    if ((a.translationCostUSD || 0) === 0 && (a.apcCostCOP || 0) === 0) rec.organicosCostoCero++;
-    rec.usdTraduccion += Number(a.translationCostUSD || 0);
-    rec.copApc += Number(a.apcCostCOP || 0);
+    if (
+      !a.translationService?.active &&
+      !a.apcService?.active &&
+      (a.translationCostUSD || 0) === 0 &&
+      (a.apcCostCOP || 0) === 0
+    ) {
+      rec.organicosCostoCero++;
+    }
+    if (includeFinancials) {
+      rec.usdTraduccion += Number(a.translationCostUSD || 0);
+      rec.copApc += Number(a.apcCostCOP || 0);
+    }
     facMap.set(key, rec);
   }
+
+  const summaryHeaderRow = includeFinancials
+    ? [
+        'Sede — Facultad',
+        'Total Artículos',
+        'Postulados (Corte S1)',
+        'Aceptados / Publicados / Indexados (Corte S2)',
+        'Artículos Q1/Q2',
+        'Coautoría Estudiantes',
+        'Usaron Similitud',
+        'Usaron Traducción',
+        'Usaron Pago APC',
+        'Sin Costo Financiero ($0)',
+        'Inversión Traducción (USD)',
+        'Inversión APC (COP)',
+      ]
+    : [
+        'Sede — Facultad',
+        'Total Artículos',
+        'Postulados (Corte S1)',
+        'Aceptados / Publicados / Indexados (Corte S2)',
+        'Artículos Q1/Q2',
+        'Coautoría Estudiantes',
+        'Usaron Similitud',
+        'Usaron Traducción',
+        'Usaron Pago APC',
+        'Sin Apoyo ENAGO / APC',
+      ];
 
   const summaryRows = [
     ['CONSOLIDADO INSTITUCIONAL DE PRODUCCIÓN Y TRAZABILIDAD DE SERVICIOS — METRI-K'],
     [`Filtros aplicados — Facultad: ${facultyFilter} | Sede: ${campusFilter} | Corte: ${cutoffFilter} | Fecha generación: ${new Date().toISOString().slice(0, 10)}`],
     [],
-    [
-      'Sede — Facultad',
-      'Total Artículos',
-      'Postulados (Corte S1)',
-      'Aceptados / Publicados / Indexados (Corte S2)',
-      'Artículos Q1/Q2',
-      'Coautoría Estudiantes',
-      'Usaron Similitud',
-      'Usaron Traducción',
-      'Usaron Pago APC',
-      'Sin Costo Financiero ($0)',
-      'Inversión Traducción (USD)',
-      'Inversión APC (COP)',
-    ],
-    ...Array.from(facMap.entries()).map(([k, v]) => [
-      k,
-      v.total,
-      v.postulados,
-      v.aceptadosPublicadosIndexados,
-      v.q1q2,
-      v.conEstudiantes,
-      v.conSimilitud,
-      v.conTraduccion,
-      v.conApc,
-      v.organicosCostoCero,
-      Math.round(v.usdTraduccion * 100) / 100,
-      Math.round(v.copApc),
-    ]),
+    summaryHeaderRow,
+    ...Array.from(facMap.entries()).map(([k, v]) =>
+      includeFinancials
+        ? [
+            k,
+            v.total,
+            v.postulados,
+            v.aceptadosPublicadosIndexados,
+            v.q1q2,
+            v.conEstudiantes,
+            v.conSimilitud,
+            v.conTraduccion,
+            v.conApc,
+            v.organicosCostoCero,
+            Math.round(v.usdTraduccion * 100) / 100,
+            Math.round(v.copApc),
+          ]
+        : [
+            k,
+            v.total,
+            v.postulados,
+            v.aceptadosPublicadosIndexados,
+            v.q1q2,
+            v.conEstudiantes,
+            v.conSimilitud,
+            v.conTraduccion,
+            v.conApc,
+            v.organicosCostoCero,
+          ]
+    ),
   ];
 
   const wsSummary = XLSX.utils.aoa_to_sheet(summaryRows);

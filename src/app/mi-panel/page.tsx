@@ -480,7 +480,7 @@ function getInitials(name?: string | null, fallback = 'US'): string {
 }
 
 function MiPanelInner() {
-  const { profile, refreshProfile } = useAuth();
+  const { profile, refreshProfile, hasAccess } = useAuth();
   const searchParams = useSearchParams();
 
   const isAdmin = profile?.role === 'admin';
@@ -3647,6 +3647,82 @@ function MiPanelInner() {
               </div>
             </div>
           </Card>
+
+          {/* Barra Operativa Rápida para Gestores y Mentores (Similitud, Traducción ENAGO, Pago APC y Mentorías) */}
+          {(hasAccess('solicitar') ||
+            hasAccess('articulos') ||
+            hasAccess('mentorias')) ? (
+            <Card className="rounded-xl border border-border bg-surface p-3.5 sm:p-4">
+              <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 min-w-0">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="font-mono text-[10.5px] uppercase tracking-widest text-primary font-semibold">
+                    Acciones Operativas · Atención a Grupos e Investigadores
+                  </div>
+                  <p className="text-xs text-fg-muted">
+                    Radica solicitudes recibidas de profesores (similitud Compilatio,
+                    traducción ENAGO, pago APC o mentoría) y gestiona expedientes sin
+                    exponer montos financieros reservados.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {hasAccess('solicitar') ? (
+                    <>
+                      <Button
+                        asChild
+                        variant="primary"
+                        size="sm"
+                        leftIcon={<FileSearch aria-hidden="true" />}
+                      >
+                        <Link href="/solicitar?servicio=similitud">
+                          + Registrar Similitud
+                        </Link>
+                      </Button>
+                      <Button
+                        asChild
+                        variant="outline"
+                        size="sm"
+                        leftIcon={<Languages aria-hidden="true" />}
+                      >
+                        <Link href="/solicitar?servicio=traduccion">
+                          + Registrar Traducción
+                        </Link>
+                      </Button>
+                      <Button
+                        asChild
+                        variant="outline"
+                        size="sm"
+                        leftIcon={<Receipt aria-hidden="true" />}
+                      >
+                        <Link href="/solicitar?servicio=apc">
+                          + Registrar Solicitud APC
+                        </Link>
+                      </Button>
+                    </>
+                  ) : null}
+                  {hasAccess('mentorias') ? (
+                    <Button
+                      asChild
+                      variant="outline"
+                      size="sm"
+                      leftIcon={<Handshake aria-hidden="true" />}
+                    >
+                      <Link href="/mentorias">+ Registrar Mentoría</Link>
+                    </Button>
+                  ) : null}
+                  {hasAccess('articulos') ? (
+                    <Button
+                      asChild
+                      variant="secondary"
+                      size="sm"
+                      leftIcon={<ClipboardList aria-hidden="true" />}
+                    >
+                      <Link href="/articulos">Expedientes Artículos</Link>
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            </Card>
+          ) : null}
 
           {/* 6 KPIs Operativos con KpiHelpTooltip Integrado */}
           <MetrikKpiStrip

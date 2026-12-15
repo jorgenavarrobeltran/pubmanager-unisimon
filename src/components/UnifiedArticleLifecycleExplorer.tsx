@@ -21,6 +21,7 @@ import {
   matchesVigenciaYear,
 } from '@/lib/vigenciaMultiSelect';
 import { useAuth } from '@/contexts/AuthContext';
+import { canViewProfessorFinancialInvestment } from '@/lib/roleAccessMatrix';
 import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 import {
   Badge,
@@ -198,16 +199,19 @@ function searchDossierRow(row: ArticleLifecycleDossier, normalizedQuery: string)
   return buildSearchHaystack(row).includes(normalizedQuery);
 }
 
-function buildDossierShareText(d: ArticleLifecycleDossier): string {
+function buildDossierShareText(
+  d: ArticleLifecycleDossier,
+  canSeeMoney: boolean,
+): string {
   const st = d.steps || {};
   const simLine = st.similarity?.active
     ? `Similitud Compilatio: ${st.similarity.pct != null ? `${st.similarity.pct}%` : 'Evaluado'}`
     : 'Similitud: Sin registro';
   const transLine = st.translation?.active
-    ? `Traducción ENAGO: ${st.translation.unisilCode || 'Activo'} (${usd(Number(st.translation.feeUSD || 0))} USD)`
+    ? `Traducción ENAGO: ${st.translation.unisilCode || 'Activo'}${canSeeMoney ? ` (${usd(Number(st.translation.feeUSD || 0))} USD)` : ''}`
     : 'Traducción ENAGO: Sin encargo';
   const apcLine = st.apc?.active
-    ? `Pago APC: ${cop(Number(st.apc.paidCOP || 0))}${st.apc.purchaseOrder ? ` · OC ${st.apc.purchaseOrder}` : ''}`
+    ? `Pago APC: ${canSeeMoney ? cop(Number(st.apc.paidCOP || 0)) : st.apc.status || 'Activo'}${st.apc.purchaseOrder ? ` · OC ${st.apc.purchaseOrder}` : ''}`
     : 'Pago APC: Sin desembolso';
   const scopusLine = st.scopus?.active
     ? `Scopus: Indexado (${st.scopus.eid || 'Verificado'}) · ${st.scopus.citations || 0} citaciones${st.scopus.doi ? ` · https://doi.org/${String(st.scopus.doi).replace(/^https?:\/\/doi\.org\//i, '')}` : ''}`
@@ -236,6 +240,7 @@ export default function UnifiedArticleLifecycleExplorer({
   hideInternalYearBar = false,
 }: UnifiedArticleLifecycleExplorerProps) {
   const { hasAccess, profile } = useAuth();
+  const canSeeMoney = canViewProfessorFinancialInvestment(profile?.role, profile?.email);
   const hasExternalYears = externalSelectedYears !== undefined;
 
   // Prefiltro automático por facultad para coeditores / gestores sin setState en useEffect
@@ -431,9 +436,9 @@ export default function UnifiedArticleLifecycleExplorer({
         primaryMetric: `${s.count.toLocaleString('es-CO')} art.`,
         secondaryLeft: `${s.scopusCount} Scopus · ${s.q1q2Count} Q1/Q2`,
         secondaryRight:
-          s.apcCOP > 0
+          canSeeMoney && s.apcCOP > 0
             ? cop(s.apcCOP)
-            : s.trUSD > 0
+            : canSeeMoney && s.trUSD > 0
               ? `${usd(s.trUSD)} USD`
               : `${pct.toFixed(0)}%`,
         sharePct: scopusPct,
@@ -557,6 +562,7 @@ export default function UnifiedArticleLifecycleExplorer({
     facultyFilter,
     quartileFilter,
     journeyFilter,
+    canSeeMoney,
   ]);
 
   const { filteredDossiers, contextDossiers, yearCounts } = analytics;
@@ -620,7 +626,9 @@ export default function UnifiedArticleLifecycleExplorer({
         id: 'TRANS',
         label: 'Paso 2 · Traducción ENAGO',
         value: analytics.trCount.toLocaleString('es-CO'),
-        hint: `${usd(analytics.trUSD)} USD invertidos en edición`,
+        hint: canSeeMoney
+          ? `${usd(analytics.trUSD)} USD invertidos en edición`
+          : 'Manuscritos con traducción/edición ENAGO',
         icon: <Languages aria-hidden="true" />,
         active: journeyFilter === 'TRANS',
         onClick: () => setJourneyFilter((prev) => (prev === 'TRANS' ? 'ALL' : 'TRANS')),
@@ -629,7 +637,9 @@ export default function UnifiedArticleLifecycleExplorer({
         id: 'APC',
         label: 'Paso 3 · Pagos APC',
         value: analytics.apcCount.toLocaleString('es-CO'),
-        hint: `${cop(analytics.apcCOP)} desembolsados`,
+        hint: canSeeMoney
+          ? `${cop(analytics.apcCOP)} desembolsados`
+          : 'Manuscritos con apoyo institucional APC',
         icon: <Receipt aria-hidden="true" />,
         active: journeyFilter === 'APC',
         onClick: () => setJourneyFilter((prev) => (prev === 'APC' ? 'ALL' : 'APC')),
@@ -648,7 +658,15 @@ export default function UnifiedArticleLifecycleExplorer({
           setJourneyFilter((prev) => (prev === 'SCOPUS_OK' ? 'ALL' : 'SCOPUS_OK')),
       },
     ],
-    [analytics, activeOperationalCount, activeYearLabel, dossiers.length, hasFilters, journeyFilter],
+    [
+      analytics,
+      activeOperationalCount,
+      activeYearLabel,
+      canSeeMoney,
+      dossiers.length,
+      hasFilters,
+      journeyFilter,
+    ],
   );
 
   const yearChipItems = useMemo<MetrikChipFilterItem[]>(
@@ -794,35 +812,39 @@ export default function UnifiedArticleLifecycleExplorer({
           );
         },
       },
-      {
-        id: 'inversion_total',
-        header: 'Inversión Total',
-        accessorFn: (row) =>
-          Number(row.steps?.apc?.paidCOP || 0) +
-          Number(row.steps?.translation?.feeUSD || 0) * 4000,
-        cell: ({ row }) => {
-          const st = row.original.steps || {};
-          const feeUSD = Number(st.translation?.feeUSD || 0);
-          const paidCOP = Number(st.apc?.paidCOP || 0);
-          return (
-            <div className="text-right tabular-nums sm:whitespace-nowrap space-y-0.5">
-              {feeUSD > 0 ? (
-                <div className="font-mono text-xs font-semibold text-info">
-                  {usd(feeUSD)} USD
-                </div>
-              ) : null}
-              {paidCOP > 0 ? (
-                <div className="font-mono text-xs font-semibold text-primary">
-                  {cop(paidCOP)}
-                </div>
-              ) : null}
-              {feeUSD <= 0 && paidCOP <= 0 ? (
-                <span className="font-mono text-xs text-fg-subtle">$0</span>
-              ) : null}
-            </div>
-          );
-        },
-      },
+      ...(canSeeMoney
+        ? ([
+            {
+              id: 'inversion_total',
+              header: 'Inversión Total',
+              accessorFn: (row) =>
+                Number(row.steps?.apc?.paidCOP || 0) +
+                Number(row.steps?.translation?.feeUSD || 0) * 4000,
+              cell: ({ row }) => {
+                const st = row.original.steps || {};
+                const feeUSD = Number(st.translation?.feeUSD || 0);
+                const paidCOP = Number(st.apc?.paidCOP || 0);
+                return (
+                  <div className="text-right tabular-nums sm:whitespace-nowrap space-y-0.5">
+                    {feeUSD > 0 ? (
+                      <div className="font-mono text-xs font-semibold text-info">
+                        {usd(feeUSD)} USD
+                      </div>
+                    ) : null}
+                    {paidCOP > 0 ? (
+                      <div className="font-mono text-xs font-semibold text-primary">
+                        {cop(paidCOP)}
+                      </div>
+                    ) : null}
+                    {feeUSD <= 0 && paidCOP <= 0 ? (
+                      <span className="font-mono text-xs text-fg-subtle">$0</span>
+                    ) : null}
+                  </div>
+                );
+              },
+            },
+          ] as ColumnDef<ArticleLifecycleDossier>[])
+        : []),
       {
         id: 'ficha',
         header: 'Ficha',
@@ -841,7 +863,7 @@ export default function UnifiedArticleLifecycleExplorer({
         ),
       },
     ],
-    [],
+    [canSeeMoney],
   );
 
   const handleExportExcel = async () => {
@@ -871,9 +893,13 @@ export default function UnifiedArticleLifecycleExplorer({
         Paso_2_Traduccion_ENAGO: d.steps?.translation?.active
           ? d.steps.translation.unisilCode || 'Sí'
           : '—',
-        Inversion_ENAGO_USD: Number(d.steps?.translation?.feeUSD || 0),
+        ...(canSeeMoney
+          ? { Inversion_ENAGO_USD: Number(d.steps?.translation?.feeUSD || 0) }
+          : {}),
         Paso_3_Pago_APC: d.steps?.apc?.active ? d.steps.apc.status || 'PAGADA' : '—',
-        Inversion_APC_COP: Number(d.steps?.apc?.paidCOP || 0),
+        ...(canSeeMoney
+          ? { Inversion_APC_COP: Number(d.steps?.apc?.paidCOP || 0) }
+          : {}),
         Paso_4_Indexado_Scopus: d.steps?.scopus?.active ? 'SÍ' : 'NO',
         EID_Scopus: d.steps?.scopus?.eid || '',
         DOI: d.steps?.scopus?.doi || '',
@@ -1148,7 +1174,7 @@ export default function UnifiedArticleLifecycleExplorer({
             <div className="flex flex-wrap items-center justify-end gap-2 w-full">
               <MetrikNativeShareButton
                 title={`Historia 360° · ${selectedDossier.articleCode || 'Artículo'}`}
-                text={buildDossierShareText(selectedDossier)}
+                text={buildDossierShareText(selectedDossier, canSeeMoney)}
                 label="Compartir 360°"
               />
               {selectedDossier.operationalArticleId && onOpenOperationalDrawer ? (
@@ -1210,14 +1236,22 @@ export default function UnifiedArticleLifecycleExplorer({
               items={[
                 {
                   id: 'dossier-enago',
-                  label: 'Inversión ENAGO',
-                  value: `${usd(Number(selectedDossier.steps?.translation?.feeUSD || 0))} USD`,
-                  hint: selectedDossier.steps?.translation?.unisilCode || 'Sin cargo ENAGO',
+                  label: canSeeMoney ? 'Inversión ENAGO' : 'Traducción ENAGO',
+                  value: canSeeMoney
+                    ? `${usd(Number(selectedDossier.steps?.translation?.feeUSD || 0))} USD`
+                    : selectedDossier.steps?.translation?.active
+                      ? selectedDossier.steps.translation.unisilCode || 'Activa'
+                      : 'Sin encargo',
+                  hint: selectedDossier.steps?.translation?.service || 'Edición académica',
                 },
                 {
                   id: 'dossier-apc',
-                  label: 'Desembolso APC',
-                  value: cop(Number(selectedDossier.steps?.apc?.paidCOP || 0)),
+                  label: canSeeMoney ? 'Desembolso APC' : 'Apoyo APC',
+                  value: canSeeMoney
+                    ? cop(Number(selectedDossier.steps?.apc?.paidCOP || 0))
+                    : selectedDossier.steps?.apc?.active
+                      ? selectedDossier.steps.apc.status || 'Activo'
+                      : 'Sin apoyo',
                   hint: selectedDossier.steps?.apc?.purchaseOrder
                     ? `OC ${selectedDossier.steps.apc.purchaseOrder}`
                     : 'Fondo APC Unisimón',
@@ -1319,7 +1353,11 @@ export default function UnifiedArticleLifecycleExplorer({
                             selectedDossier.steps.translation.wordCount
                               ? ` · ${Number(selectedDossier.steps.translation.wordCount).toLocaleString('es-CO')} palabras`
                               : ''
-                          } · Costo: ${usd(Number(selectedDossier.steps.translation.feeUSD || 0))} USD`
+                          }${
+                            canSeeMoney
+                              ? ` · Costo: ${usd(Number(selectedDossier.steps.translation.feeUSD || 0))} USD`
+                              : ''
+                          }`
                         : 'Sin encargo de traducción ENAGO asociado.'}
                     </div>
                   </div>
@@ -1363,9 +1401,11 @@ export default function UnifiedArticleLifecycleExplorer({
                     </div>
                     <div className="text-xs text-fg-muted tabular-nums">
                       {selectedDossier.steps?.apc?.active
-                        ? `Editorial: ${selectedDossier.steps.apc.publisher || 'Internacional'} · Desembolso: ${cop(
-                            Number(selectedDossier.steps.apc.paidCOP || 0),
-                          )}${
+                        ? `Editorial: ${selectedDossier.steps.apc.publisher || 'Internacional'}${
+                            canSeeMoney
+                              ? ` · Desembolso: ${cop(Number(selectedDossier.steps.apc.paidCOP || 0))}`
+                              : ` · Estado: ${selectedDossier.steps.apc.status || 'Activo'}`
+                          }${
                             selectedDossier.steps.apc.purchaseOrder
                               ? ` · OC ${selectedDossier.steps.apc.purchaseOrder}`
                               : ''
