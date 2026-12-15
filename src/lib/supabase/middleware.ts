@@ -168,8 +168,15 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  // Redirect coord_proyectos (sin Dashboard ni Mi Panel 360°) desde `/` o `/mi-panel` hacia `/articulos`
-  if (user && metaAppRole === 'coord_proyectos' && (pathname === '/' || pathname.startsWith('/mi-panel'))) {
+  // Redirect coord_proyectos (sin Dashboard, Mi Panel 360°, Ventanilla de Servicios ni Producción Scopus) hacia `/articulos`
+  if (
+    user &&
+    metaAppRole === 'coord_proyectos' &&
+    (pathname === '/' ||
+      pathname.startsWith('/mi-panel') ||
+      pathname.startsWith('/solicitar') ||
+      pathname.startsWith('/scopus'))
+  ) {
     const url = request.nextUrl.clone();
     url.pathname = '/articulos';
     return NextResponse.redirect(url);

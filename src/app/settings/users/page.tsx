@@ -96,7 +96,7 @@ const ROLE_OPTIONS: RoleOptionItem[] = [
   {
     value: 'coord_proyectos',
     label: 'Coordinador de Proyectos',
-    desc: 'Edición total en todo el bloque Artículos y Apoyos (Expedientes, Similitud Compilatio, Traducciones ENAGO, Pagos APC, Auditoría y Producción Scopus)',
+    desc: 'Acceso completo a Expedientes Artículos, Verificador de Revistas, Similitud Compilatio, Traducciones ENAGO, Pagos APC y Auditoría y Retorno (sin Ventanilla de Servicios ni Producción Scopus)',
     tone: 'primary',
   },
   {

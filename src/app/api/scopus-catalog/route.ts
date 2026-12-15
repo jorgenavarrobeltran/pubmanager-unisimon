@@ -16,7 +16,6 @@ const ALLOWED_ROLES = new Set([
   'vicerrector',
   'director',
   'directora_metrik',
-  'coord_proyectos',
   'dir_biblioteca',
   'editor_libros',
   'editor_revista',

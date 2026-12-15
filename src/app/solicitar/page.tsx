@@ -782,7 +782,6 @@ function SolicitarServiciosContent() {
       [
         'admin',
         'directora_metrik',
-        'coord_proyectos',
         'gestor_mentoria',
         'editor_revista',
         'editor_libros',
