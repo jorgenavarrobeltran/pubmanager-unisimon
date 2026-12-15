@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { canViewProfessorFinancialInvestment } from '@/lib/roleAccessMatrix';
+import { resolveCanonicalTeamMember } from '@/lib/unisimonTeamMaster';
 import { OFFICIAL_UNISIMON_FACULTIES, normalizeUnisimonFaculty } from '@/lib/unisimonFaculties';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
 import {
@@ -393,9 +394,13 @@ export default function TraduccionesPage() {
     !canSeeMoney && (rawResolvedTab === 'deposito' || rawResolvedTab === 'dashboard')
       ? 'bandeja'
       : rawResolvedTab;
+  // Para perfiles operativos (!canSeeMoney) el histórico UNISIL ya viene filtrado por gestor (requested_by),
+  // por lo que no se prefiltra por facultad actual para no ocultar encargos retrospectivos tramitados en otras unidades.
   const selectedFaculty: string =
     userFaculty ||
-    (isFacultyEditor && profile?.canonical_faculty ? profile.canonical_faculty : 'all');
+    (canSeeMoney && isFacultyEditor && profile?.canonical_faculty
+      ? profile.canonical_faculty
+      : 'all');
 
   const setActiveTab = useCallback((next: TabKey) => {
     setUserTab(next);
@@ -459,6 +464,9 @@ export default function TraduccionesPage() {
 
   /* ─── Carga desde Cloud Store / Supabase ───────────────────────────────── */
 
+  const myProfileEmail = profile?.email ?? '';
+  const myProfileFullName = profile?.full_name ?? '';
+
   const fetchTraduccionesData = useCallback(async () => {
     try {
       const [cloudRes, docRes] = await Promise.all([
@@ -481,12 +489,28 @@ export default function TraduccionesPage() {
           deposits?: Array<Record<string, unknown>>;
         };
         if (Array.isArray(store.orders)) {
-          setOrders(
-            store.orders.map((o) => ({
-              ...(o as unknown as EnrichedTranslationOrder),
-              fee_usd: Number(o.fee_usd) || 0,
-            })),
-          );
+          const mappedOrders = store.orders.map((o) => ({
+            ...(o as unknown as EnrichedTranslationOrder),
+            fee_usd: Number(o.fee_usd) || 0,
+          }));
+          if (!canSeeMoney) {
+            const callerMember =
+              resolveCanonicalTeamMember(myProfileEmail) ||
+              resolveCanonicalTeamMember(myProfileFullName);
+            const normFullName = normText(myProfileFullName);
+            setOrders(
+              mappedOrders.filter((o) => {
+                const rawReq = (o.requested_by || '').trim();
+                if (!rawReq) return false;
+                const reqMember = resolveCanonicalTeamMember(rawReq);
+                if (callerMember && reqMember) return callerMember.id === reqMember.id;
+                if (callerMember) return false;
+                return Boolean(normFullName && normText(rawReq) === normFullName);
+              }),
+            );
+          } else {
+            setOrders(mappedOrders);
+          }
           setSource('supabase');
         }
         if (Array.isArray(store.deposits)) {
@@ -541,7 +565,7 @@ export default function TraduccionesPage() {
     } finally {
       setLoading(false);
     }
-  }, [supabase, canSeeMoney]);
+  }, [supabase, canSeeMoney, myProfileEmail, myProfileFullName]);
 
   useEffect(() => {
     const id = window.setTimeout(() => {
@@ -604,7 +628,10 @@ export default function TraduccionesPage() {
   }, [orders]);
 
   const yearChipItems = useMemo(
-    () => buildVigenciaItemsFromCounts(yearCountsMap, orders.length),
+    () =>
+      buildVigenciaItemsFromCounts(yearCountsMap, orders.length, {
+        alwaysIncludeYears: [2026],
+      }),
     [orders.length, yearCountsMap],
   );
 
@@ -3743,11 +3770,21 @@ export default function TraduccionesPage() {
             <TabsContent value="tabla" className="space-y-4 sm:space-y-6 focus-visible:outline-none">
               <MetrikSectionCard
                 eyebrow="TRAZABILIDAD DE ENCARGOS ENAGO"
-                title="Registro operativo de traducciones y edición"
-                description="Consulte códigos UNISIL, investigadores, manuscritos, tiempos de entrega y valores descontados. Toque cualquier encargo para abrir su ficha completa."
+                title={
+                  canSeeMoney
+                    ? 'Registro operativo de traducciones y edición'
+                    : 'Mis encargos de traducción y edición gestionados'
+                }
+                description={
+                  canSeeMoney
+                    ? 'Consulte códigos UNISIL, investigadores, manuscritos, tiempos de entrega y valores descontados. Toque cualquier encargo para abrir su ficha completa.'
+                    : 'Histórico nominal de encargos UNISIL gestionados directamente por ti y nuevos encargos tramitados desde tu bandeja operativa.'
+                }
                 actions={
                   <Badge tone="info" size="md" className="font-mono tabular-nums">
-                    {num(filteredOrders.length)} encargos · {usd(stats.totalUSD, 2)}
+                    {canSeeMoney
+                      ? `${num(filteredOrders.length)} encargos · ${usd(stats.totalUSD, 2)}`
+                      : `${num(filteredOrders.length)} encargos gestionados`}
                   </Badge>
                 }
               >
@@ -3849,8 +3886,16 @@ export default function TraduccionesPage() {
                     columns={orderColumns}
                     data={filteredOrders}
                     onClearFilters={hasActiveFilters ? resetFilters : undefined}
-                    emptyTitle="No se encontraron encargos con los filtros seleccionados"
-                    emptyDescription="Pruebe limpiando los criterios de búsqueda o restableciendo los filtros activos."
+                    emptyTitle={
+                      !canSeeMoney && orders.length === 0
+                        ? 'Sin encargos históricos UNISIL gestionados a tu nombre'
+                        : 'No se encontraron encargos con los filtros seleccionados'
+                    }
+                    emptyDescription={
+                      !canSeeMoney && orders.length === 0
+                        ? 'Los servicios retrospectivos corresponden a quien los tramitó originalmente. Los nuevos encargos UNISIL que gestiones desde tu Bandeja de Solicitudes aparecerán aquí automáticamente.'
+                        : 'Pruebe limpiando los criterios de búsqueda o restableciendo los filtros activos.'
+                    }
                   />
                 </div>
               </MetrikSectionCard>

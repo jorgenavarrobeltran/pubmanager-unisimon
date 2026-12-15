@@ -328,7 +328,12 @@ export async function upsertSyncedTranslationFromArticle(article: ScientificArti
     email: article.authorEmail,
     name: article.authorName,
   });
-  const staff = maps.resolveStaffId(article.assignedProfessionalEmail || article.assignedProfessionalName);
+  const mentorIdentifier =
+    ts.mentorSheet?.completedByEmail ||
+    ts.mentorSheet?.completedBy ||
+    article.assignedProfessionalEmail ||
+    article.assignedProfessionalName;
+  const staff = maps.resolveStaffId(mentorIdentifier);
   const canonFac = normalizeUnisimonFaculty(article.faculty, article.program || '', {
     fallback: resMatch?.faculty || 'Ciencias Jurídicas y Sociales',
   });
@@ -361,7 +366,11 @@ export async function upsertSyncedTranslationFromArticle(article: ScientificArti
     status: isCompleted ? 'Completado' : 'En proceso',
     inquiry_number: ts.inquiryCode || null,
     priority: 'Standard',
-    requested_by: staff?.canonicalName || article.assignedProfessionalName || 'Publicaciones',
+    requested_by:
+      staff?.canonicalName ||
+      ts.mentorSheet?.completedBy ||
+      article.assignedProfessionalName ||
+      'Publicaciones',
     researcher_email: article.authorEmail || null,
     researcher_team: article.authorName || null,
     investigador_estandarizado: article.authorName || null,

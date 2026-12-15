@@ -5,6 +5,7 @@ import {
   roleHasModuleAccess,
   scrubMonetaryMentions,
 } from '@/lib/roleAccessMatrix';
+import { resolveCanonicalTeamMember } from '@/lib/unisimonTeamMaster';
 import {
   loadApcCloudStore,
   saveApcCloudStore,
@@ -105,7 +106,36 @@ export async function GET(req: NextRequest) {
       if (canSeeMoney) {
         return NextResponse.json(store);
       }
-      const sanitizedOrders = (store.orders || []).map((o: Record<string, unknown>) => ({
+      const callerFullName = String(
+        caller.profile?.full_name || caller.user.user_metadata?.full_name || '',
+      ).trim();
+      const callerMember =
+        resolveCanonicalTeamMember(caller.email) ||
+        resolveCanonicalTeamMember(callerFullName);
+      const normCallerName = callerFullName
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+
+      // Datos retrospectivos: cada gestor operativo visualiza únicamente los encargos UNISIL gestionados por él mismo
+      const personalOrders = (store.orders || []).filter((o: Record<string, unknown>) => {
+        const rawReq = typeof o.requested_by === 'string' ? o.requested_by.trim() : '';
+        if (!rawReq) return false;
+        const reqMember = resolveCanonicalTeamMember(rawReq);
+        if (callerMember && reqMember) {
+          return callerMember.id === reqMember.id;
+        }
+        if (callerMember) {
+          return false;
+        }
+        const normReq = rawReq
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase();
+        return Boolean(normCallerName && normReq === normCallerName);
+      });
+
+      const sanitizedOrders = personalOrders.map((o: Record<string, unknown>) => ({
         ...o,
         fee_usd: 0,
         fee_cop_estimado: 0,

@@ -222,6 +222,7 @@ Se diseñaron, implementaron y verificaron (`tsc --noEmit` = `0`, `eslint` = `0`
 - **Modificados:**
   - `src/lib/unisimonProductionVerifier.ts`
   - `src/lib/roleAccessMatrix.ts`
+  - `src/lib/articlesCloudStore.ts`
   - `src/lib/unisimonTeamMaster.ts`
   - `src/lib/serverCallerAuth.ts`
   - `src/lib/mobileDockCatalog.ts`
@@ -577,6 +578,7 @@ Se implementó y verificó (`tsc --noEmit` = `0`, `eslint` = `0`) la arquitectur
      - En **`/similitud`**, para perfiles operativos no ejecutivos (`!isExecutiveSimilitud`), se simplificó la navegación a **solo dos submenús**: **`Bandeja de Solicitudes`** (`?tab=bandeja`, pestaña predeterminada) e **`Histórico de Similitud`** (`?tab=compilatio_list`), ocultando `Analítica y Métricas` y `Asignación por Facultad` (reservadas a las 4 cuentas directivas/financieras) y dejando `Importar CSV` exclusivo para dirección y líder transversal (`asistente`).
      - Nuevo componente compartido `src/components/OperationalServiceInboxPanel.tsx` integrado como primera pestaña **`Bandeja de Solicitudes`** (`?tab=bandeja`, predeterminada para gestores/mentores y prefiltrada a *Mis solicitudes asignadas*) tanto en **`/traducciones`** (junto a **`Histórico de Traducciones`**) como en **`/apc`**, permitiendo revisar soportes, avalar la Ficha Técnica del Mentor hacia Fernando Peñaranda, devolver al profesor para subsanación o rechazar motivadamente, más seguimiento del historial `UNISIL` / artículos APC en Scopus.
      - Sanitización estricta en servidor (`GET /api/cloud-store?module=apc` y `module=traducciones`) y ocultamiento visual total de bolsas presupuestales, depósitos prepagados, TRM y columnas/KPIs en **\$ USD** y **\$ COP** para cualquier cuenta fuera de las 4 financieras autorizadas (`jorge.navarro@unisimon.edu.co`, `luis.ortizo@unisimon.edu.co`, `nataly.galan@unisimon.edu.co` y `fernando.penaranda@unisimon.edu.co`), manteniendo `/docentes` exclusivo de esas 4 cuentas.
+     - En **`Histórico de Traducciones`** (`/traducciones?tab=tabla` y `GET /api/cloud-store?module=traducciones`), para todos los perfiles operativos (`!canSeeMoney`), se muestran **únicamente los encargos `UNISIL-*` gestionados efectivamente por cada miembro (`requested_by`)** (respetando que los registros históricos fueron tramitados por Jorge Navarro, Wendy Almendrales, Heidy Borja, Yessica Muñoz, Jair Padilla, etc., mientras que las nuevas solicitudes en vivo en `Bandeja de Solicitudes` se enrutan por unidad asignada y al confirmarse registran en `requested_by` al mentor que avaló la ficha).
    - Añadido `'admin_ojs'` (Sharon Benítez) a `ARTICLES_STAFF_ROLES` y `canPublicationsEdit`, y reforzado `sanitizeScientificArticleFinancials` para limpiar también `withholdingCOP` y `auditTrail[].detail`.
 2. **Modo Gestor Editorial y Buscador por Nombre / Grupo en `/solicitar` (`src/app/solicitar/page.tsx`, `src/app/api/public/researcher-portal/route.ts`, `src/app/api/docente-services/route.ts`):**
    - Cuando un gestor operativo ingresa a `/solicitar`, se activa automáticamente el **Modo Gestor Editorial** permitiendo buscar a cualquier profesor por **nombre, apellido, grupo de investigación, cédula o correo `@unisimon.edu.co`** (`GET /api/public/researcher-portal?search=...`, restringido a personal interno autenticado para búsqueda nominal conforme a Ley 1581).
@@ -595,6 +597,7 @@ Se implementó y verificó (`tsc --noEmit` = `0`, `eslint` = `0`) la arquitectur
   - `src/components/OperationalServiceInboxPanel.tsx`
 - **Modificados:**
   - `src/lib/roleAccessMatrix.ts`
+  - `src/lib/articlesCloudStore.ts`
   - `src/lib/unisimonTeamMaster.ts`
   - `src/lib/mobileDockCatalog.ts`
   - `src/lib/metrikExcelExporter.ts`
