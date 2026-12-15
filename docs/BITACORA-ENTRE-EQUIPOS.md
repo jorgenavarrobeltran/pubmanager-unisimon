@@ -649,5 +649,22 @@ Siguiendo la directriz de Jefatura (*"debemos trabajar es por roles... revisar t
    - Corregido también un bug de orden de Hooks React (`react-hooks/rules-of-hooks`) en `src/app/page.tsx`.
    - **Verificación:** `tsc --noEmit` = `0` errores; `eslint --max-warnings=0` = `0` errores / `0` advertencias.
 
-### 2. Pendientes Abiertos
+### 2. Sincronización Quirúrgica y Cierre de Tesorería Pagos APC 2025–2026 (`CONTROL_PAGOS_APC_2020-2026-2_(1).xlsx` — Fernando Peñaranda)
+
+Se auditó y sincronizó sin pérdida de enriquecimientos históricos (`scopus_eid`, `sdg_goals`, `watchlist_tracking`, `manuscript_id`) la relación oficial actualizada por Fernando Peñaranda contra `public.apc_payments`, `public.researchers`, `public.scopus_institutional_publications`, `public.manuscript_dossiers` y `src/lib/apc-initial-data.json`:
+
+1. **Traslado Contable por Caja a Vigencia 2026 (`apc-2025-083` — Indiana Luz Rojas Torres y equipo, factura `ijnmr_442_24`, *Iranian Journal of Nursing and Midwifery Research*, DOI `10.4103/ijnmr.ijnmr_442_24`):**
+   - Autorizado en noviembre de 2025 pero pagado por Tesorería el **`2026-01-20`** por **\$2.037.750 COP**. Por directriz de Jefatura, se retiró de 2025 y quedó oficialmente como consecutivo `#1` de **2026** (eliminando el duplicado interanual; `2025` queda en **`85` registros / `83` pagados por \$750.892.117 COP** y el universo global se mantiene en **`412` registros únicos**).
+2. **Conciliación Exacta al Centavo de Vigencia 2026 (`92` registros totales sobre bolsa de \$700.000.000 COP):**
+   - **`86` PAGADAS reales por Tesorería (`es_proyectado = false`, `fuente_cop = 'TESORERIA_REAL'`):** **\$671.823.350 COP** (`671.823.350,48` exactos = **`95,97 %`** ejecutado), incluyendo la liquidación definitiva en noviembre/diciembre de 2026 de 13 de los 15 compromisos que figuraban proyectados (`apc-2026-077`, `079`, `080`, `082`..`091`) y el ajuste de las estimaciones TRM previas (`001..076`) al giro real en pesos reportado por Tesorería.
+   - **`1` PENDIENTE DE PAGO proyectado (`es_proyectado = true`):** `apc-2026-078` (*Hernán Felipe Guillén Burgos y equipo*, *Brain Sciences*, factura `4510851`, `2.400 CHF`, proyectado **\$10.691.071 COP**), ya publicado e indexado en Scopus con filiación Unisimón (`DOI: 10.3390/brainsci16090926`, `EID: 2-s2.0-105051433235`).
+   - **`1` EN REVISIÓN (`REVISAR`, \$0 COP):** `apc-2026-081` (*Gustavo José Aroca Martínez*, *Frontiers in Nephrology*, `728 USD`, nota `"ESTE PAGO APARECE EN EDITORIAL QUE YA SE HIZO"`), liberando el vínculo proyectado previo sobre `2-s2.0-85186456116`.
+   - **`4` NO AVALADAS (\$0 COP):** `apc-2026-026`, `apc-2026-030`, `apc-2026-050`, `apc-2026-053`.
+3. **Saneamiento Relacional de Cédula Cruzada (`Alexander De Jesús Pulido Rojano` vs. `Ronald Antonio Prieto Pulido`):**
+   - Eliminado `doc_id_alt = '8540335'` que estaba mal asociado a *Ronald Antonio Prieto Pulido* (`doc_id = '450452'`), creada la ficha titular de **`Alexander De Jesús Pulido Rojano`** (`doc_id = '8540335'`, *Facultad de Ingenierías — Ingeniería Industrial*, grupo *GEMAS*, `AU-ID 56906908900` y `57209244116`, `45` artículos Scopus Unisimón, `227` citas, `h = 9`, `i10 = 8`) y reasignados sus **4 pagos APC** y expedientes (`apc-2021-033`, `apc-2025-055`, `apc-2026-016` y `apc-2026-084`), conservando `apc-2026-051` en *Ronald Antonio Prieto Pulido*.
+4. **Sincronización Bidireccional en Cascada:**
+   - Actualizados tanto columnas SQL como `payload` JSONB en `public.apc_payments` (para consistencia 100 % entre `/apc` vía `loadApcCloudStore` y `/auditoria-retorno`), montos `apc_paid_cop` y citas en `public.scopus_institutional_publications` (`73` de los `87` artículos pagados/comprometidos de 2026 ya en Scopus; `71` con AF-ID Unisimón), expedientes históricos y operativos en `public.manuscript_dossiers`, y respaldo local `src/lib/apc-initial-data.json`.
+
+### 3. Pendientes Abiertos
 - Cuando Jefatura informe la contratación del reemplazo de **Wendy Almendrales** (`Ciencias de la Salud` / Coedición *Justicia*), crear su cuenta oficial y pasar a Wendy a `historico_inactivo`.
+- Seguimiento de Tesorería al único giro pendiente de cierre 2026 (`apc-2026-078`, `2.400 CHF`, *Brain Sciences*) y definición final de `apc-2026-081` (`REVISAR`).
