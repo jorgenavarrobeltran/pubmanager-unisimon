@@ -21,7 +21,10 @@ import {
   matchesVigenciaYear,
 } from '@/lib/vigenciaMultiSelect';
 import { useAuth } from '@/contexts/AuthContext';
-import { canViewProfessorFinancialInvestment } from '@/lib/roleAccessMatrix';
+import {
+  canViewProfessorFinancialInvestment,
+  isDaniloValenzuelaAccount,
+} from '@/lib/roleAccessMatrix';
 import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
 import {
   Badge,
@@ -241,6 +244,10 @@ export default function UnifiedArticleLifecycleExplorer({
 }: UnifiedArticleLifecycleExplorerProps) {
   const { hasAccess, profile } = useAuth();
   const canSeeMoney = canViewProfessorFinancialInvestment(profile?.role, profile?.email);
+  const isDanilo = isDaniloValenzuelaAccount(profile?.email);
+  const lockedSingleFaculty = isDanilo
+    ? 'Departamento de Ciencias Sociales y Humanas'
+    : null;
   const hasExternalYears = externalSelectedYears !== undefined;
 
   // Prefiltro automático por facultad para coeditores / gestores sin setState en useEffect
@@ -251,7 +258,8 @@ export default function UnifiedArticleLifecycleExplorer({
       : 'ALL';
 
   const [manualFacultyFilter, setManualFacultyFilter] = useState<string | null>(null);
-  const facultyFilter = manualFacultyFilter ?? roleDefaultFaculty;
+  const facultyFilter =
+    lockedSingleFaculty ?? (manualFacultyFilter ?? roleDefaultFaculty);
 
   const [yearFilter, setYearFilter] = useState('ALL');
   const [journeyFilter, setJourneyFilter] = useState('ALL');
@@ -581,7 +589,7 @@ export default function UnifiedArticleLifecycleExplorer({
 
   const hasFilters =
     hasYearFilter ||
-    facultyFilter !== 'ALL' ||
+    (!lockedSingleFaculty && facultyFilter !== 'ALL') ||
     journeyFilter !== 'ALL' ||
     quartileFilter !== 'ALL' ||
     activeInitialQuery !== '';
@@ -592,7 +600,7 @@ export default function UnifiedArticleLifecycleExplorer({
     } else {
       setYearFilter('ALL');
     }
-    setManualFacultyFilter('ALL');
+    setManualFacultyFilter(lockedSingleFaculty ? null : 'ALL');
     setJourneyFilter('ALL');
     setQuartileFilter('ALL');
     if (trimmedInitialQuery.length > 0) {
@@ -941,7 +949,9 @@ export default function UnifiedArticleLifecycleExplorer({
 
   const activeFilterParts: string[] = [];
   if (activeYearLabel) activeFilterParts.push(`Vigencia: ${activeYearLabel}`);
-  if (facultyFilter !== 'ALL') activeFilterParts.push(facultyFilter);
+  if (!lockedSingleFaculty && facultyFilter !== 'ALL') {
+    activeFilterParts.push(facultyFilter);
+  }
   if (quartileFilter !== 'ALL') {
     activeFilterParts.push(quartileFilter === 'Q1_Q2' ? 'Cuartil Q1 + Q2' : `Cuartil ${quartileFilter}`);
   }
@@ -986,30 +996,32 @@ export default function UnifiedArticleLifecycleExplorer({
         />
       </Card>
 
-      {/* 3. Tarjetas Analíticas de Cross-Filtering (Facultad Oficial y Ruta Editorial) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 min-w-0">
-        <MetrikCrossFilterCard
-          eyebrow="FILTRO CRUZADO POR UNIDAD ACADÉMICA"
-          title="Concentración por Facultad Oficial"
-          icon={<Building2 aria-hidden="true" />}
-          rows={analytics.facultyRows}
-          selectedId={facultyFilter !== 'ALL' ? facultyFilter : null}
-          onSelect={(id) =>
-            setManualFacultyFilter(facultyFilter === id ? 'ALL' : id)
-          }
-        />
+      {/* 3. Tarjetas Analíticas de Cross-Filtering (ocultas en perfil unidepartamental de Danilo) */}
+      {!lockedSingleFaculty ? (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 min-w-0">
+          <MetrikCrossFilterCard
+            eyebrow="FILTRO CRUZADO POR UNIDAD ACADÉMICA"
+            title="Concentración por Facultad Oficial"
+            icon={<Building2 aria-hidden="true" />}
+            rows={analytics.facultyRows}
+            selectedId={facultyFilter !== 'ALL' ? facultyFilter : null}
+            onSelect={(id) =>
+              setManualFacultyFilter(facultyFilter === id ? 'ALL' : id)
+            }
+          />
 
-        <MetrikCrossFilterCard
-          eyebrow="FILTRO CRUZADO POR ETAPA"
-          title="Flujo por Ruta de Servicios Editoriales"
-          icon={<GitBranch aria-hidden="true" />}
-          rows={analytics.journeyRows}
-          selectedId={journeyFilter !== 'ALL' ? journeyFilter : null}
-          onSelect={(id) =>
-            setJourneyFilter((prev) => (prev === id ? 'ALL' : id))
-          }
-        />
-      </div>
+          <MetrikCrossFilterCard
+            eyebrow="FILTRO CRUZADO POR ETAPA"
+            title="Flujo por Ruta de Servicios Editoriales"
+            icon={<GitBranch aria-hidden="true" />}
+            rows={analytics.journeyRows}
+            selectedId={journeyFilter !== 'ALL' ? journeyFilter : null}
+            onSelect={(id) =>
+              setJourneyFilter((prev) => (prev === id ? 'ALL' : id))
+            }
+          />
+        </div>
+      ) : null}
 
       {/* 4. Cinta de Filtros Activos */}
       <MetrikActiveFilterBar
@@ -1033,7 +1045,12 @@ export default function UnifiedArticleLifecycleExplorer({
         title="Explorador Histórico 360° de Artículos"
         description="Trazabilidad unificada por manuscrito desde revisión de similitud Compilatio, traducción ENAGO y pago APC hasta indexación oficial en Scopus."
       >
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4 min-w-0">
+        <div
+          className={cn(
+            'grid grid-cols-1 gap-3 mb-4 min-w-0',
+            lockedSingleFaculty ? 'sm:grid-cols-2' : 'sm:grid-cols-3',
+          )}
+        >
           <div className="space-y-1.5 min-w-0">
             <Label htmlFor="lifecycle-journey-select" className="text-xs">
               Ruta de Servicios Editoriales
@@ -1074,27 +1091,29 @@ export default function UnifiedArticleLifecycleExplorer({
             </Select>
           </div>
 
-          <div className="space-y-1.5 min-w-0">
-            <Label htmlFor="lifecycle-faculty-select" className="text-xs">
-              Facultad Oficial
-            </Label>
-            <Select
-              value={facultyFilter}
-              onValueChange={(v) => setManualFacultyFilter(v)}
-            >
-              <SelectTrigger id="lifecycle-faculty-select" className="w-full">
-                <SelectValue placeholder="Todas las facultades" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">Todas las 6 unidades académicas</SelectItem>
-                {OFFICIAL_UNISIMON_FACULTIES.map((f) => (
-                  <SelectItem key={f} value={f}>
-                    {f}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          {!lockedSingleFaculty ? (
+            <div className="space-y-1.5 min-w-0">
+              <Label htmlFor="lifecycle-faculty-select" className="text-xs">
+                Facultad Oficial
+              </Label>
+              <Select
+                value={facultyFilter}
+                onValueChange={(v) => setManualFacultyFilter(v)}
+              >
+                <SelectTrigger id="lifecycle-faculty-select" className="w-full">
+                  <SelectValue placeholder="Todas las facultades" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">Todas las 6 unidades académicas</SelectItem>
+                  {OFFICIAL_UNISIMON_FACULTIES.map((f) => (
+                    <SelectItem key={f} value={f}>
+                      {f}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
 
           <div className="space-y-1.5 min-w-0">
             <Label htmlFor="lifecycle-quartile-select" className="text-xs">

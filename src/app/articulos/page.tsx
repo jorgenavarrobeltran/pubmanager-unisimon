@@ -32,7 +32,10 @@ import {
   Users,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { canViewProfessorFinancialInvestment } from '@/lib/roleAccessMatrix';
+import {
+  canViewProfessorFinancialInvestment,
+  isDaniloValenzuelaAccount,
+} from '@/lib/roleAccessMatrix';
 import {
   Alert,
   AlertDescription,
@@ -4008,6 +4011,8 @@ export default function ArticulosTraceabilityPage() {
   ].includes(role);
   const canProjectsEdit = ['admin', 'coord_proyectos'].includes(role);
   const canSeeMoney = canViewProfessorFinancialInvestment(role, myEmail);
+  const isDanilo = isDaniloValenzuelaAccount(myEmail);
+  const daniloLockedFaculty = 'Departamento de Ciencias Sociales y Humanas';
   const canDirectorApprove =
     role === 'admin' || myEmail === 'nataly.galan@unisimon.edu.co';
   const canVicerrectoriaAuth =
@@ -4028,8 +4033,9 @@ export default function ArticulosTraceabilityPage() {
       ? onlyMyAssignedOverride
       : Boolean((role === 'editor_revista' || role === 'editor_libros') && myAssignment);
 
-  const facultyFilter =
-    facultyFilterOverride !== null
+  const facultyFilter = isDanilo
+    ? daniloLockedFaculty
+    : facultyFilterOverride !== null
       ? facultyFilterOverride
       : (role === 'editor_revista' || role === 'editor_libros') &&
           profile?.canonical_faculty
@@ -4130,51 +4136,76 @@ export default function ArticulosTraceabilityPage() {
     [],
   );
 
+  const scopedArticles = useMemo(
+    () =>
+      isDanilo
+        ? articles.filter(
+            (a) =>
+              (Boolean(a.faculty) &&
+                normalizeCanonicalFaculty(a.faculty) === daniloLockedFaculty) ||
+              a.assignedProfessionalEmail?.toLowerCase() === myEmail,
+          )
+        : articles,
+    [articles, isDanilo, myEmail],
+  );
+
+  const scopedDossiers360 = useMemo(
+    () =>
+      isDanilo
+        ? dossiers360.filter(
+            (d) =>
+              Boolean(d.faculty) &&
+              normalizeCanonicalFaculty(d.faculty || '') === daniloLockedFaculty,
+          )
+        : dossiers360,
+    [dossiers360, isDanilo],
+  );
+
   // Chips de la barra fija multi-año VIGENCIA adaptados al universo de la pestaña activa
   const vigenciaItems = useMemo(() => {
     const counts = new Map<number, number>();
     if (resolvedTab === 'historico') {
-      for (const d of dossiers360) {
+      for (const d of scopedDossiers360) {
         const yr = Number(d.year);
         if (Number.isFinite(yr) && yr > 0) {
           counts.set(Math.trunc(yr), (counts.get(Math.trunc(yr)) ?? 0) + 1);
         }
       }
-      return buildVigenciaItemsFromCounts(counts, dossiers360.length, {
+      return buildVigenciaItemsFromCounts(counts, scopedDossiers360.length, {
         alwaysIncludeYears: ALWAYS_INCLUDE_VIGENCIA_YEARS,
       });
     }
 
-    for (const a of articles) {
+    for (const a of scopedArticles) {
       const yr = getArticleVigenciaYear(a);
       if (Number.isFinite(yr) && yr > 0) {
         counts.set(Math.trunc(yr), (counts.get(Math.trunc(yr)) ?? 0) + 1);
       }
     }
-    return buildVigenciaItemsFromCounts(counts, articles.length, {
+    return buildVigenciaItemsFromCounts(counts, scopedArticles.length, {
       alwaysIncludeYears: ALWAYS_INCLUDE_VIGENCIA_YEARS,
     });
-  }, [resolvedTab, dossiers360, articles]);
+  }, [resolvedTab, scopedDossiers360, scopedArticles]);
 
   // Universo operativo filtrado por vigencia multi-año seleccionada
   const articlesByVigencia = useMemo(
     () =>
       selectedYears.length === 0
-        ? articles
-        : articles.filter((a) =>
+        ? scopedArticles
+        : scopedArticles.filter((a) =>
             matchesVigenciaYear(getArticleVigenciaYear(a), selectedYears),
           ),
-    [articles, selectedYears],
+    [scopedArticles, selectedYears],
   );
 
   const dossiersByVigenciaCount = useMemo(() => {
-    if (selectedYears.length === 0) return dossiers360.length;
+    if (selectedYears.length === 0) return scopedDossiers360.length;
     let count = 0;
-    for (const d of dossiers360) {
+    for (const d of scopedDossiers360) {
       if (matchesVigenciaYear(d.year, selectedYears)) count += 1;
     }
     return count;
-  }, [dossiers360, selectedYears]);
+  }, [scopedDossiers360, selectedYears]);
 
   // Cola de Firmas y Avales pendientes
   const approvalQueue = useMemo<ApprovalQueueItem[]>(() => {
@@ -4522,24 +4553,24 @@ export default function ArticulosTraceabilityPage() {
 
   const handleResetFilters = useCallback(() => {
     setSelectedYears([]);
-    setFacultyFilterOverride('all');
+    setFacultyFilterOverride(isDanilo ? null : 'all');
     setCampusFilter('all');
     setStageFilter('all');
     setServiceFilter('all');
     setQuartileFilter('all');
     setCutoffFilter('all');
     setOnlyMyAssignedOverride(false);
-  }, []);
+  }, [isDanilo]);
 
   const hasActiveFilters =
     selectedYears.length > 0 ||
-    facultyFilter !== 'all' ||
+    (!isDanilo && facultyFilter !== 'all') ||
     campusFilter !== 'all' ||
     stageFilter !== 'all' ||
     serviceFilter !== 'all' ||
     quartileFilter !== 'all' ||
     cutoffFilter !== 'all' ||
-    onlyMyAssigned;
+    (!isDanilo && onlyMyAssigned);
 
   // Exportación bajo demanda de Excel 40 columnas (bundle-conditional)
   const handleExportMetrikExcel = useCallback(async () => {
@@ -4700,14 +4731,14 @@ export default function ArticulosTraceabilityPage() {
   // KPIs Operativos interactivos (5 columnas)
   const operationalKpiItems = useMemo<MetrikKpiItem[]>(() => {
     const isFilteredOperational =
-      filteredExpedientes.length !== articles.length || selectedYears.length > 0;
+      filteredExpedientes.length !== scopedArticles.length || selectedYears.length > 0;
     return [
       {
         id: 'ventanilla',
         label: isFilteredOperational ? 'Expedientes Filtrados' : 'Ventanilla en Curso',
         value: stats.total.toLocaleString('es-CO'),
         hint: isFilteredOperational
-          ? `de ${articles.length} en ventanilla${selectedYears.length > 0 ? ` · ${formatVigenciaSelectionLabel(selectedYears)}` : ''} · ${stats.q1q2} Q1/Q2`
+          ? `de ${scopedArticles.length} en ventanilla${selectedYears.length > 0 ? ` · ${formatVigenciaSelectionLabel(selectedYears)}` : ''} · ${stats.q1q2} Q1/Q2`
           : `${approvalQueue.length} avales pendientes · ${stats.q1q2} Q1/Q2`,
         icon: <Layers aria-hidden="true" />,
         active: serviceFilter === 'all' && stageFilter === 'all',
@@ -4773,7 +4804,7 @@ export default function ArticulosTraceabilityPage() {
     ];
   }, [
     filteredExpedientes.length,
-    articles.length,
+    scopedArticles.length,
     selectedYears,
     stats,
     approvalQueue.length,
@@ -5311,7 +5342,7 @@ export default function ArticulosTraceabilityPage() {
         {/* ==================== PESTAÑA 1: HISTÓRICO 360° INTEGRADO ==================== */}
         <TabsContent value="historico" className="mt-0">
           <UnifiedArticleLifecycleExplorer
-            dossiers={dossiers360}
+            dossiers={scopedDossiers360}
             initialQuery={urlQuery}
             activeOperationalCount={articlesByVigencia.length}
             onOpenOperationalDrawer={(artId) => openArticleDrawer(artId, 'ficha')}
@@ -5325,8 +5356,8 @@ export default function ArticulosTraceabilityPage() {
 
         {/* ==================== PESTAÑA 2: VENTANILLA OPERATIVA EN CURSO ==================== */}
         <TabsContent value="expedientes" className="mt-0 space-y-4 sm:space-y-5">
-          {/* Tarjetas interactivas de Cross-Filtering */}
-          {!loading && articles.length > 0 ? (
+          {/* Tarjetas interactivas de Cross-Filtering (ocultas en perfil unidepartamental de Danilo) */}
+          {!isDanilo && !loading && scopedArticles.length > 0 ? (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <MetrikCrossFilterCard
                 eyebrow="FILTRO INTERACTIVO · LINEAMIENTO 2026"
@@ -5360,9 +5391,13 @@ export default function ArticulosTraceabilityPage() {
           <MetrikSectionCard
             eyebrow="GESTIÓN DE VENTANILLA"
             title="Expedientes de Artículos en Curso"
-            description="Filtre por facultad, sede, etapa o servicio institucional y abra cualquier expediente para gestionar sus 7 módulos."
+            description={
+              isDanilo
+                ? 'Filtre por sede, etapa o servicio institucional y abra cualquier expediente de su departamento para gestionarlo.'
+                : 'Filtre por facultad, sede, etapa o servicio institucional y abra cualquier expediente para gestionar sus 7 módulos.'
+            }
             actions={
-              myAssignment ? (
+              myAssignment && !isDanilo ? (
                 <div className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface-muted/50 px-3 py-1.5">
                   <Switch
                     id="only-my-assigned-switch"
@@ -5381,26 +5416,33 @@ export default function ArticulosTraceabilityPage() {
           >
             <div className="space-y-4">
               {/* Controles de filtro limpios */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-                <div className="space-y-1 min-w-0">
-                  <Label className="text-xs text-fg-muted">Facultad</Label>
-                  <Select
-                    value={facultyFilter}
-                    onValueChange={(v) => setFacultyFilterOverride(v)}
-                  >
-                    <SelectTrigger aria-label="Filtrar por facultad">
-                      <SelectValue placeholder="Todas las Facultades" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">Todas las Facultades</SelectItem>
-                      {CANONICAL_FACULTIES.map((f) => (
-                        <SelectItem key={f} value={f}>
-                          {f}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+              <div
+                className={cn(
+                  'grid grid-cols-1 sm:grid-cols-2 gap-3',
+                  isDanilo ? 'lg:grid-cols-4' : 'lg:grid-cols-5',
+                )}
+              >
+                {!isDanilo ? (
+                  <div className="space-y-1 min-w-0">
+                    <Label className="text-xs text-fg-muted">Facultad</Label>
+                    <Select
+                      value={facultyFilter}
+                      onValueChange={(v) => setFacultyFilterOverride(v)}
+                    >
+                      <SelectTrigger aria-label="Filtrar por facultad">
+                        <SelectValue placeholder="Todas las Facultades" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">Todas las Facultades</SelectItem>
+                        {CANONICAL_FACULTIES.map((f) => (
+                          <SelectItem key={f} value={f}>
+                            {f}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ) : null}
 
                 <div className="space-y-1 min-w-0">
                   <Label className="text-xs text-fg-muted">Sede</Label>
@@ -5486,20 +5528,20 @@ export default function ArticulosTraceabilityPage() {
                     </strong>{' '}
                     de{' '}
                     <strong className="font-mono">
-                      {articles.length.toLocaleString('es-CO')}
+                      {scopedArticles.length.toLocaleString('es-CO')}
                     </strong>{' '}
                     expedientes en ventanilla
                     {selectedYears.length > 0
                       ? ` · Vigencia: ${formatVigenciaSelectionLabel(selectedYears)}`
                       : ''}
-                    {facultyFilter !== 'all' ? ` · ${facultyFilter}` : ''}
+                    {!isDanilo && facultyFilter !== 'all' ? ` · ${facultyFilter}` : ''}
                     {campusFilter !== 'all' ? ` · ${campusFilter}` : ''}
                     {stageFilter !== 'all'
                       ? ` · Etapa: ${stageFilter === 'ACCEPTED_PLUS' ? 'Acept./Index.' : STAGE_LABELS[stageFilter as ArticleStage] || stageFilter}`
                       : ''}
                     {serviceFilter !== 'all' ? ` · Servicio: ${serviceFilter}` : ''}
                     {quartileFilter !== 'all' ? ` · ${quartileFilter}` : ''}
-                    {onlyMyAssigned ? ' · Solo mis asignados' : ''}
+                    {!isDanilo && onlyMyAssigned ? ' · Solo mis asignados' : ''}
                   </span>
                 }
               />
@@ -5830,26 +5872,33 @@ export default function ArticulosTraceabilityPage() {
               }
             >
               <div className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="space-y-1 min-w-0">
-                    <Label className="text-xs text-fg-muted">Facultad</Label>
-                    <Select
-                      value={facultyFilter}
-                      onValueChange={(v) => setFacultyFilterOverride(v)}
-                    >
-                      <SelectTrigger aria-label="Facultad en consolidado">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="all">Facultad: Todas</SelectItem>
-                        {CANONICAL_FACULTIES.map((f) => (
-                          <SelectItem key={f} value={f}>
-                            {f}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                <div
+                  className={cn(
+                    'grid grid-cols-1 gap-3',
+                    isDanilo ? 'sm:grid-cols-2' : 'sm:grid-cols-3',
+                  )}
+                >
+                  {!isDanilo ? (
+                    <div className="space-y-1 min-w-0">
+                      <Label className="text-xs text-fg-muted">Facultad</Label>
+                      <Select
+                        value={facultyFilter}
+                        onValueChange={(v) => setFacultyFilterOverride(v)}
+                      >
+                        <SelectTrigger aria-label="Facultad en consolidado">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">Facultad: Todas</SelectItem>
+                          {CANONICAL_FACULTIES.map((f) => (
+                            <SelectItem key={f} value={f}>
+                              {f}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  ) : null}
 
                   <div className="space-y-1 min-w-0">
                     <Label className="text-xs text-fg-muted">Sede Institucional</Label>
@@ -5887,7 +5936,7 @@ export default function ArticulosTraceabilityPage() {
                 <MetrikActiveFilterBar
                   visible={
                     selectedYears.length > 0 ||
-                    facultyFilter !== 'all' ||
+                    (!isDanilo && facultyFilter !== 'all') ||
                     campusFilter !== 'all' ||
                     cutoffFilter !== 'all'
                   }
