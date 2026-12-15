@@ -572,6 +572,7 @@ Se implementó y verificó (`tsc --noEmit` = `0`, `eslint` = `0`) la arquitectur
 
 1. **Matriz RBAC y Menú Lateral (`src/lib/roleAccessMatrix.ts`, `src/components/Sidebar.tsx`, `src/lib/mobileDockCatalog.ts`):**
    - Habilitado **`Ventanilla de Servicios` (`/solicitar`)** en la sección `Artículos y Apoyos` del menú lateral para todos los roles con `hasAccess('solicitar')` (eliminando la entrada duplicada `solicitar-jefe` `dualDocenteOnly`) e incluido `/solicitar` como atajo móvil predeterminado para `editor_revista` sin revista propia (Danilo y Sede Cúcuta).
+   - **Perfil individualizado único para Danilo Valenzuela (`isDaniloValenzuelaAccount` — `danilo.valenzuela@unisimon.edu.co`):** bloqueados explícitamente en `roleHasModuleAccess`, `AuthContext` (`hasAccess`, `isReadOnly`, `accessLevel`, `canEditJournal`, `allowedReportTypes`), `AppShell`, `Ctrl+K` y endpoints backend (`/api/command-center`, `/api/books-catalog`, `/api/books-20`, `/api/books-inventory`, `/api/jornadas`, `/api/cloud-store?module=editors-school`) los **5 módulos fuera de su alcance**: **`Dashboard` (`/`)**, **`Libros` (`/books`)**, **`Revistas` (`/journals`)**, **`Jornadas de Capacitación` (`/jornadas`)** y **`Escuela de Editores` (`/editors-school`)**, además de ajustar el primer KPI de su `Mi Panel 360°` a **`Unidad / Alcance`** en lugar de *Revista a Cargo*.
    - Retirados los libros contables **`Traducciones` (`/traducciones`)** y **`Pagos APC` (`/apc`)** de `editor_revista` y `editor_libros` (`apc: false`, `traducciones: false`) y blindados en `roleHasModuleAccess` para que `/apc`, `/traducciones` y `/docentes` sean accesibles **exclusivamente por las 4 cuentas autorizadas para inversión financiera** (`jorge.navarro@unisimon.edu.co`, `luis.ortizo@unisimon.edu.co`, `nataly.galan@unisimon.edu.co` y `fernando.penaranda@unisimon.edu.co`), alineándose 100 % con `GET /api/cloud-store`.
    - Añadido `'admin_ojs'` (Sharon Benítez) a `ARTICLES_STAFF_ROLES` y `canPublicationsEdit`, y reforzado `sanitizeScientificArticleFinancials` para limpiar también `withholdingCOP` y `auditTrail[].detail`.
 2. **Modo Gestor Editorial y Buscador por Nombre / Grupo en `/solicitar` (`src/app/solicitar/page.tsx`, `src/app/api/public/researcher-portal/route.ts`, `src/app/api/docente-services/route.ts`):**
@@ -586,12 +587,18 @@ Se implementó y verificó (`tsc --noEmit` = `0`, `eslint` = `0`) la arquitectur
 
 ### 2. Archivos Modificados en esta Sesión
 - `src/lib/roleAccessMatrix.ts`
+- `src/lib/unisimonTeamMaster.ts`
 - `src/lib/mobileDockCatalog.ts`
 - `src/lib/metrikExcelExporter.ts`
+- `src/contexts/AuthContext.tsx`
 - `src/components/Sidebar.tsx`
 - `src/components/UnifiedArticleLifecycleExplorer.tsx`
 - `src/app/api/articles/route.ts`
+- `src/app/api/books-20/route.ts`
+- `src/app/api/books-inventory/route.ts`
+- `src/app/api/cloud-store/route.ts`
 - `src/app/api/docente-services/route.ts`
+- `src/app/api/jornadas/route.ts`
 - `src/app/api/public/researcher-portal/route.ts`
 - `src/app/articulos/page.tsx`
 - `src/app/solicitar/page.tsx`

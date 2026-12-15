@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveServerCaller, type ServerRole } from '@/lib/serverCallerAuth';
-import { canViewProfessorFinancialInvestment } from '@/lib/roleAccessMatrix';
+import {
+  canViewProfessorFinancialInvestment,
+  roleHasModuleAccess,
+} from '@/lib/roleAccessMatrix';
 import {
   loadApcCloudStore,
   saveApcCloudStore,
@@ -13,6 +16,14 @@ import {
   loadFinancesDatawaveStore,
   saveFinancesDatawaveStore,
 } from '@/lib/liveDataEngine';
+
+const CLOUD_STORE_TO_MATRIX_MODULE: Record<string, string> = {
+  apc: 'apc',
+  traducciones: 'traducciones',
+  'editors-school': 'editors-school',
+  compilatio: 'similitud',
+  'finances-datawave': 'finances',
+};
 
 const READ_ROLES_BY_MODULE: Record<string, Set<ServerRole>> = {
   apc: new Set(['admin', 'vicerrector', 'director', 'coord_proyectos']),
@@ -41,6 +52,10 @@ export async function GET(req: NextRequest) {
     const allowedRead = READ_ROLES_BY_MODULE[moduleName];
     if (!allowedRead) {
       return NextResponse.json({ error: `Módulo desconocido: ${moduleName}` }, { status: 400 });
+    }
+    const matrixMod = CLOUD_STORE_TO_MATRIX_MODULE[moduleName];
+    if (matrixMod && !roleHasModuleAccess(caller.role, matrixMod, caller.email, caller.docId)) {
+      return NextResponse.json({ error: 'Acceso no habilitado para este perfil.' }, { status: 403 });
     }
     if (!allowedRead.has(caller.role)) {
       return NextResponse.json({ error: 'No tienes permisos para consultar este módulo.' }, { status: 403 });
@@ -96,6 +111,13 @@ export async function POST(req: NextRequest) {
     const allowedWrite = WRITE_ROLES_BY_MODULE[moduleName];
     if (!allowedWrite) {
       return NextResponse.json({ error: `Módulo desconocido: ${moduleName}` }, { status: 400 });
+    }
+    const matrixWriteMod = CLOUD_STORE_TO_MATRIX_MODULE[moduleName];
+    if (
+      matrixWriteMod &&
+      !roleHasModuleAccess(caller.role, matrixWriteMod, caller.email, caller.docId)
+    ) {
+      return NextResponse.json({ error: 'Acceso no habilitado para este perfil.' }, { status: 403 });
     }
     if (!allowedWrite.has(caller.role)) {
       return NextResponse.json({ error: 'No tienes permisos de escritura en este módulo.' }, { status: 403 });

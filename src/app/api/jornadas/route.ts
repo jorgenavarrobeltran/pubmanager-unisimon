@@ -1,26 +1,26 @@
 import { NextRequest } from 'next/server';
-import { createServerSupabaseClient } from '@/lib/supabase/server';
 import {
   buildRelationalLookupMaps,
   cleanDigits,
   fetchAllPgRows,
-  getRelationalAdminClient,
 } from '@/lib/docentesRelationalEngine';
+import { roleHasModuleAccess } from '@/lib/roleAccessMatrix';
+import { resolveServerCaller } from '@/lib/serverCallerAuth';
 import { normalizeUnisimonFaculty } from '@/lib/unisimonFaculties';
 
 const BUCKET = 'jornadas_files';
 const EDIT_ROLES = new Set(['admin', 'editor_libros', 'editor_revista', 'asistente']);
 
 export async function GET() {
-  const serverSupabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await serverSupabase.auth.getUser();
-  if (!user) {
+  const caller = await resolveServerCaller();
+  if (!caller) {
     return Response.json({ error: 'No autenticado' }, { status: 401 });
   }
+  if (!caller.active || !roleHasModuleAccess(caller.role, 'jornadas', caller.email, caller.docId)) {
+    return Response.json({ error: 'Acceso no habilitado al módulo Jornadas para este perfil.' }, { status: 403 });
+  }
 
-  const admin = getRelationalAdminClient();
+  const admin = caller.admin;
   const [editionRows, partRows] = await Promise.all([
     fetchAllPgRows<any>(admin, 'jornada_editions', '*', { column: 'edition_number', ascending: false }),
     fetchAllPgRows<any>(admin, 'jornada_participants', '*', { column: 'nombre', ascending: true }),
@@ -82,25 +82,19 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const serverSupabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await serverSupabase.auth.getUser();
-  if (!user) {
+  const caller = await resolveServerCaller();
+  if (!caller) {
     return Response.json({ error: 'No autenticado' }, { status: 401 });
   }
-
-  const admin = getRelationalAdminClient();
-  const { data: profile } = await admin
-    .from('user_profiles')
-    .select('role, active')
-    .eq('id', user.id)
-    .single();
-
-  const effectiveRole = (user.user_metadata?.app_role as string) || profile?.role || '';
-  if (!profile || profile.active === false || !EDIT_ROLES.has(effectiveRole)) {
-    return Response.json({ error: 'Tu perfil tiene acceso de solo lectura en este módulo.' }, { status: 403 });
+  if (
+    !caller.active ||
+    !roleHasModuleAccess(caller.role, 'jornadas', caller.email, caller.docId) ||
+    !EDIT_ROLES.has(caller.role)
+  ) {
+    return Response.json({ error: 'Tu perfil no tiene permisos de edición en este módulo.' }, { status: 403 });
   }
+
+  const admin = caller.admin;
 
   const contentType = request.headers.get('content-type') || '';
 
@@ -168,7 +162,7 @@ export async function POST(request: NextRequest) {
         poster_url: ed.posterUrl || null,
         agenda_pdf_url: ed.agendaPdfUrl || null,
         metadata: edMeta,
-        updated_by: user.email || 'system',
+        updated_by: caller.email || 'system',
         updated_at: nowIso,
       },
       { onConflict: 'id' }

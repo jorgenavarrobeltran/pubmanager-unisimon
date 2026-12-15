@@ -297,8 +297,8 @@ export const PUBLICACIONES_TEAM_MASTER: CanonicalTeamMember[] = [
     journalRole: null,
     responsibilities: [
       'Gestor asignado al Departamento de Ciencias Sociales y Humanas',
-      'Acompañamiento en plataforma Metri-K y Mentorías investigativas',
-      'Docente facilitador en Escuela de Editores',
+      'Acompañamiento a grupos de investigación en plataforma Metri-K y Mentorías investigativas',
+      'Recepción y radicación de solicitudes de Similitud Compilatio, Traducción ENAGO y Pago APC',
     ],
     aliases: [
       'danilo valenzuela luna',

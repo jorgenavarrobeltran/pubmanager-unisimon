@@ -1,15 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
-import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { fetchAllPgRows } from '@/lib/docentesRelationalEngine';
-
-function getAdminClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
-  return createClient(url, serviceKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-}
 
 function normIsbn(raw?: string | null): string {
   if (!raw) return '';
@@ -17,6 +7,7 @@ function normIsbn(raw?: string | null): string {
 }
 
 import { resolveServerCaller } from '@/lib/serverCallerAuth';
+import { roleHasModuleAccess } from '@/lib/roleAccessMatrix';
 
 const READ_ROLES = new Set([
   'admin',
@@ -39,7 +30,11 @@ export async function GET(req: NextRequest) {
 
     const admin = caller.admin;
     const callerRole = caller.role;
-    if (!READ_ROLES.has(callerRole)) {
+    if (
+      !caller.active ||
+      !READ_ROLES.has(callerRole) ||
+      !roleHasModuleAccess(callerRole, 'books', caller.email, caller.docId)
+    ) {
       return NextResponse.json({ error: 'Sin acceso al inventario físico interno.' }, { status: 403 });
     }
 
@@ -172,7 +167,11 @@ export async function POST(req: NextRequest) {
 
     const admin = caller.admin;
     const callerRole = caller.role;
-    if (!WRITE_ROLES.has(callerRole)) {
+    if (
+      !caller.active ||
+      !WRITE_ROLES.has(callerRole) ||
+      !roleHasModuleAccess(callerRole, 'books', caller.email, caller.docId)
+    ) {
       return NextResponse.json(
         { error: 'Tu rol no tiene permisos de conteo o movimiento de inventario físico.' },
         { status: 403 }

@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
-import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { fetchAllPgRows } from '@/lib/docentesRelationalEngine';
 import { loadFinancesDatawaveStore } from '@/lib/liveDataEngine';
+import { roleHasModuleAccess } from '@/lib/roleAccessMatrix';
+import { resolveServerCaller } from '@/lib/serverCallerAuth';
 import { normalizeUnisimonFaculty } from '@/lib/unisimonFaculties';
 import {
   computeBookMetadataHealth,
@@ -12,25 +12,17 @@ import {
   formatBookAcademicCitations,
 } from '@/lib/booksOmpSimehEngine';
 
-function getAdminClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
-  return createClient(url, serviceKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-}
-
 export async function GET(req: NextRequest) {
   try {
-    const supabase = await createServerSupabaseClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) {
+    const caller = await resolveServerCaller();
+    if (!caller) {
       return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
     }
+    if (!caller.active || !roleHasModuleAccess(caller.role, 'books', caller.email, caller.docId)) {
+      return NextResponse.json({ error: 'Acceso no habilitado al módulo Libros para este perfil.' }, { status: 403 });
+    }
 
-    const admin = getAdminClient();
+    const admin = caller.admin;
     const url = new URL(req.url);
     const mode = url.searchParams.get('mode') || 'catalog-intelligence';
     const bookId = url.searchParams.get('bookId');
@@ -328,12 +320,13 @@ export async function GET(req: NextRequest) {
   }
 }
 
-import { resolveServerCaller } from '@/lib/serverCallerAuth';
-
 export async function POST(req: NextRequest) {
   try {
     const caller = await resolveServerCaller();
     if (!caller) return NextResponse.json({ error: 'No autenticado' }, { status: 401 });
+    if (!caller.active || !roleHasModuleAccess(caller.role, 'books', caller.email, caller.docId)) {
+      return NextResponse.json({ error: 'Acceso no habilitado al módulo Libros para este perfil.' }, { status: 403 });
+    }
 
     const admin = caller.admin;
     const callerRole = caller.role;

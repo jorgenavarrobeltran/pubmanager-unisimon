@@ -300,6 +300,7 @@ interface TeamMember360 {
   cedula?: string;
   active: boolean;
   positionTitle?: string;
+  assignedFaculty?: string | null;
   avatarUrl?: string | null;
   responsibilities?: string[];
   journalInfo?: {
@@ -3730,24 +3731,46 @@ function MiPanelInner() {
             items={[
               {
                 id: 'team_journal',
-                label: 'Revista a Cargo',
+                label:
+                  !hasAccess('journals') && !activeTeamMember.journalInfo
+                    ? 'Unidad / Alcance'
+                    : 'Revista a Cargo',
                 value: (
                   <span className="text-base sm:text-lg leading-tight block">
-                    {activeTeamMember.journalInfo?.name || 'Apoyo Transversal'}
+                    {!hasAccess('journals') && !activeTeamMember.journalInfo
+                      ? activeTeamMember.assignedFaculty ||
+                        profile?.canonical_faculty ||
+                        'Grupos e Investigadores'
+                      : activeTeamMember.journalInfo?.name || 'Apoyo Transversal'}
                   </span>
                 ),
                 hint: (
                   <span>
-                    {activeTeamMember.journalInfo
-                      ? `${activeTeamMember.journalInfo.scopusQuartile || 'Indexada'} · h=${activeTeamMember.journalInfo.hIndex} · ${activeTeamMember.journalInfo.articles2026} art. 2026`
-                      : 'Sin revista individual asignada'}
+                    {!hasAccess('journals') && !activeTeamMember.journalInfo
+                      ? 'Gestión de grupos, mentorías y apoyos editoriales'
+                      : activeTeamMember.journalInfo
+                        ? `${activeTeamMember.journalInfo.scopusQuartile || 'Indexada'} · h=${activeTeamMember.journalInfo.hIndex} · ${activeTeamMember.journalInfo.articles2026} art. 2026`
+                        : 'Sin revista individual asignada'}
                     <KpiHelpTooltip
-                      title="Revista Científica Asignada"
-                      sourceText="Muestra el cuartil Scopus, categoría Publindex, índice h y los artículos publicados en OJS durante 2026 en tu revista asignada."
+                      title={
+                        !hasAccess('journals') && !activeTeamMember.journalInfo
+                          ? 'Unidad Académica y Grupos Asignados'
+                          : 'Revista Científica Asignada'
+                      }
+                      sourceText={
+                        !hasAccess('journals') && !activeTeamMember.journalInfo
+                          ? 'Unidad académica y grupos de investigación acompañados por tu perfil en mentorías, similitud Compilatio, traducción ENAGO y solicitudes APC.'
+                          : 'Muestra el cuartil Scopus, categoría Publindex, índice h y los artículos publicados en OJS durante 2026 en tu revista asignada.'
+                      }
                     />
                   </span>
                 ),
-                icon: <BookOpen />,
+                icon:
+                  !hasAccess('journals') && !activeTeamMember.journalInfo ? (
+                    <Building2 />
+                  ) : (
+                    <BookOpen />
+                  ),
               },
               {
                 id: 'team_mentoring',

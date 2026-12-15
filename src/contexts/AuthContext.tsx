@@ -202,16 +202,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const isReadOnly = useCallback((module: string): boolean => {
     if (!profile || profile.active === false) return true;
+    if (!roleHasModuleAccess(profile.role, module, profile.email, profile.doc_id)) return true;
     return ACCESS_MATRIX[profile.role]?.[module] !== 'full';
   }, [profile]);
 
   const accessLevel = useCallback((module: string): 'full' | 'read' | false => {
     if (!profile || profile.active === false) return false;
+    if (!roleHasModuleAccess(profile.role, module, profile.email, profile.doc_id)) return false;
     return ACCESS_MATRIX[profile.role]?.[module] || false;
   }, [profile]);
 
   const canEditJournal = useCallback((journalId: string): boolean => {
     if (!profile || profile.active === false) return false;
+    if (!roleHasModuleAccess(profile.role, 'journals', profile.email, profile.doc_id)) return false;
     if (profile.role === 'admin' || profile.role === 'admin_ojs') return true;
     if (
       (profile.role === 'editor_revista' || profile.role === 'editor_libros' || profile.role === 'editor_jefe') &&
@@ -222,8 +225,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return false;
   }, [profile]);
 
+  const REPORT_TO_MODULE_MAP: Record<string, string> = {
+    articulos: 'articulos',
+    apc: 'apc',
+    translations: 'traducciones',
+    jornadas: 'jornadas',
+    books: 'books',
+    journals: 'journals',
+    mentoring: 'mentorias',
+    finances: 'finances',
+    certificates: 'certificates',
+    team: 'team',
+    editors_school: 'editors-school',
+    executive: 'dashboard',
+  };
+
   const allowedReportTypes = profile && profile.active !== false
-    ? (ALLOWED_REPORTS_BY_ROLE[profile.role] || [])
+    ? (ALLOWED_REPORTS_BY_ROLE[profile.role] || []).filter((repKey) => {
+        const mappedMod = REPORT_TO_MODULE_MAP[repKey];
+        if (!mappedMod) return true;
+        return roleHasModuleAccess(profile.role, mappedMod, profile.email, profile.doc_id);
+      })
     : [];
 
   const signOut = useCallback(async () => {

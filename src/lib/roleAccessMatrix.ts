@@ -175,6 +175,23 @@ export function isZeroPriceTwoTabAuditor(
   return false;
 }
 
+const DANILO_RESTRICTED_MODULES = new Set<string>([
+  'dashboard',
+  'books',
+  'journals',
+  'jornadas',
+  'editors-school',
+]);
+
+/**
+ * Danilo Valenzuela Luna (Gestor Metri-K · Responsable Depto. Ciencias Sociales y Humanas):
+ * Perfil personalizado único sin acceso a Dashboard, Libros, Revistas, Jornadas de Capacitación
+ * ni Escuela de Editores (ni módulos financieros de inversión por artículo).
+ */
+export function isDaniloValenzuelaAccount(email?: string | null): boolean {
+  return (email || '').toLowerCase().trim() === 'danilo.valenzuela@unisimon.edu.co';
+}
+
 export function roleHasModuleAccess(
   role: string | null | undefined,
   moduleKey: string,
@@ -184,6 +201,9 @@ export function roleHasModuleAccess(
   const cleanMail = (email || '').toLowerCase().trim();
   if (cleanMail === 'jorge.navarro@unisimon.edu.co' || cleanMail === 'luis.ortizo@unisimon.edu.co') {
     return true;
+  }
+  if (isDaniloValenzuelaAccount(cleanMail) && DANILO_RESTRICTED_MODULES.has(moduleKey)) {
+    return false;
   }
   if (moduleKey === 'aprobaciones' && cleanMail === 'nataly.galan@unisimon.edu.co') {
     return true;
