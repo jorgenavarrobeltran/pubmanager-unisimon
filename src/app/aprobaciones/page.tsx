@@ -90,7 +90,8 @@ type ApprovalItemKind =
   | 'APC_PROYECTOS'
   | 'APC_VOBO_DIRECCION'
   | 'APC_AUTH_VICERRECTORIA'
-  | 'CERT_EN_FIRMA';
+  | 'CERT_EN_FIRMA'
+  | 'CURACION_OBRA_DOCENTE';
 
 type FilterScope = 'ALL' | 'MINE' | ApprovalItemKind;
 
@@ -105,6 +106,7 @@ const ALLOWED_SCOPES: readonly FilterScope[] = [
   'APC_VOBO_DIRECCION',
   'APC_AUTH_VICERRECTORIA',
   'CERT_EN_FIRMA',
+  'CURACION_OBRA_DOCENTE',
 ];
 
 const UNASSIGNED_CERT_VALUE = '__UNASSIGNED__';
@@ -276,6 +278,7 @@ function getKindBadgeTone(kind: ApprovalItemKind): MetrikBadgeTone {
     case 'ENAGO_VOBO_DIRECCION':
       return 'info';
     case 'CERT_EN_FIRMA':
+    case 'CURACION_OBRA_DOCENTE':
       return 'warning';
     case 'APC_AUTH_VICERRECTORIA':
       return 'accent';
@@ -637,7 +640,11 @@ function FocusedApprovalDetail({
                   leftIcon={<CheckCircle2 aria-hidden="true" />}
                   onClick={() => onDecide(item, true)}
                 >
-                  {item.kind === 'CERT_EN_FIRMA' ? 'Pasar a Firma' : 'Aprobar 1-Clic'}
+                  {item.kind === 'CERT_EN_FIRMA'
+                    ? 'Pasar a Firma'
+                    : item.kind === 'CURACION_OBRA_DOCENTE'
+                      ? 'Aprobar Retiro'
+                      : 'Aprobar 1-Clic'}
                 </Button>
                 <Button
                   type="button"
@@ -648,7 +655,9 @@ function FocusedApprovalDetail({
                   onClick={() => onDecide(item, false)}
                   className="border-danger/40 text-danger hover:bg-danger-soft"
                 >
-                  Observar / Devolver
+                  {item.kind === 'CURACION_OBRA_DOCENTE'
+                    ? 'Conservar Obra'
+                    : 'Observar / Devolver'}
                 </Button>
               </>
             ) : (
@@ -801,6 +810,7 @@ function AprobacionesInner() {
     let apcDireccion = 0;
     let apcVicerrectoria = 0;
     let certs = 0;
+    let curaciones = 0;
 
     for (const it of items) {
       if (it.canApprove) mine += 1;
@@ -809,6 +819,7 @@ function AprobacionesInner() {
       else if (it.kind === 'APC_VOBO_DIRECCION') apcDireccion += 1;
       else if (it.kind === 'APC_AUTH_VICERRECTORIA') apcVicerrectoria += 1;
       else if (it.kind === 'CERT_EN_FIRMA') certs += 1;
+      else if (it.kind === 'CURACION_OBRA_DOCENTE') curaciones += 1;
     }
 
     return {
@@ -819,6 +830,7 @@ function AprobacionesInner() {
       APC_VOBO_DIRECCION: apcDireccion,
       APC_AUTH_VICERRECTORIA: apcVicerrectoria,
       CERT_EN_FIRMA: certs,
+      CURACION_OBRA_DOCENTE: curaciones,
     };
   }, [items]);
 
@@ -852,7 +864,7 @@ function AprobacionesInner() {
       if (i.canApprove) myPending += 1;
       if (i.kind === 'CERT_EN_FIRMA') {
         certsQueue += 1;
-      } else {
+      } else if (i.kind !== 'CURACION_OBRA_DOCENTE') {
         apcAndEnago += 1;
         if (i.kind === 'ENAGO_VOBO_DIRECCION') enagoCount += 1;
       }
@@ -1006,8 +1018,17 @@ function AprobacionesInner() {
         label: 'Certificados',
         count: scopeCounts.CERT_EN_FIRMA,
       },
+      ...(profile?.role === 'admin'
+        ? [
+            {
+              value: 'CURACION_OBRA_DOCENTE' as FilterScope,
+              label: 'Retiro Obras («No es mía»)',
+              count: scopeCounts.CURACION_OBRA_DOCENTE,
+            },
+          ]
+        : []),
     ];
-  }, [isNatalyDirector, scopeCounts]);
+  }, [isNatalyDirector, profile?.role, scopeCounts]);
 
   const focusedItem = useMemo(
     () =>
@@ -1832,7 +1853,9 @@ function AprobacionesInner() {
                                     >
                                       {it.kind === 'CERT_EN_FIRMA'
                                         ? 'Pasar a Firma'
-                                        : 'Aprobar 1-Clic'}
+                                        : it.kind === 'CURACION_OBRA_DOCENTE'
+                                          ? 'Aprobar Retiro'
+                                          : 'Aprobar 1-Clic'}
                                     </Button>
                                     <Button
                                       type="button"
@@ -1843,7 +1866,9 @@ function AprobacionesInner() {
                                       onClick={() => void executeDecision([it], false)}
                                       className="border-danger/40 text-danger hover:bg-danger-soft"
                                     >
-                                      Observar
+                                      {it.kind === 'CURACION_OBRA_DOCENTE'
+                                        ? 'Conservar Obra'
+                                        : 'Observar'}
                                     </Button>
                                   </>
                                 ) : (

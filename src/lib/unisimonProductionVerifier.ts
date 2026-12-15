@@ -198,7 +198,7 @@ export interface UnifiedVerifiedWork {
   externalUrl: string;
   confidenceStatus?: WorkConfidenceStatus;
   originalAuthorsSummary?: string | null;
-  curationDecision?: 'CONFIRMED' | 'EXCLUDED' | null;
+  curationDecision?: 'CONFIRMED' | 'EXCLUDED' | 'PENDING_EXCLUSION' | null;
   convertedToPublished?: boolean;
 }
 

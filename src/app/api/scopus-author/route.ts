@@ -3,6 +3,7 @@ import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { getArticlesServiceClient } from '@/lib/articlesCloudStore';
 import { cleanDigits } from '@/lib/docentesRelationalEngine';
 import { invalidateServerCache } from '@/lib/fastModuleCache';
+import { emitInstitutionalNotification } from '@/lib/notificationsEngine';
 import {
   auditExistingResearcherWorksViaDoiOjs,
   computeBibliometricIndices,
@@ -169,17 +170,27 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Load curation decisions (CONFIRMED / EXCLUDED)
+    // Load curation decisions (CONFIRMED / EXCLUDED / PENDING_EXCLUSION)
     const { data: curationRows } = await admin
       .from('researcher_production_curation')
       .select('*')
       .eq('doc_id', docId);
 
-    const curationMap: Record<string, 'CONFIRMED' | 'EXCLUDED'> = {};
+    const curationMap: Record<
+      string,
+      'CONFIRMED' | 'EXCLUDED' | 'PENDING_EXCLUSION'
+    > = {};
     const excludedItems: Array<{
       itemKind: string;
       itemKey: string;
       title: string;
+      updatedAt: string;
+    }> = [];
+    const pendingExclusionItems: Array<{
+      itemKind: string;
+      itemKey: string;
+      title: string;
+      reason: string | null;
       updatedAt: string;
     }> = [];
 
@@ -190,6 +201,14 @@ export async function GET(req: NextRequest) {
           itemKind: c.item_kind,
           itemKey: c.item_key,
           title: c.item_title || c.item_key,
+          updatedAt: c.updated_at,
+        });
+      } else if (c.decision === 'PENDING_EXCLUSION') {
+        pendingExclusionItems.push({
+          itemKind: c.item_kind,
+          itemKey: c.item_key,
+          title: c.item_title || c.item_key,
+          reason: c.reason || null,
           updatedAt: c.updated_at,
         });
       }
@@ -348,6 +367,7 @@ export async function GET(req: NextRequest) {
       nonScopusWorks,
       pendingConfirmationWorks,
       excludedItems,
+      pendingExclusionItems,
       curationMap,
     });
   } catch (err: any) {
@@ -395,9 +415,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Security check: only self or admin can mutate a researcher's curation/works
+    // Security check: only self or exclusive Administrator (Jorge Navarro) can mutate a researcher's curation/works
     const appRole = user.user_metadata?.app_role;
-    const isAdmin = appRole === 'admin' || user.email === 'jorge.navarro@unisimon.edu.co';
+    const isAdmin =
+      appRole === 'admin' ||
+      (user.email || '').toLowerCase().trim() === 'jorge.navarro@unisimon.edu.co';
     const isSelf =
       (docente.email && user.email && docente.email.toLowerCase() === user.email.toLowerCase()) ||
       (user.user_metadata?.doc_id && String(user.user_metadata.doc_id) === String(docente.doc_id));
@@ -408,25 +430,70 @@ export async function POST(req: NextRequest) {
 
     const docId = String(docente.doc_id);
 
-    // A) Confirmar o Excluir (o Restaurar) una obra del perfil del docente
+    // A) Confirmar, Solicitar Exclusión («No es mía» sujeta a validación de Jorge) o Restaurar una obra del perfil del docente
     if (action === 'curate_item') {
       const itemKind = String(body.itemKind || 'scopus');
       const itemKey = String(body.itemKey || '').trim();
       const itemTitle = String(body.itemTitle || '').trim();
-      const decision = String(body.decision || '').toUpperCase();
+      const rawDecision = String(body.decision || '').toUpperCase();
+      const cleanReason = body.reason ? String(body.reason).trim() : null;
+      const nowIso = new Date().toISOString();
 
       if (!itemKey) {
         return NextResponse.json({ error: 'Identificador de obra requerido.' }, { status: 400 });
       }
 
-      if (decision === 'RESTORE') {
+      if (rawDecision === 'RESTORE') {
+        const { data: existingRow } = await admin
+          .from('researcher_production_curation')
+          .select('id, decision')
+          .eq('doc_id', docId)
+          .eq('item_kind', itemKind)
+          .eq('item_key', itemKey)
+          .maybeSingle();
+
+        if (!isAdmin && existingRow?.decision === 'EXCLUDED') {
+          return NextResponse.json(
+            {
+              error:
+                'Esta obra fue retirada mediante validación de Administración. Solicita su reactivación al Administrador.',
+            },
+            { status: 403 }
+          );
+        }
+
         await admin
           .from('researcher_production_curation')
           .delete()
           .eq('doc_id', docId)
           .eq('item_kind', itemKind)
           .eq('item_key', itemKey);
-      } else if (decision === 'CONFIRMED' || decision === 'EXCLUDED') {
+
+        if (isAdmin && itemKind !== 'book') {
+          await recomputeResearcherUnisimonMetricsFromDb({
+            admin,
+            researcherId: docente.id,
+            docId,
+          }).catch(() => {});
+        }
+
+        invalidateServerCache(['docentes-360', 'team-360-core']);
+        return NextResponse.json({ ok: true, effectiveDecision: 'RESTORE' });
+      }
+
+      if (
+        rawDecision === 'CONFIRMED' ||
+        rawDecision === 'EXCLUDED' ||
+        rawDecision === 'PENDING_EXCLUSION'
+      ) {
+        // Solo Jorge (admin) aplica EXCLUDED directo; cualquier docente/investigador pasa a PENDING_EXCLUSION
+        const effectiveDecision: 'CONFIRMED' | 'EXCLUDED' | 'PENDING_EXCLUSION' =
+          rawDecision === 'CONFIRMED'
+            ? 'CONFIRMED'
+            : isAdmin && rawDecision === 'EXCLUDED'
+              ? 'EXCLUDED'
+              : 'PENDING_EXCLUSION';
+
         await admin.from('researcher_production_curation').upsert(
           {
             researcher_id: docente.id,
@@ -434,26 +501,52 @@ export async function POST(req: NextRequest) {
             item_kind: itemKind,
             item_key: itemKey,
             item_title: itemTitle || itemKey,
-            decision,
-            reason: body.reason ? String(body.reason) : null,
+            decision: effectiveDecision,
+            reason: cleanReason,
             decided_by_email: user.email || null,
-            updated_at: new Date().toISOString(),
+            updated_at: nowIso,
           },
           { onConflict: 'doc_id,item_kind,item_key' }
         );
 
-        if (decision === 'CONFIRMED' && itemKind !== 'book') {
+        if (effectiveDecision === 'CONFIRMED' && itemKind !== 'book') {
           await admin
             .from('researcher_verified_works')
-            .update({ confidence_status: 'CONFIRMED_AUTO', updated_at: new Date().toISOString() })
+            .update({ confidence_status: 'CONFIRMED_AUTO', updated_at: nowIso })
             .eq('doc_id', docId)
             .eq('work_key', itemKey);
         }
 
-        // If excluding a legacy book from books_snapshot, clean it immediately so Docentes 360° also updates
-        if (itemKind === 'book' && decision === 'EXCLUDED' && docente.books_snapshot?.items) {
+        if (effectiveDecision === 'PENDING_EXCLUSION') {
+          await emitInstitutionalNotification({
+            recipientEmail: 'jorge.navarro@unisimon.edu.co',
+            category: 'sistema',
+            severity: 'warning',
+            title: `Validar reporte «No es mía» — ${docente.name}`,
+            message: `El investigador ${docente.name} (CC ${docId}) solicitó desvincular la obra "${itemTitle || itemKey}" (${itemKind.toUpperCase()}).${cleanReason ? ` Motivo reportado: ${cleanReason}.` : ''} Pendiente de tu validación exclusiva en Firmas y VoBo.`,
+            actionUrl: '/aprobaciones?scope=CURACION_OBRA_DOCENTE',
+            entityCode: `CC-${docId}`,
+            actorName: docente.name,
+            actorEmail: user.email || docente.email || null,
+            sendEmail: false,
+          }).catch(() => {});
+
+          invalidateServerCache(['docentes-360', 'team-360-core']);
+          return NextResponse.json({
+            ok: true,
+            effectiveDecision: 'PENDING_EXCLUSION',
+          });
+        }
+
+        // Si Jorge (isAdmin) aprobó EXCLUDED directamente:
+        if (
+          itemKind === 'book' &&
+          effectiveDecision === 'EXCLUDED' &&
+          docente.books_snapshot?.items
+        ) {
           const filteredBooks = (docente.books_snapshot.items || []).filter(
-            (b: any) => String(b.bookId || b.isbn || b.title) !== itemKey && b.title !== itemTitle
+            (b: Record<string, unknown>) =>
+              String(b.bookId || b.isbn || b.title) !== itemKey && b.title !== itemTitle
           );
           await admin
             .from('researchers')
@@ -463,22 +556,45 @@ export async function POST(req: NextRequest) {
                 count: filteredBooks.length,
                 items: filteredBooks,
               },
-              updated_at: new Date().toISOString(),
+              updated_at: nowIso,
             })
             .eq('id', docente.id);
         }
+
+        if (itemKind !== 'book') {
+          await recomputeResearcherUnisimonMetricsFromDb({
+            admin,
+            researcherId: docente.id,
+            docId,
+          }).catch(() => {});
+        }
+
+        if (isAdmin && !isSelf && docente.email) {
+          await emitInstitutionalNotification({
+            recipientEmail: docente.email,
+            category: 'sistema',
+            severity: effectiveDecision === 'EXCLUDED' ? 'info' : 'success',
+            title:
+              effectiveDecision === 'EXCLUDED'
+                ? 'Solicitud «No es mía» aprobada por Administración'
+                : 'Validación de autoría — Obra conservada en tu perfil',
+            message:
+              effectiveDecision === 'EXCLUDED'
+                ? `El Departamento de Publicaciones validó tu reporte y retiró "${itemTitle || itemKey}" de tu ficha personal.`
+                : `Tras verificación del Departamento de Publicaciones, la obra "${itemTitle || itemKey}" se conserva vinculada a tu ficha científica.`,
+            actionUrl: '/mi-panel',
+            entityCode: `CC-${docId}`,
+            actorName: 'Administración Publicaciones Unisimón',
+            actorEmail: user.email || null,
+            sendEmail: false,
+          }).catch(() => {});
+        }
+
+        invalidateServerCache(['docentes-360', 'team-360-core']);
+        return NextResponse.json({ ok: true, effectiveDecision });
       }
 
-      if (itemKind !== 'book') {
-        await recomputeResearcherUnisimonMetricsFromDb({
-          admin,
-          researcherId: docente.id,
-          docId,
-        }).catch(() => {});
-      }
-
-      invalidateServerCache(['docentes-360', 'team-360-core']);
-      return NextResponse.json({ ok: true });
+      return NextResponse.json({ error: 'Decisión de curaduría inválida.' }, { status: 400 });
     }
 
     // B) Confirmar en bloque todas las obras visibles

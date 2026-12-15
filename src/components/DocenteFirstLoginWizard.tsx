@@ -51,6 +51,7 @@ export interface WizardBookItem {
   title: string;
   year?: number | string | null;
   role?: string | null;
+  curationDecision?: string | null;
 }
 
 export interface WizardProps {
@@ -66,6 +67,7 @@ export interface WizardProps {
   nonScopusWorks: WizardWorkItem[];
   bookItems: WizardBookItem[];
   excludedItems: Array<{ itemKind: string; itemKey: string; title: string }>;
+  isAdmin?: boolean;
   onRefreshAll: () => Promise<void>;
   onCompleted: () => void;
   onClose?: () => void;
@@ -95,6 +97,7 @@ function WizardInstance({
   nonScopusWorks,
   bookItems,
   excludedItems,
+  isAdmin = false,
   onRefreshAll,
   onCompleted,
   onClose,
@@ -192,7 +195,7 @@ function WizardInstance({
   ) => {
     setBusyKey(`${itemKind}:${itemKey}`);
     try {
-      await fetch('/api/scopus-author', {
+      const res = await fetch('/api/scopus-author', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -202,8 +205,21 @@ function WizardInstance({
           itemKey,
           itemTitle,
           decision,
+          reason:
+            decision === 'EXCLUDED'
+              ? 'Reportada como «No es mía» desde el asistente de validación docente'
+              : undefined,
         }),
       });
+      const json = (await res.json().catch(() => null)) as {
+        effectiveDecision?: string;
+        error?: string;
+      } | null;
+      if (!res.ok) {
+        toast.error(json?.error || 'No fue posible actualizar la obra.');
+      } else if (json?.effectiveDecision === 'PENDING_EXCLUSION') {
+        toast.info('Solicitud enviada a validación del Administrador.');
+      }
       await onRefreshAll();
     } finally {
       setBusyKey(null);
@@ -381,7 +397,7 @@ function WizardInstance({
       key: String(b.bookId || b.isbn || b.title),
       title: b.title,
       subtitle: `${b.year || '—'} · ISBN ${b.isbn || 'S/N'} · Rol: ${b.role || 'Autor'}`,
-      decision: null,
+      decision: b.curationDecision ?? null,
     })),
   ];
 
@@ -598,8 +614,8 @@ function WizardInstance({
               <p className="text-xs sm:text-sm text-fg-muted">
                 Si alguna publicación o libro aparece por homonimia y{' '}
                 <strong className="text-fg">no es tuyo</strong>, haz clic en{' '}
-                <strong className="text-fg">No es mía</strong> para retirarlo de inmediato de tu
-                expediente.
+                <strong className="text-fg">No es mía</strong> para enviarlo a validación del
+                Administrador del Departamento de Publicaciones.
               </p>
             </div>
 
@@ -640,6 +656,7 @@ function WizardInstance({
               {allReviewList.map((it) => {
                 const isBusy = busyKey === `${it.kind}:${it.key}`;
                 const isConfirmed = it.decision === 'CONFIRMED';
+                const isPendingExclusion = it.decision === 'PENDING_EXCLUSION';
 
                 return (
                   <div
@@ -648,7 +665,9 @@ function WizardInstance({
                       'w-full min-w-0 rounded-lg border p-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3',
                       isConfirmed
                         ? 'border-primary/40 bg-primary-soft/25'
-                        : 'border-border bg-surface',
+                        : isPendingExclusion
+                          ? 'border-warning/45 bg-warning-soft/25'
+                          : 'border-border bg-surface',
                     )}
                   >
                     <div className="min-w-0 flex-1 space-y-1">
@@ -659,6 +678,10 @@ function WizardInstance({
                         {isConfirmed ? (
                           <Badge tone="success" size="sm">
                             Confirmada
+                          </Badge>
+                        ) : isPendingExclusion ? (
+                          <Badge tone="warning" size="sm" dot>
+                            En validación Admin
                           </Badge>
                         ) : null}
                       </div>
@@ -671,33 +694,50 @@ function WizardInstance({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {!isConfirmed ? (
+                      {isPendingExclusion ? (
                         <Button
                           type="button"
                           variant="outline"
                           size="sm"
                           disabled={isBusy}
-                          leftIcon={<CheckCircle2 aria-hidden="true" />}
+                          leftIcon={<RotateCcw aria-hidden="true" />}
                           onClick={() =>
-                            handleCurateItem(it.kind, it.key, it.title, 'CONFIRMED')
+                            handleCurateItem(it.kind, it.key, it.title, 'RESTORE')
                           }
                         >
-                          Es mía
+                          Cancelar solicitud
                         </Button>
-                      ) : null}
+                      ) : (
+                        <>
+                          {!isConfirmed ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={isBusy}
+                              leftIcon={<CheckCircle2 aria-hidden="true" />}
+                              onClick={() =>
+                                handleCurateItem(it.kind, it.key, it.title, 'CONFIRMED')
+                              }
+                            >
+                              Es mía
+                            </Button>
+                          ) : null}
 
-                      <Button
-                        type="button"
-                        variant="danger"
-                        size="sm"
-                        disabled={isBusy}
-                        leftIcon={<XCircle aria-hidden="true" />}
-                        onClick={() =>
-                          handleCurateItem(it.kind, it.key, it.title, 'EXCLUDED')
-                        }
-                      >
-                        No es mía
-                      </Button>
+                          <Button
+                            type="button"
+                            variant="danger"
+                            size="sm"
+                            disabled={isBusy}
+                            leftIcon={<XCircle aria-hidden="true" />}
+                            onClick={() =>
+                              handleCurateItem(it.kind, it.key, it.title, 'EXCLUDED')
+                            }
+                          >
+                            No es mía
+                          </Button>
+                        </>
+                      )}
                     </div>
                   </div>
                 );
@@ -705,7 +745,7 @@ function WizardInstance({
             </div>
           )}
 
-          {excludedItems.length > 0 ? (
+          {excludedItems.length > 0 && isAdmin ? (
             <div className="rounded-xl border border-warning/40 bg-warning-soft/40 p-3.5 space-y-2.5 min-w-0">
               <div className="text-xs font-semibold text-fg tabular-nums">
                 Obras excluidas de tu perfil ({excludedItems.length}) — puedes restaurarlas

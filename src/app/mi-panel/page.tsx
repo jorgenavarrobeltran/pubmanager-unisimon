@@ -51,10 +51,21 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
   Card,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   EmptyState,
+  Input,
+  Label,
   MetrikActiveFilterBar,
   MetrikChipFilterBar,
   MetrikCrossFilterCard,
@@ -167,7 +178,14 @@ interface ScopusAuthorPayload {
   nonScopusWorks?: ScopusWorkItem[];
   pendingConfirmationWorks?: ScopusWorkItem[];
   excludedItems?: Array<{ itemKind: string; itemKey: string; title: string }>;
-  curationMap?: Record<string, 'CONFIRMED' | 'EXCLUDED'>;
+  pendingExclusionItems?: Array<{
+    itemKind: string;
+    itemKey: string;
+    title: string;
+    reason: string | null;
+    updatedAt: string;
+  }>;
+  curationMap?: Record<string, 'CONFIRMED' | 'EXCLUDED' | 'PENDING_EXCLUSION'>;
   scopusIds: string[];
   openalexIds?: string[];
   googleScholarUrl?: string | null;
@@ -961,14 +979,26 @@ function MiPanelInner() {
     [docDetail, fetchScopusPublications, fetchPanelData],
   );
 
-  const quickExcludeItem = useCallback(
+  const [reportNotMineModal, setReportNotMineModal] = useState<{
+    itemKind: 'scopus' | 'preprint' | 'non_scopus' | 'book';
+    itemKey: string;
+    itemTitle: string;
+  } | null>(null);
+  const [reportNotMineReason, setReportNotMineReason] = useState<string>(
+    'Homonimia (autor con nombre similar)',
+  );
+  const [reportNotMineDetail, setReportNotMineDetail] = useState<string>('');
+  const [submittingNotMine, setSubmittingNotMine] = useState<boolean>(false);
+
+  const executeExcludeRequest = useCallback(
     async (
       itemKind: 'scopus' | 'preprint' | 'non_scopus' | 'book',
       itemKey: string,
       itemTitle: string,
+      reasonText?: string,
     ) => {
       if (!docDetail?.docId) return;
-      await fetch('/api/scopus-author', {
+      const res = await fetch('/api/scopus-author', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -978,17 +1008,175 @@ function MiPanelInner() {
           itemKey,
           itemTitle,
           decision: 'EXCLUDED',
-          reason: 'Excluida directamente por el docente desde Mi Panel 360°',
+          reason:
+            reasonText ||
+            (isAdmin
+              ? 'Excluida directamente por Administración desde Mi Panel 360°'
+              : 'Solicitud de desvinculación reportada por el docente en Mi Panel 360°'),
         }),
       });
+      const json = (await res.json().catch(() => null)) as {
+        effectiveDecision?: string;
+        error?: string;
+      } | null;
+      if (!res.ok) {
+        toast.error(json?.error || 'No fue posible procesar la solicitud.');
+        return;
+      }
       invalidateInstantClientCache();
-      toast.info('Obra retirada de tu expediente científico.');
+      if (json?.effectiveDecision === 'PENDING_EXCLUSION') {
+        toast.info(
+          'Solicitud enviada a validación del Administrador. La obra permanece visible mientras se verifica.',
+        );
+      } else {
+        toast.info('Obra retirada del expediente científico.');
+      }
+      await Promise.all([
+        fetchScopusPublications(docDetail.docId, false),
+        fetchPanelData(true),
+      ]);
+    },
+    [docDetail, isAdmin, fetchScopusPublications, fetchPanelData],
+  );
+
+  const cancelPendingExclusion = useCallback(
+    async (
+      itemKind: 'scopus' | 'preprint' | 'non_scopus' | 'book',
+      itemKey: string,
+      itemTitle: string,
+    ) => {
+      if (!docDetail?.docId) return;
+      const res = await fetch('/api/scopus-author', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'curate_item',
+          docId: docDetail.docId,
+          itemKind,
+          itemKey,
+          itemTitle,
+          decision: 'RESTORE',
+        }),
+      });
+      if (!res.ok) {
+        const json = (await res.json().catch(() => null)) as { error?: string } | null;
+        toast.error(json?.error || 'No fue posible cancelar la solicitud.');
+        return;
+      }
+      invalidateInstantClientCache();
+      toast.success('Solicitud de retiro cancelada.');
       await Promise.all([
         fetchScopusPublications(docDetail.docId, false),
         fetchPanelData(true),
       ]);
     },
     [docDetail, fetchScopusPublications, fetchPanelData],
+  );
+
+  const quickExcludeItem = useCallback(
+    (
+      itemKind: 'scopus' | 'preprint' | 'non_scopus' | 'book',
+      itemKey: string,
+      itemTitle: string,
+    ) => {
+      if (!docDetail?.docId) return;
+      if (isAdmin) {
+        void executeExcludeRequest(itemKind, itemKey, itemTitle);
+        return;
+      }
+      setReportNotMineReason('Homonimia (autor con nombre similar)');
+      setReportNotMineDetail('');
+      setReportNotMineModal({ itemKind, itemKey, itemTitle });
+    },
+    [docDetail, isAdmin, executeExcludeRequest],
+  );
+
+  const renderCurationControl = useCallback(
+    (
+      itemKind: 'scopus' | 'preprint' | 'non_scopus' | 'book',
+      itemKey: string,
+      itemTitle: string,
+    ) => {
+      if (!canCurateThisDocente) return null;
+      const status = scopusData?.curationMap?.[`${itemKind}:${itemKey}`];
+
+      if (status === 'PENDING_EXCLUSION') {
+        if (isAdmin) {
+          return (
+            <div className="inline-flex flex-wrap items-center gap-1.5">
+              <Badge tone="warning" size="sm" dot>
+                Solicitó retiro
+              </Badge>
+              <Button
+                type="button"
+                variant="danger"
+                size="sm"
+                leftIcon={<XCircle aria-hidden="true" />}
+                onClick={() =>
+                  void executeExcludeRequest(
+                    itemKind,
+                    itemKey,
+                    itemTitle,
+                    'Retiro validado y aprobado por Administración',
+                  )
+                }
+              >
+                Aprobar retiro
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                leftIcon={<CheckCircle2 aria-hidden="true" />}
+                onClick={() => void quickConfirmItem(itemKind, itemKey, itemTitle)}
+              >
+                Conservar
+              </Button>
+            </div>
+          );
+        }
+
+        return (
+          <div className="inline-flex flex-wrap items-center gap-1.5">
+            <Badge tone="warning" size="sm" dot>
+              En validación Admin
+            </Badge>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                void cancelPendingExclusion(itemKind, itemKey, itemTitle)
+              }
+            >
+              Cancelar
+            </Button>
+          </div>
+        );
+      }
+
+      return (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          leftIcon={<XCircle aria-hidden="true" />}
+          onClick={() => quickExcludeItem(itemKind, itemKey, itemTitle)}
+          className="text-danger hover:text-danger"
+        >
+          No es mía
+        </Button>
+      );
+    },
+    [
+      canCurateThisDocente,
+      scopusData?.curationMap,
+      isAdmin,
+      executeExcludeRequest,
+      quickConfirmItem,
+      cancelPendingExclusion,
+      quickExcludeItem,
+    ],
   );
 
   /* ─── Columnas MetrikDataTable: Vista Docente (3 tablas) ─── */
@@ -1134,30 +1322,17 @@ function MiPanelInner() {
                   </a>
                 </Button>
               ) : null}
-              {canCurateThisDocente ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  leftIcon={<XCircle aria-hidden="true" />}
-                  onClick={() =>
-                    void quickExcludeItem(
-                      'scopus',
-                      String(pub.workKey || pub.eid || pub.title),
-                      pub.title,
-                    )
-                  }
-                  className="text-danger hover:text-danger"
-                >
-                  No es mía
-                </Button>
-              ) : null}
+              {renderCurationControl(
+                'scopus',
+                String(pub.workKey || pub.eid || pub.title),
+                pub.title,
+              )}
             </div>
           );
         },
       },
     ];
-  }, [filteredDocenteView?.apcEids, canCurateThisDocente, quickExcludeItem]);
+  }, [filteredDocenteView?.apcEids, renderCurationControl]);
 
   const apcColumns = useMemo<ColumnDef<DocenteApcItem>[]>(
     () => [
@@ -2237,6 +2412,23 @@ function MiPanelInner() {
               onReset={resetDocenteSubFilters}
             />
 
+            {(scopusData?.pendingExclusionItems?.length || 0) > 0 ? (
+              <Alert tone="warning" className="items-start">
+                <div className="space-y-1 min-w-0">
+                  <AlertTitle>
+                    {isAdmin
+                      ? `Solicitudes «No es mía» pendientes de tu validación (${scopusData!.pendingExclusionItems!.length})`
+                      : `Solicitudes «No es mía» en validación por Administración (${scopusData!.pendingExclusionItems!.length})`}
+                  </AlertTitle>
+                  <AlertDescription>
+                    {isAdmin
+                      ? 'El investigador reportó que una o más obras no le pertenecen. Puedes aprobar el retiro o conservar la obra directamente en la fila correspondiente o desde Firmas y VoBo.'
+                      : 'Tus reportes fueron enviados a la Jefatura del Departamento de Publicaciones. Las obras permanecen visibles hasta que Administración valide el retiro.'}
+                  </AlertDescription>
+                </div>
+              </Alert>
+            ) : null}
+
             {/* Bandeja Prioritaria: Publicaciones por Confirmar (Metadato Parcial en Origen) */}
             {(scopusData?.pendingConfirmationWorks?.length || 0) > 0 ? (
               <MetrikSectionCard
@@ -2317,17 +2509,7 @@ function MiPanelInner() {
                               >
                                 Sí es mía
                               </Button>
-                              <Button
-                                type="button"
-                                variant="danger"
-                                size="sm"
-                                leftIcon={<XCircle aria-hidden="true" />}
-                                onClick={() =>
-                                  void quickExcludeItem(curKind, wKey, pw.title)
-                                }
-                              >
-                                No es mía
-                              </Button>
+                              {renderCurationControl(curKind, wKey, pw.title)}
                             </>
                           ) : null}
                         </div>
@@ -2761,24 +2943,7 @@ function MiPanelInner() {
                               </a>
                             </Button>
                           ) : null}
-                          {canCurateThisDocente ? (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              leftIcon={<XCircle aria-hidden="true" />}
-                              onClick={() =>
-                                void quickExcludeItem(
-                                  'preprint',
-                                  preKey,
-                                  pre.title,
-                                )
-                              }
-                              className="text-danger hover:text-danger"
-                            >
-                              No es mía
-                            </Button>
-                          ) : null}
+                          {renderCurationControl('preprint', preKey, pre.title)}
                         </div>
                       </div>
                     );
@@ -2857,24 +3022,7 @@ function MiPanelInner() {
                               </a>
                             </Button>
                           ) : null}
-                          {canCurateThisDocente ? (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              leftIcon={<XCircle aria-hidden="true" />}
-                              onClick={() =>
-                                void quickExcludeItem(
-                                  'non_scopus',
-                                  nwKey,
-                                  nw.title,
-                                )
-                              }
-                              className="text-danger hover:text-danger"
-                            >
-                              No es mía
-                            </Button>
-                          ) : null}
+                          {renderCurationControl('non_scopus', nwKey, nw.title)}
                         </div>
                       </div>
                     );
@@ -3057,20 +3205,7 @@ function MiPanelInner() {
                                 Solicitar Certificado
                               </Link>
                             </Button>
-                            {canCurateThisDocente ? (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                leftIcon={<XCircle aria-hidden="true" />}
-                                onClick={() =>
-                                  void quickExcludeItem('book', bKey, b.title)
-                                }
-                                className="text-danger hover:text-danger"
-                              >
-                                No es mía
-                              </Button>
-                            ) : null}
+                            {renderCurationControl('book', bKey, b.title)}
                           </div>
                         </div>
                       );
@@ -3313,8 +3448,15 @@ function MiPanelInner() {
                 scopusPubs={scopusData?.publications || []}
                 preprints={scopusData?.preprints || []}
                 nonScopusWorks={scopusData?.nonScopusWorks || []}
-                bookItems={filteredDocenteView.bookItems || []}
+                bookItems={(filteredDocenteView.bookItems || []).map((b) => {
+                  const bKey = String(b.bookId || b.isbn || b.title);
+                  return {
+                    ...b,
+                    curationDecision: scopusData?.curationMap?.[`book:${bKey}`] || null,
+                  };
+                })}
                 excludedItems={scopusData?.excludedItems || []}
+                isAdmin={isAdmin}
                 onRefreshAll={async () => {
                   invalidateInstantClientCache();
                   await Promise.all([
@@ -4065,9 +4207,112 @@ function MiPanelInner() {
                 ]}
               />
             ) : null}
-          </MetrikResponsiveSheet>
+      </MetrikResponsiveSheet>
         </div>
       ) : null}
+
+      {/* Modal de confirmación y motivo para reporte docente «No es mía» (sujeto a validación de Jorge) */}
+      <Dialog
+        open={Boolean(reportNotMineModal)}
+        onOpenChange={(open) => {
+          if (!open && !submittingNotMine) {
+            setReportNotMineModal(null);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="font-display">
+              Reportar obra que no te pertenece («No es mía»)
+            </DialogTitle>
+            <DialogDescription>
+              Tu solicitud quedará sujeta a validación del Administrador del Departamento de
+              Publicaciones antes de retirar la publicación de tu ficha científica.
+            </DialogDescription>
+          </DialogHeader>
+
+          {reportNotMineModal ? (
+            <div className="space-y-4 mt-1 min-w-0">
+              <div className="rounded-lg border border-border bg-surface-muted/60 px-3.5 py-2.5 text-xs text-fg break-words">
+                <span className="font-mono text-[10px] uppercase tracking-wider text-fg-muted block mb-0.5">
+                  Obra reportada
+                </span>
+                <strong className="font-semibold">{reportNotMineModal.itemTitle}</strong>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>Motivo del reporte</Label>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    'Homonimia (autor con nombre similar)',
+                    'No soy coautor de esta publicación',
+                    'Publicación de otra institución',
+                  ].map((preset) => (
+                    <Button
+                      key={preset}
+                      type="button"
+                      size="sm"
+                      variant={reportNotMineReason === preset ? 'primary' : 'outline'}
+                      onClick={() => setReportNotMineReason(preset)}
+                    >
+                      {preset}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="not-mine-extra-detail">
+                  Observación adicional (opcional)
+                </Label>
+                <Input
+                  id="not-mine-extra-detail"
+                  value={reportNotMineDetail}
+                  onChange={(e) => setReportNotMineDetail(e.target.value)}
+                  placeholder="Ej: Corresponde a otro investigador con mi mismo primer apellido..."
+                />
+              </div>
+            </div>
+          ) : null}
+
+          <DialogFooter className="pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={submittingNotMine}
+              onClick={() => setReportNotMineModal(null)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              loading={submittingNotMine}
+              leftIcon={<XCircle aria-hidden="true" />}
+              onClick={async () => {
+                if (!reportNotMineModal) return;
+                setSubmittingNotMine(true);
+                try {
+                  const fullReason = reportNotMineDetail.trim()
+                    ? `${reportNotMineReason} — ${reportNotMineDetail.trim()}`
+                    : reportNotMineReason;
+                  await executeExcludeRequest(
+                    reportNotMineModal.itemKind,
+                    reportNotMineModal.itemKey,
+                    reportNotMineModal.itemTitle,
+                    fullReason,
+                  );
+                  setReportNotMineModal(null);
+                } finally {
+                  setSubmittingNotMine(false);
+                }
+              }}
+            >
+              Enviar a validación
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </MetrikPageShell>
   );
 }

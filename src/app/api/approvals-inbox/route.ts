@@ -6,6 +6,7 @@ import { recomputeArticleCosts } from '@/lib/articlesTypesAndConstants';
 import { emitInstitutionalNotification } from '@/lib/notificationsEngine';
 import { invalidateServerCache } from '@/lib/fastModuleCache';
 import { evaluateBatchApprovalJournalShield } from '@/lib/journalLossShield';
+import { recomputeResearcherUnisimonMetricsFromDb } from '@/lib/unisimonProductionVerifier';
 
 const ALLOWED_INBOX_ROLES = new Set([
   'admin',
@@ -20,10 +21,14 @@ type ApprovalItemKind =
   | 'APC_PROYECTOS'
   | 'APC_VOBO_DIRECCION'
   | 'APC_AUTH_VICERRECTORIA'
-  | 'CERT_EN_FIRMA';
+  | 'CERT_EN_FIRMA'
+  | 'CURACION_OBRA_DOCENTE';
 
 function canActOnKind(role: string, email: string, kind: ApprovalItemKind): boolean {
   const cleanMail = (email || '').toLowerCase().trim();
+  if (kind === 'CURACION_OBRA_DOCENTE') {
+    return role === 'admin' || cleanMail === 'jorge.navarro@unisimon.edu.co';
+  }
   if (role === 'admin') return true;
   if (kind === 'ENAGO_VOBO_DIRECCION' || kind === 'APC_VOBO_DIRECCION') {
     return cleanMail === 'nataly.galan@unisimon.edu.co';
@@ -82,6 +87,8 @@ export async function GET(req: NextRequest) {
     ]);
 
     const callerEmailLower = caller.email.toLowerCase().trim();
+    const isJorgeExclusiveAdmin =
+      caller.role === 'admin' || callerEmailLower === 'jorge.navarro@unisimon.edu.co';
     const isNatalyDirector = callerEmailLower === 'nataly.galan@unisimon.edu.co';
     if (caller.role === 'director' && !isNatalyDirector) {
       return NextResponse.json({ error: 'Bandeja rápida de VoBo habilitada para Dirección de Investigación.' }, { status: 403 });
@@ -311,6 +318,109 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    /* ----------------------------------------------------------------------
+     * CURADURÍA «NO ES MÍA» DE PRODUCCIÓN DOCENTE (EXCLUSIVO JORGE NAVARRO)
+     * ---------------------------------------------------------------------- */
+    if (isJorgeExclusiveAdmin) {
+      const { data: pendingCurations } = await caller.admin
+        .from('researcher_production_curation')
+        .select('id, researcher_id, doc_id, item_kind, item_key, item_title, reason, decided_by_email, updated_at')
+        .eq('decision', 'PENDING_EXCLUSION')
+        .order('updated_at', { ascending: false });
+
+      if (pendingCurations && pendingCurations.length > 0) {
+        const docIds = Array.from(
+          new Set(
+            pendingCurations
+              .map((c: { doc_id?: string | null }) => String(c.doc_id || '').trim())
+              .filter(Boolean)
+          )
+        );
+        const [{ data: researchersList }, { data: worksList }] = await Promise.all([
+          caller.admin
+            .from('researchers')
+            .select('id, doc_id, name, email, faculty, campus')
+            .in('doc_id', docIds),
+          caller.admin
+            .from('researcher_verified_works')
+            .select('doc_id, work_key, doi, eid, external_url, journal_or_server, pub_year')
+            .in('doc_id', docIds),
+        ]);
+
+        const resByDoc = new Map<
+          string,
+          { id: string; doc_id: string | null; name: string | null; email: string | null; faculty: string | null; campus: string | null }
+        >();
+        for (const r of researchersList || []) {
+          if (r.doc_id) resByDoc.set(String(r.doc_id).trim(), r);
+        }
+        const workByDocKey = new Map<
+          string,
+          { doc_id: string | null; work_key: string | null; doi: string | null; eid: string | null; external_url: string | null; journal_or_server: string | null; pub_year: number | null }
+        >();
+        for (const w of worksList || []) {
+          if (w.doc_id && w.work_key) {
+            workByDocKey.set(`${String(w.doc_id).trim()}:${String(w.work_key)}`, w);
+          }
+        }
+
+        const kindFriendly: Record<string, string> = {
+          scopus: 'Artículo Scopus',
+          preprint: 'Preprint',
+          non_scopus: 'Obra OpenAlex / Regional',
+          book: 'Libro / Capítulo',
+        };
+
+        for (const cur of pendingCurations) {
+          const cleanDoc = String(cur.doc_id || '').trim();
+          const resRow = resByDoc.get(cleanDoc);
+          const workRow = workByDocKey.get(`${cleanDoc}:${String(cur.item_key)}`);
+          const supports: Array<{ label: string; url: string }> = [
+            {
+              label: 'Inspeccionar Ficha 360° del Docente',
+              url: `/mi-panel?inspectDocId=${encodeURIComponent(cleanDoc)}`,
+            },
+          ];
+          const extUrl =
+            workRow?.external_url ||
+            (workRow?.doi ? `https://doi.org/${workRow.doi}` : '');
+          if (extUrl) {
+            supports.push({
+              label: 'Abrir Publicación Original (DOI / Scopus)',
+              url: extUrl,
+            });
+          }
+
+          const friendlyKind = kindFriendly[String(cur.item_kind)] || String(cur.item_kind).toUpperCase();
+
+          items.push({
+            uid: `cur_${cur.id}`,
+            id: cur.id,
+            kind: 'CURACION_OBRA_DOCENTE' as ApprovalItemKind,
+            kindLabel: 'Validar «No es mía» · Producción Docente',
+            code: `CC ${cleanDoc}`,
+            secondaryCode: friendlyKind,
+            title: cur.item_title || cur.item_key,
+            authorName: resRow?.name || `Investigador CC ${cleanDoc}`,
+            faculty: resRow?.faculty || 'Universidad Simón Bolívar',
+            journalOrPublisher:
+              workRow?.journal_or_server ||
+              (workRow?.pub_year ? `${friendlyKind} (${workRow.pub_year})` : friendlyKind),
+            quartile: null,
+            amountLabel: 'Validar Autoría',
+            requestedAt: cur.updated_at,
+            canApprove: true,
+            supports,
+            policyAlerts: [
+              cur.reason
+                ? `Motivo reportado por el docente: ${cur.reason}`
+                : 'El investigador reportó que esta obra no le pertenece (posible homonimia).',
+            ],
+          });
+        }
+      }
+    }
+
     const totalMyPending = items.filter((i) => i.canApprove).length;
     if (onlySummary) {
       return NextResponse.json({
@@ -320,7 +430,9 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const articleApprovalItems = items.filter((it) => it.kind !== 'CERT_EN_FIRMA');
+    const articleApprovalItems = items.filter(
+      (it) => it.kind !== 'CERT_EN_FIRMA' && it.kind !== 'CURACION_OBRA_DOCENTE'
+    );
     if (articleApprovalItems.length > 0) {
       const shieldMap = await evaluateBatchApprovalJournalShield(
         caller.admin,
@@ -557,6 +669,119 @@ export async function POST(req: NextRequest) {
       const comments = String(dec.comments || (approved ? 'Aprobado en Bandeja Ejecutiva Unificada.' : 'No aprobado / devuelto para revisión.')).trim();
 
       if (!id || !canActOnKind(caller.role, caller.email, kind)) continue;
+
+      if (kind === 'CURACION_OBRA_DOCENTE') {
+        const { data: curRow } = await admin
+          .from('researcher_production_curation')
+          .select('id, researcher_id, doc_id, item_kind, item_key, item_title, reason')
+          .eq('id', id)
+          .maybeSingle();
+        if (!curRow) continue;
+
+        const cleanDoc = String(curRow.doc_id || '').trim();
+        const { data: docente } = curRow.researcher_id
+          ? await admin
+              .from('researchers')
+              .select('id, doc_id, name, email, books_snapshot')
+              .eq('id', curRow.researcher_id)
+              .maybeSingle()
+          : await admin
+              .from('researchers')
+              .select('id, doc_id, name, email, books_snapshot')
+              .eq('doc_id', cleanDoc)
+              .maybeSingle();
+
+        if (approved) {
+          await admin
+            .from('researcher_production_curation')
+            .update({
+              decision: 'EXCLUDED',
+              decided_by_email: caller.email,
+              updated_at: nowIso,
+            })
+            .eq('id', id);
+
+          if (
+            curRow.item_kind === 'book' &&
+            docente?.books_snapshot?.items
+          ) {
+            const filteredBooks = (
+              (docente.books_snapshot.items as Array<Record<string, unknown>>) || []
+            ).filter(
+              (b) =>
+                String(b.bookId || b.isbn || b.title) !== curRow.item_key &&
+                b.title !== curRow.item_title
+            );
+            await admin
+              .from('researchers')
+              .update({
+                books_snapshot: {
+                  ...docente.books_snapshot,
+                  count: filteredBooks.length,
+                  items: filteredBooks,
+                },
+                updated_at: nowIso,
+              })
+              .eq('id', docente.id);
+          } else if (curRow.item_kind !== 'book' && docente) {
+            await recomputeResearcherUnisimonMetricsFromDb({
+              admin,
+              researcherId: docente.id,
+              docId: cleanDoc,
+            }).catch(() => {});
+          }
+
+          if (docente?.email) {
+            await emitInstitutionalNotification({
+              recipientEmail: docente.email,
+              category: 'sistema',
+              severity: 'info',
+              title: 'Solicitud «No es mía» aprobada por Administración',
+              message: `El Departamento de Publicaciones validó tu reporte y desvinculó "${curRow.item_title || curRow.item_key}" de tu ficha personal.`,
+              actionUrl: '/mi-panel',
+              entityCode: `CC-${cleanDoc}`,
+              actorName: callerName,
+              actorEmail: caller.email,
+              sendEmail: false,
+            }).catch(() => {});
+          }
+        } else {
+          await admin
+            .from('researcher_production_curation')
+            .update({
+              decision: 'CONFIRMED',
+              decided_by_email: caller.email,
+              updated_at: nowIso,
+            })
+            .eq('id', id);
+
+          if (curRow.item_kind !== 'book') {
+            await admin
+              .from('researcher_verified_works')
+              .update({ confidence_status: 'CONFIRMED_AUTO', updated_at: nowIso })
+              .eq('doc_id', cleanDoc)
+              .eq('work_key', curRow.item_key);
+          }
+
+          if (docente?.email) {
+            await emitInstitutionalNotification({
+              recipientEmail: docente.email,
+              category: 'sistema',
+              severity: 'warning',
+              title: 'Reporte «No es mía» revisado — Obra conservada en tu perfil',
+              message: `Tras validación del Departamento de Publicaciones, la obra "${curRow.item_title || curRow.item_key}" permanece vinculada a tu ficha científica. ${comments}`,
+              actionUrl: '/mi-panel',
+              entityCode: `CC-${cleanDoc}`,
+              actorName: callerName,
+              actorEmail: caller.email,
+              sendEmail: false,
+            }).catch(() => {});
+          }
+        }
+
+        processedCount++;
+        continue;
+      }
 
       if (kind === 'CERT_EN_FIRMA') {
         const { data: cert } = await admin
