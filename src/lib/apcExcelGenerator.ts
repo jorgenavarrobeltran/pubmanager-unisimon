@@ -1,7 +1,59 @@
 import * as XLSX from 'xlsx';
 import type { APCBudgetExport } from './apcWordGenerator';
+import type {
+  Apc2027ProjectionEvaluation,
+  ApcAnnualPeriodMetrics,
+} from './apcAnalyticsAndProjection';
 import { logExportDownload } from './exportAuditClient';
 import { downloadStyledInstitutionalWorkbook } from '@/lib/institutionalExcelStyler';
+
+export interface APCExcelPaymentRow {
+  year: number;
+  consecutive?: number | null;
+  investigador: string;
+  investigador_principal?: string | null;
+  cedula?: string | null;
+  orcid?: string | null;
+  scopus_author_id?: string | null;
+  scopus_author_ids?: string[] | null;
+  fecha_autorizacion?: string | null;
+  autorizado_por?: string | null;
+  articulo: string;
+  revista: string;
+  issn?: string | null;
+  beneficiario?: string | null;
+  valor_factura_divisa?: string | null;
+  moneda?: string | null;
+  monto_divisa?: number | null;
+  consecutivo_factura?: string | null;
+  codigo_interno?: string | null;
+  orden_compra?: string | null;
+  fecha_pago?: string | null;
+  cuartil?: string | null;
+  estado_solicitud?: string | null;
+  estado_final?: string | null;
+  fuente_cop?: string | null;
+  trm_aplicada?: number | null;
+  tasa_divisa_cop?: number | null;
+  monto_usd_equivalente?: number | null;
+  valor_pagado_pesos?: number | null;
+  valor_retenido_pesos?: number | null;
+  pais_origen?: string | null;
+  en_scopus?: boolean;
+  en_scopus_afid_unisimon?: boolean;
+  scopus_eid?: string | null;
+  scopus_cited_by?: number | null;
+  estado_publicacion?: string | null;
+  link_publicacion?: string | null;
+  programa_academico?: string | null;
+  facultad?: string | null;
+  centro_investigacion?: string | null;
+  autor_correspondencia?: string | null;
+  afiliacion_institucional?: string | null;
+  grupo_investigacion?: string | null;
+  vinculado_grupo?: string | null;
+  observaciones?: string | null;
+}
 
 export interface APCExcelExportOptions {
   yearFilter: string;
@@ -28,7 +80,9 @@ export interface APCExcelExportOptions {
       coveragePct: number;
     }>;
   };
-  payments: any[];
+  annualQuartileSeries?: ApcAnnualPeriodMetrics[];
+  projection2027?: Apc2027ProjectionEvaluation;
+  payments: APCExcelPaymentRow[];
 }
 
 export async function exportAPCToExcel(options: APCExcelExportOptions): Promise<void> {
@@ -163,6 +217,74 @@ export async function exportAPCToExcel(options: APCExcelExportOptions): Promise<
   const wsBenchmark = XLSX.utils.aoa_to_sheet(benchmarkRows);
   wsBenchmark['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 4 } }];
   XLSX.utils.book_append_sheet(wb, wsBenchmark, 'Benchmark Scopus');
+
+  // Sheet 4: Comparativo y Cuartiles por Año (2020-2026 + 2027 Proy.)
+  if (options.annualQuartileSeries && options.annualQuartileSeries.length > 0) {
+    const fullSeries = options.projection2027
+      ? [...options.annualQuartileSeries, options.projection2027.syntheticPeriodMetrics]
+      : options.annualQuartileSeries;
+
+    const quartileYearRows = fullSeries.map((r) => ({
+      'Vigencia': r.isProjectedPeriod ? '2027 (Proyectado)' : String(r.year),
+      'Total Financiados': r.totalArticles,
+      'Artículos Q1': r.q1Count,
+      '% Q1': `${r.q1Pct}%`,
+      'Artículos Q2': r.q2Count,
+      '% Q2': `${r.q2Pct}%`,
+      'Artículos Q3': r.q3Count,
+      '% Q3': `${r.q3Pct}%`,
+      'Q4 y Sin Clasificar': r.q4AndScCount,
+      '% Alto Impacto (Q1+Q2)': `${r.highImpactPct}%`,
+      'Bolsa Presupuestal (COP)': r.allocatedBudgetCOP,
+      'Inversión Ejecutada / Estimada (COP)': r.totalCOP,
+      '% Ejecución Bolsa': `${r.executionPct}%`,
+      'Inversión Equivalente (USD)': r.totalUSD,
+      'Costo Promedio Artículo (COP)': r.avgCostCOP,
+      'Costo Promedio Q1 (COP)': r.q1AvgCOP,
+      'TRM Promedio Efectiva (COP/USD)': r.effectiveTrmCOP,
+      'Verificados en Scopus': r.isProjectedPeriod ? 'Meta 100%' : `${r.inScopusCount} (${r.inScopusPct}%)`,
+    }));
+
+    const wsQuartileYears = XLSX.utils.json_to_sheet(quartileYearRows);
+    XLSX.utils.book_append_sheet(wb, wsQuartileYears, 'Cuartiles por Año');
+  }
+
+  // Sheet 5: Proyección Estratégica 2027
+  if (options.projection2027) {
+    const p27 = options.projection2027;
+    const projRows = [
+      ['PROYECCIÓN ESTRATÉGICA DE ARTÍCULOS FINANCIADOS APC — VIGENCIA 2027'],
+      ['Total Artículos Financiados Proyectados 2027:', p27.totalProjected],
+      ['Artículos Q1 Proyectados:', p27.q1Target, `${p27.q1Pct}%`, `Tarifa 2027: $${p27.projectedUnitUSD.Q1} USD`, p27.q1TotalCOP],
+      ['Artículos Q2 Proyectados:', p27.q2Target, `${p27.q2Pct}%`, `Tarifa 2027: $${p27.projectedUnitUSD.Q2} USD`, p27.q2TotalCOP],
+      ['Artículos Q3 Proyectados:', p27.q3Target, `${p27.q3Pct}%`, `Tarifa 2027: $${p27.projectedUnitUSD.Q3} USD`, p27.q3TotalCOP],
+      ['% Alto Impacto Proyectado (Q1 + Q2):', `${p27.highImpactPct}%`],
+      ['TRM Proyectada 2027 (COP/USD):', p27.projectedTrm],
+      ['Inflación Editorial APC (USD):', `${p27.editorialInflationPct}%`],
+      ['Presupuesto Total Estimado 2027 (COP):', p27.projectedTotalCOP],
+      ['Equivalente Total en Divisa (USD):', p27.projectedTotalUSD],
+      ['Bolsa Presupuestal Objetivo 2027 (COP):', p27.targetBudget2027COP],
+      ['Balance / Holgura vs. Bolsa (COP):', p27.budgetVarianceCOP],
+      ['Capacidad Financiable con Bolsa Objetivo:', `${p27.financeableArticlesWithBudget} artículos`],
+      [],
+      ['DISTRIBUCIÓN INDICATIVA 2027 POR FACULTAD OFICIAL (REPARTO HAMILTON 2024-2026)'],
+      ['Facultad Oficial', 'Histórico 2024-2026', '% Participación', 'Proyectados 2027', 'Q1', 'Q2', 'Q3', 'Inversión Estimada 2027 (COP)', 'Equivalente USD'],
+      ...p27.facultyRows.map((f) => [
+        f.facultad,
+        f.historical2024_2026,
+        `${f.sharePct}%`,
+        f.projectedTotal,
+        f.projectedQ1,
+        f.projectedQ2,
+        f.projectedQ3,
+        f.projectedCOP,
+        f.projectedUSD,
+      ]),
+    ];
+    const wsProj = XLSX.utils.aoa_to_sheet(projRows);
+    wsProj['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 4 } }];
+    XLSX.utils.book_append_sheet(wb, wsProj, 'Proyección 2027');
+  }
 
   const periodLabel = yearFilter === 'all' ? '2020-2026' : yearFilter;
   const fileName = `Control_Pagos_APC_${periodLabel}_${new Date().toISOString().split('T')[0]}.xlsx`;

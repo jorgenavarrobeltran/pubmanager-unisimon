@@ -25,6 +25,15 @@ import type {
   APCBudgetExport,
 } from '@/lib/apcWordGenerator';
 import {
+  LAST_HISTORICAL_APC_YEAR,
+  buildApc2027ScenarioPresets,
+  computeHistoricalAnnualApcMetrics,
+  evaluateApc2027Projection,
+  parseSaved2027ScenarioFromBudgets,
+  serialize2027ScenarioToBudgetRecord,
+  type ApcProjectionScenarioKey,
+} from '@/lib/apcAnalyticsAndProjection';
+import {
   BarChart,
   Bar,
   PieChart,
@@ -64,6 +73,8 @@ import {
   ArrowRight,
   Eye,
   Inbox,
+  BarChart3,
+  Target,
 } from 'lucide-react';
 import { MetrikDataTable, type ColumnDef } from '@/components/ui/metrik-data-table';
 import {
@@ -121,6 +132,16 @@ const ReadAndPublishAdvisor = dynamic(
 const OperationalServiceInboxPanel = dynamic(
   () => import('@/components/OperationalServiceInboxPanel'),
   { loading: () => <MetrikLoadingState kpiCount={4} rows={5} /> },
+);
+
+const ApcYearComparisonTab = dynamic(
+  () => import('@/components/ApcYearComparisonTab'),
+  { loading: () => <MetrikLoadingState kpiCount={4} rows={6} /> },
+);
+
+const ApcProjection2027Tab = dynamic(
+  () => import('@/components/ApcProjection2027Tab'),
+  { loading: () => <MetrikLoadingState kpiCount={5} rows={6} /> },
 );
 
 /* ─── Types ──────────────────────────────────────────────────────────────── */
@@ -196,7 +217,9 @@ interface APCPayment {
 interface APCAnnualBudget {
   year: number;
   allocated_budget: number;
-  notes?: string;
+  notes?: string | null;
+  updated_by?: string | null;
+  updated_at?: string | null;
 }
 
 interface DocenteCatalogOption {
@@ -304,6 +327,8 @@ interface APCFormState {
 const ALLOWED_TABS = [
   'bandeja',
   'dashboard',
+  'comparativo',
+  'proyeccion',
   'top10',
   'tabla',
   'bolsa',
@@ -712,6 +737,27 @@ export default function APCPage() {
   const [selectedGroup, setSelectedGroup] = useState<string>(() =>
     readInitialUrlParam('grp', ''),
   );
+  const [comparisonYears, setComparisonYears] = useState<string[]>(() => {
+    const raw = readInitialUrlParam('cmp', '2025,2026');
+    const parsed = raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => /^\d{4}$/.test(s));
+    return parsed.length > 0 ? parsed : ['2025', '2026'];
+  });
+  const [comparisonFaculty, setComparisonFaculty] = useState<string>(() =>
+    readInitialUrlParam('cmpFac', 'all'),
+  );
+  const [userProjectionDraft, setUserProjectionDraft] = useState<{
+    scenarioKey: ApcProjectionScenarioKey;
+    q1Target: number;
+    q2Target: number;
+    q3Target: number;
+    projectedTrm: number;
+    editorialInflationPct: number;
+    targetBudget2027COP: number;
+  } | null>(null);
+  const [savingOfficial2027, setSavingOfficial2027] = useState<boolean>(false);
 
   // RBAC pre-filter for faculty-scoped editors without cascading useEffect setState
   const editorDefaultFaculty =
@@ -727,6 +773,8 @@ export default function APCPage() {
   const activeTab: ApcTab =
     !canSeeMoney &&
     (rawResolvedTab === 'dashboard' ||
+      rawResolvedTab === 'comparativo' ||
+      rawResolvedTab === 'proyeccion' ||
       rawResolvedTab === 'top10' ||
       rawResolvedTab === 'bolsa')
       ? 'bandeja'
@@ -748,6 +796,7 @@ export default function APCPage() {
 
   // Sync active filters to URL bar
   useEffect(() => {
+    const cmpParam = comparisonYears.join(',') || '2025,2026';
     syncParamsToUrl(
       {
         tab: activeTab,
@@ -759,6 +808,8 @@ export default function APCPage() {
         status: selectedStatus,
         inv: selectedResearcher || null,
         grp: selectedGroup || null,
+        cmp: canSeeMoney ? cmpParam : '2025,2026',
+        cmpFac: canSeeMoney ? comparisonFaculty : 'all',
       },
       {
         tab: 'dashboard',
@@ -768,6 +819,8 @@ export default function APCPage() {
         pub: 'all',
         scopus: 'all',
         status: 'all',
+        cmp: '2025,2026',
+        cmpFac: 'all',
       },
     );
   }, [
@@ -780,6 +833,9 @@ export default function APCPage() {
     selectedStatus,
     selectedResearcher,
     selectedGroup,
+    comparisonYears,
+    comparisonFaculty,
+    canSeeMoney,
   ]);
 
   // Modals, Sheets & FX Projection state
@@ -1174,7 +1230,9 @@ export default function APCPage() {
 
     if (selectedYears.length === 0) {
       for (const b of budgets) {
-        allocated += Number(b.allocated_budget) || 0;
+        if (b.year <= LAST_HISTORICAL_APC_YEAR) {
+          allocated += Number(b.allocated_budget) || 0;
+        }
       }
     } else if (selectedYears.length === 1) {
       const singleToken = selectedYears[0];
@@ -1810,6 +1868,288 @@ export default function APCPage() {
     });
   }, [availableYears, budgets, approvedPayments]);
 
+  /* ─── Multi-Year Comparison & 2027 Strategic Projection State ──────────── */
+
+  const historicalAllFacultiesSeries = useMemo(
+    () =>
+      computeHistoricalAnnualApcMetrics({
+        payments,
+        budgets,
+        yearlyScopusTotals: liveScopus?.yearlyScopusTotals ?? {},
+        facultyFilter: 'all',
+      }),
+    [payments, budgets, liveScopus],
+  );
+
+  const historicalComparisonSeries = useMemo(
+    () =>
+      comparisonFaculty === 'all'
+        ? historicalAllFacultiesSeries
+        : computeHistoricalAnnualApcMetrics({
+            payments,
+            budgets,
+            yearlyScopusTotals: liveScopus?.yearlyScopusTotals ?? {},
+            facultyFilter: comparisonFaculty,
+          }),
+    [
+      comparisonFaculty,
+      historicalAllFacultiesSeries,
+      payments,
+      budgets,
+      liveScopus,
+    ],
+  );
+
+  const { presets: projection2027Presets, baseTariffUSD: baseTariff2027USD } =
+    useMemo(
+      () => buildApc2027ScenarioPresets(historicalAllFacultiesSeries),
+      [historicalAllFacultiesSeries],
+    );
+
+  const savedOfficial2027 = useMemo(
+    () => parseSaved2027ScenarioFromBudgets(budgets),
+    [budgets],
+  );
+
+  const defaultBaselineProjectionParams = useMemo(() => {
+    if (savedOfficial2027?.config) {
+      const c = savedOfficial2027.config;
+      return {
+        scenarioKey: c.scenarioKey,
+        q1Target: c.q1Target,
+        q2Target: c.q2Target,
+        q3Target: c.q3Target,
+        projectedTrm: c.projectedTrm,
+        editorialInflationPct: c.editorialInflationPct,
+        targetBudget2027COP: c.targetBudget2027COP,
+      };
+    }
+    const basePreset = projection2027Presets.base;
+    const defaultTrm = 3700;
+    const estRequiredCop = Math.round(
+      (basePreset.q1Target * baseTariff2027USD.Q1 +
+        basePreset.q2Target * baseTariff2027USD.Q2 +
+        basePreset.q3Target * baseTariff2027USD.Q3) *
+        1.03 *
+        defaultTrm,
+    );
+    const defaultBudget =
+      Math.max(700_000_000, Math.ceil(estRequiredCop / 50_000_000) * 50_000_000);
+    return {
+      scenarioKey: 'base' as ApcProjectionScenarioKey,
+      q1Target: basePreset.q1Target,
+      q2Target: basePreset.q2Target,
+      q3Target: basePreset.q3Target,
+      projectedTrm: defaultTrm,
+      editorialInflationPct: 3,
+      targetBudget2027COP: defaultBudget,
+    };
+  }, [savedOfficial2027, projection2027Presets, baseTariff2027USD]);
+
+  const effectiveProjectionParams =
+    userProjectionDraft ?? defaultBaselineProjectionParams;
+
+  const isDirtyFromOfficial2027 = useMemo(() => {
+    if (!userProjectionDraft) return false;
+    const ref = defaultBaselineProjectionParams;
+    return (
+      userProjectionDraft.q1Target !== ref.q1Target ||
+      userProjectionDraft.q2Target !== ref.q2Target ||
+      userProjectionDraft.q3Target !== ref.q3Target ||
+      Math.abs(userProjectionDraft.projectedTrm - ref.projectedTrm) > 0.5 ||
+      Math.abs(
+        userProjectionDraft.editorialInflationPct - ref.editorialInflationPct,
+      ) > 0.05 ||
+      Math.abs(
+        userProjectionDraft.targetBudget2027COP - ref.targetBudget2027COP,
+      ) > 100
+    );
+  }, [userProjectionDraft, defaultBaselineProjectionParams]);
+
+  const projection2027Evaluation = useMemo(
+    () =>
+      evaluateApc2027Projection({
+        payments,
+        historicalSeries: historicalAllFacultiesSeries,
+        baseTariffUSD: baseTariff2027USD,
+        q1Target: effectiveProjectionParams.q1Target,
+        q2Target: effectiveProjectionParams.q2Target,
+        q3Target: effectiveProjectionParams.q3Target,
+        projectedTrm: effectiveProjectionParams.projectedTrm,
+        editorialInflationPct: effectiveProjectionParams.editorialInflationPct,
+        targetBudget2027COP: effectiveProjectionParams.targetBudget2027COP,
+        facultyFilter: 'all',
+      }),
+    [
+      payments,
+      historicalAllFacultiesSeries,
+      baseTariff2027USD,
+      effectiveProjectionParams,
+    ],
+  );
+
+  const comparisonProjected2027Period = useMemo(() => {
+    if (comparisonFaculty === 'all') {
+      return projection2027Evaluation.syntheticPeriodMetrics;
+    }
+    return evaluateApc2027Projection({
+      payments,
+      historicalSeries: historicalComparisonSeries,
+      baseTariffUSD: baseTariff2027USD,
+      q1Target: effectiveProjectionParams.q1Target,
+      q2Target: effectiveProjectionParams.q2Target,
+      q3Target: effectiveProjectionParams.q3Target,
+      projectedTrm: effectiveProjectionParams.projectedTrm,
+      editorialInflationPct: effectiveProjectionParams.editorialInflationPct,
+      targetBudget2027COP: effectiveProjectionParams.targetBudget2027COP,
+      facultyFilter: comparisonFaculty,
+    }).syntheticPeriodMetrics;
+  }, [
+    comparisonFaculty,
+    projection2027Evaluation,
+    payments,
+    historicalComparisonSeries,
+    baseTariff2027USD,
+    effectiveProjectionParams,
+  ]);
+
+  const handleSelect2027Preset = useCallback(
+    (key: Exclude<ApcProjectionScenarioKey, 'personalizado'>) => {
+      const p = projection2027Presets[key];
+      setUserProjectionDraft((prev) => {
+        const cur = prev ?? defaultBaselineProjectionParams;
+        return {
+          ...cur,
+          scenarioKey: key,
+          q1Target: p.q1Target,
+          q2Target: p.q2Target,
+          q3Target: p.q3Target,
+        };
+      });
+    },
+    [projection2027Presets, defaultBaselineProjectionParams],
+  );
+
+  const handleChange2027QuartileTarget = useCallback(
+    (q: 'Q1' | 'Q2' | 'Q3', nextValue: number) => {
+      const clean = Math.max(0, Math.min(300, Math.round(nextValue)));
+      setUserProjectionDraft((prev) => {
+        const cur = prev ?? defaultBaselineProjectionParams;
+        return {
+          ...cur,
+          scenarioKey: 'personalizado',
+          q1Target: q === 'Q1' ? clean : cur.q1Target,
+          q2Target: q === 'Q2' ? clean : cur.q2Target,
+          q3Target: q === 'Q3' ? clean : cur.q3Target,
+        };
+      });
+    },
+    [defaultBaselineProjectionParams],
+  );
+
+  const handleChange2027Trm = useCallback(
+    (nextTrm: number) => {
+      const clean = Math.max(2000, Math.min(8000, nextTrm));
+      setUserProjectionDraft((prev) => {
+        const cur = prev ?? defaultBaselineProjectionParams;
+        return { ...cur, projectedTrm: clean };
+      });
+    },
+    [defaultBaselineProjectionParams],
+  );
+
+  const handleChange2027Inflation = useCallback(
+    (nextPct: number) => {
+      const clean = Math.max(-15, Math.min(30, nextPct));
+      setUserProjectionDraft((prev) => {
+        const cur = prev ?? defaultBaselineProjectionParams;
+        return { ...cur, editorialInflationPct: clean };
+      });
+    },
+    [defaultBaselineProjectionParams],
+  );
+
+  const handleChange2027TargetBudget = useCallback(
+    (nextCop: number) => {
+      const clean = Math.max(0, Math.round(nextCop));
+      setUserProjectionDraft((prev) => {
+        const cur = prev ?? defaultBaselineProjectionParams;
+        return { ...cur, targetBudget2027COP: clean };
+      });
+    },
+    [defaultBaselineProjectionParams],
+  );
+
+  const handleSaveOfficial2027Scenario = useCallback(async () => {
+    if (!canEdit) return;
+    setSavingOfficial2027(true);
+    const nowIso = new Date().toISOString();
+    const savedBy = profile?.email || profile?.full_name || 'admin';
+    const record = serialize2027ScenarioToBudgetRecord({
+      scenarioKey: effectiveProjectionParams.scenarioKey,
+      q1Target: effectiveProjectionParams.q1Target,
+      q2Target: effectiveProjectionParams.q2Target,
+      q3Target: effectiveProjectionParams.q3Target,
+      projectedTrm: effectiveProjectionParams.projectedTrm,
+      editorialInflationPct: effectiveProjectionParams.editorialInflationPct,
+      targetBudget2027COP: effectiveProjectionParams.targetBudget2027COP,
+      savedBy,
+      savedAt: nowIso,
+    });
+
+    try {
+      const res = await fetch('/api/cloud-store', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          module: 'apc',
+          upsertBudget: record,
+        }),
+      });
+      if (!res.ok) {
+        toast.error('No se pudo guardar la Meta Oficial 2027 en el servidor.');
+        return;
+      }
+      setBudgets((prev) => {
+        const nextRow: APCAnnualBudget = {
+          ...record,
+          updated_by: savedBy,
+          updated_at: nowIso,
+        };
+        return prev.some((b) => b.year === record.year)
+          ? prev.map((b) => (b.year === record.year ? nextRow : b))
+          : [...prev, nextRow];
+      });
+      setUserProjectionDraft(null);
+      toast.success(
+        `Meta Oficial 2027 guardada (${effectiveProjectionParams.q1Target + effectiveProjectionParams.q2Target + effectiveProjectionParams.q3Target} artículos · $${(effectiveProjectionParams.targetBudget2027COP / 1_000_000).toFixed(0)}M COP).`,
+      );
+    } catch {
+      toast.error('Error de conexión al guardar la Meta Oficial 2027.');
+    } finally {
+      setSavingOfficial2027(false);
+    }
+  }, [canEdit, effectiveProjectionParams, profile]);
+
+  const handleDrillDownComparisonQuartile = useCallback(
+    (year: number, quartile?: string) => {
+      setSelectedYears([String(year)]);
+      setSelectedQuartile(quartile ?? 'all');
+      setSelectedStatus('APROBADOS');
+      if (comparisonFaculty !== 'all') {
+        setUserPickedFaculty(true);
+        setSelectedFaculty(comparisonFaculty);
+      }
+      setActiveTab('tabla');
+    },
+    [comparisonFaculty, setActiveTab],
+  );
+
+  const handleOpen2027InComparison = useCallback(() => {
+    setComparisonYears(['2025', '2026', '2027']);
+    setActiveTab('comparativo');
+  }, [setActiveTab]);
+
   /* ─── Actions: FX, Exports, Budget & Payment CRUD ──────────────────────── */
 
   const handleApplyProjectedTrm = async (newTrmUsdCop: number) => {
@@ -1924,7 +2264,7 @@ export default function APCPage() {
             }
           : undefined;
 
-      exportAPCToExcel({
+      await exportAPCToExcel({
         yearFilter: exportYearLabel,
         budgetInfo: budgetPayload,
         stats: {
@@ -1939,6 +2279,10 @@ export default function APCPage() {
           avgCostCOP: stats.avgCostCOP,
         },
         scopusBenchmark: scopusCoverage,
+        annualQuartileSeries: canSeeMoney
+          ? historicalAllFacultiesSeries
+          : undefined,
+        projection2027: canSeeMoney ? projection2027Evaluation : undefined,
         payments: fullyFilteredPayments,
       });
       toast.success(
@@ -3160,6 +3504,17 @@ export default function APCPage() {
                 <TrendingUp className="size-4" aria-hidden="true" />
                 <span>Analítica e Impacto</span>
               </TabsTrigger>
+              <TabsTrigger value="comparativo" className="gap-1.5">
+                <BarChart3 className="size-4" aria-hidden="true" />
+                <span>Comparativo por Años</span>
+              </TabsTrigger>
+              <TabsTrigger value="proyeccion" className="gap-1.5">
+                <Target className="size-4" aria-hidden="true" />
+                <span>Proyección 2027</span>
+                <Badge tone="primary" size="sm" className="ml-0.5 font-mono tabular-nums">
+                  {projection2027Evaluation.totalProjected}
+                </Badge>
+              </TabsTrigger>
               <TabsTrigger value="top10" className="gap-1.5">
                 <Trophy className="size-4" aria-hidden="true" />
                 <span>Top Investigadores y Grupos</span>
@@ -3907,6 +4262,48 @@ export default function APCPage() {
           </div>
         </TabsContent>
 
+        {/* ─── PESTAÑA 1B: COMPARATIVO INTERANUAL Y CUARTILES POR AÑO ──────── */}
+        {canSeeMoney ? (
+          <TabsContent value="comparativo" className="mt-4 min-w-0">
+            <ApcYearComparisonTab
+              historicalPeriods={historicalComparisonSeries}
+              projected2027Period={comparisonProjected2027Period}
+              selectedComparisonYears={comparisonYears}
+              onChangeComparisonYears={setComparisonYears}
+              comparisonFaculty={comparisonFaculty}
+              onChangeComparisonFaculty={setComparisonFaculty}
+              availableFaculties={availableFaculties}
+              onDrillDownQuartileYear={handleDrillDownComparisonQuartile}
+              onJumpToProjectionTab={() => setActiveTab('proyeccion')}
+            />
+          </TabsContent>
+        ) : null}
+
+        {/* ─── PESTAÑA 1C: PROYECCIÓN ESTRATÉGICA 2027 ──────────────────────── */}
+        {canSeeMoney ? (
+          <TabsContent value="proyeccion" className="mt-4 min-w-0">
+            <ApcProjection2027Tab
+              historicalPeriods={historicalAllFacultiesSeries}
+              presets={projection2027Presets}
+              activeScenarioKey={effectiveProjectionParams.scenarioKey}
+              evaluation={projection2027Evaluation}
+              savedOfficialConfig={savedOfficial2027}
+              isDirtyFromOfficial={isDirtyFromOfficial2027}
+              canEdit={canEdit}
+              savingOfficial={savingOfficial2027}
+              liveTrmSpot={liveTrmSpot?.usdCop ?? null}
+              onSelectPreset={handleSelect2027Preset}
+              onChangeQuartileTarget={handleChange2027QuartileTarget}
+              onChangeProjectedTrm={handleChange2027Trm}
+              onChangeEditorialInflationPct={handleChange2027Inflation}
+              onChangeTargetBudget2027COP={handleChange2027TargetBudget}
+              onRestoreOfficialOrBase={() => setUserProjectionDraft(null)}
+              onSaveOfficial2027Scenario={handleSaveOfficial2027Scenario}
+              onOpenInComparison={handleOpen2027InComparison}
+            />
+          </TabsContent>
+        ) : null}
+
         {/* ─── PESTAÑA 2: TOP INVESTIGADORES Y GRUPOS ──────────────────────── */}
         <TabsContent value="top10" className="mt-4 space-y-4 sm:space-y-6 min-w-0">
           <MetrikKpiStrip
@@ -4293,8 +4690,6 @@ export default function APCPage() {
 
         {/* ─── PESTAÑA 4: BOLSAS PRESUPUESTALES ANUALES ────────────────────── */}
         <TabsContent value="bolsa" className="mt-4 space-y-4 sm:space-y-6 min-w-0">
-          <ReadAndPublishAdvisor mode="manager" canEdit={canEdit} />
-
           <MetrikSectionCard
             eyebrow="HISTÓRICO PRESUPUESTAL 2020–2026"
             title="Configuración y Ejecución de Bolsas Presupuestales Anuales"

@@ -1364,7 +1364,7 @@ export async function loadApcCloudStore(forceRefresh = false) {
           column: 'year',
           ascending: false,
         }),
-        fetchAllPgRows<any>(admin, 'apc_budgets', 'year, allocated_budget, notes, updated_at', {
+        fetchAllPgRows<any>(admin, 'apc_budgets', 'year, allocated_budget, notes, updated_by, updated_at', {
           column: 'year',
           ascending: true,
         }),
@@ -1394,6 +1394,8 @@ export async function loadApcCloudStore(forceRefresh = false) {
         year: Number(b.year),
         allocated_budget: Number(b.allocated_budget || 0),
         notes: b.notes || null,
+        updated_by: b.updated_by || null,
+        updated_at: b.updated_at || null,
       }));
 
       return {

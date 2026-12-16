@@ -249,6 +249,11 @@ export async function POST(req: NextRequest) {
 
     if (moduleName === 'apc') {
       const current = await loadApcCloudStore();
+      const hasPaymentMutation =
+        Boolean(body.newPayment) || Array.isArray(body.payments);
+      const hasBudgetMutation =
+        Boolean(body.upsertBudget) || Array.isArray(body.budgets);
+
       let payments = current.payments;
       let budgets = current.budgets;
 
@@ -261,13 +266,25 @@ export async function POST(req: NextRequest) {
       if (body.upsertBudget) {
         const b = body.upsertBudget;
         budgets = budgets.some((x) => x.year === b.year)
-          ? budgets.map((x) => (x.year === b.year ? { ...x, allocated_budget: b.allocated_budget, notes: b.notes } : x))
+          ? budgets.map((x) =>
+              x.year === b.year
+                ? {
+                    ...x,
+                    allocated_budget: b.allocated_budget,
+                    notes: b.notes !== undefined ? b.notes : x.notes,
+                  }
+                : x,
+            )
           : [...budgets, b];
       } else if (Array.isArray(body.budgets)) {
         budgets = body.budgets;
       }
 
-      const saved = await saveApcCloudStore({ payments, budgets, updatedBy });
+      const saved = await saveApcCloudStore({
+        payments: hasPaymentMutation ? payments : undefined,
+        budgets: hasBudgetMutation ? budgets : undefined,
+        updatedBy,
+      });
       return NextResponse.json(saved);
     }
 
