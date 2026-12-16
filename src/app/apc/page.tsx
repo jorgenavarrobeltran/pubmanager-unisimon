@@ -337,7 +337,8 @@ function isExcludedApcStatus(status?: string | null): boolean {
     s.includes('NO APROBAD') ||
     s.includes('ANULAD') ||
     s.includes('NO PROCEDER') ||
-    s === 'DEVUELTA'
+    s === 'DEVUELTA' ||
+    s === 'REVISAR'
   );
 }
 
@@ -364,7 +365,7 @@ function getStatusBadgeTone(
   const s = (status || '').toUpperCase().trim();
   if (s === 'PAGADA' || s === 'ATENDIDA') return 'success';
   if (s === 'EN PROCESO' || s === 'REEMBOLSO') return 'info';
-  if (s === 'PENDIENTE') return 'warning';
+  if (s === 'PENDIENTE' || s === 'REVISAR') return 'warning';
   if (isExcludedApcStatus(s)) return 'danger';
   return 'neutral';
 }
@@ -1146,7 +1147,7 @@ export default function APCPage() {
       if (p.es_proyectado) {
         projectedCOP += val;
         projectedCount += 1;
-      } else {
+      } else if (val > 0) {
         paidFirmCOP += val;
         paidFirmCount += 1;
       }

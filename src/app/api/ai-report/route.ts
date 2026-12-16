@@ -496,7 +496,7 @@ async function getAPCData(_supabase: any, yearFrom: number, yearTo: number) {
 
   const filtered = payments.filter((p: any) => {
     const est = String(p.estado_final || '').toUpperCase().trim();
-    if (est.includes('NO AVALAD') || est.includes('NO APROBAD') || est.includes('ANULAD') || est.includes('NO PROCEDER') || est === 'DEVUELTA') {
+    if (est.includes('NO AVALAD') || est.includes('NO APROBAD') || est.includes('ANULAD') || est.includes('NO PROCEDER') || est === 'DEVUELTA' || est === 'REVISAR') {
       return false;
     }
     const y = p.year || parseInt(String(p.fecha_pago || p.fecha_autorizacion || '').substring(0, 4), 10);

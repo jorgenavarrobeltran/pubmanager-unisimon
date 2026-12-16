@@ -707,3 +707,11 @@ Tras cargar los cierres de APC y Traducciones ENAGO, se ejecutaron en vivo sin l
 - **Homologación del Sello Editorial (`Opción B` en `src/app/books/page.tsx` y `src/app/journals/page.tsx`):**
   - En **`/books`**, se agruparon *Sincronizar Bonga*, *Sincronizar Dimensions AI* e *Importar CSV Cámara Libro* dentro del menú desplegable **`Sincronizar e Importar ▾`** (dejando en primer plano `Compartir vista`, `Exportar Excel`, `Sincronizar e Importar ▾` y `+ Nuevo Libro`).
   - En **`/journals`**, se agruparon *Sincronizar OJS + Scopus + Scholar*, *Sincronizar Dimensions AI* e *Importar CSV Anual SCImago* bajo el mismo menú **`Sincronizar e Importar ▾`** (`Compartir vista` · `Sincronizar e Importar ▾` · `+ Nueva Revista`).
+
+---
+
+## Sesión: 2026-12-16 (Mañana) — Equipo: PC Oficina Windows (`jorge.navarro`)
+
+### 1. Exclusión del Estado `REVISAR` en Contadores de Giros Desembolsados y Artículos Financiados APC
+- **Causa raíz corregida:** El estado nuevo `REVISAR` (`apc-2026-081`, *Gustavo José Aroca Martínez*, \$0 COP, *"ESTE PAGO APARECE EN EDITORIAL QUE YA SE HIZO"*) no figuraba aún en `isExcludedApcStatus` / `isExcludedApc`, haciendo que `/apc` mostrara `87 giros desembolsados` (en lugar de `86`) y `88 artículos financiados` (en lugar de `87`).
+- **Solución aplicada (12 archivos homologados):** Se añadió `s === 'REVISAR'` a `isExcludedApcStatus` / `isExcludedApc` en `src/app/apc/page.tsx` (además de exigir `val > 0` para incrementar `paidFirmCount` y asignar badge ámbar `warning` en el Registro Nominal de 92 filas) y en todos los motores analíticos (`auditoria-retorno`, `finance-reconciliation`, `journal-risk-radar`, `pipeline-afid`, `ai-chat`, `ai-report`, `dimensionsEngine`, `docentesRelationalEngine`, `globalAfidLeakHunter`, `sdgAndCnaEngine` y `vigiaRetornoEngine`).

@@ -749,7 +749,8 @@ function isExcludedApcRow(status?: string | null): boolean {
     s.includes('NO APROBAD') ||
     s.includes('ANULAD') ||
     s.includes('NO PROCEDER') ||
-    s === 'DEVUELTA'
+    s === 'DEVUELTA' ||
+    s === 'REVISAR'
   );
 }
 
