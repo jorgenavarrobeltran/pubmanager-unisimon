@@ -10,6 +10,7 @@ import {
   BookOpen,
   Building2,
   CheckCircle2,
+  ChevronDown,
   Download,
   ExternalLink,
   Eye,
@@ -63,6 +64,12 @@ import {
   Badge,
   Button,
   Card,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   EmptyState,
   Label,
   MetrikActiveFilterBar,
@@ -1589,37 +1596,71 @@ export default function BooksPage() {
                     if (file) void handleUploadCamlibroCsv(file);
                   }}
                 />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  loading={syncingBonga}
-                  leftIcon={<RefreshCw aria-hidden="true" />}
-                  onClick={() => void handleSyncBonga()}
-                >
-                  Sync Bonga
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  loading={syncingDimensions}
-                  leftIcon={<Target aria-hidden="true" />}
-                  onClick={() => void handleSyncDimensionsBooks()}
-                  title="Sincroniza en vivo obras, capítulos, citaciones, FCR y Altmetric en Dimensions AI (sin crear libros nuevos)"
-                >
-                  Sync Dimensions
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  loading={uploadingCamlibro}
-                  leftIcon={<Upload aria-hidden="true" />}
-                  onClick={() => camlibroFileRef.current?.click()}
-                >
-                  CSV Cámara Libro
-                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      loading={syncingBonga || syncingDimensions || uploadingCamlibro}
+                      leftIcon={<RefreshCw aria-hidden="true" />}
+                      rightIcon={<ChevronDown aria-hidden="true" />}
+                    >
+                      {syncingBonga
+                        ? 'Sync Bonga...'
+                        : syncingDimensions
+                          ? 'Sync Dimensions...'
+                          : uploadingCamlibro
+                            ? 'Cargando CSV...'
+                            : 'Sincronizar e Importar'}
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-64">
+                    <DropdownMenuLabel>Conectores del Sello Editorial</DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      disabled={syncingBonga || syncingDimensions || uploadingCamlibro}
+                      onSelect={() => void handleSyncBonga()}
+                    >
+                      <RefreshCw className="size-4 text-primary shrink-0 mr-2" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-fg">Sincronizar Bonga</div>
+                        <div className="text-[11px] text-fg-muted">
+                          Enlaces handle y DOI en repositorio
+                        </div>
+                      </div>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={syncingBonga || syncingDimensions || uploadingCamlibro}
+                      onSelect={() => void handleSyncDimensionsBooks()}
+                    >
+                      <Target className="size-4 text-info shrink-0 mr-2" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-fg">Sincronizar Dimensions AI</div>
+                        <div className="text-[11px] text-fg-muted">
+                          Citas, FCR y Altmetric en vivo
+                        </div>
+                      </div>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      disabled={syncingBonga || syncingDimensions || uploadingCamlibro}
+                      onSelect={() => {
+                        window.setTimeout(() => {
+                          camlibroFileRef.current?.click();
+                        }, 0);
+                      }}
+                    >
+                      <Upload className="size-4 text-fg-muted shrink-0 mr-2" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-fg">Importar CSV Cámara Libro</div>
+                        <div className="text-[11px] text-fg-muted">
+                          Maestro oficial de registros ISBN
+                        </div>
+                      </div>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
                 <Button
                   type="button"
                   variant="primary"

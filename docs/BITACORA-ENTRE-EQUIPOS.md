@@ -696,3 +696,14 @@ Tras cargar los cierres de APC y Traducciones ENAGO, se ejecutaron en vivo sin l
 ### 5. Pendientes Abiertos
 - Cuando Jefatura informe la contratación del reemplazo de **Wendy Almendrales** (`Ciencias de la Salud` / Coedición *Justicia*), crear su cuenta oficial y pasar a Wendy a `historico_inactivo`.
 - Seguimiento de Tesorería al único giro APC pendiente de cierre 2026 (`apc-2026-078`, `2.400 CHF`, *Brain Sciences*), definición final de `apc-2026-081` (`REVISAR`), y confirmación en bolsa ENAGO de las cotizaciones `INQ-9152808826` e `INQ-8154903526`.
+
+---
+
+## Sesión: 2026-12-15 (Noche) — Equipo: Portátil Mac (`joarnabe`)
+
+### 1. Corrección Global de Layout Flexbox en `<MetrikPageHeader />` y Homologación de Conectores (`Sincronizar e Importar ▾`) en `/books` y `/journals`
+- **Causa raíz resuelta (`src/components/ui/metrik-patterns.tsx`):** El bloque derecho de `<MetrikPageHeader />` (`metadata` + `actions`) tenía `shrink-0` y `sm:w-auto` sin tope de ancho mientras el bloque izquierdo del título tenía solo `min-w-0` (`min-width: 0px`); en portátiles (`~1280–1440px`), cuando se acumulaban 6 botones + `metadata` (~1.215 px), Flexbox aplastaba el título a una columna de ~90 px.
+  - Se reubicó `metadata` debajo de `description` dentro del bloque izquierdo (`flex-1 min-w-0 xl:min-w-[24rem]`), se eliminó el `shrink-0` rígido de `actions` (`xl:max-w-[55%] flex-wrap xl:justify-end`, alineado arriba `xl:items-start`) y se blindó preventivamente `<MetrikSectionCard />`.
+- **Homologación del Sello Editorial (`Opción B` en `src/app/books/page.tsx` y `src/app/journals/page.tsx`):**
+  - En **`/books`**, se agruparon *Sincronizar Bonga*, *Sincronizar Dimensions AI* e *Importar CSV Cámara Libro* dentro del menú desplegable **`Sincronizar e Importar ▾`** (dejando en primer plano `Compartir vista`, `Exportar Excel`, `Sincronizar e Importar ▾` y `+ Nuevo Libro`).
+  - En **`/journals`**, se agruparon *Sincronizar OJS + Scopus + Scholar*, *Sincronizar Dimensions AI* e *Importar CSV Anual SCImago* bajo el mismo menú **`Sincronizar e Importar ▾`** (`Compartir vista` · `Sincronizar e Importar ▾` · `+ Nueva Revista`).

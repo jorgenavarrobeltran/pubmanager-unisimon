@@ -16,6 +16,7 @@ import {
   BarChart3,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
   ExternalLink,
   Eye,
   Globe,
@@ -56,6 +57,12 @@ import {
   CardFooter,
   CardHeader,
   CardTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   EmptyState,
   MetrikActiveFilterBar,
   MetrikChipFilterBar,
@@ -803,41 +810,73 @@ function JournalsPageContent() {
                     if (file) void handleUploadScimagoCsv(file);
                   }}
                 />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  loading={uploadingScimago}
-                  leftIcon={<Upload aria-hidden="true" />}
-                  onClick={() => scimagoFileRef.current?.click()}
-                  title="Sube el CSV anual oficial descargado de scimagojr.com"
-                >
-                  {uploadingScimago ? 'Indexando SCImago...' : 'CSV Anual SCImago'}
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  loading={syncingOjs}
-                  leftIcon={<RefreshCw aria-hidden="true" />}
-                  onClick={() => void handleSyncLiveJournals()}
-                  title="Sincroniza Índice h y h5 (Google Scholar), cuartiles SCImago, CiteScore, SJR y artículos OJS"
-                >
-                  {syncingOjs
-                    ? 'Sincronizando...'
-                    : 'Sincronizar OJS + Scopus + Scholar'}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  loading={syncingDimensions}
-                  leftIcon={<Target aria-hidden="true" />}
-                  onClick={() => void handleSyncDimensionsJournals()}
-                  title="Sincroniza en vivo artículos indexados, citas, Field Citation Ratio (FCR) y Altmetric desde Dimensions AI"
-                >
-                  {syncingDimensions ? 'Sync Dimensions...' : 'Sync Dimensions'}
-                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      loading={syncingOjs || syncingDimensions || uploadingScimago}
+                      leftIcon={<RefreshCw aria-hidden="true" />}
+                      rightIcon={<ChevronDown aria-hidden="true" />}
+                    >
+                      {syncingOjs
+                        ? 'Sincronizando OJS...'
+                        : syncingDimensions
+                          ? 'Sync Dimensions...'
+                          : uploadingScimago
+                            ? 'Indexando SCImago...'
+                            : 'Sincronizar e Importar'}
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-72">
+                    <DropdownMenuLabel>Conectores de Revistas Científicas</DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      disabled={syncingOjs || syncingDimensions || uploadingScimago}
+                      onSelect={() => void handleSyncLiveJournals()}
+                    >
+                      <RefreshCw className="size-4 text-primary shrink-0 mr-2" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-fg">
+                          Sincronizar OJS + Scopus + Scholar
+                        </div>
+                        <div className="text-[11px] text-fg-muted">
+                          Índice h y h5, cuartiles, CiteScore y artículos OJS
+                        </div>
+                      </div>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={syncingOjs || syncingDimensions || uploadingScimago}
+                      onSelect={() => void handleSyncDimensionsJournals()}
+                    >
+                      <Target className="size-4 text-info shrink-0 mr-2" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-fg">Sincronizar Dimensions AI</div>
+                        <div className="text-[11px] text-fg-muted">
+                          Artículos indexados, citas, FCR y Altmetric
+                        </div>
+                      </div>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      disabled={syncingOjs || syncingDimensions || uploadingScimago}
+                      onSelect={() => {
+                        window.setTimeout(() => {
+                          scimagoFileRef.current?.click();
+                        }, 0);
+                      }}
+                    >
+                      <Upload className="size-4 text-fg-muted shrink-0 mr-2" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-fg">Importar CSV Anual SCImago</div>
+                        <div className="text-[11px] text-fg-muted">
+                          Catálogo oficial descargado de scimagojr.com
+                        </div>
+                      </div>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </>
             ) : null}
 

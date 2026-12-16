@@ -296,8 +296,8 @@ export function MetrikPageHeader({
         className,
       )}
     >
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div className="min-w-0">
+      <div className="flex flex-col xl:flex-row xl:items-start xl:justify-between gap-4">
+        <div className="flex-1 min-w-0 xl:min-w-[24rem]">
           {(eyebrow || badgeText) ? (
             <div className="flex flex-wrap items-center gap-2.5">
               {eyebrow ? (
@@ -325,18 +325,14 @@ export function MetrikPageHeader({
               {description}
             </div>
           ) : null}
+          {metadata != null ? (
+            <div className="text-xs text-fg-muted mt-2">{metadata}</div>
+          ) : null}
         </div>
 
-        {(metadata != null || actions != null) ? (
-          <div className="w-full sm:w-auto flex flex-wrap items-center gap-2 sm:gap-3 shrink-0">
-            {metadata != null ? (
-              <div className="text-xs text-fg-muted">{metadata}</div>
-            ) : null}
-            {actions != null ? (
-              <div className="w-full sm:w-auto flex flex-wrap items-center gap-2">
-                {actions}
-              </div>
-            ) : null}
+        {actions != null ? (
+          <div className="w-full xl:w-auto xl:max-w-[55%] flex flex-wrap items-center xl:justify-end gap-2">
+            {actions}
           </div>
         ) : null}
       </div>
@@ -509,7 +505,7 @@ export function MetrikSectionCard({
           noPadding && 'border-b border-border',
         )}
       >
-        <div className="min-w-0 space-y-1">
+        <div className="flex-1 min-w-0 sm:min-w-[14rem] space-y-1">
           {eyebrow ? (
             <div className="font-mono text-[10px] uppercase tracking-widest text-fg-subtle">
               {eyebrow}
@@ -526,7 +522,7 @@ export function MetrikSectionCard({
         </div>
 
         {actions != null ? (
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="w-full sm:w-auto sm:max-w-[60%] flex flex-wrap items-center sm:justify-end gap-2">
             {actions}
           </div>
         ) : null}
