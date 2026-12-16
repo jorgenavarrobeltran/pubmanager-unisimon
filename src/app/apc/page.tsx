@@ -670,7 +670,7 @@ function createFormStateFromPayment(
 
 export default function APCPage() {
   const router = useRouter();
-  const { profile, isReadOnly, hasAccess } = useAuth();
+  const { profile, loading: authLoading, isReadOnly, hasAccess } = useAuth();
   const canEdit = !isReadOnly('apc');
   const canSeeMoney = canViewProfessorFinancialInvestment(profile?.role, profile?.email);
 
@@ -769,8 +769,16 @@ export default function APCPage() {
       : null;
 
   const rawResolvedTab: ApcTab =
-    userTab || (!canSeeMoney ? 'bandeja' : editorDefaultFaculty ? 'bandeja' : 'dashboard');
+    userTab ||
+    (authLoading && !profile
+      ? 'dashboard'
+      : !canSeeMoney
+        ? 'bandeja'
+        : editorDefaultFaculty
+          ? 'bandeja'
+          : 'dashboard');
   const activeTab: ApcTab =
+    !authLoading &&
     !canSeeMoney &&
     (rawResolvedTab === 'dashboard' ||
       rawResolvedTab === 'comparativo' ||
@@ -794,8 +802,9 @@ export default function APCPage() {
     setSelectedFaculty(nextFac);
   }, []);
 
-  // Sync active filters to URL bar
+  // Sync active filters to URL bar (only after AuthContext finishes hydrating role)
   useEffect(() => {
+    if (authLoading) return;
     const cmpParam = comparisonYears.join(',') || '2025,2026';
     syncParamsToUrl(
       {
@@ -836,6 +845,7 @@ export default function APCPage() {
     comparisonYears,
     comparisonFaculty,
     canSeeMoney,
+    authLoading,
   ]);
 
   // Modals, Sheets & FX Projection state
@@ -941,8 +951,9 @@ export default function APCPage() {
   }, [canSeeMoney]);
 
   useEffect(() => {
+    if (authLoading) return;
     void loadSupabaseData();
-  }, [loadSupabaseData]);
+  }, [authLoading, loadSupabaseData]);
 
   const handleForceRefreshScopus = async () => {
     try {
@@ -3494,10 +3505,12 @@ export default function APCPage() {
         className="w-full min-w-0"
       >
         <MetrikScrollableTabsList>
-          <TabsTrigger value="bandeja" className="gap-1.5">
-            <Inbox className="size-4" aria-hidden="true" />
-            <span>Bandeja de Solicitudes</span>
-          </TabsTrigger>
+          {!canSeeMoney ? (
+            <TabsTrigger value="bandeja" className="gap-1.5">
+              <Inbox className="size-4" aria-hidden="true" />
+              <span>Bandeja de Solicitudes</span>
+            </TabsTrigger>
+          ) : null}
           {canSeeMoney ? (
             <>
               <TabsTrigger value="dashboard" className="gap-1.5">
@@ -3540,6 +3553,12 @@ export default function APCPage() {
             <ShieldCheck className="size-4" aria-hidden="true" />
             <span>Convenios Read &amp; Publish</span>
           </TabsTrigger>
+          {canSeeMoney ? (
+            <TabsTrigger value="bandeja" className="gap-1.5">
+              <Inbox className="size-4" aria-hidden="true" />
+              <span>Bandeja de Solicitudes</span>
+            </TabsTrigger>
+          ) : null}
         </MetrikScrollableTabsList>
 
         {/* ─── PESTAÑA 0: BANDEJA OPERATIVA DE SOLICITUDES APC Y RESPUESTA DEL MENTOR ─── */}

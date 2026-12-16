@@ -295,6 +295,7 @@ interface SlaServiceRow {
 
 interface TeamMember360 {
   id: string;
+  appRole?: string;
   canonicalName: string;
   email: string;
   cedula?: string;
@@ -311,8 +312,8 @@ interface TeamMember360 {
   } | null;
   mentoring: { y2026: number; completed: number };
   compilatio: { y2026: number; approvedLe20: number };
-  translationsDirect: { total: number; y2026: number };
-  translationsFaculty: { y2026: number };
+  translationsDirect: { total: number; y2025?: number; y2026: number };
+  translationsFaculty: { total?: number; y2025?: number; y2026: number };
   apc: {
     scopeLabel: string;
     y2025: number;
@@ -3493,9 +3494,14 @@ function MiPanelInner() {
       ) : null}
 
       {/* ===================================================================== */}
-      {/* VISTA B: DESEMPEÑO INDIVIDUAL Y SLA DEL INTEGRANTE EDITORIAL          */}
+      {/* VISTA B: DESEMPEÑO INDIVIDUAL / DIRECCIÓN GENERAL JEFATURA             */}
       {/* ===================================================================== */}
       {mode === 'team' && activeTeamMember ? (
+        (() => {
+          const isDepartmentHeadView =
+            activeTeamMember.appRole === 'admin' ||
+            activeTeamMember.id === 'team-jorge-navarro';
+          return (
         <div className="space-y-4 sm:space-y-6 min-w-0">
           {/* Tarjeta Ejecutiva del Integrante + Evaluación Base 100 e Índice Grupal */}
           <Card className="rounded-xl p-4 sm:p-5 space-y-4">
@@ -3547,7 +3553,9 @@ function MiPanelInner() {
 
                 <div className="min-w-0 space-y-1">
                   <div className="font-mono text-[10.5px] uppercase tracking-widest text-info font-semibold">
-                    Panel Operativo del Equipo de Publicaciones
+                    {isDepartmentHeadView
+                      ? 'Dirección General · Consolidado Global del Departamento de Publicaciones'
+                      : 'Panel Operativo del Equipo de Publicaciones'}
                   </div>
                   <h2 className="font-display text-xl sm:text-2xl font-bold text-fg break-words">
                     {activeTeamMember.canonicalName}
@@ -3653,8 +3661,64 @@ function MiPanelInner() {
             </div>
           </Card>
 
-          {/* Barra Operativa Rápida de Seguimiento y Respuesta (Similitud, Traducciones ENAGO, Pagos APC y Mentorías) */}
-          {(hasAccess('similitud') ||
+          {/* Barra Rápida: Supervisión Global para Jefatura vs. Bandejas Operativas para Colaboradores */}
+          {isDepartmentHeadView ? (
+            <Card className="rounded-xl border border-border bg-surface p-3.5 sm:p-4">
+              <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 min-w-0">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="font-mono text-[10.5px] uppercase tracking-widest text-primary font-semibold">
+                    Supervisión Global sin Restricciones · Tableros Ejecutivos
+                  </div>
+                  <p className="text-xs text-fg-muted">
+                    Acceso directo como Jefe del Departamento a la analítica global de Pagos APC,
+                    Traducciones ENAGO, Similitud Compilatio, Mentorías y Rendimiento del Equipo.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <Button
+                    asChild
+                    variant="primary"
+                    size="sm"
+                    leftIcon={<Receipt aria-hidden="true" />}
+                  >
+                    <Link href="/apc">Pagos APC Global</Link>
+                  </Button>
+                  <Button
+                    asChild
+                    variant="outline"
+                    size="sm"
+                    leftIcon={<Languages aria-hidden="true" />}
+                  >
+                    <Link href="/traducciones">Traducciones ENAGO</Link>
+                  </Button>
+                  <Button
+                    asChild
+                    variant="outline"
+                    size="sm"
+                    leftIcon={<FileSearch aria-hidden="true" />}
+                  >
+                    <Link href="/similitud">Similitud Compilatio</Link>
+                  </Button>
+                  <Button
+                    asChild
+                    variant="outline"
+                    size="sm"
+                    leftIcon={<Handshake aria-hidden="true" />}
+                  >
+                    <Link href="/mentorias">Mentorías Depto.</Link>
+                  </Button>
+                  <Button
+                    asChild
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={<Users aria-hidden="true" />}
+                  >
+                    <Link href="/team">Equipo y Rendimiento</Link>
+                  </Button>
+                </div>
+              </div>
+            </Card>
+          ) : (hasAccess('similitud') ||
             hasAccess('traducciones') ||
             hasAccess('apc') ||
             hasAccess('mentorias') ||
@@ -3729,14 +3793,15 @@ function MiPanelInner() {
             </Card>
           ) : null}
 
-          {/* 6 KPIs Operativos con KpiHelpTooltip Integrado */}
+          {/* 6 KPIs Operativos / Globales con KpiHelpTooltip Integrado */}
           <MetrikKpiStrip
             columns={6}
             items={[
               {
                 id: 'team_journal',
-                label:
-                  !hasAccess('journals') && !activeTeamMember.journalInfo
+                label: isDepartmentHeadView
+                  ? 'Dirección Editorial'
+                  : !hasAccess('journals') && !activeTeamMember.journalInfo
                     ? 'Unidad / Alcance'
                     : 'Revista a Cargo',
                 value: (
@@ -3753,18 +3818,22 @@ function MiPanelInner() {
                     {!hasAccess('journals') && !activeTeamMember.journalInfo
                       ? 'Gestión de grupos, mentorías y apoyos editoriales'
                       : activeTeamMember.journalInfo
-                        ? `${activeTeamMember.journalInfo.scopusQuartile || 'Indexada'} · h=${activeTeamMember.journalInfo.hIndex} · ${activeTeamMember.journalInfo.articles2026} art. 2026`
+                        ? `${activeTeamMember.journalInfo.scopusQuartile || 'Indexada'} · h=${activeTeamMember.journalInfo.hIndex} · ${activeTeamMember.journalInfo.articles2026} art. OJS 2026`
                         : 'Sin revista individual asignada'}
                     <KpiHelpTooltip
                       title={
-                        !hasAccess('journals') && !activeTeamMember.journalInfo
-                          ? 'Unidad Académica y Grupos Asignados'
-                          : 'Revista Científica Asignada'
+                        isDepartmentHeadView
+                          ? 'Dirección General del Sello Editorial y Revistas'
+                          : !hasAccess('journals') && !activeTeamMember.journalInfo
+                            ? 'Unidad Académica y Grupos Asignados'
+                            : 'Revista Científica Asignada'
                       }
                       sourceText={
-                        !hasAccess('journals') && !activeTeamMember.journalInfo
-                          ? 'Unidad académica y grupos de investigación acompañados por tu perfil en mentorías, similitud Compilatio, traducción ENAGO y solicitudes APC.'
-                          : 'Muestra el cuartil Scopus, categoría Publindex, índice h y los artículos publicados en OJS durante 2026 en tu revista asignada.'
+                        isDepartmentHeadView
+                          ? 'Consolidado global de las 5 Revistas Científicas OJS y el Sello Editorial de Libros bajo tu dirección.'
+                          : !hasAccess('journals') && !activeTeamMember.journalInfo
+                            ? 'Unidad académica y grupos de investigación acompañados por tu perfil en mentorías, similitud Compilatio, traducción ENAGO y solicitudes APC.'
+                            : 'Muestra el cuartil Scopus, categoría Publindex, índice h y los artículos publicados en OJS durante 2026 en tu revista asignada.'
                       }
                     />
                   </span>
@@ -3778,15 +3847,27 @@ function MiPanelInner() {
               },
               {
                 id: 'team_mentoring',
-                label: 'Mis Mentorías (2026)',
+                label: isDepartmentHeadView
+                  ? 'Mentorías Depto. (2026)'
+                  : 'Mis Mentorías (2026)',
                 value: activeTeamMember.mentoring.y2026,
                 hint: (
                   <span>
-                    {activeTeamMember.mentoring.completed} completadas · Media:{' '}
-                    {gm?.mentoring2026 ?? '—'}
+                    {activeTeamMember.mentoring.completed} completadas
+                    {isDepartmentHeadView
+                      ? ' · Consolidado equipo'
+                      : ` · Media: ${gm?.mentoring2026 ?? '—'}`}
                     <KpiHelpTooltip
-                      title="Mentorías Investigativas 2026"
-                      sourceText={`Sesiones registradas a tu nombre en el módulo Mentorías durante 2026 (${activeTeamMember.mentoring.y2026}) comparadas con el promedio del equipo operativo (${gm?.mentoring2026}).`}
+                      title={
+                        isDepartmentHeadView
+                          ? 'Total Mentorías del Departamento 2026'
+                          : 'Mentorías Investigativas 2026'
+                      }
+                      sourceText={
+                        isDepartmentHeadView
+                          ? `Consolidado global de sesiones ejecutadas por todo el equipo del Departamento en 2026 (${activeTeamMember.mentoring.y2026}).`
+                          : `Sesiones registradas a tu nombre en el módulo Mentorías durante 2026 (${activeTeamMember.mentoring.y2026}) comparadas con el promedio del equipo operativo (${gm?.mentoring2026}).`
+                      }
                     />
                   </span>
                 ),
@@ -3794,15 +3875,27 @@ function MiPanelInner() {
               },
               {
                 id: 'team_compilatio',
-                label: 'Similitud Compilatio',
+                label: isDepartmentHeadView
+                  ? 'Similitud Depto. (2026)'
+                  : 'Similitud Compilatio',
                 value: activeTeamMember.compilatio.y2026,
                 hint: (
                   <span>
-                    {activeTeamMember.compilatio.approvedLe20} aprobados ≤20% ·
-                    Media: {gm?.compilatio2026 ?? '—'}
+                    {activeTeamMember.compilatio.approvedLe20} aprobados ≤20%
+                    {isDepartmentHeadView
+                      ? ' · Global equipo'
+                      : ` · Media: ${gm?.compilatio2026 ?? '—'}`}
                     <KpiHelpTooltip
-                      title="Revisiones en Compilatio Magister+"
-                      sourceText={`Informes de similitud evaluados por ti en 2026 (${activeTeamMember.compilatio.y2026}), indicando cuántos cumplieron el umbral institucional ≤20% (${activeTeamMember.compilatio.approvedLe20}).`}
+                      title={
+                        isDepartmentHeadView
+                          ? 'Consolidado Global Compilatio Magister+'
+                          : 'Revisiones en Compilatio Magister+'
+                      }
+                      sourceText={
+                        isDepartmentHeadView
+                          ? `Total institucional de informes de similitud evaluados por el equipo en 2026 (${activeTeamMember.compilatio.y2026}).`
+                          : `Informes de similitud evaluados por ti en 2026 (${activeTeamMember.compilatio.y2026}), indicando cuántos cumplieron el umbral institucional ≤20% (${activeTeamMember.compilatio.approvedLe20}).`
+                      }
                     />
                   </span>
                 ),
@@ -3810,8 +3903,15 @@ function MiPanelInner() {
               },
               {
                 id: 'team_translations',
-                label: 'Traducciones ENAGO',
-                value: (
+                label: isDepartmentHeadView
+                  ? 'Traducciones ENAGO (Global)'
+                  : 'Traducciones ENAGO',
+                value: isDepartmentHeadView ? (
+                  <span>
+                    {activeTeamMember.translationsFaculty.y2025 ?? 0} →{' '}
+                    {activeTeamMember.translationsFaculty.y2026}
+                  </span>
+                ) : (
                   <span>
                     {activeTeamMember.translationsDirect.total}{' '}
                     <span className="text-xs font-normal text-fg-muted">
@@ -3821,11 +3921,16 @@ function MiPanelInner() {
                 ),
                 hint: (
                   <span>
-                    Directas 2026: {activeTeamMember.translationsDirect.y2026} ·
-                    Facultad: {activeTeamMember.translationsFaculty.y2026}
+                    {isDepartmentHeadView
+                      ? `${activeTeamMember.translationsDirect.total} encargos UNISIL globales`
+                      : `Directas 2026: ${activeTeamMember.translationsDirect.y2026} · Facultad: ${activeTeamMember.translationsFaculty.y2026}`}
                     <KpiHelpTooltip
                       title="Encargos de Traducción y Estilo ENAGO"
-                      sourceText={`Total histórico gestionado directamente por ti (${activeTeamMember.translationsDirect.total}), más el desglose 2026 directo (${activeTeamMember.translationsDirect.y2026}) y de los investigadores de tu facultad asignada (${activeTeamMember.translationsFaculty.y2026}).`}
+                      sourceText={
+                        isDepartmentHeadView
+                          ? `Consolidado institucional completo del convenio ENAGO (${activeTeamMember.translationsDirect.total} encargos históricos; ${activeTeamMember.translationsFaculty.y2026} en 2026).`
+                          : `Total histórico gestionado directamente por ti (${activeTeamMember.translationsDirect.total}), más el desglose 2026 directo (${activeTeamMember.translationsDirect.y2026}) y de los investigadores de tu facultad asignada (${activeTeamMember.translationsFaculty.y2026}).`
+                      }
                     />
                   </span>
                 ),
@@ -3849,7 +3954,9 @@ function MiPanelInner() {
               },
               {
                 id: 'team_planner',
-                label: 'Planificador & YoY',
+                label: isDepartmentHeadView
+                  ? 'Planificador Depto. & YoY'
+                  : 'Planificador & YoY',
                 value: (
                   <span>
                     {activeTeamMember.planner.completed}/
@@ -3865,7 +3972,7 @@ function MiPanelInner() {
                     → {activeTeamMember.workload.comparable2026}
                     <KpiHelpTooltip
                       title="Tareas del Planificador y Serie Comparable"
-                      sourceText={`Tareas completadas sobre asignadas en el Planificador (${activeTeamMember.planner.completed}/${activeTeamMember.planner.total}) y evolución interanual 2025→2026 de apoyos de publicación (${activeTeamMember.workload.comparable2025} → ${activeTeamMember.workload.comparable2026}).`}
+                      sourceText={`Tareas completadas sobre registradas en el Planificador (${activeTeamMember.planner.completed}/${activeTeamMember.planner.total}) y evolución interanual 2025→2026 de apoyos de publicación (${activeTeamMember.workload.comparable2025} → ${activeTeamMember.workload.comparable2026}).`}
                     />
                   </span>
                 ),
@@ -4000,6 +4107,8 @@ function MiPanelInner() {
             </ul>
           </MetrikSectionCard>
         </div>
+          );
+        })()
       ) : null}
 
       {/* ===================================================================== */}

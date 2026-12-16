@@ -3917,7 +3917,7 @@ function QuickCreateSheetContent({
 
 export default function ArticulosTraceabilityPage() {
   const router = useRouter();
-  const { profile, hasAccess } = useAuth();
+  const { profile, loading: authLoading, hasAccess } = useAuth();
   const role = profile?.role || 'asistente';
   const myEmail = (profile?.email || '').toLowerCase().trim();
 
@@ -4046,7 +4046,7 @@ export default function ArticulosTraceabilityPage() {
 
   // Sincronización con URL (?tab=...&year=...&fac=...&stage=...)
   useEffect(() => {
-    if (role === 'investigador' || shouldRedirectVerificador) return;
+    if (authLoading || role === 'investigador' || shouldRedirectVerificador) return;
     if (
       typeof window !== 'undefined' &&
       new URLSearchParams(window.location.search).get('tab') === 'verificador'
@@ -4074,6 +4074,7 @@ export default function ArticulosTraceabilityPage() {
     selectedYears,
     facultyFilter,
     stageFilter,
+    authLoading,
   ]);
 
   const loadArticles = useCallback(async () => {

@@ -466,7 +466,7 @@ export default function OperationalServiceInboxPanel({
       },
       {
         id: 'inbox-pending',
-        label: 'Por Responder (Mentor)',
+        label: canSeeMoney ? 'Por Responder (Equipo)' : 'Por Responder (Mentor)',
         value: counts.porResponder.toLocaleString('es-CO'),
         hint: 'Requieren revisión técnica o devolución',
         icon: <Clock aria-hidden="true" />,
@@ -495,7 +495,7 @@ export default function OperationalServiceInboxPanel({
           setStageFilter((prev) => (prev === 'en_curso' ? 'all' : 'en_curso')),
       },
     ],
-    [counts, hasPersonalFacultyScope, isUnitLocked, scope, selectedYears, service, stageFilter],
+    [canSeeMoney, counts, hasPersonalFacultyScope, isUnitLocked, scope, selectedYears, service, stageFilter],
   );
 
   const scopeChips = useMemo<MetrikChipFilterItem<InboxScope>[]>(

@@ -322,7 +322,19 @@ export async function GET(req: NextRequest) {
 
     // Normalize operational arrays once
     const activeTranslations = (translationsStore.orders || []).filter((o: any) => o.status !== 'Cancelado');
-    const apcPayments = apcStore.payments || [];
+    const isExcludedApc = (status?: string | null) => {
+      if (!status) return false;
+      const s = status.toUpperCase().trim();
+      return (
+        s.includes('NO AVALAD') ||
+        s.includes('NO APROBAD') ||
+        s.includes('ANULAD') ||
+        s.includes('NO PROCEDER') ||
+        s === 'DEVUELTA' ||
+        s === 'REVISAR'
+      );
+    };
+    const apcPayments = (apcStore.payments || []).filter((p: any) => !isExcludedApc(p.estado_final));
     const compilatioRecords = compilatioStore.records || [];
     const tracedArticles = articlesStore.articles || [];
     const editorsSchoolFacilitators = new Set(
@@ -355,10 +367,25 @@ export async function GET(req: NextRequest) {
     const rawMemberMetrics = PUBLICACIONES_TEAM_MASTER.map(member => {
       const dbProf = profileByEmail.get(member.email.toLowerCase());
       const effectiveCedula = credOverrides[member.id]?.cedula || member.cedula || null;
+      const isDepartmentHead =
+        member.appRole === 'admin' || member.id === 'team-jorge-navarro';
 
       // Journal Info
       let journalInfo: any = null;
-      if (member.id === 'team-sharon-benitez') {
+      if (isDepartmentHead) {
+        journalInfo = {
+          id: 'all-department-editorial',
+          name: '5 Revistas Científicas + Sello Libros',
+          role: 'Dirección General del Departamento',
+          scopusQuartile: 'Q2–Q4 · Sello Unisimón',
+          publindexCategory: 'A2–C · Minciencias',
+          hIndex: totalOjsAllJournals.avgHIndex,
+          totalOjsArticles: totalOjsAllJournals.totalOjsArticles,
+          articles2025: totalOjsAllJournals.articles2025,
+          articles2026: totalOjsAllJournals.articles2026,
+          annualExpectedArticles: totalOjsAllJournals.annualExpectedArticles,
+        };
+      } else if (member.id === 'team-sharon-benitez') {
         journalInfo = {
           id: 'all-ojs',
           name: '5 Revistas Científicas (Administración OJS)',
@@ -378,36 +405,49 @@ export async function GET(req: NextRequest) {
         }
       }
 
-      // Mentoring
-      const myMentoring = mentoringSessions.filter(
-        (s: any) => normalizeTeamMemberName(s.mentor_name) === member.canonicalName ||
-          (member.id === 'team-sede-cucuta' && normStr(s.mentor_name).includes('fanny'))
-      );
+      // Mentoring (Global Department view for Jefatura; individual for collaborators)
+      const myMentoring = isDepartmentHead
+        ? mentoringSessions
+        : mentoringSessions.filter(
+            (s: any) =>
+              normalizeTeamMemberName(s.mentor_name) === member.canonicalName ||
+              (member.id === 'team-sede-cucuta' && normStr(s.mentor_name).includes('fanny')),
+          );
       const mCompleted = myMentoring.filter((s: any) => s.action === 'Mentoría completada').length;
       const mScheduled = myMentoring.filter((s: any) => s.action === 'Mentoría agendada').length;
       const mInvitations = myMentoring.filter((s: any) => s.action === 'Invitación enviada').length;
       const baseline2025 = baselinesByStaffId.get(member.id) || null;
       const m2025Db = myMentoring.filter((s: any) => String(s.session_date || '').startsWith(String(prevYear))).length;
-      const m2025 = Math.max(m2025Db, Number(baseline2025?.mentoring_baseline || 0));
+      const m2025 = isDepartmentHead
+        ? m2025Db
+        : Math.max(m2025Db, Number(baseline2025?.mentoring_baseline || 0));
       const m2026 = myMentoring.filter((s: any) => String(s.session_date || '').startsWith(String(currentYear))).length;
       const mUniqueRes = new Set(myMentoring.map((s: any) => s.researcher_name).filter(Boolean)).size;
 
-      // Compilatio Similarity Reviews
-      const myCompilatio = compilatioRecords.filter(
-        (r: any) => normalizeTeamMemberName(r.reviewerName || r.depositorRaw) === member.canonicalName
-      );
+      // Compilatio Similarity Reviews (Global Department view for Jefatura)
+      const myCompilatio = isDepartmentHead
+        ? compilatioRecords
+        : compilatioRecords.filter(
+            (r: any) =>
+              normalizeTeamMemberName(r.reviewerName || r.depositorRaw) ===
+              member.canonicalName,
+          );
       const comp2025Db = myCompilatio.filter((r: any) => Number(r.year) === prevYear).length;
-      const comp2025 = Math.max(comp2025Db, Number(baseline2025?.compilatio_baseline || 0));
+      const comp2025 = isDepartmentHead
+        ? comp2025Db
+        : Math.max(comp2025Db, Number(baseline2025?.compilatio_baseline || 0));
       const comp2026 = myCompilatio.filter((r: any) => !r.year || Number(r.year) === currentYear).length;
       const compApproved = myCompilatio.filter((r: any) => Number(r.similarityPct ?? r.suspiciousPct ?? 0) <= 20).length;
       const avgSim = myCompilatio.length
         ? Math.round((myCompilatio.reduce((s: number, r: any) => s + (Number(r.similarityPct) || 0), 0) / myCompilatio.length) * 10) / 10
         : 0;
 
-      // Translations Direct (`requested_by`)
-      const myTransDirect = activeTranslations.filter(
-        (o: any) => normalizeTeamMemberName(o.requested_by) === member.canonicalName
-      );
+      // Translations Direct (For Jefatura, shows Global Institutional ENAGO portfolio instead of old personal requests)
+      const myTransDirect = isDepartmentHead
+        ? activeTranslations
+        : activeTranslations.filter(
+            (o: any) => normalizeTeamMemberName(o.requested_by) === member.canonicalName,
+          );
       const trDir2025 = myTransDirect.filter((o: any) => Number(o.year) === prevYear).length;
       const trDir2026 = myTransDirect.filter((o: any) => Number(o.year) === currentYear).length;
       const trDirUsd = Math.round(myTransDirect.reduce((s: number, o: any) => s + (Number(o.fee_usd) || 0), 0) * 100) / 100;
@@ -418,7 +458,7 @@ export async function GET(req: NextRequest) {
       });
 
       // Translations by Assigned Faculty (or Module Supervision for Fernando / Jorge)
-      const isGlobalProjects = member.id === 'team-fernando-penaranda' || member.id === 'team-jorge-navarro';
+      const isGlobalProjects = member.id === 'team-fernando-penaranda' || isDepartmentHead;
       const myTransFaculty = isGlobalProjects
         ? activeTranslations
         : member.assignedFaculty
@@ -448,23 +488,30 @@ export async function GET(req: NextRequest) {
       const apcQ1Q2Count = myApc.filter((p: any) => p.cuartil === 'Q1' || p.cuartil === 'Q2').length;
 
       // Traced Articles (`ART-YYYY`)
-      const myArticles = tracedArticles.filter(
-        (a: any) =>
-          normalizeTeamMemberName(a.assignedProfessionalName) === member.canonicalName ||
-          (a.assignedProfessionalEmail && a.assignedProfessionalEmail.toLowerCase() === member.email.toLowerCase())
-      );
+      const myArticles = isDepartmentHead
+        ? tracedArticles
+        : tracedArticles.filter(
+            (a: any) =>
+              normalizeTeamMemberName(a.assignedProfessionalName) === member.canonicalName ||
+              (a.assignedProfessionalEmail &&
+                a.assignedProfessionalEmail.toLowerCase() === member.email.toLowerCase()),
+          );
       const art2025 = myArticles.filter((a: any) => String(a.createdAt || '').startsWith(String(prevYear))).length;
       const art2026 = myArticles.filter((a: any) => String(a.createdAt || '').startsWith(String(currentYear))).length;
 
-      // Planner Tasks
-      const myTasks = dbProf ? tasks.filter((t: any) => t.assigned_to === dbProf.id) : [];
+      // Planner Tasks (Global Department oversight for Jefatura)
+      const myTasks = isDepartmentHead
+        ? tasks
+        : dbProf
+          ? tasks.filter((t: any) => t.assigned_to === dbProf.id)
+          : [];
       const tasksCompleted = myTasks.filter((t: any) => normStr(t.status) === 'completada').length;
       const tasksPending = myTasks.length - tasksCompleted;
 
-      // Certificates (for Jorge, Lizyany, Yessica, Luis Ortiz)
+      // Certificates (Global Department oversight for Jefatura)
       let certsRelated = 0;
-      if (member.id === 'team-jorge-navarro') {
-        certsRelated = certificates.filter((c: any) => normStr(c.issued_by).includes('jefe') || normStr(c.issued_by).includes('jorge') || ['atendido', 'expedido'].includes(c.status)).length;
+      if (isDepartmentHead) {
+        certsRelated = certificates.length;
       } else if (member.id === 'team-lizyany-coronado' || member.id === 'dir-luis-ortiz') {
         certsRelated = certificates.filter((c: any) => c.status === 'en_firma' || normStr(c.issued_by).includes('vicerrector') || normStr(c.issued_by).includes('luis')).length;
       } else if (member.id === 'team-yessica-munoz') {
@@ -474,14 +521,21 @@ export async function GET(req: NextRequest) {
       const isEditorsSchoolFacilitator = editorsSchoolFacilitators.has(member.canonicalName);
       const isJornadasCoord =
         jornadasCoordinatorsText.includes(normStr(member.shortName.split(' ')[0])) &&
-        (member.id === 'team-jorge-navarro' || member.id === 'team-heidy-borja' || member.id === 'dir-nataly-galan');
+        (isDepartmentHead || member.id === 'team-heidy-borja' || member.id === 'dir-nataly-galan');
 
       // Comparable operational actions in 2026 vs 2025
-      // Combines direct mentoring + Compilatio reviews + direct/faculty translations + faculty APCs + traced articles + completed tasks
-      const trEffective2025 = member.assignedFaculty ? Math.max(trDir2025, trFac2025) : trDir2025;
-      const trEffective2026 = member.assignedFaculty ? Math.max(trDir2026, trFac2026) : trDir2026;
-      const apcEffective2025 = member.assignedFaculty ? apc2025Rows.length : 0;
-      const apcEffective2026 = member.assignedFaculty ? apc2026Rows.length : 0;
+      const trEffective2025 = isGlobalProjects
+        ? trFac2025
+        : member.assignedFaculty
+          ? Math.max(trDir2025, trFac2025)
+          : trDir2025;
+      const trEffective2026 = isGlobalProjects
+        ? trFac2026
+        : member.assignedFaculty
+          ? Math.max(trDir2026, trFac2026)
+          : trDir2026;
+      const apcEffective2025 = isGlobalApc || member.assignedFaculty ? apc2025Rows.length : 0;
+      const apcEffective2026 = isGlobalApc || member.assignedFaculty ? apc2026Rows.length : 0;
 
       // Services with multi-year historical series (Traducciones + APC + Expedientes + OJS Revista) for strict YoY comparison
       const comparableHistorical2025 =
@@ -651,7 +705,11 @@ export async function GET(req: NextRequest) {
           ? Math.round(((m.apc.y2026 - groupMeans.apcFaculty2026) / groupMeans.apcFaculty2026) * 100)
           : null;
 
-      const memberSla = slaEngine.forMember(m.canonicalName, m.assignedFaculty);
+      const isDepartmentHead =
+        m.appRole === 'admin' || m.id === 'team-jorge-navarro';
+      const memberSla = isDepartmentHead
+        ? slaEngine.departmentSlaSummary
+        : slaEngine.forMember(m.canonicalName, m.assignedFaculty);
       const weightedEvaluation = computeWeightedMemberEvaluation({
         member: m,
         memberSla,

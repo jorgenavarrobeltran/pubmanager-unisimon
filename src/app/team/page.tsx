@@ -284,7 +284,7 @@ export default function TeamPerformancePage() {
     readInitialUrlParam<ActiveTab>('tab', 'rendimiento', ALLOWED_TABS),
   );
   const [cohortFilter, setCohortFilter] = useState<CohortFilter>(() =>
-    readInitialUrlParam<CohortFilter>('cohort', 'operativo', ALLOWED_COHORTS),
+    readInitialUrlParam<CohortFilter>('cohort', 'todos', ALLOWED_COHORTS),
   );
   const [facultyFilter, setFacultyFilter] = useState<string>(() =>
     readInitialUrlParam<string>('facultad', 'all'),
@@ -352,7 +352,7 @@ export default function TeamPerformancePage() {
       },
       {
         tab: 'rendimiento',
-        cohort: 'operativo',
+        cohort: 'todos',
         facultad: 'all',
       },
     );
@@ -382,7 +382,7 @@ export default function TeamPerformancePage() {
   };
 
   const handleResetFilters = useCallback(() => {
-    setCohortFilter('operativo');
+    setCohortFilter('todos');
     setFacultyFilter('all');
     setMetricFocus('all');
   }, []);
@@ -490,8 +490,15 @@ export default function TeamPerformancePage() {
     let sumOjs = 0;
 
     for (const m of activeMembers) {
+      const isGlobalLeadershipSupervisor =
+        m.appRole === 'admin' ||
+        m.id === 'team-jorge-navarro' ||
+        m.id === 'team-fernando-penaranda' ||
+        m.groupKind === 'directivo_institucional';
       const opLoad = m.workload?.operational2026 || 0;
-      cohortWorkloads.todos += opLoad;
+      if (!isGlobalLeadershipSupervisor) {
+        cohortWorkloads.todos += opLoad;
+      }
 
       if (m.groupKind === 'equipo_operativo') {
         cohortCounts.operativo += 1;
@@ -516,17 +523,19 @@ export default function TeamPerformancePage() {
 
       const facKey = m.assignedFaculty || TRANSVERSAL_FACULTY_KEY;
       const facLabel = m.assignedFaculty || 'Gestión Transversal / Multifacultad';
-      const existingBucket = facultyBucketMap.get(facKey) ?? {
-        key: facKey,
-        label: facLabel,
-        members: 0,
-        workload: 0,
-        apcAndTr: 0,
-      };
-      existingBucket.members += 1;
-      existingBucket.workload += opLoad;
-      existingBucket.apcAndTr += (m.apc?.y2026 || 0) + getMemberTranslations2026(m);
-      facultyBucketMap.set(facKey, existingBucket);
+      if (!isGlobalLeadershipSupervisor) {
+        const existingBucket = facultyBucketMap.get(facKey) ?? {
+          key: facKey,
+          label: facLabel,
+          members: 0,
+          workload: 0,
+          apcAndTr: 0,
+        };
+        existingBucket.members += 1;
+        existingBucket.workload += opLoad;
+        existingBucket.apcAndTr += (m.apc?.y2026 || 0) + getMemberTranslations2026(m);
+        facultyBucketMap.set(facKey, existingBucket);
+      }
 
       const matchesCohort = memberMatchesCohort(m, cohortFilter);
       const matchesFaculty =
@@ -538,14 +547,20 @@ export default function TeamPerformancePage() {
 
       if (matchesCohort && matchesFaculty && matchesFocus) {
         filteredMembers.push(m);
-        sumWorkload += opLoad;
-        sumMent += m.mentoring?.y2026 || 0;
-        sumComp += m.compilatio?.y2026 || 0;
-        sumApc26 += m.apc?.y2026 || 0;
-        sumApc25 += m.apc?.y2025 || 0;
-        sumTr26 += getMemberTranslations2026(m);
-        sumTr25 += getMemberTranslations2025(m);
-        sumOjs += m.journalOjs?.y2026 || 0;
+        if (
+          !isGlobalLeadershipSupervisor ||
+          cohortFilter === 'liderazgo' ||
+          cohortFilter === 'directivos'
+        ) {
+          sumWorkload += opLoad;
+          sumMent += m.mentoring?.y2026 || 0;
+          sumComp += m.compilatio?.y2026 || 0;
+          sumApc26 += m.apc?.y2026 || 0;
+          sumApc25 += m.apc?.y2025 || 0;
+          sumTr26 += getMemberTranslations2026(m);
+          sumTr25 += getMemberTranslations2025(m);
+          sumOjs += m.journalOjs?.y2026 || 0;
+        }
       }
     }
 
@@ -653,7 +668,7 @@ export default function TeamPerformancePage() {
   }, [facultiesList]);
 
   const isFiltered =
-    cohortFilter !== 'operativo' ||
+    cohortFilter !== 'todos' ||
     facultyFilter !== 'all' ||
     metricFocus !== 'all';
 
@@ -1649,7 +1664,7 @@ export default function TeamPerformancePage() {
         : facultyFilter;
 
   const activeFilterSummaryParts: string[] = [];
-  if (cohortFilter !== 'operativo') {
+  if (cohortFilter !== 'todos') {
     activeFilterSummaryParts.push(`Cohorte: ${COHORT_LABELS[cohortFilter]}`);
   }
   if (activeFacultyLabel) {
@@ -1820,9 +1835,7 @@ export default function TeamPerformancePage() {
               selectedId={cohortFilter}
               onSelect={(id) => {
                 const next = id as CohortFilter;
-                setCohortFilter((prev) =>
-                  prev === next && next !== 'operativo' ? 'operativo' : next,
-                );
+                setCohortFilter((prev) => (prev === next ? 'todos' : next));
               }}
             />
 

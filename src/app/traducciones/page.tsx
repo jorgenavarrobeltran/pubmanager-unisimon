@@ -5,7 +5,10 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
-import { canViewProfessorFinancialInvestment } from '@/lib/roleAccessMatrix';
+import {
+  canViewProfessorFinancialInvestment,
+  isUnrestrictedAdminRole,
+} from '@/lib/roleAccessMatrix';
 import { resolveCanonicalTeamMember } from '@/lib/unisimonTeamMaster';
 import { OFFICIAL_UNISIMON_FACULTIES, normalizeUnisimonFaculty } from '@/lib/unisimonFaculties';
 import { readInitialUrlParam, syncParamsToUrl } from '@/lib/useUrlSyncedState';
@@ -337,9 +340,11 @@ function buildOrderShareText(
 /* ─── Página Principal ───────────────────────────────────────────────────── */
 
 export default function TraduccionesPage() {
-  const { accessLevel, profile } = useAuth();
+  const { accessLevel, profile, loading: authLoading } = useAuth();
   const canEdit = accessLevel('traducciones') === 'full';
-  const canSeeMoney = canViewProfessorFinancialInvestment(profile?.role, profile?.email);
+  const isAdmin = isUnrestrictedAdminRole(profile?.role);
+  const canSeeMoney =
+    isAdmin || canViewProfessorFinancialInvestment(profile?.role, profile?.email);
   const supabase = useMemo(() => createClient(), []);
 
   /* Datos base */
@@ -391,9 +396,18 @@ export default function TraduccionesPage() {
     Boolean(profile?.canonical_faculty);
 
   const rawResolvedTab: TabKey =
-    userTab || (!canSeeMoney ? 'bandeja' : isFacultyEditor ? 'bandeja' : 'deposito');
+    userTab ||
+    (authLoading && !profile
+      ? 'deposito'
+      : !canSeeMoney
+        ? 'bandeja'
+        : isFacultyEditor
+          ? 'bandeja'
+          : 'deposito');
   const activeTab: TabKey =
-    !canSeeMoney && (rawResolvedTab === 'deposito' || rawResolvedTab === 'dashboard')
+    !authLoading &&
+    !canSeeMoney &&
+    (rawResolvedTab === 'deposito' || rawResolvedTab === 'dashboard')
       ? 'bandeja'
       : rawResolvedTab;
   // Para perfiles operativos (!canSeeMoney) el histórico UNISIL ya viene filtrado por gestor (requested_by),
@@ -413,6 +427,7 @@ export default function TraduccionesPage() {
   }, []);
 
   useEffect(() => {
+    if (authLoading) return;
     syncParamsToUrl(
       {
         tab: activeTab,
@@ -444,6 +459,7 @@ export default function TraduccionesPage() {
     selectedStatus,
     selectedRequester,
     selectedResearcher,
+    authLoading,
   ]);
 
   /* Vistas locales de sub-secciones */
@@ -495,7 +511,7 @@ export default function TraduccionesPage() {
             ...(o as unknown as EnrichedTranslationOrder),
             fee_usd: Number(o.fee_usd) || 0,
           }));
-          if (!canSeeMoney) {
+          if (!canSeeMoney && !isAdmin) {
             const callerMember =
               resolveCanonicalTeamMember(myProfileEmail) ||
               resolveCanonicalTeamMember(myProfileFullName);
@@ -567,14 +583,15 @@ export default function TraduccionesPage() {
     } finally {
       setLoading(false);
     }
-  }, [supabase, canSeeMoney, myProfileEmail, myProfileFullName]);
+  }, [supabase, canSeeMoney, isAdmin, myProfileEmail, myProfileFullName]);
 
   useEffect(() => {
+    if (authLoading) return;
     const id = window.setTimeout(() => {
       void fetchTraduccionesData();
     }, 0);
     return () => window.clearTimeout(id);
-  }, [fetchTraduccionesData]);
+  }, [authLoading, fetchTraduccionesData]);
 
   /* ─── Listas Derivadas y Conteos ───────────────────────────────────────── */
 
@@ -2709,10 +2726,12 @@ export default function TraduccionesPage() {
             className="w-full min-w-0 space-y-4 sm:space-y-6"
           >
             <MetrikScrollableTabsList>
-              <TabsTrigger value="bandeja" className="inline-flex items-center gap-1.5">
-                <Inbox className="size-4" aria-hidden="true" />
-                <span>Bandeja de Solicitudes</span>
-              </TabsTrigger>
+              {!canSeeMoney ? (
+                <TabsTrigger value="bandeja" className="inline-flex items-center gap-1.5">
+                  <Inbox className="size-4" aria-hidden="true" />
+                  <span>Bandeja de Solicitudes</span>
+                </TabsTrigger>
+              ) : null}
               {canSeeMoney ? (
                 <>
                   <TabsTrigger value="deposito" className="inline-flex items-center gap-1.5">
@@ -2738,6 +2757,12 @@ export default function TraduccionesPage() {
                   {num(filteredOrders.length)}
                 </Badge>
               </TabsTrigger>
+              {canSeeMoney ? (
+                <TabsTrigger value="bandeja" className="inline-flex items-center gap-1.5">
+                  <Inbox className="size-4" aria-hidden="true" />
+                  <span>Bandeja de Solicitudes</span>
+                </TabsTrigger>
+              ) : null}
             </MetrikScrollableTabsList>
 
             {/* ─── PESTAÑA 0: BANDEJA OPERATIVA DE SOLICITUDES Y RESPUESTA DEL MENTOR ─── */}

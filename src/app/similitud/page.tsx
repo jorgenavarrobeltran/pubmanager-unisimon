@@ -488,7 +488,7 @@ function readInitialSimilitudTab(): '' | SimilitudTab {
 }
 
 export default function SimilitudModulePage() {
-  const { profile, accessLevel } = useAuth();
+  const { profile, loading: authLoading, accessLevel } = useAuth();
   const canEdit = accessLevel('similitud') === 'full';
   const canCreateEncargo = canEdit || profile?.role === 'coord_proyectos';
   const isExecutiveSimilitud = canViewProfessorFinancialInvestment(
@@ -508,11 +508,15 @@ export default function SimilitudModulePage() {
 
   // URL-synced navigation & filters
   const [userTab, setUserTab] = useState<'' | SimilitudTab>(readInitialSimilitudTab);
-  const defaultSimilitudTab: SimilitudTab = isExecutiveSimilitud
-    ? 'compilatio_dashboard'
-    : 'bandeja';
+  const defaultSimilitudTab: SimilitudTab =
+    authLoading && !profile
+      ? 'compilatio_dashboard'
+      : isExecutiveSimilitud
+        ? 'compilatio_dashboard'
+        : 'bandeja';
   const rawResolvedTab: SimilitudTab = userTab || defaultSimilitudTab;
   const activeTab: SimilitudTab =
+    !authLoading &&
     !isExecutiveSimilitud &&
     (rawResolvedTab === 'compilatio_dashboard' || rawResolvedTab === 'indicadores')
       ? 'bandeja'
@@ -556,6 +560,7 @@ export default function SimilitudModulePage() {
 
   // Sync filters to browser address bar without cascading setState
   useEffect(() => {
+    if (authLoading) return;
     syncParamsToUrl(
       {
         tab: activeTab,
@@ -591,6 +596,7 @@ export default function SimilitudModulePage() {
     compCollectionFilter,
     compReviewerFilter,
     compStatusFilter,
+    authLoading,
   ]);
 
   // Compilatio Store State (loaded from /api/cloud-store?module=compilatio)
@@ -2646,17 +2652,19 @@ export default function SimilitudModulePage() {
         className="w-full min-w-0 space-y-4 sm:space-y-5"
       >
         <MetrikScrollableTabsList>
-          <TabsTrigger value="bandeja" className="gap-1.5">
-            <Inbox className="size-4" aria-hidden="true" />
-            <span>Bandeja de Solicitudes</span>
-            <Badge
-              tone={stats.pending > 0 ? 'warning' : 'neutral'}
-              size="sm"
-              className="tabular-nums"
-            >
-              {stats.total}
-            </Badge>
-          </TabsTrigger>
+          {!isExecutiveSimilitud ? (
+            <TabsTrigger value="bandeja" className="gap-1.5">
+              <Inbox className="size-4" aria-hidden="true" />
+              <span>Bandeja de Solicitudes</span>
+              <Badge
+                tone={stats.pending > 0 ? 'warning' : 'neutral'}
+                size="sm"
+                className="tabular-nums"
+              >
+                {stats.total}
+              </Badge>
+            </TabsTrigger>
+          ) : null}
           {isExecutiveSimilitud ? (
             <TabsTrigger value="compilatio_dashboard" className="gap-1.5">
               <BarChart3 className="size-4" aria-hidden="true" />
@@ -2671,13 +2679,26 @@ export default function SimilitudModulePage() {
             </Badge>
           </TabsTrigger>
           {isExecutiveSimilitud ? (
-            <TabsTrigger value="indicadores" className="gap-1.5">
-              <Users className="size-4" aria-hidden="true" />
-              <span>Asignación por Facultad</span>
-              <Badge tone="neutral" size="sm" className="tabular-nums">
-                {facultyAssignmentRows.length}
-              </Badge>
-            </TabsTrigger>
+            <>
+              <TabsTrigger value="indicadores" className="gap-1.5">
+                <Users className="size-4" aria-hidden="true" />
+                <span>Asignación por Facultad</span>
+                <Badge tone="neutral" size="sm" className="tabular-nums">
+                  {facultyAssignmentRows.length}
+                </Badge>
+              </TabsTrigger>
+              <TabsTrigger value="bandeja" className="gap-1.5">
+                <Inbox className="size-4" aria-hidden="true" />
+                <span>Bandeja de Solicitudes</span>
+                <Badge
+                  tone={stats.pending > 0 ? 'warning' : 'neutral'}
+                  size="sm"
+                  className="tabular-nums"
+                >
+                  {stats.total}
+                </Badge>
+              </TabsTrigger>
+            </>
           ) : null}
         </MetrikScrollableTabsList>
 

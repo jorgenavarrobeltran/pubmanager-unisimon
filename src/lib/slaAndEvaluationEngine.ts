@@ -88,6 +88,7 @@ export interface ServiceSlaBreakdown {
 }
 
 export function resolveMemberRoleProfileKey(member: { id: string; benchmarkCohort: string; appRole: string }): string | null {
+  if (member.appRole === 'admin' || member.id === 'team-jorge-navarro') return 'jefatura_publicaciones_global';
   if (member.id === 'team-juan-pinerez') return 'lider_similitud_divulgacion';
   if (member.id === 'team-sharon-benitez') return 'admin_ojs_mentoria';
   if (member.id === 'team-fernando-penaranda') return 'coord_proyectos_apc_enago';
@@ -95,6 +96,49 @@ export function resolveMemberRoleProfileKey(member: { id: string; benchmarkCohor
   if (member.benchmarkCohort === 'coeditor_gestor') return 'coeditor_gestor';
   return null;
 }
+
+const DEFAULT_JEFATURA_GLOBAL_ROLE_PROFILE: RoleProfileDefinition = {
+  profile_key: 'jefatura_publicaciones_global',
+  profile_name: 'Dirección General del Departamento de Publicaciones (Consolidado Institucional)',
+  applies_to_description: 'Jefatura del Departamento de Publicaciones',
+  kpis: [
+    {
+      key: 'editorial_global',
+      label: 'Producción Sello Editorial + 5 Revistas Científicas (2026)',
+      weight: 30,
+      annualTarget: 118,
+      unit: 'obras/artículos',
+    },
+    {
+      key: 'apc_global',
+      label: 'Gobernanza Fondo Institucional Pagos APC (2026)',
+      weight: 20,
+      annualTarget: 80,
+      unit: 'pagos APC',
+    },
+    {
+      key: 'enago_global',
+      label: 'Ejecución Paquete Prepagado Traducciones ENAGO (2026)',
+      weight: 15,
+      annualTarget: 32,
+      unit: 'encargos',
+    },
+    {
+      key: 'mentoring_compilatio_global',
+      label: 'Cobertura Global Mentorías + Similitud Compilatio (2026)',
+      weight: 20,
+      annualTarget: 180,
+      unit: 'servicios',
+    },
+    {
+      key: 'sla_compliance',
+      label: 'Cumplimiento Global de Acuerdos de Servicio (SLA Depto.)',
+      weight: 15,
+      annualTarget: 90,
+      unit: '% SLA',
+    },
+  ],
+};
 
 export interface SlaTracedArticleInput {
   articleCode: string;
@@ -570,7 +614,12 @@ export function computeWeightedMemberEvaluation(params: {
 }) {
   const { member, memberSla, roleProfilesMap, booksPublished2026, totalOjsArticles2026 } = params;
   const profileKey = resolveMemberRoleProfileKey(member);
-  const profile = profileKey ? roleProfilesMap.get(profileKey) : null;
+  const profile = profileKey
+    ? roleProfilesMap.get(profileKey) ||
+      (profileKey === 'jefatura_publicaciones_global'
+        ? DEFAULT_JEFATURA_GLOBAL_ROLE_PROFILE
+        : null)
+    : null;
 
   if (!profile) {
     return null;
@@ -697,6 +746,30 @@ export function computeWeightedMemberEvaluation(params: {
           unit: kpi.unit,
           helpSource: `Total consolidado en vivo desde OJS de artículos publicados en los fascículos 2026 de las 5 Revistas Científicas (${totalOjsArticles2026} artículos).`,
           helpTarget: `Suma de las metas anuales individuales calculadas según el promedio histórico real por número de cada una de las 5 revistas en OJS (${expectedAll5} artículos anuales).`,
+        };
+      }
+      case 'editorial_global': {
+        const expectedAll5 = Number(member.journalInfo?.annualExpectedArticles || 110);
+        const booksTarget = 8;
+        const totalEd = totalOjsArticles2026 + booksPublished2026;
+        return {
+          actual: totalEd,
+          customTarget: expectedAll5 + booksTarget,
+          label: kpi.label,
+          unit: kpi.unit,
+          helpSource: `Consolidado global del Departamento 2026: ${totalOjsArticles2026} artículos publicados en las 5 Revistas Científicas OJS + ${booksPublished2026} obras publicadas/en producción del Sello Editorial = ${totalEd}.`,
+          helpTarget: `Meta anual global del Departamento: ${expectedAll5} artículos OJS esperados en las 5 revistas + ${booksTarget} libros del Sello Editorial = ${expectedAll5 + booksTarget}.`,
+        };
+      }
+      case 'mentoring_compilatio_global': {
+        const mAll = Number(member.mentoring?.y2026 || 0);
+        const cAll = Number(member.compilatio?.y2026 || 0);
+        return {
+          actual: mAll + cAll,
+          label: kpi.label,
+          unit: kpi.unit,
+          helpSource: `Consolidado global del equipo 2026: ${mAll} sesiones de Mentoría + ${cAll} evaluaciones de Similitud Compilatio = ${mAll + cAll} atenciones.`,
+          helpTarget: `Meta anual departamental de acompañamiento e integridad científica (${kpi.annualTarget} servicios combinados).`,
         };
       }
       case 'apc_global': {

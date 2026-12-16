@@ -227,6 +227,16 @@ export function canViewProfessorFinancialInvestment(
 }
 
 /**
+ * Invariante de Jefatura / Superusuario (`admin`):
+ * Visión 100 % global e irrestricta en todos los módulos, sin recortes por colaborador,
+ * unidad académica, etapa histórica previa ni ocultación financiera.
+ */
+export function isUnrestrictedAdminRole(role?: string | null): boolean {
+  if (!role) return false;
+  return normalizeAppRole(role) === 'admin';
+}
+
+/**
  * Supervisión ejecutiva transversal de los 24 módulos (Jefatura de Publicaciones + Vicerrectoría de Investigación).
  * Nota: Las mutaciones críticas de administración técnica siguen exigiendo `role === 'admin'`.
  */
