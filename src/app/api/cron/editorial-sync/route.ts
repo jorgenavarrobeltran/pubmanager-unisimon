@@ -62,7 +62,10 @@ async function runEditorialScheduledPipeline(opts: {
     .select('id')
     .maybeSingle();
 
-  const summary: Record<string, any> = {
+  const summary: {
+    executedAt: string;
+    steps: Record<string, Record<string, unknown>>;
+  } = {
     executedAt: startedIso,
     steps: {},
   };
@@ -72,8 +75,8 @@ async function runEditorialScheduledPipeline(opts: {
     try {
       const trm = await syncOfficialSuperfinancieraTrm(admin, true);
       summary.steps.trm = { ok: true, usdCop: trm.usdCop, vigenciaDesde: trm.vigenciaDesde };
-    } catch (e: any) {
-      summary.steps.trm = { ok: false, error: e?.message };
+    } catch (e: unknown) {
+      summary.steps.trm = { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
 
     // 2. Benchmark Elsevier Scopus Institucional
@@ -84,31 +87,31 @@ async function runEditorialScheduledPipeline(opts: {
         total2020_2026: scopus?.totalScopus2020_2026 || 0,
         year2026: scopus?.yearlyScopusTotals?.['2026'] || 0,
       };
-    } catch (e: any) {
-      summary.steps.scopus = { ok: false, error: e?.message };
+    } catch (e: unknown) {
+      summary.steps.scopus = { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
 
-    // 3. Portales OJS (5 Revistas Científicas) + Google Scholar (acotados a 18s para respetar el límite serverless de 60s)
+    // 3. Portales OJS (5 Revistas Científicas) + Google Scholar (paralelizados dentro del presupuesto serverless de 60s)
     try {
       const [ojsRes, scholarRes] = await Promise.all([
-        withTimeout(syncAllOjsJournalsViaRestApi(), 18000, 'OJS').catch(() => null),
-        withTimeout(syncGoogleScholarJournalsLive(false), 12000, 'Scholar').catch(() => null),
+        withTimeout(syncAllOjsJournalsViaRestApi(), 32000, 'OJS').catch(() => null),
+        withTimeout(syncGoogleScholarJournalsLive(false), 15000, 'Scholar').catch(() => null),
       ]);
       summary.steps.journals = {
         ok: true,
         ojsSynced: Boolean(ojsRes),
         scholarUpdatedAt: scholarRes?.updatedAt || null,
       };
-    } catch (e: any) {
-      summary.steps.journals = { ok: false, error: e?.message };
+    } catch (e: unknown) {
+      summary.steps.journals = { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
 
     // 4. Barrido de Alertas Preventivas SLA y Certificados
     try {
       const slaRes = await syncSlaBreachNotifications();
       summary.steps.slaAlerts = { ok: true, ...slaRes };
-    } catch (e: any) {
-      summary.steps.slaAlerts = { ok: false, error: e?.message };
+    } catch (e: unknown) {
+      summary.steps.slaAlerts = { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
 
     // 5. Corte Ejecutivo Semanal (Lunes automáticos o disparo manual ejecutivo)
@@ -154,8 +157,9 @@ async function runEditorialScheduledPipeline(opts: {
 
     invalidateServerCache();
     return { ok: true, runId: runRow?.id, executionId, durationMs, summary };
-  } catch (err: any) {
+  } catch (err: unknown) {
     const finishedAt = Date.now();
+    const errMsg = err instanceof Error ? err.message : 'Error en job programado';
     await admin
       .from('scheduled_job_runs')
       .update({
@@ -163,7 +167,7 @@ async function runEditorialScheduledPipeline(opts: {
         finished_at: new Date(finishedAt).toISOString(),
         duration_ms: finishedAt - startedAt,
         summary,
-        error_message: err?.message || 'Error en job programado',
+        error_message: errMsg,
       })
       .eq('execution_id', executionId);
     throw err;
@@ -207,9 +211,10 @@ export async function GET(req: NextRequest) {
     });
 
     return NextResponse.json(result);
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('[GET /api/cron/editorial-sync] Error:', err);
-    return NextResponse.json({ error: err?.message || 'Error ejecutando cron editorial' }, { status: 500 });
+    const errMsg = err instanceof Error ? err.message : 'Error ejecutando cron editorial';
+    return NextResponse.json({ error: errMsg }, { status: 500 });
   }
 }
 
@@ -230,8 +235,9 @@ export async function POST(req: NextRequest) {
     });
 
     return NextResponse.json(result);
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('[POST /api/cron/editorial-sync] Error:', err);
-    return NextResponse.json({ error: err?.message || 'Error disparando sincronización' }, { status: 500 });
+    const errMsg = err instanceof Error ? err.message : 'Error disparando sincronización';
+    return NextResponse.json({ error: errMsg }, { status: 500 });
   }
 }

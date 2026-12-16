@@ -37,15 +37,16 @@ function extractOjsSlug(ojsUrl: string | null | undefined): string | null {
   return m ? m[1].trim() : null;
 }
 
-function pickLocalizedText(val: any): string {
+function pickLocalizedText(val: unknown): string {
   if (!val) return '';
   if (typeof val === 'string') return val.trim();
   if (typeof val === 'object') {
+    const rec = val as Record<string, unknown>;
     return (
-      val.es_ES ||
-      val.es_CO ||
-      val.en_US ||
-      Object.values(val).find((v) => typeof v === 'string' && v.trim().length > 0) ||
+      rec.es_ES ||
+      rec.es_CO ||
+      rec.en_US ||
+      Object.values(rec).find((v) => typeof v === 'string' && v.trim().length > 0) ||
       ''
     )
       .toString()
@@ -63,6 +64,7 @@ function mapOjsStatusAndStage(status: number, stageId: number): string {
   return 'Envío';
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function fetchOjsApi(slug: string, endpoint: string, queryParams = ''): Promise<{ ok: boolean; status: number; data: any }> {
   const token = (process.env.OJS_API_TOKEN || '').trim();
   if (!token) return { ok: false, status: 401, data: null };
@@ -73,6 +75,7 @@ async function fetchOjsApi(slug: string, endpoint: string, queryParams = ''): Pr
     const res = await fetch(url, {
       headers: { Accept: 'application/json', 'User-Agent': 'PubManagerUnisimon/2.0' },
       cache: 'no-store',
+      signal: AbortSignal.timeout(22000),
     });
     if (!res.ok) return { ok: false, status: res.status, data: null };
     const data = await res.json();
@@ -122,12 +125,315 @@ export async function syncAllOjsJournalsViaRestApi(submissionsLimit = 100, views
   }
 
   const admin = getArticlesServiceClient();
-  const { data: journals } = await admin.from('journals').select('id, name, ojs_url');
+  const { data: journals } = await admin
+    .from('journals')
+    .select('id, name, ojs_url, area, specialty');
   if (!journals || journals.length === 0) {
     return { enabled: true, journalsSynced: 0, details: [] };
   }
 
-  const statsStore = await loadOjsEditorialStatsStore();
+  const [{ classifyTextIntoSdgs, OFFICIAL_17_SDGS }, statsStore] = await Promise.all([
+    import('./sdgAndCnaEngine'),
+    loadOjsEditorialStatsStore(),
+  ]);
+
+  interface OjsSubmissionPublicationPayload {
+    id?: number;
+    fullTitle?: unknown;
+    title?: unknown;
+    locale?: string;
+    datePublished?: string;
+    urlPublished?: string;
+    authorsStringShort?: string;
+    'pub-id::doi'?: string;
+  }
+
+  interface OjsSubmissionItemPayload {
+    id?: number;
+    status?: number;
+    stageId?: number;
+    locale?: string;
+    dateSubmitted?: string;
+    lastModified?: string;
+    urlPublished?: string;
+    currentPublicationId?: number;
+    publications?: OjsSubmissionPublicationPayload[];
+  }
+
+  interface OjsViewItemPayload {
+    publication?: { id?: number; fullTitle?: unknown };
+    abstractViews?: number;
+    galleyViews?: number;
+    pdfViews?: number;
+    htmlViews?: number;
+    otherViews?: number;
+  }
+
+  interface OjsEditorialStatEntry {
+    key?: string;
+    value?: number;
+  }
+
+  interface ExistingArticleLite {
+    id: string;
+    ojs_id: number | null;
+    status: string | null;
+    doi: string | null;
+  }
+
+  interface ExistingViewLite {
+    id: string;
+    article_ojs_id: number | null;
+  }
+
+  const perJournalResults = await Promise.all(
+    journals.map(async (j) => {
+      const slug = extractOjsSlug(j.ojs_url);
+      if (!slug) return null;
+
+      // 1–3. Fetch OJS endpoints and current DB rows for this journal in parallel
+      const [subRes, viewsRes, edRes, existingArtsRes, existingViewsRes] = await Promise.all([
+        fetchOjsApi(
+          slug,
+          'submissions',
+          `&count=${submissionsLimit}&orderBy=dateSubmitted&orderDirection=DESC`
+        ),
+        fetchOjsApi(slug, 'stats/publications', `&count=${viewsLimit}`),
+        fetchOjsApi(slug, 'stats/editorial'),
+        admin
+          .from('journal_articles')
+          .select('id, ojs_id, status, doi')
+          .eq('journal_id', j.id)
+          .range(0, 4999),
+        admin
+          .from('article_views')
+          .select('id, article_ojs_id')
+          .eq('journal_id', j.id)
+          .range(0, 4999),
+      ]);
+
+      let submissionsInserted = 0;
+      let submissionsUpdated = 0;
+      const totalInOjs = Number(subRes.data?.itemsMax || 0);
+      const nowIso = new Date().toISOString();
+
+      if (subRes.ok && Array.isArray(subRes.data?.items)) {
+        const byOjsId = new Map<number, ExistingArticleLite>();
+        for (const r of (existingArtsRes.data || []) as ExistingArticleLite[]) {
+          if (r.ojs_id != null) byOjsId.set(Number(r.ojs_id), r);
+        }
+
+        const articlesToInsert: Array<Record<string, unknown>> = [];
+        const articlesToUpdate: Array<{ id: string; status: string; doi: string | null; last_modified: string }> = [];
+        const seenInsertIds = new Set<number>();
+
+        for (const sub of subRes.data.items as OjsSubmissionItemPayload[]) {
+          const ojsId = Number(sub.id);
+          if (!ojsId) continue;
+
+          const pub =
+            (sub.publications || []).find((p) => p.id === sub.currentPublicationId) ||
+            sub.publications?.[0] ||
+            {};
+          const title = pickLocalizedText(pub.fullTitle) || pickLocalizedText(pub.title);
+          if (!title || title.length < 5) continue;
+          if (/^(preliminares|tabla de contenido|contenido)$/i.test(title)) continue;
+
+          const mappedStatus = mapOjsStatusAndStage(Number(sub.status), Number(sub.stageId));
+          const doi = pub['pub-id::doi'] ? String(pub['pub-id::doi']).trim() : null;
+          const subDate = sub.dateSubmitted
+            ? `${String(sub.dateSubmitted).replace(' ', 'T')}+00:00`
+            : pub.datePublished
+            ? `${pub.datePublished}T00:00:00+00:00`
+            : nowIso;
+          const modDate = sub.lastModified
+            ? `${String(sub.lastModified).replace(' ', 'T')}+00:00`
+            : subDate;
+
+          const existing = byOjsId.get(ojsId);
+          if (existing) {
+            if (existing.status !== mappedStatus || (!existing.doi && doi)) {
+              articlesToUpdate.push({
+                id: existing.id,
+                status: mappedStatus,
+                doi: doi || existing.doi,
+                last_modified: modDate,
+              });
+            }
+          } else if (!seenInsertIds.has(ojsId)) {
+            seenInsertIds.add(ojsId);
+            const textBlob = [title, j.name, j.area, j.specialty].filter(Boolean).join(' ');
+            const lexGoals = classifyTextIntoSdgs(textBlob, 2);
+            const sdgDetails =
+              lexGoals.length > 0
+                ? lexGoals.map((g) => ({
+                    sdg: g,
+                    code: `ODS ${g}`,
+                    label: OFFICIAL_17_SDGS.find((x) => x.sdg === g)?.shortTitle || `ODS ${g}`,
+                    score: 0.65,
+                    provider: 'ojs_metadata_nlp',
+                  }))
+                : [];
+
+            articlesToInsert.push({
+              journal_id: j.id,
+              ojs_id: ojsId,
+              title: title.slice(0, 500),
+              language: pub.locale || sub.locale || 'es_ES',
+              doi,
+              ojs_url: pub.urlPublished || sub.urlPublished || null,
+              status: mappedStatus,
+              submission_date: subDate,
+              last_modified: modDate,
+              source: pub.authorsStringShort || null,
+              ...(lexGoals.length > 0
+                ? {
+                    sdg_goals: lexGoals,
+                    sdg_source: 'OJS_METADATA_NLP',
+                    sdg_details: sdgDetails,
+                    sdg_updated_at: nowIso,
+                  }
+                : {}),
+            });
+          }
+        }
+
+        if (articlesToInsert.length > 0) {
+          const { error: insErr } = await admin.from('journal_articles').insert(articlesToInsert);
+          if (!insErr) submissionsInserted = articlesToInsert.length;
+        }
+
+        if (articlesToUpdate.length > 0) {
+          await Promise.all(
+            articlesToUpdate.map(async (upd) => {
+              const { error: updErr } = await admin
+                .from('journal_articles')
+                .update({
+                  status: upd.status,
+                  doi: upd.doi,
+                  last_modified: upd.last_modified,
+                })
+                .eq('id', upd.id);
+              if (!updErr) submissionsUpdated++;
+            })
+          );
+        }
+      }
+
+      // Batch upsert/insert Publication Abstract Views & PDF/Galley Downloads
+      let viewsSynced = 0;
+      if (viewsRes.ok && Array.isArray(viewsRes.data?.items)) {
+        const viewByOjsId = new Map<number, string>();
+        for (const v of (existingViewsRes.data || []) as ExistingViewLite[]) {
+          if (v.article_ojs_id != null) viewByOjsId.set(Number(v.article_ojs_id), v.id);
+        }
+
+        const viewsToUpdate: Array<Record<string, unknown>> = [];
+        const viewsToInsert: Array<Record<string, unknown>> = [];
+        const seenViewOjsIds = new Set<number>();
+
+        for (const vItem of viewsRes.data.items as OjsViewItemPayload[]) {
+          const pubObj = vItem.publication || {};
+          const artOjsId = Number(pubObj.id);
+          if (!artOjsId || seenViewOjsIds.has(artOjsId)) continue;
+          seenViewOjsIds.add(artOjsId);
+
+          const vTitle = pickLocalizedText(pubObj.fullTitle) || `Artículo #${artOjsId}`;
+          const rowPayload = {
+            journal_id: j.id,
+            article_ojs_id: artOjsId,
+            title: vTitle.slice(0, 500),
+            abstract_views: Number(vItem.abstractViews || 0),
+            total_galley_views: Number(vItem.galleyViews || 0),
+            pdf_views: Number(vItem.pdfViews || 0),
+            html_views: Number(vItem.htmlViews || 0),
+            other_views: Number(vItem.otherViews || 0),
+          };
+
+          const existingViewId = viewByOjsId.get(artOjsId);
+          if (existingViewId) {
+            viewsToUpdate.push({ id: existingViewId, ...rowPayload });
+          } else {
+            viewsToInsert.push(rowPayload);
+          }
+          viewsSynced++;
+        }
+
+        await Promise.all([
+          viewsToUpdate.length > 0
+            ? admin.from('article_views').upsert(viewsToUpdate, { onConflict: 'id' })
+            : Promise.resolve(),
+          viewsToInsert.length > 0
+            ? admin.from('article_views').insert(viewsToInsert)
+            : Promise.resolve(),
+        ]);
+      }
+
+      // Parse Official Editorial Stats (/api/v1/stats/editorial)
+      let received = 0,
+        accepted = 0,
+        declined = 0,
+        deskReject = 0,
+        postReviewReject = 0,
+        published = 0,
+        inProgress = 0,
+        daysToDecision: number | null = null;
+
+      if (edRes.ok && Array.isArray(edRes.data)) {
+        const edEntries = edRes.data as OjsEditorialStatEntry[];
+        const getVal = (key: string) => {
+          const found = edEntries.find((x) => x.key === key);
+          return found ? Number(found.value || 0) : 0;
+        };
+        received = getVal('submissionsReceived');
+        accepted = getVal('submissionsAccepted');
+        declined = getVal('submissionsDeclined');
+        deskReject = getVal('submissionsDeclinedDeskReject');
+        postReviewReject = getVal('submissionsDeclinedPostReview');
+        published = getVal('submissionsPublished');
+        inProgress = getVal('submissionsInProgress');
+        const dtd = getVal('daysToDecision');
+        daysToDecision = dtd > 0 ? dtd : null;
+      }
+
+      const decided = accepted + declined;
+      const rejectionRatePct = decided > 0 ? Math.round((declined / decided) * 1000) / 10 : 0;
+      const acceptanceRatePct = decided > 0 ? Math.round((accepted / decided) * 1000) / 10 : 0;
+
+      const statRec: OjsEditorialStatsRecord = {
+        journalId: j.id,
+        journalName: j.name,
+        slug,
+        syncedAt: nowIso,
+        totalSubmissionsInOjs: totalInOjs || statsStore[j.id]?.totalSubmissionsInOjs || 0,
+        submissionsReceived: received,
+        submissionsAccepted: accepted,
+        submissionsDeclined: declined,
+        submissionsDeclinedDeskReject: deskReject,
+        submissionsDeclinedPostReview: postReviewReject,
+        submissionsPublished: published,
+        submissionsInProgress: inProgress,
+        acceptanceRatePct,
+        rejectionRatePct,
+        daysToDecision,
+      };
+
+      return {
+        statRec,
+        detail: {
+          journalName: j.name,
+          slug,
+          totalInOjs: statRec.totalSubmissionsInOjs,
+          submissionsInserted,
+          submissionsUpdated,
+          viewsSynced,
+          inProgress,
+          rejectionRatePct,
+        },
+      };
+    })
+  );
+
   const details: Array<{
     journalName: string;
     slug: string;
@@ -139,189 +445,10 @@ export async function syncAllOjsJournalsViaRestApi(submissionsLimit = 100, views
     rejectionRatePct: number;
   }> = [];
 
-  for (const j of journals) {
-    const slug = extractOjsSlug(j.ojs_url);
-    if (!slug) continue;
-
-    // 1. Fetch latest submissions from OJS /api/v1/submissions
-    const subRes = await fetchOjsApi(
-      slug,
-      'submissions',
-      `&count=${submissionsLimit}&orderBy=dateSubmitted&orderDirection=DESC`
-    );
-
-    let submissionsInserted = 0;
-    let submissionsUpdated = 0;
-    const totalInOjs = Number(subRes.data?.itemsMax || 0);
-
-    if (subRes.ok && Array.isArray(subRes.data?.items)) {
-      const { data: existingRows } = await admin
-        .from('journal_articles')
-        .select('id, ojs_id, status, doi')
-        .eq('journal_id', j.id);
-
-      const byOjsId = new Map<number, any>();
-      for (const r of existingRows || []) {
-        if (r.ojs_id != null) byOjsId.set(Number(r.ojs_id), r);
-      }
-
-      for (const sub of subRes.data.items) {
-        const ojsId = Number(sub.id);
-        if (!ojsId) continue;
-
-        const pub =
-          (sub.publications || []).find((p: any) => p.id === sub.currentPublicationId) ||
-          sub.publications?.[0] ||
-          {};
-        const title = pickLocalizedText(pub.fullTitle) || pickLocalizedText(pub.title);
-        if (!title || title.length < 5) continue;
-        if (/^(preliminares|tabla de contenido|contenido)$/i.test(title)) continue;
-
-        const mappedStatus = mapOjsStatusAndStage(Number(sub.status), Number(sub.stageId));
-        const doi = pub['pub-id::doi'] ? String(pub['pub-id::doi']).trim() : null;
-        const subDate = sub.dateSubmitted
-          ? `${String(sub.dateSubmitted).replace(' ', 'T')}+00:00`
-          : pub.datePublished
-          ? `${pub.datePublished}T00:00:00+00:00`
-          : new Date().toISOString();
-        const modDate = sub.lastModified
-          ? `${String(sub.lastModified).replace(' ', 'T')}+00:00`
-          : subDate;
-
-        const existing = byOjsId.get(ojsId);
-        if (existing) {
-          if (existing.status !== mappedStatus || (!existing.doi && doi)) {
-            await admin
-              .from('journal_articles')
-              .update({
-                status: mappedStatus,
-                doi: doi || existing.doi,
-                last_modified: modDate,
-              })
-              .eq('id', existing.id);
-            submissionsUpdated++;
-          }
-        } else {
-          const { error: insErr } = await admin.from('journal_articles').insert({
-            journal_id: j.id,
-            ojs_id: ojsId,
-            title: title.slice(0, 500),
-            language: pub.locale || sub.locale || 'es_ES',
-            doi,
-            ojs_url: pub.urlPublished || sub.urlPublished || null,
-            status: mappedStatus,
-            submission_date: subDate,
-            last_modified: modDate,
-            source: pub.authorsStringShort || null,
-          });
-          if (!insErr) {
-            submissionsInserted++;
-            byOjsId.set(ojsId, { ojs_id: ojsId, status: mappedStatus, doi });
-          }
-        }
-      }
-    }
-
-    // 2. Sync Publication Abstract Views & PDF/Galley Downloads (/api/v1/stats/publications)
-    const viewsRes = await fetchOjsApi(slug, 'stats/publications', `&count=${viewsLimit}`);
-    let viewsSynced = 0;
-
-    if (viewsRes.ok && Array.isArray(viewsRes.data?.items)) {
-      const { data: existingViews } = await admin
-        .from('article_views')
-        .select('id, article_ojs_id')
-        .eq('journal_id', j.id);
-      const viewByOjsId = new Map<number, string>();
-      for (const v of existingViews || []) {
-        if (v.article_ojs_id != null) viewByOjsId.set(Number(v.article_ojs_id), v.id);
-      }
-
-      for (const vItem of viewsRes.data.items) {
-        const pubObj = vItem.publication || {};
-        const artOjsId = Number(pubObj.id);
-        if (!artOjsId) continue;
-
-        const vTitle = pickLocalizedText(pubObj.fullTitle) || `Artículo #${artOjsId}`;
-        const rowPayload = {
-          journal_id: j.id,
-          article_ojs_id: artOjsId,
-          title: vTitle.slice(0, 500),
-          abstract_views: Number(vItem.abstractViews || 0),
-          total_galley_views: Number(vItem.galleyViews || 0),
-          pdf_views: Number(vItem.pdfViews || 0),
-          html_views: Number(vItem.htmlViews || 0),
-          other_views: Number(vItem.otherViews || 0),
-        };
-
-        const existingViewId = viewByOjsId.get(artOjsId);
-        if (existingViewId) {
-          await admin.from('article_views').update(rowPayload).eq('id', existingViewId);
-        } else {
-          await admin.from('article_views').insert(rowPayload);
-        }
-        viewsSynced++;
-      }
-    }
-
-    // 3. Sync Official Editorial Stats (/api/v1/stats/editorial)
-    const edRes = await fetchOjsApi(slug, 'stats/editorial');
-    let received = 0,
-      accepted = 0,
-      declined = 0,
-      deskReject = 0,
-      postReviewReject = 0,
-      published = 0,
-      inProgress = 0,
-      daysToDecision: number | null = null;
-
-    if (edRes.ok && Array.isArray(edRes.data)) {
-      const getVal = (key: string) => {
-        const found = edRes.data.find((x: any) => x.key === key);
-        return found ? Number(found.value || 0) : 0;
-      };
-      received = getVal('submissionsReceived');
-      accepted = getVal('submissionsAccepted');
-      declined = getVal('submissionsDeclined');
-      deskReject = getVal('submissionsDeclinedDeskReject');
-      postReviewReject = getVal('submissionsDeclinedPostReview');
-      published = getVal('submissionsPublished');
-      inProgress = getVal('submissionsInProgress');
-      const dtd = getVal('daysToDecision');
-      daysToDecision = dtd > 0 ? dtd : null;
-    }
-
-    const decided = accepted + declined;
-    const rejectionRatePct = decided > 0 ? Math.round((declined / decided) * 1000) / 10 : 0;
-    const acceptanceRatePct = decided > 0 ? Math.round((accepted / decided) * 1000) / 10 : 0;
-
-    statsStore[j.id] = {
-      journalId: j.id,
-      journalName: j.name,
-      slug,
-      syncedAt: new Date().toISOString(),
-      totalSubmissionsInOjs: totalInOjs,
-      submissionsReceived: received,
-      submissionsAccepted: accepted,
-      submissionsDeclined: declined,
-      submissionsDeclinedDeskReject: deskReject,
-      submissionsDeclinedPostReview: postReviewReject,
-      submissionsPublished: published,
-      submissionsInProgress: inProgress,
-      acceptanceRatePct,
-      rejectionRatePct,
-      daysToDecision,
-    };
-
-    details.push({
-      journalName: j.name,
-      slug,
-      totalInOjs,
-      submissionsInserted,
-      submissionsUpdated,
-      viewsSynced,
-      inProgress,
-      rejectionRatePct,
-    });
+  for (const res of perJournalResults) {
+    if (!res) continue;
+    statsStore[res.statRec.journalId] = res.statRec;
+    details.push(res.detail);
   }
 
   const ojsRows = Object.values(statsStore).map((r) => ({
@@ -369,89 +496,100 @@ export async function syncOjsIssueBenchmarksLive() {
   if (!journals || journals.length === 0) return { enabled: true, rows: [] };
 
   const currentYear = new Date().getFullYear();
-  const upserts: any[] = [];
 
-  for (const j of journals) {
-    const slug = extractOjsSlug(j.ojs_url);
-    if (!slug) continue;
-
-    const listRes = await fetchOjsApi(slug, 'issues', '&isPublished=true&count=12');
-    if (!listRes.ok || !Array.isArray(listRes.data?.items)) continue;
-
-    const topIssues = listRes.data.items.slice(0, 10);
-    const detailedIssues = await Promise.all(
-      topIssues.map(async (iss: any) => {
-        const detRes = await fetchOjsApi(slug, `issues/${iss.id}`);
-        const det = detRes.ok && detRes.data ? detRes.data : iss;
-        const articlesCount = Array.isArray(det.articles) ? det.articles.length : 0;
-        return {
-          id: Number(iss.id),
-          year: Number(iss.year || 0),
-          volume: iss.volume ?? null,
-          number: String(iss.number ?? ''),
-          datePublished: iss.datePublished ? String(iss.datePublished).slice(0, 10) : null,
-          articlesCount,
-        };
-      })
-    );
-
-    // Calcular promedio empírico sobre los fascículos cerrados de los últimos 3 años previos (ej. 2023-2025)
-    const closedBaselineIssues = detailedIssues.filter(
-      (x) => x.year >= currentYear - 3 && x.year <= currentYear - 1 && x.articlesCount > 0
-    );
-    const issuesByClosedYear = new Map<number, number>();
-    for (const x of closedBaselineIssues) {
-      issuesByClosedYear.set(x.year, (issuesByClosedYear.get(x.year) || 0) + 1);
-    }
-    const issuesPerYear =
-      issuesByClosedYear.size > 0
-        ? Math.max(
-            1,
-            Math.round(
-              Array.from(issuesByClosedYear.values()).reduce((a, b) => a + b, 0) / issuesByClosedYear.size
-            )
-          )
-        : 2;
-
-    const avgPerIssue =
-      closedBaselineIssues.length > 0
-        ? Math.round(
-            (closedBaselineIssues.reduce((acc, x) => acc + x.articlesCount, 0) / closedBaselineIssues.length) * 10
-          ) / 10
-        : 12;
-
-    const annualExpected = Math.max(issuesPerYear, Math.round(avgPerIssue * issuesPerYear));
-
-    const pub2024 = detailedIssues
-      .filter((x) => x.year === 2024)
-      .reduce((acc, x) => acc + x.articlesCount, 0);
-    const pub2025 = detailedIssues
-      .filter((x) => x.year === 2025)
-      .reduce((acc, x) => acc + x.articlesCount, 0);
-    const issues2026 = detailedIssues.filter((x) => x.year === 2026);
-    const pub2026 = issues2026.reduce((acc, x) => acc + x.articlesCount, 0);
-
-    const issues2026Summary = issues2026
-      .slice()
-      .reverse()
-      .map((x) => `Vol. ${x.volume || ''} Núm. ${x.number} (${x.articlesCount} art.)`)
-      .join(' + ');
-
-    upserts.push({
-      journal_id: j.id,
-      journal_name: j.name,
-      slug,
-      issues_per_year: issuesPerYear,
-      avg_articles_per_issue: avgPerIssue,
-      annual_expected_articles: annualExpected,
-      articles_published_2024: pub2024,
-      articles_published_2025: pub2025,
-      articles_published_2026: pub2026,
-      issues_2026_summary: issues2026Summary || null,
-      recent_issues: detailedIssues,
-      synced_at: new Date().toISOString(),
-    });
+  interface OjsIssueLitePayload {
+    id?: number;
+    year?: number;
+    volume?: string | number | null;
+    number?: string | number | null;
+    datePublished?: string | null;
+    articles?: unknown[];
   }
+
+  const issueResults = await Promise.all(
+    journals.map(async (j) => {
+      const slug = extractOjsSlug(j.ojs_url);
+      if (!slug) return null;
+
+      const listRes = await fetchOjsApi(slug, 'issues', '&isPublished=true&count=12');
+      if (!listRes.ok || !Array.isArray(listRes.data?.items)) return null;
+
+      const topIssues = (listRes.data.items as OjsIssueLitePayload[]).slice(0, 10);
+      const detailedIssues = await Promise.all(
+        topIssues.map(async (iss) => {
+          const detRes = await fetchOjsApi(slug, `issues/${iss.id}`);
+          const det = (detRes.ok && detRes.data ? detRes.data : iss) as OjsIssueLitePayload;
+          const articlesCount = Array.isArray(det.articles) ? det.articles.length : 0;
+          return {
+            id: Number(iss.id),
+            year: Number(iss.year || 0),
+            volume: iss.volume ?? null,
+            number: String(iss.number ?? ''),
+            datePublished: iss.datePublished ? String(iss.datePublished).slice(0, 10) : null,
+            articlesCount,
+          };
+        })
+      );
+
+      const closedBaselineIssues = detailedIssues.filter(
+        (x) => x.year >= currentYear - 3 && x.year <= currentYear - 1 && x.articlesCount > 0
+      );
+      const issuesByClosedYear = new Map<number, number>();
+      for (const x of closedBaselineIssues) {
+        issuesByClosedYear.set(x.year, (issuesByClosedYear.get(x.year) || 0) + 1);
+      }
+      const issuesPerYear =
+        issuesByClosedYear.size > 0
+          ? Math.max(
+              1,
+              Math.round(
+                Array.from(issuesByClosedYear.values()).reduce((a, b) => a + b, 0) / issuesByClosedYear.size
+              )
+            )
+          : 2;
+
+      const avgPerIssue =
+        closedBaselineIssues.length > 0
+          ? Math.round(
+              (closedBaselineIssues.reduce((acc, x) => acc + x.articlesCount, 0) / closedBaselineIssues.length) * 10
+            ) / 10
+          : 12;
+
+      const annualExpected = Math.max(issuesPerYear, Math.round(avgPerIssue * issuesPerYear));
+
+      const pub2024 = detailedIssues
+        .filter((x) => x.year === 2024)
+        .reduce((acc, x) => acc + x.articlesCount, 0);
+      const pub2025 = detailedIssues
+        .filter((x) => x.year === 2025)
+        .reduce((acc, x) => acc + x.articlesCount, 0);
+      const issues2026 = detailedIssues.filter((x) => x.year === 2026);
+      const pub2026 = issues2026.reduce((acc, x) => acc + x.articlesCount, 0);
+
+      const issues2026Summary = issues2026
+        .slice()
+        .reverse()
+        .map((x) => `Vol. ${x.volume || ''} Núm. ${x.number} (${x.articlesCount} art.)`)
+        .join(' + ');
+
+      return {
+        journal_id: j.id,
+        journal_name: j.name,
+        slug,
+        issues_per_year: issuesPerYear,
+        avg_articles_per_issue: avgPerIssue,
+        annual_expected_articles: annualExpected,
+        articles_published_2024: pub2024,
+        articles_published_2025: pub2025,
+        articles_published_2026: pub2026,
+        issues_2026_summary: issues2026Summary || null,
+        recent_issues: detailedIssues,
+        synced_at: new Date().toISOString(),
+      };
+    })
+  );
+
+  const upserts = issueResults.filter((x): x is NonNullable<typeof x> => x !== null);
 
   if (upserts.length > 0) {
     await admin.from('journal_ojs_issue_stats').upsert(upserts, { onConflict: 'journal_id' });
@@ -531,9 +669,17 @@ export async function syncScientiGroupsLive() {
     throw new Error('Scienti Minciencias no devolvió filas de grupos en este momento.');
   }
 
+  interface ExistingResearchGroupRow {
+    id: string;
+    code?: string | null;
+    category_2024?: string | null;
+    mentor_email?: string | null;
+    mentor_name?: string | null;
+  }
+
   const { data: existingGroups } = await admin.from('research_groups').select('*');
-  const byCode = new Map<string, any>();
-  for (const g of existingGroups || []) {
+  const byCode = new Map<string, ExistingResearchGroupRow>();
+  for (const g of (existingGroups || []) as ExistingResearchGroupRow[]) {
     if (g.code) byCode.set(String(g.code).trim().toUpperCase(), g);
   }
 
@@ -568,7 +714,7 @@ export async function syncScientiGroupsLive() {
 
     const existing = byCode.get(code);
     if (existing) {
-      const patch: Record<string, any> = {};
+      const patch: Record<string, unknown> = {};
       if (existing.category_2024 !== rawCat) patch.category_2024 = rawCat;
       // Separate Leader from Mentor: if mentor_email is empty and mentor_name had the raw Scienti leader, clear mentor_name
       if (

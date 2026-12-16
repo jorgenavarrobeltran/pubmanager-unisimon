@@ -37,6 +37,8 @@ import {
 } from '@/lib/dimensionsEngine';
 import { syncInstitutionalPublicationsSdgsLive } from '@/lib/publicationsSdgEnricher';
 
+export const maxDuration = 60;
+
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
